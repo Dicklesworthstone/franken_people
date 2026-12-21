@@ -30,6 +30,8 @@ The command line uses clap for bounded arguments, Asupersync 0.7.0 for the curre
 
 ## Native checks
 
+The [surface study](surface-study.md) gives the CLI and browser comparison, full-motion checks and joint overlays. The [portrait study](portrait.md) gives the separate eyelid and jaw checks.
+
 ```bash
 rustc --version --verbose
 cargo tree --locked -p fp-cli --depth 1

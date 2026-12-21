@@ -71,30 +71,49 @@ async function boot() {
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],
     knee:[.054,.292,.008,.154], torso:[0,.702,0,.495], neck:[0,.839,0,.34]
   };
-  const eye=model.scene.getObjectByName('eyeL')||model.scene.getObjectByName('eye.L');
-  const other=model.scene.getObjectByName('eyeR')||model.scene.getObjectByName('eye.R');
+  // Loaders may strip the dot when sanitising animation track names.
+  const joint=(name,side='L')=>model.scene.getObjectByName(name+'.'+side)
+    ||model.scene.getObjectByName(name+side);
+  const eye=joint('eye'),other=joint('eye','R');
   const vertex=node=>node.getWorldPosition(new T.Vector3());
-  const reference=()=>eye&&other?vertex(eye).lerp(vertex(other),.5):new T.Vector3(0,1.6833,.0694);
+  const reference=()=>eye&&other?vertex(eye).lerp(vertex(other),.5):new T.Vector3(0,1.6883,.0675);
   const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/64.2:.001;
+  // A standing wrist is substantially closer to the hip than a bind-pose
+  // wrist. Follow the posed limb through the shot, including root travel.
+  const targets={
+    hand:joint('finger3-1'),
+    knee:joint('lowerleg01'),
+    foot:joint('foot')
+  };
+  function limb(view) {
+    const p=vertex(targets[view]);
+    if(view==='foot'&&joint('toe2-1'))p.lerp(vertex(joint('toe2-1')),.56);
+    return p;
+  }
   const studies={
     portrait:[0,-2,-39,254], iris:[32,0,10,43], orbit:[0,0,12,133],
     ear:[74,-13,-87,94], mouth:[0,-67,29,74], nose:[0,-32,28,72], chin:[0,-87,5,120],
-    brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320]
+    brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320],
+    planes:[0,-8,12,210], profile:[0,-8,-57,273]
   };
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
-  async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1}={}) {
+  async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1,fov=26,roll=0}={}) {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
     if (clip) mixer.setTime(time);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
+      targets[view]?limb(view):
       (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
+    camera.fov=fov;
+    camera.updateProjectionMatrix();
     const d=size*(study?mm:height)*.5/Math.tan(camera.fov*Math.PI/360)*scale;
     const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
     camera.lookAt(c);
+    camera.rotateZ(roll*Math.PI/180);
     for(let i=0;i<settle;i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
@@ -103,7 +122,7 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
-      optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov},
+      optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov,roll},
       features:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }

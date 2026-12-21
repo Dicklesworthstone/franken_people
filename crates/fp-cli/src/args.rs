@@ -6,6 +6,7 @@ pub(crate) const DEMOS: &str = r#"Examples
   people create "34 year old male, height 5'11, weight 185 pounds, 12% body fat, long legs" -o adult.glb
   people inspect "3.5 year old girl weighing 37.5 pounds and normal height" --json
   people portrait --example adult -o head.glb
+  people create --example muscular -o muscular.glb
   people pose --example adult --preset seated --set left.knee=95 -o seated.glb
   people animate --example adult --motion squat --fps 24 --seconds 2.5 -o squat.glb
   people animate --example woman --motion walk --speed 1.3 -o walk.glb
@@ -284,6 +285,7 @@ pub(crate) enum Schema {
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum Example {
     Adult,
+    Muscular,
     Child,
     Man,
     Woman,

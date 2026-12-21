@@ -2,6 +2,7 @@
 //! Evaluate once in the bind frame. Native and glTF skinning then use the
 //! same ordinary, nonnegative linear blend, independent of the chosen pose.
 use crate::{
+    Point,
     basis::{Basis, Influence, Region},
     shape::{Shape, smooth},
 };
@@ -57,6 +58,34 @@ impl Influence {
 }
 
 impl Shape {
+    /// Continue the broad scapular attachment into the extra thickness
+    /// behind a developed shoulder. The two weights retain their sum.
+    fn shoulder_attachment(&self, [x, y, z]: Point, binding: &mut Influence) -> crate::Result<()> {
+        let amount = 0.24
+            * self.developed
+            * smooth(y, 2., 42.)
+            * smooth(z, 1190., 1290.)
+            * smooth(x.abs(), 193., 221.)
+            * smooth(x.abs(), 324., 286.);
+        if amount == 0. {
+            return Ok(());
+        }
+        let collar = if x > 0. { 48 } else { 74 };
+        let locate = |id| binding.joints.iter().position(|&j| j == id);
+        let (Some(a), Some(b)) = (locate(collar), locate(collar + 3)) else {
+            return Ok(());
+        };
+        let total = binding.weights[a] + binding.weights[b];
+        let h = z - 0.60 * (x.abs() - 187.);
+        let moved = amount * (total * smooth(h, 990., 1660.) - binding.weights[a]);
+        binding.weights[a] += moved;
+        binding.weights[b] -= moved;
+        let mut row = std::array::from_fn::<_, 9, _>(|k| (binding.joints[k], binding.weights[k]));
+        let n = row.partition_point(|&(_, w)| w > 0.);
+        *binding = Influence::from_row(&mut row[..n])?;
+        Ok(())
+    }
+
     pub(crate) fn fold_weights(&self, basis: &Basis) -> crate::Result<Option<Arc<[Influence]>>> {
         // The knee and hip compress on opposite sides. Spread a fraction
         // of their additional transverse span over the original fold.
@@ -70,6 +99,10 @@ impl Shape {
         for (i, binding) in skin.iter_mut().enumerate() {
             let [x, y, z] = basis.points[i].map(|v| v * 1000.);
             let region = basis.regions[i];
+            if region == Region::Arm && self.developed > 0. {
+                self.shoulder_attachment([x, y, z], binding)?;
+                continue;
+            }
             if !matches!(region, Region::Leg | Region::Body) || !(214.0..1250.).contains(&z) {
                 continue;
             }
@@ -79,7 +112,9 @@ impl Shape {
             let knee = smooth(z, 501. - l, 501. + l) - smooth(z, 501. - k, 501. + k);
             let anterior = smooth(y, 30., -89.);
             let a = 82. + 142. * anterior;
-            let b = a + extra * anterior;
+            // The larger quadriceps and the deeper lower abdomen of the
+            // developed form meet here even at unit transverse scale.
+            let b = a + (extra + 32. * self.developed) * anterior;
             let support =
                 1. - smooth(x.abs(), 124., 4.) * smooth(y, -50., 94.) * smooth(z, 745., 891.);
             let hip = (smooth(z, 940. + b, 940. - b) - smooth(z, 940. + a, 940. - a)) * support;

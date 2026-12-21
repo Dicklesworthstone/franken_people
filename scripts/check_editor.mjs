@@ -74,6 +74,15 @@ async function check(url) {
   assert.equal((await page.request.get(new URL('/person',url).href)).status(),404);
   assert.equal((await page.request.get(new URL('/Cargo.toml',url).href)).status(),404);
   await capture('initial');
+  await page.selectOption('#preset','muscular');
+  await settle();
+  const study = await inspect('muscular');
+  const build = study.models.at(-1).info;
+  assert.equal(build.person.request.muscularity,1);
+  assert.equal(build.fit.muscle_source,'explicit');
+  assert(Math.abs(build.fit.height_m-1.88)<1e-9);
+  assert(Math.abs(build.fit.mass_proxy_kg-107)<1e-6);
+  await capture('muscular');
   await page.selectOption('#preset','short');
   await settle();
   await page.click('#pin');
@@ -108,13 +117,19 @@ async function check(url) {
   const mid = await inspect('squat');
   assert.equal(mid.scene.position,1.25);
   assert.equal(mid.scene.weights.length,2);
-  assert(mid.scene.weights.every(row=>row.length===4 && row.every(x=>x>0)));
+  for (const row of mid.scene.weights) {
+    assert.equal(row.length,6);
+    assert(row.slice(0,4).every(x=>x>0));
+    assert(row.slice(4).every(x=>x>0 && x<=1));
+  }
   await capture('squat');
   const glb = await download('export','squat.glb');
   assert.equal(glb.toString('ascii',0,4),'glTF');
   assert.equal(glb.readUInt32LE(8),glb.length);
   const model = JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   assert.equal(model.asset.extras.id,mid.models[1].info.person.id);
+  assert.deepEqual(model.meshes[0].extras.targetNames,
+    ['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R']);
   assert(model.animations[0].channels.some(c=>c.target.path==='weights'));
   const saved = JSON.parse(await download('save','tall.json'));
   assert.deepEqual(saved,mid.models[1].info.person.request);
@@ -138,6 +153,16 @@ async function check(url) {
   await page.waitForFunction(()=>document.querySelector('#preset').value==='loaded');
   await settle();
   assert.equal(sha(await download('export','reopened.glb')),sha(glb));
+  await page.selectOption('#action','clip/walk');
+  await settle();
+  await page.click('[data-angle="90"]');
+  await page.locator('#time').fill('2.2');
+  await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='2.20 s');
+  const stride = await inspect('walk');
+  // Both have covered more than two metres, and both are still on their own turntable.
+  assert(stride.scene.travel_m.every(d=>d>2));
+  assert(stride.scene.pelvis_m.every((p,i)=>Math.abs(p[0]-stride.scene.slots_m[i])<.05 && Math.abs(p[2])<.05));
+  await capture('walk');
   await page.selectOption('#action','pose/stand');
   await settle();
   await page.click('#home');

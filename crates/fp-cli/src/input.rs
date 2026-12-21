@@ -106,6 +106,7 @@ impl Subject {
         } else if let Some(example) = self.example {
             parse_with_units(match example {
                 Example::Adult | Example::Man => EXAMPLE_ADULT,
+                Example::Muscular => EXAMPLE_MUSCULAR,
                 Example::Child | Example::Girl => EXAMPLE_CHILD,
                 Example::Woman => "26y woman 165cm 60kg",
                 Example::Boy => "8y boy 128cm 26kg",

@@ -136,6 +136,7 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
     let (mut age, mut sex, mut height, mut mass, mut fat, mut legs) =
         (None, None, None, None, None, None);
     let mut age_class = None;
+    let mut muscularity = None;
     let mut i = 0;
     while i < words.len() {
         let token = word(i);
@@ -144,6 +145,10 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
             "a" | "an" | "and" | "with" | "old" | "aged" | "weighing" | "weighs" | "weight"
             | "height" | "tall" | "of" | "age" => {
                 i += 1;
+            }
+            "muscular" => {
+                once(&mut muscularity, 1., "muscularity")?;
+                i += 1 + usize::from(next == "build");
             }
             "man" | "woman" | "boy" | "girl" | "male" | "female" => {
                 let s = if matches!(token, "male" | "man" | "boy") {
@@ -246,7 +251,7 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
         mass_kg: mass.ok_or_else(|| invalid("Missing mass in kg or lb"))?,
         body_fat_percent: fat,
         legs: legs.unwrap_or_default(),
-        muscularity: None,
+        muscularity,
         build: Build::default(),
     };
     let find = |set: &[&str]| words.iter().find(|w| set.contains(&w.as_str())).cloned();
@@ -320,6 +325,26 @@ mod tests {
             Some(1.02)
         );
     }
+    #[test]
+    fn muscular_build_is_an_explicit_control() {
+        let a = parse(crate::EXAMPLE_MUSCULAR).unwrap();
+        let b = parse("29 years male 1.88m 107kg with 9% fat and a muscular build").unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.muscularity, Some(1.));
+        assert_eq!(a.body_fat_percent, Some(9.));
+        assert!(parse("muscular 27y woman 180cm 83kg muscular build").is_err());
+        assert_eq!(
+            parse("27y woman 180cm 83kg muscular")
+                .unwrap()
+                .body_fat_percent,
+            None
+        );
+        assert_eq!(
+            parse("29y man 188cm 107kg 9% fat").unwrap().muscularity,
+            None
+        );
+    }
+
     #[test]
     fn refuse_ambiguous() {
         for bad in [

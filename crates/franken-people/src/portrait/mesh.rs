@@ -6,21 +6,9 @@ use crate::{
     Body, Point,
     basis::Region,
     gltf::{Buffer, y_up},
-    math::{add, cross, dot, length, mul, sub, unit},
+    math::{add, cross, dot, length, mul, normals, sub, unit},
 };
 use serde_json::{Value, json};
-
-pub(super) fn normals(v: &[Point], faces: &[[u32; 3]]) -> Vec<Point> {
-    let mut n = vec![[0.; 3]; v.len()];
-    for f in faces {
-        let [i, j, k] = f.map(|i| i as usize);
-        let norm = cross(sub(v[j], v[i]), sub(v[k], v[i]));
-        for a in [i, j, k] {
-            n[a] = add(n[a], norm);
-        }
-    }
-    n.into_iter().map(unit).collect()
-}
 
 /// Per-vertex tangent with the glTF handedness sign. UVs are in the rest chart.
 fn tangents(v: &[Point], n: &[Point], coords: &[[f64; 2]], faces: &[[u32; 3]]) -> Vec<[f64; 4]> {
@@ -100,8 +88,14 @@ fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<u8>) {
     (sources, coords, indices)
 }
 
-pub(super) fn primitive(body: &Body, part: &Part, skin: &Skin, data: &mut Buffer) -> Value {
-    let kind = Surface::for_name(&part.name);
+pub(super) fn primitives<'a>(
+    body: &Body,
+    part: &'a Part,
+    skin: &Skin,
+    data: &mut Buffer,
+) -> Vec<(&'a str, Value)> {
+    let primary = &part.sections[0];
+    let kind = Surface::for_name(&primary.name);
     let mapped: Vec<_> = part
         .rest_mm
         .iter()
@@ -127,16 +121,39 @@ pub(super) fn primitive(body: &Body, part: &Part, skin: &Skin, data: &mut Buffer
         "JOINTS_0":data.write(&joints,"VEC4",5121,sources.len(),Some(34962)),
         "WEIGHTS_0":data.floats(sources.iter().map(|&i|part.weights[i]),"VEC4",true,false),
     });
-    if kind.material() <= 1 {
-        let colors = sources.iter().map(|&i| skin.at(kind, part.rest_mm[i]));
+    if !matches!(kind, Surface::Caruncle | Surface::Tear) {
+        let colors = sources
+            .iter()
+            .map(|&i| skin.at(kind, part.rest_mm[i], part.landmarks[i]));
         attr["COLOR_0"] = json!(data.floats(colors, "VEC3", true, false));
-        if kind.material() == 0 {
+        if kind == Surface::Face {
             let tangents = tangents(&mapped, &ns, &coords, &part.faces);
             attr["TANGENT"] =
                 json!(data.floats(sources.iter().map(|&i| tangents[i]), "VEC4", true, false));
         }
-        attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
+        if matches!(kind, Surface::Face | Surface::Globe) {
+            attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
+        }
     }
-    let idx = data.write(&indices, "SCALAR", 5125, indices.len() / 4, Some(34963));
-    json!({"attributes":attr,"indices":idx,"material":kind.material(),"extras":{"part":part.name}})
+    // Keep the face and both ears independently addressable in glTF while
+    // sharing the full normal, tangent, colour and rig attributes at each join.
+    let mut offset = 0;
+    let mut draws = Vec::with_capacity(part.sections.len());
+    for s in &part.sections {
+        let end = offset + s.triangles * 12;
+        let idx = data.write(
+            &indices[offset..end],
+            "SCALAR",
+            5125,
+            s.triangles * 3,
+            Some(34963),
+        );
+        let primitive = json!({
+            "attributes": attr, "indices": idx, "material": kind.material(),
+            "extras": {"part": s.name}
+        });
+        draws.push((s.name.as_str(), primitive));
+        offset = end;
+    }
+    draws
 }

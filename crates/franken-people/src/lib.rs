@@ -10,6 +10,8 @@ mod fair;
 mod flexion;
 mod folds;
 mod form;
+mod junction;
+mod physique;
 mod shape;
 pub use document::{CLI_SCHEMA, Document, MOTION_SCHEMA, SUBJECT_SCHEMA};
 mod collider;

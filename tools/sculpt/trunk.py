@@ -13,10 +13,9 @@ TRUNK = [
     (1523,101,-43,73,.95),(1544,63,-41,71,.98),
     (1565,54,-41,70,1.0),(1590,53,-43,70,1.)
 ]
-CHEST_N=96
+CHEST_N=160
 WAIST=1133
-CHEST_Z = sorted(set(stations((867,10),(1013,12),(1133,10),(1344,9),
-                              (1506,5),(1546,4),(1564,0))))
+CHEST_Z = stations((867,7),(1013,8),(1133,5.5),(1344,5),(1506,4),(1546,4),(1564,0))
 # The rib cage, pectoral margin, armpits and trapezius have different contours.
 def trunk():
     rings=[]
@@ -66,8 +65,8 @@ LEG=[
     (652,96,-11,71,69),(702,96,-10,77,76),(756,96,-8,82,83),
     (799,95,-2,86,90),(826,94,1,87,94),(850,93,5,90,99)
 ]
-LEG_Z=stations((95,9),(350,9),(440,6),(568,10),(795,7),(850,0))
-LEG_N=64
+LEG_Z=stations((95,7),(350,7),(440,3.5),(568,7),(795,5),(850,0))
+LEG_N=96
 
 
 def leg(sign):
@@ -91,6 +90,8 @@ def leg(sign):
                +.135*bell(z,143,63)*bell(u,0,.32)*max(0,v))
             x=center+rx*u*(1+f)
             y=cy+ry*v*(1+f)
+            x+=(4.31*bell(y,16.,15.7)*bell(z,66.,18.3)*between(u,.46,.9)
+                -2.76*bell(y,3.,17.)*bell(z,77.,22.)*between(u,-.46,-.9))
             # The medial seam is a saddle. Its anterior and posterior margins
             # meet the front and rear of the pelvic loft respectively.
             t=between(z,774,855)
@@ -103,7 +104,9 @@ def leg(sign):
 
 def trunk_legs(shell,solids):
     low,high=CHEST_Z.index(1344),CHEST_Z.index(1506)
-    ports=[(low,high,i-11,22) for i in (0,48)]
+    span=round(11*CHEST_N/96)
+    sides=(0,CHEST_N//2)
+    ports=[(low,high,i-span,span*2) for i in sides]
     rows=shell.patch(solids['trunk'],CHEST_N,'body',holes=ports)
     shell.waist=rows[CHEST_Z.index(WAIST)]
     ankles=[]
@@ -115,7 +118,7 @@ def trunk_legs(shell,solids):
     # Search in world space, independent of winding reversal on the right.
     def inside(row):
         return min(range(len(row)),key=lambda i:shell.points[row[i]][0]**2+shell.points[row[i]][1]**2)
-    shell.web(legs[0],legs[1],inside(legs[0]),inside(legs[1]),8)
+    shell.web(legs[0],legs[1],inside(legs[0]),inside(legs[1]),LEG_N//8)
     outer=max(legs[0],key=lambda v:shell.points[v][0])
     shell.join(rows[0][0],outer)
-    return rows[-1][0],ankles,[rows[high][i] for i in (0,48)]
+    return rows[-1][0],ankles,[rows[high][i] for i in sides]

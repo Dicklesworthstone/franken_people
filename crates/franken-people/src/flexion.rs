@@ -10,11 +10,17 @@ use crate::{
 };
 use std::borrow::Cow;
 
-pub(crate) const NAMES: [&str; 4] = ["Hip.L", "Knee.L", "Hip.R", "Knee.R"];
+mod knee;
+pub(crate) use knee::Knees;
+
+pub(crate) const NAMES: [&str; 8] = [
+    "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R",
+];
+pub(crate) type Channels = [f64; NAMES.len()];
 
 pub(crate) struct Flexion {
     // Compact, sorted and shared by every fit. Millimetres on the 1800 mm form.
-    pub(crate) targets: [Vec<(u16, Point)>; 4],
+    pub(crate) targets: [Vec<(u32, Point)>; 4],
 }
 
 impl Flexion {
@@ -51,7 +57,7 @@ impl Flexion {
             if hip != [0.; 3] {
                 for (k, f) in [(0, left), (2, 1. - left)] {
                     if f > 0. {
-                        targets[k].push((i as u16, mul(hip, f)));
+                        targets[k].push((i as u32, mul(hip, f)));
                     }
                 }
             }
@@ -68,7 +74,7 @@ impl Flexion {
                     1.54 * smooth(z, 182., 405.) * smooth(z, 805., 646.),
                 );
                 if knee != [0.; 3] {
-                    targets[if x > 0. { 1 } else { 3 }].push((i as u16, knee));
+                    targets[if x > 0. { 1 } else { 3 }].push((i as u32, knee));
                 }
             }
         }
@@ -107,11 +113,39 @@ impl Body {
             }
             let scale = weight * self.flexion_scale_m();
             for &(i, delta) in target {
-                let p = &mut points[usize::from(i)];
+                let p = &mut points[i as usize];
                 *p = add(*p, mul(delta, scale));
             }
         }
         Cow::Owned(points)
+    }
+
+    /// Keep the adult volume model separate from the surface that follows
+    /// the hinge at every age. Share the first knee driver between them.
+    pub(crate) fn envelope_weights(&self, frame: &Frame) -> Channels {
+        let mut output = [0.; NAMES.len()];
+        output[..4].copy_from_slice(&self.flexion_weights(frame));
+        for (side, joint) in [4, 24].into_iter().enumerate() {
+            let q = frame.local[joint];
+            let [bend, fold, deep] = knee::weights((q.x * q.w.signum()).max(0.));
+            output[1 + 2 * side] = bend;
+            output[4 + side] = fold;
+            output[6 + side] = deep;
+        }
+        output
+    }
+
+    pub(crate) fn envelope_bind(&self, weights: Channels) -> Cow<'_, [Point]> {
+        let [hl, kl, hr, kr, fl, fr, dl, dr] = weights;
+        let adult = self.shape.adult;
+        let mut out = self.flexed_bind([hl, adult * kl, hr, adult * kr]);
+        for (side, w) in [[kl, fl, dl], [kr, fr, dr]].into_iter().enumerate() {
+            if w != [0.; 3] {
+                let knees = self.knees.get_or_init(|| Knees::fit(self));
+                knees.apply(out.to_mut(), side, w);
+            }
+        }
+        out
     }
 }
 

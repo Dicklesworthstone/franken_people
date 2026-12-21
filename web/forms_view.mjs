@@ -1,6 +1,6 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createStudio, illuminate } from './scene.mjs';
+import { createStudio, illuminate, journey } from './scene.mjs';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const rad = Math.PI/180;
@@ -81,8 +81,10 @@ export async function createView(canvas, onError, onTime) {
     camera.lookAt(offsetX,level,0);
     camera.updateProjectionMatrix();
     for (const [index, row] of rows.entries()) {
-      row.root.position.x = index ? spacing/2 : -spacing/2;
       row.root.rotation.y = -yaw*rad;
+      // Someone who walks stays on their own turntable while the floor moves under them.
+      const gone = row.path.clone().multiplyScalar(duration ? position/duration : 0).applyEuler(row.root.rotation);
+      row.root.position.set((index ? spacing/2 : -spacing/2)-gone.x,0,-gone.z);
     }
     projectGuides();
     for (const button of views) {
@@ -116,7 +118,15 @@ export async function createView(canvas, onError, onTime) {
     last = now;
     try {
       if (pending) {
-        for (const row of rows) release(row);
+        if (rows.length) {
+          rows.forEach(release);
+          rows = [];
+          // FrankenThreeD retires unused deformation buffers when the next
+          // scene is prepared. Compile the empty scene without presenting it
+          // so two successive comparisons never need four bodies at once.
+          await renderer.compileAsync(scene,camera);
+          if (dead) return;
+        }
         rows = pending.rows;
         distance = pending.distance;
         duration = rows[0].clip?.duration ?? 0;
@@ -165,7 +175,9 @@ export async function createView(canvas, onError, onTime) {
         const mixer = clip && new T.AnimationMixer(root);
         const playback = mixer?.clipAction(clip).setLoop(T.LoopOnce,1).play();
         if (playback) playback.clampWhenFinished = true;
-        incoming.push({root, clip, mixer, action:playback, height:info.fit.height_m});
+        // A stride reaches outside the bounds that were measured in the bind pose.
+        root.traverse(node => { if (node.isSkinnedMesh) node.frustumCulled = false; });
+        incoming.push({root, clip, mixer, action:playback, path:journey(clip), height:info.fit.height_m});
         if (action.startsWith('clip/') !== Boolean(clip)) throw Error('Missing or unexpected movement.');
       }
     } catch (error) {
@@ -177,7 +189,7 @@ export async function createView(canvas, onError, onTime) {
       return false;
     }
     const h = Math.max(...incoming.map(row => row.height));
-    const wide = ['pose/a-pose','pose/reach','clip/reach','clip/wave','clip/violin'].includes(action);
+    const wide = ['pose/a-pose','pose/reach','clip/reach','clip/wave','clip/violin','clip/walk'].includes(action);
     pending = {rows:incoming,distance:Math.max(1.04,h*(wide ? .84 : .56))};
     return new Promise((resolve,reject) => {
       presentation = {resolve,reject};
@@ -303,7 +315,10 @@ export async function createView(canvas, onError, onTime) {
       return {preset,setup,lights,revision:T.REVISION,adapter:device.adapterInfo?.architecture,
         visual:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,
         camera:{yaw,pitch,span_m:span,position_m:camera.position.toArray(),width,height,zoom},
-        position,duration,weights};
+        position,duration,weights,
+        travel_m:rows.map(row => duration ? row.path.length()*position/duration : 0),
+        slots_m:rows.map((_,index) => rows.length===2 ? (index ? distance/2 : -distance/2) : 0),
+        pelvis_m:rows.map(row => row.root.getObjectByName('pelvis').getWorldPosition(new T.Vector3()).toArray())};
     },
     dispose() {
       dead = true;

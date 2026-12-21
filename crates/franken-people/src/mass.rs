@@ -45,7 +45,10 @@ pub(crate) struct Moments {
 impl Moments {
     /// Add the signed tetrahedron between the origin and one outward triangle.
     pub(crate) fn triangle(&mut self, a: Point, b: Point, c: Point) {
-        let v = dot(a, cross(b, c)) / 6.;
+        // Cross the two short edges before projecting onto the origin
+        // vector. On dense meshes the products of two world coordinates
+        // can agree to many places even for a well-shaped triangle.
+        let v = dot(a, cross(sub(b, a), sub(c, a))) / 6.;
         let s = add(add(a, b), c);
         self.volume += v;
         self.first = add(self.first, mul(s, v / 4.));
@@ -56,7 +59,7 @@ impl Moments {
             }
         }
     }
-    pub(crate) fn surface(v: &[Point], faces: impl Iterator<Item = [u16; 3]>) -> Self {
+    pub(crate) fn surface(v: &[Point], faces: impl Iterator<Item = [u32; 3]>) -> Self {
         let mut m = Self::default();
         for f in faces {
             let [a, b, c] = f.map(|i| v[i as usize]);
@@ -111,8 +114,8 @@ pub(crate) fn plus(a: Tensor, b: Tensor) -> Tensor {
 struct Cap {
     /// Segments on both sides. Edges run in the direction used by the first one's skin.
     sides: [usize; 2],
-    edges: Vec<[u16; 2]>,
-    ring: Vec<u16>,
+    edges: Vec<[u32; 2]>,
+    ring: Vec<u32>,
 }
 
 /// Every skin triangle belongs to one segment. Shared caps close the cuts, so the
@@ -156,7 +159,7 @@ fn partition() -> Result<&'static Partition> {
             .faces
             .iter()
             .map(|f| {
-                let total = |k: usize| f.iter().map(|&v| shares[usize::from(v)][k]).sum::<f64>();
+                let total = |k: usize| f.iter().map(|&v| shares[v as usize][k]).sum::<f64>();
                 (0..SEGMENTS.len()).fold(0, |best, k| if total(k) > total(best) { k } else { best })
                     as u8
             })
@@ -167,7 +170,7 @@ fn partition() -> Result<&'static Partition> {
     .map_err(Clone::clone)
 }
 
-fn close(triangles: &[[u16; 3]], labels: &[u8]) -> Result<Vec<Cap>> {
+fn close(triangles: &[[u32; 3]], labels: &[u8]) -> Result<Vec<Cap>> {
     let mut edges = std::collections::HashMap::with_capacity(3 * triangles.len());
     for (f, &label) in triangles.iter().zip(labels) {
         for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
@@ -176,7 +179,7 @@ fn close(triangles: &[[u16; 3]], labels: &[u8]) -> Result<Vec<Cap>> {
             }
         }
     }
-    let mut cuts = BTreeMap::<(u8, u8), Vec<[u16; 2]>>::new();
+    let mut cuts = BTreeMap::<(u8, u8), Vec<[u32; 2]>>::new();
     for (&(a, b), &label) in &edges {
         let other = *edges.get(&(b, a)).ok_or_else(asset_error)?;
         if label < other {
@@ -186,8 +189,8 @@ fn close(triangles: &[[u16; 3]], labels: &[u8]) -> Result<Vec<Cap>> {
     cuts.into_iter()
         .map(|((first, second), mut edges)| {
             edges.sort_unstable();
-            let ring: Vec<u16> = edges.iter().map(|e| e[0]).collect();
-            let mut degree = BTreeMap::<u16, i32>::new();
+            let ring: Vec<u32> = edges.iter().map(|e| e[0]).collect();
+            let mut degree = BTreeMap::<u32, i32>::new();
             for [a, b] in &edges {
                 *degree.entry(*a).or_default() += 1;
                 *degree.entry(*b).or_default() -= 1;
@@ -209,21 +212,19 @@ fn close(triangles: &[[u16; 3]], labels: &[u8]) -> Result<Vec<Cap>> {
         .collect()
 }
 
-fn pieces(v: &[Point], triangles: &[[u16; 3]], cuts: &Partition) -> [Moments; SEGMENTS.len()] {
+fn pieces(v: &[Point], triangles: &[[u32; 3]], cuts: &Partition) -> [Moments; SEGMENTS.len()] {
     let mut out = [Moments::default(); SEGMENTS.len()];
     for (f, &label) in triangles.iter().zip(&cuts.faces) {
-        let [a, b, c] = f.map(|i| v[usize::from(i)]);
+        let [a, b, c] = f.map(|i| v[i as usize]);
         out[usize::from(label)].triangle(a, b, c);
     }
     for cap in &cuts.caps {
         let centre = mul(
-            cap.ring
-                .iter()
-                .fold([0.; 3], |s, &i| add(s, v[usize::from(i)])),
+            cap.ring.iter().fold([0.; 3], |s, &i| add(s, v[i as usize])),
             1. / cap.ring.len() as f64,
         );
         for e in &cap.edges {
-            let [a, b] = e.map(|i| v[usize::from(i)]);
+            let [a, b] = e.map(|i| v[i as usize]);
             out[cap.sides[0]].triangle(b, a, centre);
             out[cap.sides[1]].triangle(a, b, centre);
         }
@@ -588,7 +589,7 @@ mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, POSES, Pose, parse};
 
-    fn solid(points: &[Point], faces: &[[u16; 3]]) -> Moments {
+    fn solid(points: &[Point], faces: &[[u32; 3]]) -> Moments {
         Moments::surface(points, faces.iter().copied())
     }
 
@@ -741,11 +742,7 @@ mod tests {
             .iter()
             .zip(&cuts.faces)
             .map(|(f, &l)| {
-                let z = f
-                    .iter()
-                    .map(|&i| b.vertices()[usize::from(i)][2])
-                    .sum::<f64>()
-                    / 3.;
+                let z = f.iter().map(|&i| b.vertices()[i as usize][2]).sum::<f64>() / 3.;
                 if l == 10 && z < middle { 15 } else { l }
             })
             .collect();
@@ -753,7 +750,7 @@ mod tests {
         assert_eq!(caps.len(), cuts.caps.len() + 1);
         let (mut upper, mut lower) = (Moments::default(), Moments::default());
         for (f, &l) in b.triangles().iter().zip(&labels) {
-            let [p, q, r] = f.map(|i| b.vertices()[usize::from(i)]);
+            let [p, q, r] = f.map(|i| b.vertices()[i as usize]);
             match l {
                 10 => upper.triangle(p, q, r),
                 15 => lower.triangle(p, q, r),
@@ -764,11 +761,11 @@ mod tests {
             let centre = mul(
                 cap.ring
                     .iter()
-                    .fold([0.; 3], |s, &i| add(s, b.vertices()[usize::from(i)])),
+                    .fold([0.; 3], |s, &i| add(s, b.vertices()[i as usize])),
                 1. / cap.ring.len() as f64,
             );
             for e in &cap.edges {
-                let [p, q] = e.map(|i| b.vertices()[usize::from(i)]);
+                let [p, q] = e.map(|i| b.vertices()[i as usize]);
                 for (side, (p, q)) in cap.sides.into_iter().zip([(q, p), (p, q)]) {
                     match side {
                         10 => upper.triangle(p, q, centre),

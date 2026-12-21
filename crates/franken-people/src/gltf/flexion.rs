@@ -1,5 +1,5 @@
 //! Serialize the fitted pose correction before skinning, using standard
-//! glTF sparse morph targets. Each side has its own hip and knee channel.
+//! glTF sparse morph targets. Omit channels that never engage in the clip.
 use super::{Buffer, y_up};
 use crate::{
     Body, JOINTS, Point, Sample,
@@ -24,7 +24,7 @@ impl Buffer {
             if d == [0.; 3] {
                 continue;
             }
-            indices.extend_from_slice(&(i as u16).to_le_bytes());
+            indices.extend_from_slice(&(i as u32).to_le_bytes());
             for (k, t) in y_up(d).into_iter().enumerate() {
                 let t = t as f32;
                 values.extend_from_slice(&t.to_le_bytes());
@@ -35,7 +35,7 @@ impl Buffer {
         let ids = self.blob(&indices);
         let data = self.blob(&values);
         let mut accessor = json!({"componentType":5126,"count":count,"type":"VEC3",
-          "sparse":{"count":indices.len()/2,"indices":{"bufferView":ids,"componentType":5123},
+          "sparse":{"count":indices.len()/4,"indices":{"bufferView":ids,"componentType":5125},
           "values":{"bufferView":data}}});
         if bounds {
             accessor["min"] = json!(low);
@@ -53,9 +53,9 @@ impl Body {
     pub(crate) fn write_flexion(&self, data: &mut Buffer, doc: &mut Value, samples: &[Sample]) {
         let frames: Vec<_> = samples
             .iter()
-            .map(|s| self.flexion_weights(&s.frame))
+            .map(|s| self.envelope_weights(&s.frame))
             .collect();
-        let active: Vec<_> = (0..4)
+        let active: Vec<_> = (0..NAMES.len())
             .filter(|&i| frames.iter().any(|f| f[i] > 0.))
             .collect();
         if active.is_empty() {
@@ -65,9 +65,9 @@ impl Body {
         let mut targets = Vec::new();
         let mut names = Vec::new();
         for &i in &active {
-            let mut basis = [0.; 4];
+            let mut basis = [0.; NAMES.len()];
             basis[i] = 1.;
-            let bent = self.flexed_bind(basis);
+            let bent = self.envelope_bind(basis);
             let shading = normals(&bent, self.triangles());
             let positions = data.sparse_delta(
                 bent.iter().zip(&self.vertices).map(|(&a, &b)| sub(a, b)),
@@ -114,6 +114,30 @@ mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, Pose, Weights, parse};
 
+    #[test]
+    fn sparse_rows_do_not_wrap_above_the_first_65536_vertices() {
+        // The standard hip and knee targets can live low in the vertex
+        // stream. Exercise the boundary even if the atlas order changes.
+        let mut data = Buffer::default();
+        let count = 65540;
+        let deltas = (0..count).map(|i| match i {
+            1 | 65535 | 65536 | 65539 => [0.002, 0., 0.],
+            _ => [0.; 3],
+        });
+        let index = data.sparse_delta(deltas, count, true);
+        let sparse = &data.accessors[index]["sparse"];
+        assert_eq!(sparse["count"], 4);
+        assert_eq!(sparse["indices"]["componentType"], 5125);
+        let view = &data.views[sparse["indices"]["bufferView"].as_u64().unwrap() as usize];
+        let offset = view["byteOffset"].as_u64().unwrap() as usize;
+        let size = view["byteLength"].as_u64().unwrap() as usize;
+        assert_eq!(size, 16);
+        let (words, tail) = data.bin[offset..offset + size].as_chunks::<4>();
+        assert!(tail.is_empty());
+        let decoded: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
+        assert_eq!(decoded, [1, 65535, 65536, 65539]);
+    }
+
     fn document(glb: &[u8]) -> Value {
         let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
         serde_json::from_slice(&glb[20..20 + length]).unwrap()
@@ -153,6 +177,7 @@ mod tests {
         for kind in ["POSITION", "NORMAL"] {
             let a = &moving["accessors"][target[kind].as_u64().unwrap() as usize];
             let count = a["sparse"]["count"].as_u64().unwrap() as usize;
+            assert_eq!(a["sparse"]["indices"]["componentType"], 5125);
             assert!((1..b.vertices().len()).contains(&count));
             assert_eq!(a["count"], b.vertices().len());
         }

@@ -14,6 +14,7 @@ pub use subject::{Build, HeightSource, Legs, Person, Request, Sex};
 pub const EXAMPLE_ADULT: &str =
     "34 year old male, height 5'11, weight 185 pounds, 12% body fat, long legs";
 pub const EXAMPLE_CHILD: &str = "3.5 year old girl weighing 37.5 pounds and normal height";
+pub const EXAMPLE_MUSCULAR: &str = "29y muscular man 188cm 107kg 9% body fat";
 pub const MAX_DESCRIPTION_BYTES: usize = 2048;
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
 

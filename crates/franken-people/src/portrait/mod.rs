@@ -16,14 +16,16 @@ fn materials() -> Value {
     json!([
         {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":0},
           "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
-          "normalTexture":{"index":1,"scale":0.91},
+          "normalTexture":{"index":1,"scale":0.76},
           "extensions":{"KHR_materials_ior":{"ior":1.397}},
           "extras":{"fpThicknessM":0.0025,"fpAttenuationM":0.013,"fpAttenuationColor":[1.,0.31,0.19]}},
-        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.145},
-          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.42,"clearcoatRoughnessFactor":0.115}}},
+        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.19},
+          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.31,"clearcoatRoughnessFactor":0.15}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
         {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
-          "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}}
+          "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}},
+        {"name":"Crown enamel","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.37},
+          "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.19,"clearcoatRoughnessFactor":0.24}}}
     ])
 }
 
@@ -38,11 +40,12 @@ impl Body {
         let mut nodes = joint_nodes(self, &samples[0].frame);
         let mut meshes = Vec::new();
         for part in parts {
-            let primitive = mesh::primitive(self, part, &skin, &mut b);
-            nodes.push(
-                json!({"name":format!("Portrait / {}",part.name),"skin":0,"mesh":meshes.len()}),
-            );
-            meshes.push(json!({"name":part.name,"primitives":[primitive]}));
+            for (name, primitive) in mesh::primitives(self, part, &skin, &mut b) {
+                nodes.push(
+                    json!({"name":format!("Portrait / {name}"),"skin":0,"mesh":meshes.len()}),
+                );
+                meshes.push(json!({"name":name,"primitives":[primitive]}));
+            }
         }
         let [base, normal, rough] = micro::skin()?;
         let mut images = Vec::new();

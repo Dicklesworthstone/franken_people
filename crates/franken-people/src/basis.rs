@@ -6,9 +6,9 @@ use std::{
     sync::OnceLock,
 };
 
-pub const BASIS_SHA256: &str = "2ca9473b3da33698d3ba340178b2272fa8cfe05103258b7f9ebebe9dfa73be59";
-pub const VERTICES: usize = 63878;
-pub const FACES: usize = 127752;
+pub const BASIS_SHA256: &str = "f46fe12b664840d87abc024380fddc1815c47b431aa961f4a33f4cd76a3e3f00";
+pub const VERTICES: usize = 162634;
+pub const FACES: usize = 325264;
 pub const JOINTS: usize = 107;
 const PACK: &[u8] = include_bytes!("../../../assets/body.fpsolid");
 
@@ -54,7 +54,7 @@ pub(crate) struct Basis {
     pub(crate) forms: [crate::form::Form; 2],
     pub(crate) joints: Vec<crate::Joint>,
     pub(crate) waist: Vec<usize>,
-    pub(crate) faces: Vec<[u16; 3]>,
+    pub(crate) faces: Vec<[u32; 3]>,
     pub(crate) influences: Vec<Influence>,
     pub(crate) points: Vec<Point>,
     pub(crate) regions: Vec<Region>,
@@ -70,7 +70,7 @@ pub(crate) fn asset_error() -> Error {
 
 /// Validate this exact assembly, including every vertex, joint, influence and triangle.
 pub fn verify_basis(bytes: &[u8]) -> Result<()> {
-    if bytes.len() != PACK.len() || !bytes.starts_with(b"SCLBODY3") || digest(bytes) != BASIS_SHA256
+    if bytes.len() != PACK.len() || !bytes.starts_with(b"SCLBODY4") || digest(bytes) != BASIS_SHA256
     {
         return Err(asset_error());
     }
@@ -86,6 +86,9 @@ impl Bytes<'_> {
     }
     pub(crate) fn short(&mut self) -> Result<u16> {
         Ok(u16::from_le_bytes(self.next()?))
+    }
+    fn index(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.next()?))
     }
 }
 
@@ -176,7 +179,7 @@ impl Basis {
         }
         let mut faces = Vec::with_capacity(FACES);
         for _ in 0..FACES {
-            let f = [bytes.short()?, bytes.short()?, bytes.short()?];
+            let f = [bytes.index()?, bytes.index()?, bytes.index()?];
             if f.iter().any(|&i| i as usize >= VERTICES)
                 || f[0] == f[1]
                 || f[1] == f[2]
@@ -211,6 +214,9 @@ mod tests {
     fn pinned_storage_and_skin() {
         let b = Basis::get().unwrap();
         assert_eq!(b.faces.len(), FACES);
+        let highest = b.faces.iter().flatten().max().copied().unwrap();
+        assert_eq!(highest as usize + 1, VERTICES);
+        assert!(highest > u32::from(u16::MAX));
         for row in &b.influences {
             assert!((row.weights.iter().sum::<f64>() - 1.).abs() < 1e-12);
         }

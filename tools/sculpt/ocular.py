@@ -5,14 +5,17 @@ from .skeleton import EYE
 from .solids import pipe, oval
 
 
-def aperture(u,side):
+def aperture(u,side,*,pad=False):
     """Horizontal distance positive towards the temple, returned heights relative to joint."""
-    w=14.35+.19*side
+    w=14.63+.14*side
     t=u/w
-    s=max(0.,1-t*t)
-    tilt=.075*u-.43*t*t+.11*side
-    upper=tilt+(4.75-.14*side)*s**.78*(1-.23*t)
-    lower=tilt-(4.05+.09*side)*s**.68*(1+.09*t)+.58*bell(t,-.94,.16)
+    d=1-t*t
+    # Use the exact margin only at the open eye. Continue each roll
+    # past its end without carrying the point of the canthus into the cheek.
+    s=.5*(d+hypot(d,.28)) if pad else max(0.,d)
+    tilt=.082*u-1.21*t*t+.24*side
+    upper=tilt+(3.12-.22*side)*s**.81*(1-.29*t)-.52*bell(t,.7,.28)*s
+    lower=tilt-(4.23+.09*side)*s**.76*(1+.14*t)+.44*bell(t,-.77,.18)*s
     return upper,lower
 
 
@@ -24,36 +27,55 @@ def optical(u,v):
     return EYE[1]-12.04+.0345*r2+.000050*r2*r2+.00115*u**3-cap
 
 
-def orbit(x,z,y):
+def orbit(x,z,y,inspection=False):
     side=1 if x>=0 else -1
     u=abs(x)-EYE[0]
     v=z-EYE[2]
     superior,inferior=aperture(u,side)
     d=abs(u)
-    edge=max(v-superior,inferior-v,(d-14)*.78)
-    if edge>11.5 or d>20:return y
+    margin=max(v-superior,inferior-v,(d-14.18)*.83)
+    if margin>17 or d>25:return y
+    superior,inferior=aperture(u,side,pad=True)
+    edge=.5*(inferior-superior+hypot(2.*v-superior-inferior,1.38))
+    lateral=between(d,25,17)
+    # Taper the lateral ligament and the fan of folds at the canthus.
+    tail=bell(u,16.74,6.14)*lateral
+    y+=tail*(.29*bell(v,.13*u-2.8,1.02)+.24*bell(v,4.-.43*u,1.25)
+             +.14*bell(v,6.45-.82*u,1.44))
     # The outer canthus recedes posteriorly. Turn the upper lid inward at
     # the crease then outward over the tarsal plate to the wet lash line.
     globe=optical(u,v)
-    depth=min(globe,EYE[1]+2.65+.33*u)
-    lid=depth-(1.07+.43*bell(edge,1.,1.8))*between(d,16.6,9)
-    crease=1.18*bell(v,superior+3.72+.69*bell(u,5,6),1.14)
-    roll=.68*bell(v,inferior-3.25,1.6)
-    rim=.38*bell(edge,.25,.54)
-    fold=(crease-roll-rim)*between(d,15,10)
+    along=between(d,20.9,7.5)
+    top=between(v,inferior-1.54,superior+1.54)
+    # Continue the margin around the globe, then turn back out over
+    # the lower orbital rim. Avoid a second hollow under the eye.
+    lift=.5*(inferior-v+hypot(inferior-v,1.09))
+    lid=globe-(1.13+.35*top+.25*bell(edge,1.,1.23))*along
+    lid-=lift*(.60-.009*u)*between(lift,13.8,5.1)
+    arc=superior+1.77+.55*bell(u,-6,9)-.043*u
+    crease=.87*bell(v,arc,.67)
+    hood=(2.94+1.36*bell(u,5,10))*bell(v,arc+1.89,3.77)
+    roll=.76*bell(v,inferior-1.77,1.92)
+    rim=.34*bell(edge,.68,.66)
+    bag=.31*bell(v,inferior-4.33+.004*u*u-.064*u,1.51)*bell(u,1,13.)
+    fold=(crease+bag-roll-rim-hood)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
-    well=3.7*between(edge,.64,-.92)
-    lid+=fold
-    weight=between(edge,8.2,1.36)*between(d,16.2,12.7)
-    surface=y+(lid-y)*weight
+    well=4.05*between(margin,.55,-.83)
+    weight=between(edge,12.6-4.2*top,-.82)*between(d,22.4,10.7)
+    surface=y+(lid-y)*weight+fold
+    # The lateral lid is continuous with a smooth pad under the brow.
+    surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
+    surface-=1.96*bell(u,14.7,6.8)*bell(v,-5.2,6.1)
     # Support the fold from beneath. A crease added after the globe sag
     # can otherwise cut through it on the temporal side. Blend this smooth
     # minimum out beyond the projected equator, then carve the opening.
     radius=hypot(u/15.26,v/13.5)
-    supported=globe-.62-.18*bell(edge,1,1.6)
+    supported=globe-.48-.14*bell(edge,1,1.6)
     delta=surface-supported
     surface-=.5*(delta+hypot(delta,.67))*between(radius,1.27,1.)
+    if inspection:
+        return surface+(globe-surface)*between(margin,.52,-.68)*between(d,15.2,13.42)
     return surface+well*weight
 
 
@@ -84,12 +106,12 @@ def globe(side,n=144,rows=90):
 def boundary(side,upper=False):
     path=[]
     for j in range(60):
-        u=-12.85+j/59*26.33
-        v=aperture(u,side)[0 if upper else 1]+(-.23 if upper else .23)
-        path.append((side*(EYE[0]+u),optical(u,v)-.31,EYE[2]+v))
-    return pipe(path,.105 if upper else .165,.12,n=8)
+        u=-12.76+j/59*25.86
+        v=aperture(u,side)[0 if upper else 1]+(-.18 if upper else .17)
+        path.append((side*(EYE[0]+u),optical(u,v)-.037,EYE[2]+v))
+    return pipe(path,.091 if upper else .122,.105,n=10)
 
 
 def caruncle(side):
-    return oval((side*(EYE[0]-12.6),optical(-12.6,-1.8)-.48,EYE[2]-1.73),
-                 (1.74,1.09,.86),n=36,rotation=(0,-7*side,8*side))
+    return oval((side*(EYE[0]-13.10),optical(-13.10,-2.)+.30,EYE[2]-2.04),
+                 (2.14,.71,.69),n=44,rotation=(0,12*side,-28*side))

@@ -5,52 +5,134 @@ import json
 import struct
 import zlib
 
-from sculpt.engine import Studio,digest
-from sculpt.face import head,CLOSE
-from sculpt.ocular import globe,boundary,caruncle
+from sculpt.engine import Studio,Solid,digest
+from sculpt.face import head,CLOSE,surface,lip_line
+from sculpt import nasal,oral
+from sculpt.dentition import crowns
+from sculpt.ocular import globe,boundary,caruncle,aperture
 from sculpt.auricle import ear
-from sculpt.skeleton import influence
-from sculpt.join import area2,pairs
+from sculpt.temple import ports,attach_ear
+from sculpt.skeleton import EYE,influence
+from sculpt.join import Shell,area2,pairs
 
 COLUMNS=432
+EAR_COLS=128
+EAR_ROWS=116
+
+
+def join_temples(parts):
+    """Keep the named draw ranges, with one vertex pool across both joins."""
+    shell=Shell()
+    groups=[]
+    def record(name,base,start):
+        new_faces=shell.faces[start:]
+        n=len({k for f in new_faces for k in f if k>=base})
+        groups.append([name,n,sum(len(f)-2 for f in new_faces)])
+
+    holes=ports(COLUMNS,CLOSE)
+    rings=shell.patch(parts['face'],COLUMNS,'skull',top=True,
+                      holes=[(a,b,c,d-c) for a,b,c,d in holes])
+    # Triangulate the planar Sculta cut around the midpoint of its anterior
+    # and posterior vertices. A fan starting on the rim has grazing triangles
+    # that fold across the posterior wall after the shoulder warp.
+    cut=rings[0]
+    centre=len(shell.points)
+    p,q=(shell.points[cut[i]] for i in (0,COLUMNS//2))
+    shell.points.append(tuple((u+v)*.5 for u,v in zip(p,q,strict=True)))
+    shell.tags.append('body')
+    for a,b in pairs(cut):
+        shell.face([centre,b,a])
+    record('face',0,0)
+    for name,sign,(low,_,col,_) in zip(('pinna_L','pinna_R'),(1,-1),holes,strict=True):
+        base,start=len(shell.points),len(shell.faces)
+        attach_ear(shell,parts.pop(name),rings[low][col],sign,EAR_COLS,EAR_ROWS)
+        record(name,base,start)
+    used=shell.finish(iterations=13,vertex_limit=400_000)
+    parts['face']=Solid(shell.points,shell.tris)
+    return groups,used
 
 
 def construct(studio):
     parts={'face':head(COLUMNS,CLOSE)}
     for sign,key in [(1,'L'),(-1,'R')]:
-        parts['pinna_'+key]=ear(sign)
+        parts['pinna_'+key]=ear(sign,EAR_COLS,EAR_ROWS,surface)
         parts['globe_'+key]=globe(sign)
         parts['corner_'+key]=caruncle(sign)
         parts['tear_'+key]=boundary(sign)
         parts['film_'+key]=boundary(sign,True)
-    return studio.run('portrait',parts)
+    parts=studio.run('portrait_parts',parts)
+    recess=nasal.attach(studio,parts['face'],COLUMNS,CLOSE)
+    lining={}
+    recess.update(oral.attach(studio,parts['face'],COLUMNS,CLOSE,lining=lining,close_up=True))
+    parts.update(studio.run('anterior_arches',crowns()))
+    regions,used=join_temples(parts)
+    def remap(table):
+        return {i:table[k] for i,k in enumerate(used) if k in table}
+    return parts,regions,remap(recess),remap(lining)
 
 
-def skin(name,p):
+def write_obj(path,parts):
+    with path.open('x') as out:
+        base=1
+        for name,part in sorted(parts.items()):
+            out.write('o '+name+'\n')
+            for x,y,z in part.points:
+                out.write(f'v {x:.6f} {y:.6f} {z:.6f}\n')
+            for f in part.faces:
+                out.write('f '+' '.join(str(base+j) for j in f)+'\n')
+            base+=len(part.points)
+
+
+def skin(name,p,attachment=None):
     if name.startswith('globe_'):
         return {105 if name.endswith('L') else 106:1.}
-    return influence('skull' if p[2]>1532 else 'body',p)
+    if name.startswith('upper_'):return {103:1.}
+    if name.startswith('lower_'):return {104:1.}
+    return influence('skull' if p[2]>1532 else 'body',p,attachment)
 
 
-def encode(parts):
+def material_chart(name,p):
+    """Signed millimetres above lip seam or upper lid on the rest surface.
+
+    Outside the feature band a constant endpoint suffices for pigmentation.
+    The chart carries no measurements of movement or contact.
+    """
+    x,_,z=p
+    if name=='face':
+        d=z-lip_line(x)
+    elif name.startswith('globe_'):
+        top,_=aperture(abs(x)-EYE[0],1 if name.endswith('_L') else -1)
+        d=z-EYE[2]-top
+    else:
+        return 0
+    return round(min(20.,max(-20.,d))*1000)
+
+
+def encode(parts,regions,recess,lining):
     header=[]
     data=bytearray()
     for name,part in sorted(parts.items()):
-        # Keep every Sculta vertex. Triangulate boundary loops for glTF.
+        # Triangulate boundary loops for glTF. The pinnae share vertices
+        # and normals with the face across both temporal ports.
         triangles=sum(len(face)-2 for face in part.faces)
-        header.append([name,len(part.points),triangles])
+        groups=regions if name=='face' else [[name,len(part.points),triangles]]
+        if sum(n for _,n,m in groups)!=len(part.points) or sum(m for _,n,m in groups)!=triangles:
+            raise ValueError(f'{name}: draw ranges do not partition the solid')
+        header.append(groups)
         rounded=[tuple(round(v*1000) for v in p) for p in part.points]
         if len(set(rounded))!=len(rounded):
             raise ValueError(f'{name}: coincident vertices after packing')
-        for p,xyz in zip(part.points,rounded,strict=True):
-            links=sorted(((k,v) for k,v in skin(name,p).items() if v>0),key=lambda a:-a[1])
+        for index,(p,xyz) in enumerate(zip(part.points,rounded,strict=True)):
+            weights=skin(name,p,lining.get(index) if name=='face' else None)
+            links=sorted(((k,v) for k,v in weights.items() if v>0),key=lambda a:-a[1])
             if len(links)>4 or abs(sum(v for _,v in links)-1)>1e-5:
                 raise ValueError('invalid joint binding')
             j,w=zip(*links,*([(0,0.)]*(4-len(links))))
             value=[round(v*65535) for v in w]
             value[0]+=65535-sum(value)
             j=[joint if weight else 0 for joint,weight in zip(j,value,strict=True)]
-            data.extend(struct.pack('<iii4B4H',*xyz,*j,*value))
+            cavity=round(255*recess.get(index,0.)) if name=='face' else 0
+            data.extend(struct.pack('<iii4B4HhB',*xyz,*j,*value,material_chart(name,p),cavity))
         oriented=set()
         for f in part.faces:
             for i in range(1,len(f)-1):
@@ -65,13 +147,14 @@ def encode(parts):
         if triangles!=2*len(rounded)-4 or any((b,a) not in oriented for a,b in oriented):
             raise ValueError(f'{name}: open or unexpected topology')
     meta=json.dumps(header,separators=(',',':')).encode('ascii')
-    return b'SCLFACE1'+struct.pack('<II',len(meta),len(data))+meta+zlib.compress(data,6),header
+    return b'SCLFACE2'+struct.pack('<II',len(meta),len(data))+meta+zlib.compress(data,6),header
 
 
 def build(folder,exe=None):
     studio=Studio(folder,exe)
-    parts=construct(studio)
-    packed,index=encode(parts)
+    parts,regions,recess,lining=construct(studio)
+    write_obj(studio.path/'portrait.obj',parts)
+    packed,index=encode(parts,regions,recess,lining)
     record=studio.receipt()
     record.update(columns=COLUMNS,rows=len(CLOSE),triangulated=index,sha256=digest(packed),
                   length_unit='micrometre')

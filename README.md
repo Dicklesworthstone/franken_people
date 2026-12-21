@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video and
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate head study has procedural skin and eyes. It is unfinished: the ears do not join the head cleanly, there are no eyebrows, lashes or hair, and the skin still looks synthetic.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate [portrait study](docs/portrait.md) has joined ears, procedural skin, brow pigment, eyes and a mouth with movable lower teeth. The skin still looks synthetic. Facial expression and speech remain open work.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -116,6 +116,8 @@ The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md)
 5. **Animate.** `people animate -i woman.json --motion walk --fps 30 -o walk.glb`
 6. **Reach for something.** `people reach -i woman.json --left 0.2,-0.4,1.1 -o reach.glb` puts the left palm on that point, in metres.
 7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments.
+
+To compare builds, try `people create --example muscular -o muscular.glb` and `people portrait --example muscular -o head.glb`. The [form editor](docs/forms.md) shows two fitted bodies at the same scale and can save an editable request. The [surface study](docs/surface-study.md) lists the exports, cameras and geometry checks needed to review a change.
 
 Every export needs a fresh path. Add `--dry-run` to compute the result and its SHA-256 without creating the file.
 
@@ -323,7 +325,7 @@ fn main() -> Result<()> {
 - **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it. With default settings, the walks of the adult, child and woman examples need the centre of pressure outside the feet in at most 1 of 61 samples, by 1 cm or less. Near the top speed the joint ranges win, and `unsupported_samples` grows. The walk's joint moments are still well above measured walking. For the adult example they peak at about 3.0 N m per kg at the hip and 2.5 at the ankle, where gait laboratories report roughly 1 to 1.5. Do not rely on them.
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
-- **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements. A bent knee's skin does not yet cover its bones. In the adult example the head of the fibula comes up to 19 mm out of the skin in a squat, and the tendons on it come out with it.
+- **Anatomy is under construction.** The skin now folds around the bent knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.

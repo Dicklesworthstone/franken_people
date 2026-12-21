@@ -4,7 +4,7 @@
 use crate::{
     Point, Result,
     basis::{Bytes, Region, asset_error},
-    shape::smooth,
+    shape::{bump, smooth},
 };
 use std::f64::consts::TAU;
 
@@ -179,7 +179,17 @@ impl Form {
             1.
         };
         let vx = x + x.signum() * dx * change * margin;
-        let vy = y + dy * change + drift * weight * 0.30;
+        // The shank's anterior axis runs continuously into the knee.
+        // Do not add a second bend at the change of section interval.
+        let shift = if region == Region::Leg {
+            let axis = 5. + 8.54 * bump(z, 304., 105.) - 16.73 * smooth(z, 300., 535.)
+                + 7.25 * smooth(z, 645., 798.);
+            let t = smooth(z, 132., 251.) * smooth(z, 693., 551.);
+            (axis - cy) * t + drift * (0.30 - 0.25 * t)
+        } else {
+            0.30 * drift
+        };
+        let vy = y + dy * change + shift * weight;
         // A relative spatial cue. The band has no density or absolute mass
         // interpretation. It modifies the slope of the existing volume solve.
         let response = if region == Region::Arm {

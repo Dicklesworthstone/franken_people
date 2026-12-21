@@ -9,6 +9,7 @@ from time import perf_counter
 PROFILES = {
     "adult": ["--example", "adult"],
     "woman": ["--example", "woman"],
+    "muscular": ["--example", "muscular"],
     "short": ["--sex", "male", "--age", "36", "--height", "160cm", "--weight", "100kg",
               "--body-fat", "38"],
     "tall": ["--sex", "female", "--age", "28", "--height", "187.96cm", "--weight", "55kg",
@@ -49,6 +50,8 @@ def check(binary, root, poses):
         if not profile:
             continue
         fit = profile["fit"]
+        if name == "muscular" and (fit["muscle_control"] != 1 or fit["muscle_source"] != "explicit"):
+            raise ValueError("Muscular example lost its explicit control")
         if abs(fit["height_error_m"]) > 1e-10 or abs(fit["mass_error_kg"]) > 1e-6:
             raise ValueError("Fit constraint changed")
         print(name, fit["height_m"], fit["mass_proxy_kg"], fit["transverse_correction"], flush=True)

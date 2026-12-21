@@ -6,6 +6,7 @@ const presets = {
   woman:{sex:'female',age_years:26,height_m:1.65,mass_kg:60},
   short:{sex:'male',age_years:36,height_m:1.6,mass_kg:100,body_fat_percent:38},
   tall:{sex:'female',age_years:28,height_m:1.8796,mass_kg:55,body_fat_percent:18},
+  muscular:{sex:'male',age_years:29,height_m:1.88,mass_kg:107,body_fat_percent:9,muscularity:1},
 };
 const dimensions = [
   ['height_m','Height','cm',120,230,.1,100],

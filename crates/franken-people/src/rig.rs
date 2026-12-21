@@ -390,7 +390,7 @@ impl Body {
 
     pub fn skin_frame(&self, frame: &Frame) -> Result<Vec<Point>> {
         frame.check(self)?;
-        let surface = self.flexed_bind(self.flexion_weights(frame));
+        let surface = self.envelope_bind(self.envelope_weights(frame));
         Ok(surface
             .iter()
             .zip(self.skin())

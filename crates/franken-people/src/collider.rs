@@ -144,7 +144,7 @@ impl Collider<'_> {
     pub fn vertices(&self) -> &[Point] {
         &self.vertices
     }
-    pub fn triangles(&self) -> &[[u16; 3]] {
+    pub fn triangles(&self) -> &[[u32; 3]] {
         self.body.triangles()
     }
     pub fn bounds_m(&self) -> [Point; 2] {

@@ -4,6 +4,7 @@ Left side first. Control names remain stable for programs using the public
 pose language. Every rest point, parent, split and weight is built here.
 """
 from .engine import between, mix, bell
+from .oral import mandible
 
 HEIGHT = 1800
 HIP = (91, 4, 940)
@@ -12,9 +13,10 @@ ANKLE = (101, 5, 76)
 SHOULDER = (187, 3, 1470)
 ELBOW = (319, 10, 1183)
 WRIST = (423, -14, 930)
-EYE = (32.1, -69.4, 1683.3)
+EYE = (32.1, -67.5, 1688.3)
 # Mediolateral foot positions, ball and toe tip in the walking direction.
 DIGITS = [(-33,-129,-196),(-7,-135,-197),(14,-132,-189),(32,-124,-179),(47,-114,-165)]
+TOE_BASES = (7,9,12,15,18)
 # Position relative to wrist, base knuckle distance and free finger length.
 RAYS = [(-32,95,80),(-9,98,89),(13,95,84),(33,87,69)]
 
@@ -105,7 +107,23 @@ def fade(pairs, x):
     return {pairs[-1][1]:1.0}
 
 
-def influence(tag, p):
+def influence(tag, p, lip=None):
+    row=_influence(tag,p,lip)
+    _,y,z=p
+    if tag in ('leg','body') and 716<z<1020:
+        # The saddle must stay behind the rotating thigh. Confine this
+        # attachment to the seat itself. Extending pelvic influence down
+        # the hamstrings leaves a bulge behind a deeply flexed leg.
+        support=.42*between(y,51,103)*between(z,716,844)*between(z,1020,952)
+        for j in (2,3,4,22,23,24):
+            if j in row:
+                carried=row[j]*support
+                row[j]-=carried
+                row[0]=row.get(0,0.)+carried
+    return row
+
+
+def _influence(tag,p,lip):
     x,y,z=p
     right=int(x<0)
     l,a=20*right,26*right
@@ -114,9 +132,15 @@ def influence(tag, p):
         # A tilted head shortens the throat and lengthens the back of the neck.
         t=z+26*between(-y,43,90)
         w=fade([(1529,100),(1558,101),(1585,102),(1610,103)],t)
-        jaw=between(z,1621,1603)*between(-y,15,88)*between(z,1564,1580)
+        # Distribute the compression over the front of the throat. A narrow
+        # horizontal cutoff folds the underside of the chin into the neck.
+        jaw=.76*between(z,1632,1599)*between(-y,13,99)*between(z,1532,1570)
+        jaw=mandible(p,jaw)
+        if lip is not None:
+            target,fraction=lip
+            jaw+=(target-jaw)*fraction
         return {**{j:u*(1-jaw) for j,u in w.items()},104:jaw}
-    if tag=='body' or (tag=='leg' and z>698):
+    if tag=='body' or (tag=='leg' and z>610):
         spine=fade([(978,0),(1066,41),(1130,42),(1196,43),(1272,44),
                     (1350,45),(1408,46),(1466,47),(1529,100),
                     (1558,101),(1585,102),(1610,103)],z)
@@ -128,8 +152,18 @@ def influence(tag, p):
             fraction=between(z,940+r,940-r)
             fraction*=1.-between(abs(x),124,4)*between(y,-50,94)*between(z,745,891)
             left=between(x,-132,132)
-            return {**{k:v*(1-fraction) for k,v in spine.items()},
-                    2:left*fraction,22:(1-left)*fraction}
+            row={k:v*(1-fraction) for k,v in spine.items()}
+            if tag=='leg' and z<726:
+                # Continue the knee flexion field to its posterior limit.
+                # Ease into the shared proximal support across both thighs.
+                # A single step here twists consecutive rings in turnout.
+                r=61+164*between(y,-29,36)
+                upper=between(z,501-r,501+r)
+                proximal=between(z,610,716)
+                row[4+l]=fraction*(1-upper)
+                row[3+l]=fraction*upper*(1-proximal)
+                fraction*=upper*proximal
+            return {**row,2:left*fraction,22:(1-left)*fraction}
         clav=between(abs(x),55,176)*between(z,1344,1494)*.86
         return {**{k:v*(1-clav) for k,v in spine.items()},48+a:clav}
     if tag=='arm':
@@ -140,6 +174,17 @@ def influence(tag, p):
         upper=between(d,-r,r)
         twist=between(z,1130,955)
         collar=between(z,1210,1370)*between(abs(x),278,188)
+        # Reaching compresses the anterior axillary fold. Carry its
+        # attachment transition along the oblique arm, over both sides
+        # of the deltoid insertion. Stop before the elbow flexion band.
+        h=z-.46*(abs(x)-SHOULDER[0])
+        front=.61*between(y,0,-41)*between(z,1130,1250)*between(abs(x),142,193)
+        collar+=front*between(abs(x),305,244)*(between(h,1130,1520)-collar)
+        # The back of the shoulder crosses a much broader arc during
+        # abduction. Keep the posterior transition shallow through it.
+        back=.40*between(y,-5,38)*between(z,1150,1260)*between(abs(x),187,219)
+        h=z-.60*(abs(x)-SHOULDER[0])
+        collar+=back*between(abs(x),337,282)*(between(h,990,1660)-collar)
         return {a+48:upper*collar,a+51:upper*(1-collar),
                 a+52:(1-upper)*(1-twist),a+53:(1-upper)*twist}
     if tag=='leg':
@@ -161,10 +206,17 @@ def influence(tag, p):
         return {a+54:1-base, k:base*(1-pip), k+1:base*pip*(1-dip), k+2:base*pip*dip}
     if tag.startswith('toe'):
         i=int(tag[-1])
-        k=l+[7,9,12,15,18][i]
+        k=l+TOE_BASES[i]
         t=(y-DIGITS[i][1])/(DIGITS[i][2]-DIGITS[i][1])
         return fade([(-.16,l+6),(.21,k),(.34,k),(.63,k+1),(.68,k+1),
                      (.88,k+1 if i==0 else k+2)],t)
     if tag=='foot':
-        return {l+6:1.}
+        # The plantar pad spans the flexion line. Keep its distal portion
+        # with the toes as the heel rises instead of dragging all of it
+        # around the ankle. The instep still follows the foot.
+        pad=.44*between(-y,98,148)*between(z,28,6)
+        if not pad:return {l+6:1.}
+        bases=[(toe[0],j+l) for toe,j in zip(DIGITS,TOE_BASES,strict=True)]
+        across=fade(bases,abs(x)-101)
+        return {l+6:1.-pad,**{j:pad*w for j,w in across.items()}}
     raise ValueError('unknown skin field '+tag)

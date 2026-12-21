@@ -1,0 +1,56 @@
+# Checking a fitted surface
+
+Keep each run in a new directory. Record the source revision, the body and portrait digests, the normalized requests and the tools used. See the [build instructions](build.md) for the CLI, the two Wasm bindings and the FrankenThreeD viewer. The scripts below read only synthetic subjects. They write enough geometry to require several gigabytes.
+
+## Fit the same five subjects in the CLI and Wasm
+
+```bash
+python3 scripts/check_forms.py target/release/people out/fits \
+  --poses stand a-pose t-pose seated squat reach drive piano violin plie
+npm install --prefix out/qa --ignore-scripts gltf-validator@2.0.0-dev.3.10
+node scripts/check_form_exports.cjs out/js/fp_wasm.js out/fits out/exports \
+  out/qa/node_modules/gltf-validator
+node scripts/check_editor.mjs out/web out/editor
+```
+
+The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on all 50 poses and 45 animations. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. Use the [editor guide](forms.md) to change the inputs.
+
+## Joint studies
+
+```bash
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/joints
+node scripts/check_registration.mjs --knees out/joints/knee-*.glb
+python3 scripts/check_lids.py out/joints/portrait-*-0.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_portrait.py -- out/joints/portrait-*.glb
+```
+
+The [exporter](../scripts/export_studies.cjs) adds the two younger examples. The [portrait study](portrait.md) uses 0, 7, 15, 24 and 32 degrees of jaw opening. The knee study uses stand, seated, squat and nine bilateral flexion angles from 30 to 130 degrees. The isolated bends hold arm abduction at 15 degrees. They test skin coverage around the registered bones and do not attempt balance.
+
+An earlier adult squat exposed the proximal fibula through the back of the knee. The [fold correction](../crates/franken-people/src/flexion/knee.rs) works in the plane halfway between the thigh and shank. At 60, 116 and 130 degrees it solves for a material displacement before skinning. Each side has a primary knee channel and two residuals named `Fold` and `Deep`. The adult hip and thigh volume correction has a separate age factor. The GLB contains only active channels and uses 32-bit sparse indices for position and normal changes.
+
+The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each bone vertex. With `--knees` it requires the paired femur, tibia, fibula and patella and fails on ambiguous or outside vertices. Check the entire fibula, including its end at the ankle. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend. These samples cannot exclude a crossing between vertices, establish separation between bones, or validate the tendons, pressure or forces.
+
+## Moving skin
+
+```bash
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/mesh_overlap.py -- out/fits/*.obj
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_motion_surface.py -- --midpoints out/exports/*.glb
+```
+
+The [motion reader](../scripts/check_motion_surface.py) uses Blender's NumPy and bounding volume tree. It reads the actual exported triangles, morphs and joint transforms. It checks each key and, with `--midpoints`, one sample halfway to the next key. It records joint length drift, signed volume change, ground height and nonadjacent intersections. For a static GLB with an OBJ of the same stem it reports the vertex discrepancy after the axis conversion. Inspect the values even when the command succeeds. Use `--stride` only for diagnosis and retain the omitted count. Passing sampled frames does not cover the interval between them. Arbitrary angle sets can produce crossings. In particular, a pose with all joint angles at zero is different from `stand` and can drive a hand into the thigh.
+
+## Inspect the renders
+
+```bash
+node scripts/studio.mjs out/exports/muscular-stand.glb --capture out/build-review \
+  --width 768 --height 960 --light window --preset studio --staging none \
+  --shots body,body:45,body:90,body:180,torso:20,hand:30:15,foot:45:15
+node scripts/studio.mjs out/exports/woman-squat-motion.glb --capture out/fold-review \
+  --width 768 --height 960 --light window --preset studio --staging none \
+  --shots body:35:4:0,body:35:4:1.25,knee:90:0:1.25,knee:150:0:1.25,body:35:4:2.5
+```
+
+Keep the neutral diagnostic separate from the material portrait and any clothing. Read the camera, light setup and active features from each `capture.json`. Follow the shoulder during reach, the posterior crease in deep flexion, the outer ankle and the fingers at rest. A low numerical error cannot establish the appearance of these transitions.

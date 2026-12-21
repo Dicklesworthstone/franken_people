@@ -20,7 +20,7 @@ pub(crate) fn capabilities() -> Value {
         .collect::<Vec<_>>();
     json!({
         "tool":"people","version":VERSION,"schema":WIRE,"commands":commands,
-        "examples":[EXAMPLE_ADULT,EXAMPLE_CHILD],"poses":POSES,"motions":CLIPS,
+        "examples":[EXAMPLE_ADULT,EXAMPLE_CHILD,EXAMPLE_MUSCULAR],"poses":POSES,"motions":CLIPS,
         "exports":["json","obj","glb"],"units":{"length":"m","mass":"kg","time":"s","angle":"deg","force":"N"},
         "axes":"right handed. +X left, -Y front, +Z up. glTF maps to [X,Z,-Y].",
         "limits":{"keys":MAX_KEYS,"samples":MAX_SAMPLES,"description_bytes":MAX_DESCRIPTION_BYTES,"json_bytes":MAX_INPUT_BYTES},

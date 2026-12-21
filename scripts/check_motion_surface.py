@@ -35,8 +35,8 @@ def interpolate(a, b, t, prop):
 
 
 class Export:
-    def __init__(self, path):
-        self.blob = path.read_bytes()
+    def __init__(self, path, *, shared_meshes=None, blob=None):
+        self.blob = path.read_bytes() if blob is None else blob
         kind, version, length, n, chunk = struct.unpack_from("<4sIII4s", self.blob)
         assert (kind,version,length,chunk) == (b"glTF",2,len(self.blob),b"JSON")
         doc = json.loads(self.blob[20:20+n])
@@ -46,16 +46,29 @@ class Export:
         self.doc = doc
         self.nodes = doc["nodes"]
         skin, = doc["skins"]
-        mesh, = doc["meshes"]
+        if shared_meshes is None:
+            mesh, = doc["meshes"]
+            extras = []
+        else:
+            # Separate named draw calls can share a single skinned surface.
+            meshes = {m["name"]:m for m in doc["meshes"]}
+            assert len(meshes) == len(doc["meshes"])
+            mesh, *extras = [meshes[name] for name in shared_meshes]
         primitive, = mesh["primitives"]
         self.joints = skin["joints"]
         self.binds = self.read(skin["inverseBindMatrices"]).reshape(-1,4,4).transpose(0,2,1)
         attr = primitive["attributes"]
         self.vertices = self.read(attr["POSITION"])
+        self.normals = self.read(attr["NORMAL"])
         self.targets = [self.read(entry["POSITION"]) for entry in primitive.get("targets",[])]
         self.default = np.array(mesh.get("weights",[]),dtype=float)
         assert len(self.default) == len(self.targets)
-        self.faces = self.read(primitive["indices"]).reshape(-1,3)
+        indices = [self.read(primitive["indices"])]
+        for part in extras:
+            draw, = part["primitives"]
+            assert draw["attributes"] == attr and "targets" not in draw
+            indices.append(self.read(draw["indices"]))
+        self.faces = np.concatenate(indices).reshape(-1,3)
         self.faces_list = self.faces.tolist()
         self.groups = sum(k.startswith("WEIGHTS_") for k in attr)
         assert self.groups in (1,3) and self.joints==list(range(len(self.binds)))
@@ -106,16 +119,17 @@ class Export:
         if "sparse" in a:
             assert "bufferView" not in a and item=="<f4" and width==3
             s = a["sparse"]
-            assert s["indices"]["componentType"]==5123
-            rows = read(s["indices"],"<u2",s["count"])
+            assert s["indices"]["componentType"]==5125
+            rows = read(s["indices"],"<u4",s["count"])
             assert len(rows)>0 and np.all(rows[1:]>rows[:-1])
+            assert rows[-1]<a["count"]
             raw = np.zeros((a["count"],width),dtype=item)
             raw[rows] = read(s["values"],item,s["count"]*width).reshape(-1,width)
         else:
             raw = read(a,item,a["count"]*width).reshape(-1,width)
         return raw.astype(np.float64) if item=="<f4" else raw
 
-    def skin(self, index, fraction):
+    def transforms(self, index, fraction):
         world = np.empty_like(self.binds)
         for i,parent in enumerate(self.parents):
             def value(name,default):
@@ -129,6 +143,10 @@ class Export:
             a[:3,:3] = rotation(value("rotation",[0,0,0,1]))
             a[:3,3] = value("translation",[0,0,0])
             world[i] = world[parent]@a if parent is not None else a
+        return world
+
+    def skin(self, index, fraction):
+        world = self.transforms(index,fraction)
         matrices = world@self.binds
         vertices = self.vertices
         if self.targets:

@@ -3,8 +3,10 @@
 Use oriented face crossings and a polar-angle hull. No joint poses or skin
 weights are applied to the raw POSITION attribute. Called by accept.py.
 """
+from hashlib import sha256
 import json
 from math import atan2, dist, hypot
+from pathlib import Path
 import struct
 
 
@@ -21,7 +23,7 @@ def geometry(path, doc):
         return struct.iter_unpack(fmt, data)
     prim, = doc["meshes"][0]["primitives"]
     verts = [(x, -z, y) for x,y,z in read(prim["attributes"]["POSITION"], 5126, "VEC3", "<3f")]
-    indices = (i for i, in read(prim["indices"], 5123, "SCALAR", "<H"))
+    indices = (i for i, in read(prim["indices"], 5125, "SCALAR", "<I"))
     return verts, list(zip(indices, indices, indices, strict=True))
 
 
@@ -89,7 +91,14 @@ def verify_tapes(invoke, root, profile, model, bind):
     values = measurements["values"]
     vertices, faces = geometry(root / (profile + ".glb"), model)
     waist = measurements["waist_vertex_indices"]
-    assert len(waist) == len(set(waist)) == 96
+    # Verify the entire ordered material loop in the independently decoded
+    # SCLBODY4 pack. It has one sample per meridian of the 160-column trunk.
+    raw = (Path(__file__).resolve().parents[1] / "assets/body.fpsolid").read_bytes()
+    assert sha256(raw).hexdigest() == bind["basis_sha256"] == measurements["basis_sha256"]
+    magic, size = struct.unpack_from("<8sI", raw)
+    assert magic == b"SCLBODY4"
+    assert waist == json.loads(raw[12:12+size])["waist"]
+    assert len(waist) == len(set(waist)) == 160
     edges = {(u,v) for i,j,k in faces for u,v in ((i,j),(j,k),(k,i))}
     assert all(pair in edges for pair in zip(waist, waist[1:]+waist[:1]))
     loop = perimeter([vertices[i] for i in waist])

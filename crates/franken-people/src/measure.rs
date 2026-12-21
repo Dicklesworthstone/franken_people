@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 const Z: Point = [0., 0., 1.];
-type Edge = [u16; 2];
+type Edge = [u32; 2];
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,7 +174,7 @@ fn describe(plane: &Plane, mut path: Vec<Point>, paths: bool) -> Option<Ring> {
     })
 }
 
-pub(crate) fn slice(vertices: &[Point], faces: &[[u16; 3]], plane: Plane, paths: bool) -> Section {
+pub(crate) fn slice(vertices: &[Point], faces: &[[u32; 3]], plane: Plane, paths: bool) -> Section {
     let signed: Vec<_> = vertices
         .iter()
         .map(|p| dot(sub(*p, plane.origin_m), plane.normal))
@@ -182,7 +182,7 @@ pub(crate) fn slice(vertices: &[Point], faces: &[[u16; 3]], plane: Plane, paths:
     let mut edges: BTreeMap<Edge, Vec<Edge>> = BTreeMap::new();
     // Half-open crossings treat vertices exactly in the plane consistently.
     for &[a, b, c] in faces {
-        let negative = |i: u16| signed[i as usize] < 0.;
+        let negative = |i: u32| signed[i as usize] < 0.;
         let [s, t, u] = [negative(a), negative(b), negative(c)];
         if s == t && t == u {
             continue;
@@ -400,7 +400,7 @@ mod tests {
             [1., 1., 1.],
             [-1., 1., 1.],
         ];
-        let f: Vec<[u16; 3]> = vec![
+        let f: Vec<[u32; 3]> = vec![
             [0, 1, 5],
             [0, 5, 4],
             [1, 2, 6],

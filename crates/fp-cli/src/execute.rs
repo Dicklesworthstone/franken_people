@@ -86,7 +86,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         Action::Schema { kind } => ("schema", guide::schema(*kind)),
         Action::Presets => (
             "presets",
-            json!({"poses":POSES,"motions":CLIPS,"examples":{"adult":EXAMPLE_ADULT,"child":EXAMPLE_CHILD,"woman":"26y woman 165cm 60kg","boy":"8y boy 128cm 26kg"}}),
+            json!({"poses":POSES,"motions":CLIPS,"examples":{"adult":EXAMPLE_ADULT,"child":EXAMPLE_CHILD,"woman":"26y woman 165cm 60kg","boy":"8y boy 128cm 26kg","muscular":EXAMPLE_MUSCULAR}}),
         ),
         Action::Limits => (
             "limits",

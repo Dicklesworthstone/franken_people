@@ -1,6 +1,7 @@
 //! Anatomical colour and microrelief coordinates evaluated in the rest section,
 //! before joint deformation. Values passed to COLOR_0 are linear RGB.
 use super::micro::{TILE_MM, bell, noise};
+use super::pack::Landmark;
 use crate::{
     Body, Point, Sex, Tone,
     math::{mix, mul},
@@ -11,10 +12,11 @@ use std::f64::consts::TAU;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Surface {
     Face,
-    Ear,
     Globe,
     Caruncle,
     Tear,
+    UpperCrown,
+    LowerCrown,
 }
 impl Surface {
     pub(super) fn for_name(name: &str) -> Self {
@@ -22,16 +24,18 @@ impl Surface {
             Some("globe") => Self::Globe,
             Some("corner") => Self::Caruncle,
             Some("tear" | "film") => Self::Tear,
-            Some("pinna") => Self::Ear,
+            Some("upper") => Self::UpperCrown,
+            Some("lower") => Self::LowerCrown,
             _ => Self::Face,
         }
     }
     pub(super) fn material(self) -> usize {
         match self {
-            Self::Face | Self::Ear => 0,
+            Self::Face => 0,
             Self::Globe => 1,
             Self::Caruncle => 2,
             Self::Tear => 3,
+            Self::UpperCrown | Self::LowerCrown => 4,
         }
     }
 }
@@ -42,9 +46,8 @@ pub(super) fn uv(kind: Surface, [x, y, z]: Point) -> [f64; 2] {
     match kind {
         Surface::Globe => [
             0.5 + (x - 32.1 * x.signum()) / 32.,
-            0.5 - (z - 1683.85) / 32.,
+            0.5 - (z - 1688.3) / 32.,
         ],
-        Surface::Ear => [y / TILE_MM, -z / TILE_MM],
         _ => {
             // Offset the periodic pore field in rest millimetres. The warp
             // depends only on the 3D point, so it agrees across the rear cut.
@@ -74,6 +77,8 @@ pub(super) struct Skin {
     lip: Point,
     beard: f64,
     age: f64,
+    young: f64,
+    arch: f64,
 }
 
 impl Skin {
@@ -90,41 +95,85 @@ impl Skin {
             lip,
             beard: f64::from(r.sex == Sex::Male) * smooth(r.age_years, 17., 28.),
             age: smooth(r.age_years, 20., 78.),
+            young: smooth(r.age_years, 20., 4.),
+            arch: f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.),
         }
     }
-    pub(super) fn at(&self, kind: Surface, [x, y, z]: Point) -> Point {
+    /// Follicle pigment in the two supraorbital ridges, in material
+    /// coordinates. This affects the skin only. It has no projecting
+    /// fibres or silhouette and is independent of any hair attachment.
+    fn brow(&self, x: f64, v: f64) -> f64 {
+        let r = x.abs();
+        if !(9.0..58.).contains(&r) || !(1.0..24.).contains(&v) {
+            return 0.;
+        }
+        let side = x.signum();
+        let arch = 9.3 + 4.16 * bell(r, 36.4 + side, 15.6) - 0.33 * (r - 43.).max(0.) + 0.43 * side;
+        let scatter = noise(x * 0.53, v * 0.84, 2048);
+        let d = v - arch - scatter * 0.61 - self.arch * (1.6 * bell(r, 41., 11.) + 0.7);
+        let radius = 1.79 + 2.36 * bell(r, 24., 16.) + 0.48 * bell(r, 38., 9.);
+        let slant = -0.41 + 0.98 * smooth(r, 15., 41.);
+        let field = noise(0.51 * x, 1.6 * (v + r * slant), 2048);
+        let root = 0.71 + 0.17 * field + 0.16 * scatter;
+        let breadth = bell(d, 0., radius * (1. - 0.21 * self.arch - 0.15 * self.young))
+            * (0.88 + 0.12 * bell(d, -1.25, 1.87));
+        let length = smooth(r + 0.58 * d, 11.6, 19.) * smooth(r, 56.8, 43.1);
+        (root * breadth * length * (1.05 - 0.22 * self.age - 0.44 * self.young)).clamp(0., 0.91)
+    }
+
+    pub(super) fn at(&self, kind: Surface, [x, y, z]: Point, mark: Landmark) -> Point {
         let r = x.abs();
         let u = r - 32.1;
-        let v = z - 1683.3;
+        let v = z - 1688.3;
         let front = smooth(y, -26., -72.);
         if kind == Surface::Globe {
-            let top =
-                4.75 * (1. - (u / 14.4).powi(2)).max(0.).powf(0.78) * (1. - 0.016 * u) + 0.075 * u;
-            let lid_shadow = smooth(v, top - 5.8, top + 0.3);
+            let lid_shadow = smooth(mark.height_mm, -5.8, 0.3);
             let edge = smooth(u.abs(), 5., 13.);
             return mul(
                 [1. - 0.18 * edge, 1. - 0.38 * edge, 1. - 0.41 * edge],
-                0.95 - 0.60 * lid_shadow,
+                0.93 - 0.66 * lid_shadow,
             );
         }
         if matches!(kind, Surface::Caruncle | Surface::Tear) {
             return [1.; 3];
         }
-        let map = |k: f64| noise((x + 0.46 * y) * k, (z + 0.28 * y) * k, 2048);
-        let field = 7.3 * map(0.086) + 5.2 * map(0.19) + 5.3 * map(0.49) + 3.1 * map(1.03);
+        if matches!(kind, Surface::UpperCrown | Surface::LowerCrown) {
+            let (at_edge, light) = if kind == Surface::UpperCrown {
+                (smooth(z, 1626., 1618.), 0.45)
+            } else {
+                (smooth(z, 1609., 1616.), 0.34)
+            };
+            let shade = (0.24 + 0.76 * at_edge) * (1. - 0.69 * smooth(r, 3., 19.)) * light;
+            return mul(
+                linear([239., 222. + 8. * at_edge, 186. + 29. * at_edge]),
+                shade,
+            );
+        }
+        // Vary the projection so the profile and back of the head have
+        // the same scale of mottling as the frontal plane.
+        let map = |k: f64| {
+            let a = noise((x + 0.46 * y) * k, (z + 0.28 * y) * k, 2048);
+            let b = noise((y - 0.42 * x) * k, (z - 0.34 * x) * k, 2048);
+            let c = noise((x - 0.14 * z) * k, (y + 0.31 * z) * k, 2048);
+            0.66 * a + 0.58 * b + 0.39 * c
+        };
+        let field = (6.7 * map(0.086) + 5.2 * map(0.19) + 4.8 * map(0.49) + 2.9 * map(1.03))
+            * (1. - 0.49 * self.young - 0.13 * self.arch);
         let [b0, b1, b2] = self.base;
         let mottled = [b0 + field, b1 + field * 1.19, b2 + field * 1.17];
-        if kind == Surface::Ear {
-            let depth = bell(y, 11., 7.5) * bell(z, 1666., 10.2);
-            let fold = bell(y, 26., 3.6) * bell(z, 1674., 17.);
-            let helix = bell(y, 13., 9.) * bell(z, 1661., 5.4);
-            let skin = [mottled[0], mottled[1] * 0.86, mottled[2] * 0.86];
-            return mul(linear(skin), 1. - 0.53 * depth - 0.21 * fold - 0.31 * helix);
-        }
+        let ear = smooth(r, 53., 71.)
+            * smooth(y, -7., 8.)
+            * smooth(y, 46., 31.)
+            * smooth((z - 1668.).abs(), 40., 22.);
+        let concha = bell(y, 11., 7.5) * bell(z, 1666., 10.2);
+        let fold = bell(y, 26., 3.6) * bell(z, 1674., 17.);
+        let helix = bell(y, 13., 9.) * bell(z, 1661., 5.4);
         let chin = bell(r, 10., 40.) * bell(z, 1586., 17.);
         let cheek = bell(r, 42., 23.) * bell(z, 1653. + 0.26 * r, 18.);
         let nose = bell(r, 6., 14.8) * bell(z, 1646., 16.);
-        let under = bell(u, 0., 19.) * bell(v, -8. + 0.08 * u, 6.);
+        let under = bell(u, 0., 19.)
+            * bell(v, -8. + 0.08 * u, 6.)
+            * (1. - 0.65 * self.young - 0.27 * self.arch);
         let orbital = bell(u, 0., 20.35) * bell(v, 2., 9.);
         let lid = bell(v, 0.07 * u, 4.2) * bell(u, 1., 15.);
         let blush = (0.76 * cheek
@@ -135,24 +184,21 @@ impl Skin {
             + 0.14 * map(0.161))
             * front;
         let freckle = (smooth(map(0.66), 0.55, 0.94) + smooth(map(1.3), 0.68, 0.99))
-            * (0.18 + 0.42 * self.age)
+            * (0.12 + 0.35 * self.age)
             * (cheek + 0.47 * nose + 0.43)
             * front;
-        let vermilion = 1613.65 + 0.71 * bell(r, 6.3, 4.9) - 0.33 * bell(x, 0., 4.)
-            + 0.53 * bell(r, 24., 6.)
-            - 0.022 * x;
-        let d = z - vermilion;
-        let h = smooth(r, 28., 7.);
+        let d = mark.height_mm;
+        let h = smooth(r, 29.6, 10.).powf(0.66);
         let feather = if d >= 0. {
-            5.13 + 1.65 * bell(r, 6., 4.)
+            3.51 + 0.64 * bell(r, 8., 6.)
         } else {
-            7.31 - 0.62 * bell(x, 0., 3.)
+            8.1 - 0.44 * bell(x, 0., 3.)
         };
         let lip = smooth(d.abs(), feather * h + 1.28, (feather * h - 0.84).max(0.))
             * smooth(r, 27., 20.)
             * front;
         let seam = bell(d, 0., 0.75) * smooth(r, 27., 20.) * front;
-        let mustache = smooth(r, 32., 18.) * bell(z, 1624.22, 5.87) * (1. - 0.51 * bell(x, 0., 5.));
+        let mustache = smooth(r, 32., 18.) * bell(z, 1629.1, 5.87) * (1. - 0.51 * bell(x, 0., 5.));
         let beard = (mustache
             + smooth(z, 1614. + 0.33 * r, 1596. + 0.33 * r) * smooth(z, 1558., 1580.)
             + bell(r, 58., 14.) * bell(z, 1627., 24.))
@@ -161,23 +207,34 @@ impl Skin {
             * self.beard;
         let skin = [
             mottled[0] + 4.6 * blush - 15. * under * front - 22. * beard,
-            mottled[1] - 17.3 * blush - 16. * under * front - 11.3 * beard,
-            mottled[2] - 9.1 * blush - 5.3 * under * front - 2.9 * beard,
+            mottled[1] * (1. - 0.087 * ear) - 17.3 * blush - 12. * under * front - 11.3 * beard,
+            mottled[2] * (1. - 0.092 * ear) - 9.1 * blush - 4.1 * under * front - 2.9 * beard,
         ];
         let lips = self
             .lip
             .map(|c| c + field * 1.28 + 8. * bell(d, -3.7, 1.78) - 15. * smooth(d, 0., 4.));
         let occlusion = 1.
             - front
-                * (0.33 * orbital
-                    + 0.24 * bell(u, 0., 16.) * bell(v, 4., 4.)
-                    + 0.23 * bell(x, 0., 18.) * bell(z, 1632.8, 4.)
-                    + 0.25 * bell(r, 26., 3.6) * bell(z, 1613., 2.77));
-        let pit = bell(r, 9.83, 3.73) * bell(z, 1636.7 + 0.38 * (r - 10.), 2.13) * front;
-        let shadow = (1. - 0.91 * seam)
-            * (1. - 0.996 * smooth(pit, 0.09, 0.81))
-            * (1. - freckle.clamp(0., 0.65))
+                * (1. - 0.48 * self.young - 0.19 * self.arch)
+                * (0.21 * orbital
+                    + 0.19 * bell(u, 0., 16.) * bell(v, 4., 4.)
+                    + 0.23 * bell(x, 0., 18.) * bell(z, 1638.8, 4.)
+                    + 0.25 * bell(r, 26., 3.6) * bell(d, 0., 2.77));
+        let oral = smooth(z, 1632., 1629.) * mark.recess;
+        let nasal = mark.recess - oral;
+        let shadow = (1. - 0.82 * seam)
+            * (1. - 0.993 * smooth(nasal, 0., 0.32))
+            * (1. - ear * (0.54 * concha + 0.19 * fold + 0.27 * helix))
+            * (1. - freckle.clamp(0., 0.38))
             * occlusion;
-        mul(linear(mix(skin, lips, lip)), shadow)
+        let pigment = mix(skin, lips, lip);
+        let follicles = self.brow(x, v) * smooth(y, -33., -62.);
+        let surface = mul(linear(mix(pigment, [51., 36., 29.], follicles)), shadow);
+        if oral == 0. {
+            return surface;
+        }
+        let cavity = smooth(y, -93., -68.);
+        let mucosa = mix([115., 42., 38.], [23., 3., 8.], cavity);
+        mix(surface, linear(mucosa), smooth(oral, 0., 0.79))
     }
 }

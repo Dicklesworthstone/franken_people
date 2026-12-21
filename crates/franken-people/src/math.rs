@@ -64,20 +64,20 @@ pub(crate) fn bounds(vertices: &[Point]) -> [Point; 2] {
     }
     [min, max]
 }
-pub(crate) fn volume(v: &[Point], faces: &[[u16; 3]]) -> f64 {
+pub(crate) fn volume(v: &[Point], faces: &[[u32; 3]]) -> f64 {
     faces
         .iter()
         .map(|f| dot(v[f[0] as usize], cross(v[f[1] as usize], v[f[2] as usize])))
         .sum::<f64>()
         / 6.
 }
-pub(crate) fn normals(v: &[Point], f: &[[u16; 3]]) -> Vec<Point> {
+pub(crate) fn normals(v: &[Point], f: &[[u32; 3]]) -> Vec<Point> {
     let mut ns = vec![[0.; 3]; v.len()];
     for tri in f {
-        let [a, b, c] = tri.map(|i| v[usize::from(i)]);
+        let [a, b, c] = tri.map(|i| v[i as usize]);
         let n = cross(sub(b, a), sub(c, a));
         for &i in tri {
-            ns[usize::from(i)] = add(ns[usize::from(i)], n);
+            ns[i as usize] = add(ns[i as usize], n);
         }
     }
     for n in &mut ns {

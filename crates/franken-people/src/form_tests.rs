@@ -27,6 +27,18 @@ fn fit(r: &Request) -> Body {
 }
 
 #[test]
+fn raised_shoulders_and_gluteal_relief_preserve_fitted_volume() {
+    for mass in [89., 107., 122.] {
+        fit(&Request {
+            age_years: 29.,
+            body_fat_percent: Some(9.),
+            muscularity: Some(1.),
+            ..request(Sex::Male, 1.88, mass)
+        });
+    }
+}
+
+#[test]
 fn continuous_on_angular_seam_and_at_stations() {
     let basis = Basis::get().unwrap();
     for form in &basis.forms {

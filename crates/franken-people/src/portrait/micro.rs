@@ -143,14 +143,15 @@ fn eye(x: f64, y: f64) -> Point {
     let fine = strand(304., 0.33);
     let fibre = 0.36 * broad + 0.42 * strand(186., -0.13) + 0.46 * fine;
     let collarette = 3.41 + 0.31 * broad;
-    let gold = bell(r, collarette, 0.38);
-    let ring = bell(r, 4.98 + broad * 0.12, 0.053) * 0.18;
+    let gold = bell(r, collarette, 0.27);
+    let ring = bell(r, 4.98 + broad * 0.14, 0.081) * 0.21;
     let melanin = bell(r, 2.86 + 0.17 * broad, 0.91);
-    let light = (0.69 + 0.59 * fibre + 0.37 * gold - ring) * smooth(r, 5.89, 5.02);
+    let crypt = smooth(strand(84., -0.18), -0.39, -0.89) * bell(r, 3.69, 0.54);
+    let light = (0.65 + 0.43 * fibre + 0.31 * gold - ring - 0.34 * crypt) * smooth(r, 5.89, 4.95);
     let iris = [
-        36. + light * (78. + 45. * melanin),
-        28. + light * (76. - 4. * melanin),
-        21. + light * (49. - 23. * melanin),
+        31. + light * (58. + 33. * melanin),
+        32. + light * (78. - 8. * melanin),
+        30. + light * (82. - 29. * melanin),
     ];
     let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.046 * fine, 2.03, 2.17));
     crate::math::mix(iris, sclera, smooth(r, 5.48, 6.06))

@@ -11,7 +11,7 @@ pub(crate) struct Shape {
     form: &'static crate::form::Form,
     pub(crate) adult: f64,
     pub(crate) stocky: f64,
-    slender: f64,
+    pub(crate) slender: f64,
     height: f64,
     build: Build,
     juvenile: f64,
@@ -20,6 +20,7 @@ pub(crate) struct Shape {
     shoulder: f64,
     head: f64,
     athletic: f64,
+    pub(crate) developed: f64,
     adipose: f64,
     senior: f64,
     pub(crate) transverse: f64,
@@ -57,11 +58,15 @@ impl Shape {
                 Legs::Long => 51.,
             }
             - r.build.torso * 20.;
-        let shoulder = 1800. - 232. * head - 98. * (1. + 0.12 * juvenile);
         let adipose = r
             .body_fat_percent
             .map(|f| ((f - 20. - 8. * female) / 24.).clamp(-0.78, 1.35) * smooth(age, 18., 21.))
             .unwrap_or(0.);
+        let developed = adult
+            * smooth(muscle, 0.68, 0.995)
+            * smooth(scaled_mass, 55., 89.)
+            * (1. - 0.53 * adipose.max(0.));
+        let shoulder = 1800. - 232. * head - 98. * (1. + 0.12 * juvenile) - 16. * developed;
         Self {
             form: &basis.forms[usize::from(r.sex == Sex::Female)],
             adult,
@@ -75,10 +80,186 @@ impl Shape {
             shoulder,
             head,
             athletic: (muscle - 0.5) * 2.,
+            developed,
             adipose,
             senior: smooth(age, 42., 86.),
             transverse: 1.,
         }
+    }
+
+    /// Deform the same volumes on the inspection shell, portrait solids
+    /// and their joint axes. Preserve an unbroken chart at the eyelids.
+    fn cranial(&self, [x, y, z]: Point, neck: Point) -> Point {
+        let (h, f, j) = (self.head, self.female, self.juvenile);
+        let r = x.abs();
+        let anterior = smooth(y, 3., -72.);
+        let plane = smooth(y, -24., -84.);
+        let side = smooth(r, 17., 58.);
+        let fullness = self.stocky * 0.72 + 0.36 * self.adipose - 0.24 * self.slender;
+        let chin = bump(z, 1588., 22.) * anterior;
+        let angle = bump(z, 1610., 28.) * smooth(y, 41., -33.);
+        let cheek = bump(z, 1636. + 0.36 * (r - 39.), 29.) * bump(y, -54., 49.);
+        let malar = bump(z, 1661., 18.) * bump(r, 44., 21.) * anterior;
+        let jaw = 0.106 * angle + 0.137 * chin;
+        let brow = bump(z, 1700. + 2.3 * bump(r, 37., 15.), 9.3);
+        let bridge = bump(z, 1667., 25.) * bump(x, 0., 14.);
+        let nose = bump(z, 1647., 15.) * bump(x, 0., 21.);
+        let temple = bump(z, 1698., 47.) * side;
+        let lips = bump(z, 1619., 8.2) * bump(x, 0., 17.);
+        let throat = bump(z, 1589., 33.) * smooth(y, 39., -18.);
+        // Move the eye and its margins together. The younger chart has
+        // more vault above the orbit and a shorter lower face. Carry the
+        // tissue under the cheek forward instead of only scaling the skull.
+        let orbital = bump(z, 1688.3, 16.) * bump(r, 32.1, 26.) * smooth(y, -17., -52.);
+        let pad = bump(z, 1629. + 0.23 * (r - 32.), 27.) * bump(r, 44., 18.) * smooth(y, -1., -54.);
+        let fold = bump(r, 24. + 0.44 * (1641. - z), 6.6) * bump(z, 1631., 17.) * plane;
+        let shelf = bump(z, 1658., 16.) * bump(r, 30., 15.) * anterior;
+        let vault = bump(z, 1731., 48.);
+        let width = 1.
+            + fullness * (0.089 * cheek * side + 0.071 * angle + 0.115 * throat)
+            + 0.044 * self.athletic * angle * side
+            - f * (jaw + 0.028 * temple + 0.016 * vault + 0.022 * cheek)
+            + j * (0.053 * vault + 0.025 * cheek
+                - 0.045 * angle
+                - 0.071 * chin
+                - 0.012 * bump(z, 1659., 28.) * side);
+        let narrow = (f * (2.45 * nose + 0.61 * bridge) + j * (2.6 * nose + 0.67 * bridge))
+            * plane
+            * smooth(r, 0., 12.);
+        let spread = x * width
+            + x.signum()
+                * ((0.054 * f + 0.119 * j) * (r - 32.1) * orbital * smooth(r, 0., 14.) - narrow);
+        let soft = fullness
+            * (5.89 * cheek * bump(r, 44., 21.)
+                + 1.26 * chin
+                + 1.73 * malar
+                + 9.81 * throat * bump(y, -51., 23.));
+        let front = plane
+            * (f * (4.35 * brow + 2.74 * bridge + 1.4 * nose + 6.2 * chin
+                - 2.88 * bump(z, 1728., 31.)
+                - 1.26 * lips)
+                + j * (4.14 * bridge + 1.7 * nose + 5.4 * brow + 6.72 * chin - 4.52 * vault
+                    + 1.8 * lips))
+            - f * (0.36 * malar + 3.13 * pad + 1.73 * fold - 1.51 * shelf)
+            - j * (0.54 * malar + 7.86 * pad + 2.03 * fold - 2.41 * shelf)
+            - soft;
+        let lift = f
+            * (3.2 * nose * plane
+                + 5.32 * chin
+                + 2.43 * angle * side
+                + 1.6 * bump(z, 1688., 16.) * bump(r, 44., 11.) * plane)
+            + h * j
+                * (8.14 * chin + 3.21 * angle * side
+                    - 13.15 * bump(z, 1689., 49.) * smooth(y, 47., -37.))
+            + h * (0.16 * f + 0.29 * j) * (z - 1688.3) * orbital;
+        let face = [
+            h * spread,
+            h * (y + front),
+            1800. - (1800. - z) * h + lift - 4.26 * fullness * angle * side,
+        ];
+        // Join in the direction of the jaw. The anterior chin is not
+        // part of the neck circumference, even on a heavy build.
+        mix(neck, face, smooth(z, 1567., 1620. - 31. * anterior))
+    }
+
+    fn trunk_detail(&self, [x, y, z]: Point, tone: f64) -> [f64; 2] {
+        let r = x.abs();
+        let f = self.female;
+        let ant = smooth(y, 0., -92.);
+        let post = smooth(y, 0., 91.);
+        let lateral = smooth(r, 87., 162.);
+        let scapula = bump(r, 92. + 0.17 * (z - 1360.), 43.) * bump(z, 1401. - 0.22 * r, 64.);
+        let spine = bump(r, 0., 15.) * bump(z, 1232., 280.);
+        let lumbar = bump(r, 39., 25.) * bump(z, 1170., 166.);
+        let flank = bump(z, 1283. + 0.31 * (y - 31.), 128.) * lateral;
+        let groin = bump(z, 914. + 0.61 * r, 13.) * bump(r, 93., 63.);
+        let oblique = bump(r, 82. + 0.21 * (z - 1100.), 31.) * bump(z, 1157., 107.);
+        let raphe = bump(r, 0., 11.) * bump(z, 1228., 172.);
+        let mut rectus = bump(r, 38., 34.) * bump(z, 1169., 149.);
+        for h in [1112., 1172., 1230.] {
+            rectus *= 1. - 0.53 * bump(z, h - 0.003 * x * x + 0.024 * x, 9.5);
+        }
+        let clavicle =
+            bump(z, 1462. + 0.126 * r - 6.2 * bump(r, 54., 39.), 8.1) * bump(r, 84., 70.);
+        let fold = 1304. + 0.0019 * (r - 63.).powi(2);
+        let pectoral = bump(z, fold - 8., 9.9) * bump(r, 84., 66.) * (1. - f);
+        let arch = bump(z, 1251. + 0.0064 * (r - 76.).powi(2), 10.6) * bump(r, 78., 68.) * f;
+        let navel = bump(z, 1110., 7.3) * bump(r, 0., 8.);
+        let xy = tone
+            * (4.53 * rectus + 3.23 * oblique - 2.81 * raphe + 6.2 * clavicle
+                - 3.86 * pectoral
+                - 2.59 * arch
+                - 3.57 * groin)
+            - self.adult * (7.7 * navel + 4.05 * bump(r, 0., 13.) * bump(z, 1454., 22.));
+        [
+            x.signum() * tone * ((13. - 5. * f) * flank - 3.88 * lateral * bump(z, 1084., 59.)),
+            -xy * ant + post * tone * (7.54 * scapula + 5.6 * lumbar - 7.74 * spine),
+        ]
+    }
+
+    fn leg_detail(&self, [x, y, z]: Point, tone: f64) -> [f64; 2] {
+        let u = x.abs() - 96.;
+        let front = smooth(y, -4., -52.);
+        let rear = smooth(y, 0., 56.);
+        let side = smooth(u.abs(), 9., 47.);
+        // Oblique heads of gastrocnemius below the popliteal space.
+        let medial = bump(u, -21., 20.) * bump(z, 308. + 0.48 * u, 69.);
+        let lateral = bump(u, 25., 21.) * bump(z, 348. + 0.41 * u, 63.);
+        let achilles = bump(u, 0., 10.) * bump(z, 191., 68.);
+        let tibia = bump(u, -5. + 0.082 * (z - 391.), 11.8) * bump(z, 331., 126.);
+        let medial_quad = bump(u, -33., 22.) * bump(z, 550. - 0.39 * u, 39.);
+        let lateral_quad = bump(u, 42., 39.) * bump(z, 684. - 0.31 * u, 97.);
+        let quad = bump(u, 8. - 0.094 * (z - 673.), 32.) * bump(z, 676., 82.);
+        let leg_front =
+            (5.6 * tibia + 8.35 * medial_quad + 6.63 * lateral_quad + 6.84 * quad) * front;
+        let leg_back = (8.8 * medial + 6.3 * lateral + 4.5 * achilles
+            - 4.72 * bump(z, 492. + u * 0.19, 25.) * bump(u, 0., 31.))
+            * rear;
+        let line = side
+            * (bump(z, 495. - u * 0.12, 26.) * 3.43
+                + 5.3 * lateral_quad
+                + 4.7 * medial_quad
+                + 3.9 * (medial + lateral));
+        // The surface over the patella widens towards its upper border.
+        // Preserve the two hollows beside the tendon even at low muscle
+        // tone. Only the displacement of the adjacent bellies scales with it.
+        let v = z - 501. + 0.09 * u;
+        let radius = 15.8 + 8.1 * smooth(v, -23., 9.);
+        let margin = (u + 0.08 * v).abs();
+        let plate = 1. - smooth((margin / radius).hypot(v / 28.), 0.56, 1.34);
+        let tendon = bump(u, 0.09 * v, 12.) * bump(v, -37., 28.);
+        let sulcus = bump(margin, 21. + 0.085 * v, 9.) * bump(v, -24., 24.);
+        let tibial_head = bump(u, -3., 14.) * bump(v, -62., 14.);
+        let suprapatellar = bump(u, 3., 22.) * bump(v, 42., 24.);
+        let joint_line = bump(v, -18. - 0.17 * u, 7.7) * side;
+        let condyle = bump(v, 5. - 0.21 * u, 19.) * side;
+        let fibular_head = bump(u, 43., 13.) * bump(v, -42., 13.);
+        let relief = self.adult * (0.51 + 0.38 * tone - 0.19 * self.stocky);
+        let knee = front
+            * (9.6 * plate + 4.6 * tendon + 3.8 * tibial_head + 2.7 * suprapatellar
+                - 3.8 * sulcus
+                - 1.57 * joint_line);
+        let sidewall = 3.6 * condyle - 1.83 * joint_line + 4.31 * fibular_head;
+        [
+            x.signum() * u.signum() * (tone * line + relief * sidewall),
+            tone * (leg_back - leg_front) - relief * knee,
+        ]
+    }
+
+    fn arm_detail(&self, [x, y, z]: Point, tone: f64, line: f64) -> [f64; 2] {
+        let u = x.abs() - line;
+        let outer = smooth(u, 3., 38.);
+        let front = smooth(y, -2., -35.);
+        let back = smooth(y, 10., 44.);
+        let cap = bump(z, 1396. + 0.38 * u, 77.);
+        let elbow = bump(z, 1188., 17.);
+        let brachial = bump(z, 1286. - 0.14 * u, 64.);
+        let forearm = bump(u, 18. - 0.24 * (1102. - z), 24.) * bump(z, 1094., 79.);
+        [
+            x.signum() * tone * outer * (17.45 * cap + 4.07 * elbow + 5.61 * forearm),
+            tone * (back * (5.78 * elbow + 8.14 * brachial + 7.4 * cap)
+                - front * (10.1 * brachial - 2.33 * elbow + 7.3 * cap + 4.55 * forearm)),
+        ]
     }
 
     pub(crate) fn map(&self, region: Region, p: Point) -> Point {
@@ -91,21 +272,31 @@ impl Shape {
         let f = self.female;
         let h = self.head;
         let chest = bump(z, 1334., 140.);
-        let waist = bump(z, 1120., 119.);
+        let waist = bump(z, 1131., 127.);
         let hip = bump(z, 913., 137.);
         let shoulder = smooth(z, 1290., 1460.) * smooth(z, 1550., 1480.);
         let neck = smooth(z, 1470., 1545.);
         let shoulder_width =
             1. + 0.117 * w.shoulders - 0.096 * f - 0.041 * j + 0.048 * self.athletic;
         let pelvis_width = 1. + 0.098 * w.hips + 0.036 * f * (1. - coverage);
-        let neck_width = h * (1. + 0.148 * w.neck - 0.065 * f - 0.16 * j);
-        let waist_width =
-            0.162 * w.waist - 0.006 * f + 0.068 * j + lerp(0.10, 0.061, self.adult) * self.adipose;
+        let neck_width = h
+            * (1. + 0.148 * w.neck - 0.145 * f - 0.16 * j + 0.038 * self.stocky
+                - 0.03 * self.slender);
+        let tone = self.adult
+            * (0.40 + 0.41 * self.athletic - 0.32 * self.stocky + 0.27 * self.slender)
+                .clamp(0.16, 1.);
+        let waist_width = 0.162 * w.waist - 0.006 * f
+            + 0.068 * j
+            + lerp(0.10, 0.112, self.adult) * self.adipose
+            - self.adult * (0.043 + 0.064 * self.athletic + 0.031 * f) * (1. - 0.71 * self.stocky);
         let chest_width = 0.116 * w.chest + 0.044 * self.athletic - 0.059 * f * (1. - coverage);
         // The acromion does not shrink in proportion to an underfilled
         // abdomen. Leave clearance for the adducted arm on a broader trunk.
-        let shoulder_location =
-            187. * (shoulder_width + 0.52 * (s - 1.)) + 26. * self.slender + 16. * self.stocky;
+        let g = self.developed;
+        let shoulder_location = 187. * (shoulder_width + 0.52 * (s - 1.))
+            + 25. * self.slender
+            + 32. * self.stocky
+            + 8.4 * g;
         let leg_length = self.hip / 940.;
         let ankle = 76. * (1. - 0.072 * j);
         let leg_z = if z <= 76. {
@@ -121,13 +312,14 @@ impl Shape {
             let a = self.shoulder + (z - 1470.) * (1800. - 232. * h - self.shoulder) / 98.;
             lerp(a, 1800. - (1800. - z) * h, smooth(z, 1470., 1568.))
         };
-        let bulk = lerp(s, 1. + (s - 1.) * 0.41, neck);
+        let bulk = lerp(s, 1. + (s - 1.) * 0.31, neck);
         let base = 1. + 0.09 * j;
         // Keep the standing adjustment small. The change to the aspect
         // ratio is about twice the fractional change to either radius.
-        let upright = coverage * (0.012 + 0.008 * f) * bump(z, 1134., 157.)
+        let upright = coverage * (0.024 + 0.012 * f) * bump(z, 1134., 157.)
             + self.adult * (0.009 + 0.005 * f) * bump(z, 978., 106.);
-        let trochanter = (0.018 * self.adult + 0.068 * self.slender) * bump(z, 892., 129.);
+        let trochanter = (0.013 * self.adult + 0.044 * self.slender - 0.055 * tone * (1. - f))
+            * bump(z, 892., 129.);
         let lateral_bulk = bulk
             + (s - 1.)
                 * (0.34 * section.response
@@ -151,21 +343,21 @@ impl Shape {
         // Preserve the sternal plane between two mobile pads. Shift
         // projection down and in, with a shorter inferior falloff.
         let radius = x.abs();
-        let pad_z = 1307. + 0.13 * (radius - 75.) - 7. * self.adipose;
-        let pad = (21. + 7. * self.adipose + 2. * self.stocky)
+        let pad_z = 1290. + 0.14 * (radius - 75.) - 11. * self.adipose;
+        let pad = (32. + 11. * self.adipose + 4. * self.stocky)
             * bump(
                 z,
                 pad_z,
-                lerp(37., 72., smooth(z, pad_z - 11., pad_z + 22.)),
+                lerp(34., 81., smooth(z, pad_z - 18., pad_z + 28.)),
             )
-            * bump(radius, 82. + 0.075 * (z - pad_z), 54.)
-            * smooth(radius, 10., 49.)
+            * bump(radius, 79. + 0.088 * (z - pad_z), 60.)
+            * smooth(radius, 4., 41.)
             * front;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
         let thorax = -f * lerp(legacy, pad, self.adult);
         let upper = coverage
             * (1. - f)
-            * (6. + 5. * self.athletic)
+            * (7. + 8. * self.athletic)
             * bump(z, 1357., 62.)
             * bump(x.abs(), 83., 63.)
             * front;
@@ -175,31 +367,29 @@ impl Shape {
             * ((9. + 7. * f) * bump(x.abs(), 92., 59.) - 6. * bump(x, 0., 20.));
         // Leave space for the humerus below the glenoid, including a
         // fitted arm in adduction. Keep the clavicle and shoulder independent.
-        let axilla = (22. + 14. * j - (18. - 7. * self.stocky) * coverage)
+        let axilla = (22. + 14. * j - (18. - 7. * self.stocky) * coverage
+            + 8.5 * g * bump(y, 4., 87.))
             * smooth(z, 1020., 1250.)
             * smooth(z, 1470., 1338.)
             * smooth(x.abs(), 0., 180.);
+        let trunk = self.trunk_detail([x, y, z], tone);
+        let relief = if g > 0. && (820.0..1610.).contains(&z) {
+            crate::physique::trunk([x, y, z], f).map(|v| v * g)
+        } else {
+            [0.; 3]
+        };
         let torso = [
-            x * lateral_bulk * lerp(breadth, neck_width, neck) - x.signum() * axilla,
-            (y * lerp(depth, neck_width, neck) + belly + thorax - upper + seat) * sagittal_bulk,
-            z_body,
+            (x + trunk[0] + relief[0]) * lateral_bulk * lerp(breadth, neck_width, neck)
+                - x.signum() * axilla,
+            (y * lerp(depth, neck_width, neck) + belly + thorax - upper
+                + seat
+                + trunk[1]
+                + relief[1])
+                * sagittal_bulk,
+            z_body + relief[2],
         ];
         let out = match region {
-            Region::Head => {
-                let chin = smooth(z, 1640., 1585.) * smooth(z, 1568., 1592.);
-                let brow = bump(z, 1697., 10.);
-                let mid = smooth(-y, 33., 85.);
-                let nose = bump(z, 1650., 24.) * bump(x, 0., 18.);
-                let face = [
-                    x * h * (1. - (0.062 * f + 0.066 * j) * chin),
-                    h * (y + mid
-                        * (nose * (3.7 * f + 6.5 * j)
-                            + brow * (1.5 * f + 2. * j)
-                            + chin * 1.6 * j)),
-                    1800. - (1800. - z) * h + mid * (0.9 * f + 2.4 * j) * chin,
-                ];
-                mix(torso, face, smooth(z, 1567., 1595.))
-            }
+            Region::Head => self.cranial([x, y, z], torso),
             Region::Body => torso,
             Region::Leg | Region::Foot => {
                 let upper = bump(z, 728., 172.);
@@ -210,7 +400,9 @@ impl Shape {
                     + 0.161 * w.calf * lower
                     + self.athletic * (0.06 * upper + 0.051 * lower)
                     + f * (0.043 * upper - 0.046 * lower - 0.026 * bump(z, 501., 54.))
-                    + 0.08 * j;
+                    + 0.08 * j
+                    + self.adult * (0.052 - 0.032 * f) * bump(z, 704., 110.)
+                    - (0.105 * self.adult + 0.021 * tone) * bump(z, 477., 94.);
                 // Keep femoral heads inside their sockets and preserve a gap
                 // between medial surfaces even when diameter increases.
                 let center = (91. + 10. * smooth(z, 940., 76.)) * x.signum();
@@ -224,12 +416,26 @@ impl Shape {
                     * (0.014 + 0.03 * f + 0.023 * self.stocky)
                     * bump(z, 820., 105.)
                     * smooth(x.abs(), 87., 159.);
-                let vx = (center * center_scale + (x - center) * breadth) * (1. + hip_flare);
-                let vy = y * lerp(
-                    (s + (s - 1.) * section.response) * local,
-                    1. + 0.056 * j + 0.08 * (s - 1.) - 0.034 * f,
-                    foot,
-                );
+                let delta = self.leg_detail([x, y, z], tone);
+                let [lx, ly] = if g > 0. && (155.0..900.).contains(&z) {
+                    crate::physique::leg([x, y, z]).map(|v| v * g)
+                } else {
+                    [0.; 2]
+                };
+                // A change in thigh girth must not translate the entire
+                // femur laterally. Ease its outer contour into the hip.
+                let sweep = self.adult * (1. - 0.71 * f) * bump(z, 722., 91.);
+                let outside = (20.8 + 3.01 * g) * smooth(radius, 106., 175.);
+                let inside = (6.5 + 5.78 * g) * smooth(radius, 3., 22.) * smooth(radius, 85., 41.);
+                let thigh = x.signum() * sweep * (outside + inside);
+                let vx = (center * center_scale + (x + delta[0] + lx - thigh - center) * breadth)
+                    * (1. + hip_flare);
+                let vy = (y + delta[1] + ly)
+                    * lerp(
+                        (s + (s - 1.) * section.response) * local,
+                        1. + 0.056 * j + 0.08 * (s - 1.) - 0.034 * f,
+                        foot,
+                    );
                 let saddle = lerp(smooth(z, 782., 909.), smooth(z, 725., 916.), self.adult);
                 mix([vx, vy + seat * bulk, leg_z], torso, saddle)
             }
@@ -248,14 +454,25 @@ impl Shape {
                     (1. + (s - 1.) * 0.75)
                         * (1. + 0.106 * self.athletic - 0.068 * f
                             + 0.056 * j
-                            + self.adult * (0.09 + 0.13 * self.stocky) * bump(z, 1290., 138.)),
-                    (1. - 0.056 * f + 0.088 * j) * (1. + (s - 1.) * 0.24),
+                            + self.adult * (0.086 + 0.16 * self.stocky) * bump(z, 1290., 125.)
+                            + tone * (0.142 - 0.049 * f) * bump(z, 1351., 107.)),
+                    (1. - 0.056 * f + 0.088 * j + 0.125 * g) * (1. + (s - 1.) * 0.24),
                     hand,
                 );
                 let center = shoulder_location + (line - 187.) * len;
-                let cx = x.signum() * center + (x - x.signum() * line) * width;
+                let delta = self.arm_detail([x, y, z], tone, line);
+                let [ax, ay, az] = if g > 0. && z > 925. {
+                    crate::physique::arm([x, y, z], line).map(|v| v * g * smooth(z, 925., 960.))
+                } else {
+                    [0.; 3]
+                };
+                let cx = x.signum() * center + (x + delta[0] + ax - x.signum() * line) * width;
                 let cy = lerp(-14., 9., smooth(z, 930., 1183.));
-                let arm = [cx, cy + (y - cy) * width, self.shoulder + (z - 1470.) * len];
+                let arm = [
+                    cx,
+                    cy + (y + delta[1] + ay - cy) * width,
+                    self.shoulder + (z - 1470.) * len + az,
+                ];
                 let shoulder_mix = lerp(
                     smooth(z, 1325., 1488.) * smooth(x.abs(), 239., 135.),
                     smooth(z, 1300., 1470.) * smooth(x.abs(), 207., 115.),
@@ -290,8 +507,9 @@ impl Shape {
         };
         let scale_min = 0.69;
         let scale_max = 1.55;
-        let lo = generate(scale_min);
-        let hi = generate(scale_max);
+        let mut lo = generate(scale_min);
+        let mut hi = generate(scale_max);
+        self.junction_relief(b, &mut lo, &mut hi, scale_min, scale_max);
         let at = |t| {
             lo.iter()
                 .zip(&hi)
@@ -325,5 +543,45 @@ impl Shape {
         let t = (left + right) * 0.5;
         self.transverse = lerp(scale_min, scale_max, t);
         Ok(at(t))
+    }
+
+    // Sample the joined surface once at the authored transverse scale.
+    // Both endpoints then receive the same material displacement field,
+    // with only transverse displacements scaled by the radius. Scaling
+    // the vertical component too would add a cubic term to the volume.
+    fn junction_relief(&self, b: &Basis, lo: &mut [Point], hi: &mut [Point], low: f64, high: f64) {
+        let gain = self.developed;
+        if gain == 0. {
+            return;
+        }
+        let unit = self.height / 1800.;
+        let reference = Self {
+            transverse: 1.,
+            ..*self
+        };
+        let axis = |i: usize| {
+            reference
+                .map(Region::Arm, b.joints[i].head_m)
+                .map(|v| v / unit)
+        };
+        let shoulder = crate::junction::Axis::through(axis(50), axis(52));
+        for ((p, q), &kind) in lo.iter_mut().zip(hi).zip(&b.regions) {
+            if !matches!(kind, Region::Arm | Region::Body | Region::Leg) {
+                continue;
+            }
+            let at = mix(*p, *q, (1. - low) / (high - low)).map(|v| v / unit);
+            let d = if at[2] > self.shoulder - 370. && at[2] < self.shoulder + 135. {
+                shoulder.surface(at)
+            } else if kind != Region::Arm && at[2] < self.hip + 198. && at[2] > self.hip - 308. {
+                crate::junction::seat(at, self.hip)
+            } else {
+                continue;
+            };
+            for j in 0..3 {
+                let shift = unit * gain * d[j];
+                p[j] += shift * if j == 2 { 1. } else { low };
+                q[j] += shift * if j == 2 { 1. } else { high };
+            }
+        }
     }
 }

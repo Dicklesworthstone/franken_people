@@ -173,7 +173,7 @@ impl Body {
             .flatten()
             .flat_map(|i| i.to_le_bytes())
             .collect();
-        let faces = data.write(&idx, "SCALAR", 5123, idx.len() / 2, Some(34963));
+        let faces = data.write(&idx, "SCALAR", 5125, idx.len() / 4, Some(34963));
         let inverse_binds = self.inverse_binds(&mut data);
         let mut nodes = joint_nodes(self, &samples[0].frame);
         nodes.push(json!({"name":"FrankenPeople / surface","mesh":0,"skin":0}));

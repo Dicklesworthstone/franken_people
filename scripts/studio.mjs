@@ -18,6 +18,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
+  console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
   process.exit(opt.help?0:2);
 }
@@ -26,8 +27,9 @@ opt.light??=editing?'window':'daylight';
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
 if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
 if(!['daylight','window','rim','overcast','softbox'].includes(opt.light))throw Error('Unknown light');
-if(opt.pair!==undefined && !/^(?:adult|woman|short|tall),(?:adult|woman|short|tall)$/.test(opt.pair))
-  throw Error('Expected two comma-separated forms from adult, woman, short, tall.');
+const forms=['adult','woman','short','tall','muscular'];
+if(opt.pair!==undefined && (opt.pair.split(',').length!==2 || !opt.pair.split(',').every(name=>forms.includes(name))))
+  throw Error('Expected two comma-separated forms from '+forms.join(', ')+'.');
 const sources=[
   ['/three/build/',path.join(f3d,'upstream/three.js/build')],
   ['/three/examples/jsm/',path.join(f3d,'upstream/three.js/examples/jsm')],
@@ -102,8 +104,11 @@ else {
     if(error)throw Error(error);
     const shots=[];
     for (const spec of (opt.shots??'body,face,face:45,face:90').split(',')){
-      const [view,a,e,t,s]=spec.split(':');
-      const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),scale:Number(s??1)};
+      const [view,a,e,t,s,f,r,...extra]=spec.split(':');
+      const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),
+        scale:Number(s??1),fov:Number(f??26),roll:Number(r??0)};
+      if(extra.length || !Object.values(shot).slice(1).every(Number.isFinite)
+        || shot.fov<1 || shot.fov>120 || shot.scale<=0) throw Error('Invalid shot '+spec);
       const result=await page.evaluate(p=>window.study.shot(p),shot);
       const file=String(shots.length).padStart(3,'0')+'-'+view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});

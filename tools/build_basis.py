@@ -7,7 +7,8 @@ from sculpt.engine import Studio, digest
 from sculpt.skeleton import joints
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
-from sculpt.face import head, attach_head
+from sculpt.temple import skull_parts, attach_head
+from sculpt import nasal, oral, face
 from sculpt.join import Shell
 from sculpt import forms
 
@@ -19,8 +20,12 @@ def construct(studio):
     arms=studio.run("hands",arm_parts())
     hands(body,arms,sockets)
     feet(body,studio.run("feet",foot_parts()),ankles)
-    attach_head(body,studio.run("skull",dict(head=head())),neck)
-    body.finish()
+    skull=studio.run("skull",skull_parts())
+    nasal.attach(studio,skull['head'],face.N,face.NZ)
+    lining={}
+    oral.attach(studio,skull['head'],face.N,face.NZ,lining=lining)
+    attach_head(body,skull,neck,lining)
+    body.finish(vertex_limit=400_000)
     return body,forms.build(studio,parts,arms)
 
 
@@ -34,7 +39,7 @@ def pack(shell,fields):
     header=json.dumps(dict(joints=joints(),waist=shell.waist,regions=ranges,
                            vertices=len(shell.points),faces=len(shell.tris)),
                       sort_keys=True,separators=(',',':')).encode()
-    data=bytearray(b'SCLBODY3'+struct.pack('<I',len(header))+header)
+    data=bytearray(b'SCLBODY4'+struct.pack('<I',len(header))+header)
     for point,weights in zip(shell.points,shell.weights,strict=True):
         row=sorted(((j,w) for j,w in weights.items() if w>0),key=lambda it:(-it[1],it[0]))
         active=row[:9]
@@ -52,7 +57,7 @@ def pack(shell,fields):
         data.extend(struct.pack('<iii9B9H',*[round(x*1000) for x in point],
                                 *order,*([0]*(9-len(active))),*quant,*([0]*(9-len(active)))))
     for tri in shell.tris:
-        data.extend(struct.pack('<3H',*tri))
+        data.extend(struct.pack('<3I',*tri))
     data.extend(fields)
     return data
 

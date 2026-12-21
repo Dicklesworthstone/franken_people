@@ -22,6 +22,7 @@ class Shell:
         self.free=set()
         self.seams=set()
         self.waist=[]
+        self.lip_weights={}
         self.stations={}
 
     def patch(self, part, cols, tag, bottom=False, top=False, holes=(), reverse=False):
@@ -54,6 +55,25 @@ class Shell:
             else:
                 self.free.add((a,b))
         self.faces.append(f)
+
+    def band(self, part, cols, tag, thickness):
+        """Close a native sheet around the limb at its mid-surface.
+
+        The two ports remain open. The outside of a bent joint travels
+        farther than the inside, so a row need not be a plane.
+        """
+        base=len(self.points)
+        if len(part.points)%(2*cols):raise ValueError('unexpected band stations')
+        for a,b in zip(part.points[::2],part.points[1::2],strict=True):
+            if abs(dist(a,b)-thickness)>.000005:
+                raise ValueError('band ply order or thickness changed')
+            self.points.append(tuple((x+y)*.5 for x,y in zip(a,b)))
+            self.tags.append(tag)
+        rows=[list(range(i,i+cols)) for i in range(base,len(self.points),cols)]
+        for lower,upper in zip(rows,rows[1:]):
+            for (a,b),(d,c) in zip(pairs(lower),pairs(upper),strict=True):
+                self.face([a,b,c,d])
+        return rows
 
     def loops(self):
         chain=dict(self.free)
@@ -107,12 +127,13 @@ class Shell:
                 f.append(a[i%n])
             self.face(f)
 
-    def finish(self, iterations=6):
+    def finish(self, iterations=6, *, vertex_limit=65535):
         if self.free:raise ValueError(f'open surface {len(self.free)}')
         used=sorted({v for f in self.faces for v in f})
         remap={v:i for i,v in enumerate(used)}
         self.waist=[remap[k] for k in self.waist]
-        weights=[influence(tag,p) for tag,p in zip(self.tags,self.points)]
+        weights=[influence(tag,p,self.lip_weights.get(i))
+                 for i,(tag,p) in enumerate(zip(self.tags,self.points,strict=True))]
         # Harmonic relaxation is local to stitching bands. Do not smooth away
         # the authored landmarks on the rest of the surface or the waist ring.
         neighbors=defaultdict(set)
@@ -150,11 +171,12 @@ class Shell:
                 if dist(u,w)>dist(v,x):row=row[1:]+row[:1]
             for i in range(2,len(row)):
                 self.tris.append((row[0],row[i-1],row[i]))
-        self.validate()
+        self.validate(vertex_limit)
+        return used
 
-    def validate(self):
+    def validate(self, vertex_limit):
         n=len(self.points)
-        if n>65535:raise ValueError(f'{n} vertices exceed compact profile')
+        if n>vertex_limit:raise ValueError(f'{n} vertices exceed profile limit {vertex_limit}')
         oriented=set()
         for tri in self.tris:
             if area2(*(self.points[i] for i in tri))<1e-7:

@@ -48,9 +48,9 @@ function decode(buffer) {
         const points=new Float64Array(view(POSITION)), joints=view(JOINTS_0), weights=view(WEIGHTS_0);
         for(const [i,target] of (p.targets??[]).entries()){
             const a=doc.accessors[target.POSITION],s=a.sparse;
-            assert(s && !('bufferView' in a) && s.indices.componentType===5123);
+            assert(s && !('bufferView' in a) && s.indices.componentType===5125);
             const offset=entry=>bytes.byteOffset+(doc.bufferViews[entry.bufferView].byteOffset??0)+(entry.byteOffset??0);
-            const rows=new Uint16Array(bytes.buffer,offset(s.indices),s.count);
+            const rows=new Uint32Array(bytes.buffer,offset(s.indices),s.count);
             const delta=new Float32Array(bytes.buffer,offset(s.values),3*s.count);
             const amount=(node.weights??mesh.weights)[i];
             for(const [j,index] of rows.entries()){
@@ -140,5 +140,16 @@ function inspect(file) {
         recessed:sum("recessed"),exposed:sum("exposed"),
         records:records.sort((a,b)=>b.outside-a.outside)};
 }
-if(process.argv.length<3) throw Error("Supply a GLB with a fitted envelope");
-for(const file of process.argv.slice(2)) console.log(JSON.stringify(inspect(file)));
+const knees=process.argv[2]==="--knees";
+const files=process.argv.slice(knees?3:2);
+if(!files.length) throw Error("Supply a GLB with a fitted envelope");
+const expected=["FEMUR","FIBULA","PATELLA","TIBIA"].flatMap(b=>[b+"_L",b+"_R"]).sort();
+for(const file of files) {
+    const report=inspect(file);
+    console.log(JSON.stringify(report));
+    if(knees) {
+        const ids=report.records.map(r=>r.name.split(" ")[0]).sort();
+        if (ids.join(",")!==expected.join(",") || report.records.some(r=>r.layer!=="bone"||!r.tested)
+            || report.outside || report.ambiguous) process.exitCode=1;
+    }
+}

@@ -8,7 +8,7 @@ use crate::{
 use serde::Serialize;
 
 const DENSITY: f64 = 980.;
-pub const MODEL_VERSION: &str = "frankenpeople.body/3";
+pub const MODEL_VERSION: &str = "frankenpeople.body/4";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Joint {
@@ -53,6 +53,7 @@ pub struct Body {
     pub(crate) shape: Shape,
     pub(crate) basis: &'static Basis,
     folds: Option<std::sync::Arc<[Influence]>>,
+    pub(crate) knees: std::sync::Arc<std::sync::OnceLock<crate::flexion::Knees>>,
     pub(crate) vertices: Vec<Point>,
     pub(crate) joints: Vec<Joint>,
 }
@@ -177,6 +178,7 @@ impl Body {
             report,
             basis,
             folds: shape.fold_weights(basis)?,
+            knees: Default::default(),
             shape,
             vertices: points,
             joints,
@@ -192,7 +194,7 @@ impl Body {
     pub fn vertices(&self) -> &[Point] {
         &self.vertices
     }
-    pub fn triangles(&self) -> &[[u16; 3]] {
+    pub fn triangles(&self) -> &[[u32; 3]] {
         &self.basis.faces
     }
     pub fn skin(&self) -> &[Influence] {

@@ -1,0 +1,53 @@
+# Fitting and comparing body shapes
+
+## A reproducible starting point
+
+```bash
+people inspect --example muscular --json
+people create --example muscular -o build.json
+people pose -i build.json --preset a-pose -o build.glb
+people measure -i build.json --json
+```
+
+The muscular preset is a synthetic 29-year-old man, 1.88 m tall and 107 kg. It sets body fat to 9% and muscularity to 1. The descriptive input `29y muscular man 188cm 107kg 9% body fat` selects the same controls. A high setting adds relief across the shoulder girdle, chest, torso, arms and legs. Its contribution depends on the size and composition inputs. It is an artistic control. It cannot measure tissue composition or strength.
+
+The saved document retains the normalized request, appearance and pose. To fit the request in a different version, extract its `request` object into a new input and compare the measurements again. Keep the original file and model digest with the old results. A subject ID identifies the normalized inputs. Two versions of the model can give different measurements for that ID.
+
+## Edit two fits in the browser
+
+Follow the [build notes](build.md#viewer) for the local FrankenThreeD runtime and use the pinned Wasm toolchain.
+
+```bash
+cargo build --locked --release --target wasm32-unknown-unknown -p fp-wasm
+wasm-bindgen --target web --out-dir out/web target/wasm32-unknown-unknown/release/fp_wasm.wasm
+node scripts/studio.mjs --forms out/web --pair adult,muscular --light window
+```
+
+Open the printed loopback URL in a WebGPU browser. The left fit stays pinned. Choose a different preset on the right or edit one control at a time. Select a common cut height to compare the actual section loops. Check the torso from the front and side, then inspect the backs of the shoulders in reach and the knees in a squat. Use **Unpin** to return to one body. Save the request to reopen an edit. Export the GLB separately to replay the selected pose or clip.
+
+The five preset names are `adult`, `woman`, `short`, `tall` and `muscular`. The request accepts nine regional values from −1 to 1. Zero selects the base proportion.
+
+| Controls | Where to look |
+|---|---|
+| `shoulders`, `arms`, `chest` | Shoulder breadth, sleeve clearance, arm circumference and the chest section |
+| `waist`, `hips`, `torso` | Abdominal section, pelvis breadth and the height of the hip relative to the trunk |
+| `thigh`, `calf` | Thigh and lower-leg sections, including the gap between the legs |
+| `neck` | Neck breadth and the transition into the shoulders |
+
+Every edit refits the complete surface to the requested mass at the model's assumed density. A larger shoulder can redistribute volume elsewhere. Inspect the reported transverse correction, leg length, waist and fit warnings. The mass proxy uses the closed bind surface. Pose-dependent volume loss is a separate measurement.
+
+## What the author controls
+
+[Section controls](../tools/sculpt/sections.json) describe two families of adult sections. [The builder](../tools/sculpt/forms.py) evaluates periodic cubic curves and sends the resulting lofts to native Sculta. It samples 64 rays at each station of the returned meshes. Each packed ray stores a reference radius, a target radius and an outer band in 0.01 mm units. The arm uses interpolated intermediate diameters and has no outer band.
+
+| Region | First and last station in mm | Step in mm | Stations per family |
+|---|---:|---:|---:|
+| Trunk | 880–1440 | 10 | 57 |
+| Leg | 100–780 | 10 | 69 |
+| Arm | 960–1300 | 20 | 18 |
+
+[The runtime](../crates/franken-people/src/form.rs) interpolates a displacement in the common section chart. It fades the displacement toward the axis and at the ends of each region. The adult sections enter progressively between ages 18 and 21. The [shape map](../crates/franken-people/src/shape.rs) also moves the joint stations. Developmental proportions remain unvalidated.
+
+Run `python3 scripts/check_sections.py out/skin` after [rebuilding the solids](../assets/README.md). This separately checks the recipe digest, the two OBJ exports, the packed section record and all 18,432 radial samples. Halfway between rays the check reports cubic interpolation differences separately. Agreement at the samples cannot establish agreement between samples or fit to a real person.
+
+See [surface checks](surface-study.md) for CLI, Wasm, rigid structures and moving skin. See [portrait checks](portrait.md) for the finer head.

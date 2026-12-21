@@ -92,6 +92,34 @@ class Solid:
     faces: list
 
 
+def sheet(design,columns,wall):
+    """Native sheet in row order. The compiler emits both plies per station."""
+    def triple(p):
+        return '('+','.join(map(number,p))+')'
+    if columns<2 or len(design)%columns:raise ValueError('incomplete sheet')
+    grid=['['+','.join(map(triple,design[i:i+columns]))+']'
+          for i in range(0,len(design),columns)]
+    return 'sheet(['+','.join(grid)+'],thickness='+number(wall)+')'
+
+
+def insert_sheet(studio,name,part,solid,rows,cols,n,design,wall=.04):
+    """Join the exterior ply of a native sheet to a rectangular loft port."""
+    port=[i*n+j for i in rows for j in cols]
+    if len(design)!=len(port):raise ValueError('unexpected chart dimensions')
+    patch=studio.run(name,{part:sheet(design,len(cols),wall)})[part]
+    if len(patch.points)!=2*len(port):raise ValueError('unexpected sheet inventory')
+    for i,k in enumerate(port):
+        front,back=patch.points[2*i:2*i+2]
+        if abs(dist(front,back)-wall)>.000005 or dist(front,design[i])>wall/2+.000005:
+            raise ValueError('sheet sample order or thickness changed')
+        a,b=divmod(i,len(cols))
+        if a in (0,len(rows)-1) or b in (0,len(cols)-1):
+            if dist(solid.points[k],front)>wall/2+.000005:
+                raise ValueError('patch misses its cranial port')
+        else:
+            solid.points[k]=front
+
+
 def obj(path):
     solids = {}
     count = 0
@@ -122,7 +150,8 @@ class Studio:
         self.path.mkdir(parents=True, exist_ok=False)
         self.exe = Path(exe or os.getenv('SCULTA') or shutil.which('sculta') or
                         '/dp/sculta/target/release/sculta').resolve(strict=True)
-        self.version = subprocess.check_output([self.exe, '--version'], text=True).strip()
+        self.version = subprocess.check_output([self.exe, '--version'], text=True,
+                                               timeout=15).strip()
         if self.version != 'sculta 0.4.8-dev':
             raise RuntimeError('Requalify the Sculta version before changing the compiler.')
         self.log = {}

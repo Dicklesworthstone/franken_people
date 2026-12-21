@@ -10,7 +10,7 @@ const fp = require(path.resolve(modulePath));
 const validator = require(validatorPath ? path.resolve(validatorPath) : 'gltf-validator');
 const expected = JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/body.json')));
 const poses = ['stand', 'seated', 'reach', 'squat', 'a-pose', 't-pose', 'drive', 'piano', 'violin', 'plie'];
-const motions = ['squat', 'reach', 'wave', 'plie', 'prep', 'piano', 'violin', 'drive'];
+const motions = ['squat', 'reach', 'wave', 'plie', 'prep', 'piano', 'violin', 'drive', 'walk'];
 const save = (file, buf) => fs.writeFileSync(path.join(dir, file), buf, {flag: 'wx'});
 
 async function verify(file, bytes, request) {
@@ -27,7 +27,7 @@ async function run() {
     fs.mkdirSync(dir);
     const failed = [];
     assert.equal(JSON.parse(fp.capabilities()).basis_sha256, expected.sha256);
-    for (const name of ['adult', 'woman', 'short', 'tall']) {
+    for (const name of ['adult', 'woman', 'short', 'tall', 'muscular']) {
         const original = JSON.parse(fs.readFileSync(path.join(inputs, name+'.json')));
         const request = original.person.request;
         const model = new fp.Model(JSON.stringify(request));

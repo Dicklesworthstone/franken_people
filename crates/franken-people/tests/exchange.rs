@@ -82,7 +82,13 @@ fn check_stream(b: &Body, samples: &[Sample], weights: Weights) {
         .collect();
     let defaults = mesh.weights().unwrap_or_default();
     assert_eq!(defaults.len(), targets.len());
-    assert_eq!(reader.read_indices().unwrap().into_u32().count(), 3 * FACES);
+    assert_eq!(
+        primitive.indices().unwrap().data_type(),
+        gltf::accessor::DataType::U32
+    );
+    let indices = reader.read_indices().unwrap().into_u32();
+    assert_eq!(indices.len(), 3 * FACES);
+    assert!(indices.eq(b.triangles().iter().flatten().copied()));
     let mut sums = vec![0_f32; VERTICES];
     let mut bindings = vec![Vec::new(); VERTICES];
     let full = weights == Weights::All;
@@ -219,6 +225,25 @@ fn independently_reconstruct_fitted_motion() {
         assert!(b.glb(&[], Weights::Four).is_err());
         assert!(b.glb(&samples[1..], Weights::Four).is_err());
     }
+}
+
+#[test]
+fn asymmetric_knee_activates_distinct_glb_channels_beyond_the_squat() {
+    let b = Body::fit(&parse(EXAMPLE_MUSCULAR).unwrap()).unwrap();
+    let samples: Vec<_> = [(0., 0.), (60., 116.), (130., 30.), (90., 124.)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (left, right))| {
+            let mut pose = Pose::preset("stand").unwrap();
+            pose.set("left.knee", left).unwrap();
+            pose.set("right.knee", right).unwrap();
+            Sample {
+                time_s: i as f64,
+                frame: b.pose(&pose).unwrap(),
+            }
+        })
+        .collect();
+    check_stream(&b, &samples, Weights::All);
 }
 
 #[test]

@@ -18,13 +18,13 @@ struct Node {
 pub(crate) struct Junctions(Vec<Node>);
 
 impl Junctions {
-    pub(crate) fn new(points: &[Point], regions: &[Region], faces: &[[u16; 3]]) -> Self {
+    pub(crate) fn new(points: &[Point], regions: &[Region], faces: &[[u32; 3]]) -> Self {
         let mut links = vec![Vec::new(); points.len()];
         // On a closed oriented manifold each incident edge occurs once
         // in each direction. Keep the original face order.
         for tri in faces {
             for (i, j) in [(0, 1), (1, 2), (2, 0)] {
-                links[usize::from(tri[i])].push(usize::from(tri[j]));
+                links[tri[i] as usize].push(tri[j] as usize);
             }
         }
         let mut nodes = Vec::new();
