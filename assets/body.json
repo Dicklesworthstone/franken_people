@@ -1,4 +1,27 @@
 {
+  "forms": {
+    "columns": 64,
+    "domains_mm": {
+      "arm": [
+        960,
+        1300,
+        20
+      ],
+      "leg": [
+        100,
+        780,
+        10
+      ],
+      "torso": [
+        880,
+        1440,
+        10
+      ]
+    },
+    "format": "SCLFORM1",
+    "recipe_sha256": "d9e8e16299298969cbf6f6a12f9a75c684a3c50d3abb0d1dbf5c313aeac8ec94",
+    "sha256": "a238fbb5b80c58b35bc76284c9a4117f6a06c79766c9dd269dee72b511ecc7f2"
+  },
   "jobs": {
     "feet": {
       "obj": "28971b44fa9fc2bcce22219429f38514187ea97c64a80afd81575cf19d751321",
@@ -65,6 +88,27 @@
         ]
       },
       "source": "0de3e0c1be67841a295be70057acd527b31a9db4b40732eafa8daa8b03572417"
+    },
+    "female": {
+      "obj": "ae7681dc71a6c582a08a4f03d4505ea40d7dcdcaad594eabe46f2841b2a11417",
+      "parts": {
+        "arm": [
+          1152,
+          1090,
+          1
+        ],
+        "leg": [
+          4416,
+          4354,
+          1
+        ],
+        "torso": [
+          3648,
+          3586,
+          1
+        ]
+      },
+      "source": "7ecdd20efdf954e83921e7ca92f6340773d4e3895ef5293f02af733ee45bf068"
     },
     "hands": {
       "obj": "f2363cb2995d3dd28e6fb013d10ac4a3de77759b7bef9a6cde747010b731f3eb",
@@ -142,6 +186,27 @@
       },
       "source": "e6c39bd584e2accec1dd07cda52f8de38b984c117952b6ff5ae266aa7e5b2416"
     },
+    "male": {
+      "obj": "a8b79780eb9df90c5ac6c03ac566ea196cfb7429a4fc8406ee5f9a934cb6c48b",
+      "parts": {
+        "arm": [
+          1152,
+          1090,
+          1
+        ],
+        "leg": [
+          4416,
+          4354,
+          1
+        ],
+        "torso": [
+          3648,
+          3586,
+          1
+        ]
+      },
+      "source": "06890d6ae7d5b98e18e705db7a1930ca3d32f7bd914df162ff83d65f2f6e8261"
+    },
     "skull": {
       "obj": "03cf9af154334b1cde005c970c6c8473c1a8db68f2f37aa99fd256565c3f479a",
       "parts": {
@@ -178,7 +243,7 @@
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "ddf43bab0d5fa70dfc0cd7d33bb0bc8ff540dae0fbdc96c1d53fd21c532811eb",
+  "sha256": "2ca9473b3da33698d3ba340178b2272fa8cfe05103258b7f9ebebe9dfa73be59",
   "triangles": 127752,
   "vertices": 63878
 }

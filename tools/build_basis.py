@@ -9,20 +9,22 @@ from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
 from sculpt.face import head, attach_head
 from sculpt.join import Shell
+from sculpt import forms
 
 
 def construct(studio):
     body=Shell()
     parts=studio.run("torso",dict(trunk=trunk(),thigh_shank_L=leg(1),thigh_shank_R=leg(-1)))
     neck,ankles,sockets=trunk_legs(body,parts)
-    hands(body,studio.run("hands",arm_parts()),sockets)
+    arms=studio.run("hands",arm_parts())
+    hands(body,arms,sockets)
     feet(body,studio.run("feet",foot_parts()),ankles)
     attach_head(body,studio.run("skull",dict(head=head())),neck)
     body.finish()
-    return body
+    return body,forms.build(studio,parts,arms)
 
 
-def pack(shell):
+def pack(shell,fields):
     ranges={}
     for i,tag in enumerate(shell.tags):
         if tag not in ranges or ranges[tag][-1][1]!=i:
@@ -32,7 +34,7 @@ def pack(shell):
     header=json.dumps(dict(joints=joints(),waist=shell.waist,regions=ranges,
                            vertices=len(shell.points),faces=len(shell.tris)),
                       sort_keys=True,separators=(',',':')).encode()
-    data=bytearray(b'SCLBODY2'+struct.pack('<I',len(header))+header)
+    data=bytearray(b'SCLBODY3'+struct.pack('<I',len(header))+header)
     for point,weights in zip(shell.points,shell.weights,strict=True):
         row=sorted(((j,w) for j,w in weights.items() if w>0),key=lambda it:(-it[1],it[0]))
         active=row[:9]
@@ -51,6 +53,7 @@ def pack(shell):
                                 *order,*([0]*(9-len(active))),*quant,*([0]*(9-len(active)))))
     for tri in shell.tris:
         data.extend(struct.pack('<3H',*tri))
+    data.extend(fields)
     return data
 
 
@@ -67,12 +70,12 @@ if __name__=='__main__':
     parser.add_argument('--sculta',type=Path)
     args=parser.parse_args()
     studio=Studio(args.directory,args.sculta)
-    shell=construct(studio)
+    shell,(fields,metadata)=construct(studio)
     write_obj(studio.path/'shell.obj',shell)
-    payload=pack(shell)
+    payload=pack(shell,fields)
     with (studio.path/'body.fpsolid').open('xb') as out:out.write(payload)
     receipt=studio.receipt()
-    receipt.update(sha256=digest(payload),vertices=len(shell.points),triangles=len(shell.tris),
+    receipt.update(sha256=digest(payload),vertices=len(shell.points),triangles=len(shell.tris),forms=metadata,
                    joints=len(joints()),length_unit='micrometre')
     with (studio.path/'body.json').open('x') as out:
         json.dump(receipt,out,sort_keys=True,indent=2)

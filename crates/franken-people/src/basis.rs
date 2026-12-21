@@ -6,7 +6,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const BASIS_SHA256: &str = "ddf43bab0d5fa70dfc0cd7d33bb0bc8ff540dae0fbdc96c1d53fd21c532811eb";
+pub const BASIS_SHA256: &str = "2ca9473b3da33698d3ba340178b2272fa8cfe05103258b7f9ebebe9dfa73be59";
 pub const VERTICES: usize = 63878;
 pub const FACES: usize = 127752;
 pub const JOINTS: usize = 107;
@@ -49,6 +49,7 @@ impl Region {
     }
 }
 pub(crate) struct Basis {
+    pub(crate) forms: [crate::form::Form; 2],
     pub(crate) joints: Vec<crate::Joint>,
     pub(crate) waist: Vec<usize>,
     pub(crate) faces: Vec<[u16; 3]>,
@@ -57,7 +58,7 @@ pub(crate) struct Basis {
     pub(crate) regions: Vec<Region>,
 }
 
-fn asset_error() -> Error {
+pub(crate) fn asset_error() -> Error {
     Error::new(
         "asset",
         "Sculta construction failed verification",
@@ -67,21 +68,21 @@ fn asset_error() -> Error {
 
 /// Validate this exact assembly, including every vertex, joint, influence and triangle.
 pub fn verify_basis(bytes: &[u8]) -> Result<()> {
-    if bytes.len() != PACK.len() || !bytes.starts_with(b"SCLBODY2") || digest(bytes) != BASIS_SHA256
+    if bytes.len() != PACK.len() || !bytes.starts_with(b"SCLBODY3") || digest(bytes) != BASIS_SHA256
     {
         return Err(asset_error());
     }
     Ok(())
 }
 
-struct Bytes<'a>(&'a [u8]);
+pub(crate) struct Bytes<'a>(&'a [u8]);
 impl Bytes<'_> {
-    fn next<const N: usize>(&mut self) -> Result<[u8; N]> {
+    pub(crate) fn next<const N: usize>(&mut self) -> Result<[u8; N]> {
         let (a, b) = self.0.split_at_checked(N).ok_or_else(asset_error)?;
         self.0 = b;
         a.try_into().map_err(|_| asset_error())
     }
-    fn short(&mut self) -> Result<u16> {
+    pub(crate) fn short(&mut self) -> Result<u16> {
         Ok(u16::from_le_bytes(self.next()?))
     }
 }
@@ -183,10 +184,12 @@ impl Basis {
             }
             faces.push(f);
         }
+        let forms = crate::form::Form::read(&mut bytes)?;
         if !bytes.0.is_empty() {
             return Err(asset_error());
         }
         Ok(Self {
+            forms,
             joints,
             waist: h.waist,
             faces,
