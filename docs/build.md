@@ -62,7 +62,7 @@ npm install --prefix out/vis --ignore-scripts playwright-core
 node scripts/studio.mjs out/check/adult.glb --capture out/review --shots body,body:45:0:1.25,face:30
 ```
 
-Shots use `view:azimuth:elevation:seconds:scale`. Inspect the output PNGs together with `capture.json` for active features, input digests and warnings. A configured preset alone does not establish which effects ran.
+Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face` and `hand` are framed for a whole body. For a `people portrait` export, use `portrait`, `bust` or `ear`. Inspect the output PNGs together with `capture.json` for active features, input digests and warnings. A configured preset alone does not establish which effects ran.
 
 ## WebAssembly
 

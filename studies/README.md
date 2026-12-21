@@ -3,7 +3,7 @@
 The [study driver](../scripts/knee_study.py) builds the original [lower limb](../tools/sculpt/lower.py) twice, once per side. It submits the same expressions used by the runtime atlas plus [section and material functions](knee.sculta) to the separate Sculta process. There is no input mesh.
 
 ```bash
-export SCULTA=/dp/sculta/target/release/sculta
+export SCULTA=/path/to/sculta/target/release/sculta
 python3 scripts/knee_study.py out/left --side L
 python3 scripts/knee_study.py out/right --side R
 (cd out/left && "$SCULTA" eval --strict --no-fs --scene --json --out joint.glb - <joint.sculta)

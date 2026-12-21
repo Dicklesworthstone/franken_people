@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video, me
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate head study with procedural skin and eyes is in progress.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate head study has procedural skin and eyes. It is unfinished: the ears do not join the head cleanly, there are no eyebrows, lashes or hair, and the skin still looks synthetic.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -139,7 +139,7 @@ These flags work with every command:
 | `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown -o head.glb` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
-| `joints` | World positions and rotations of joints | `people joints --example adult --preset squat --name left.ankle` |
+| `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
 | `presets` | List poses, motions and examples | `people presets` |
 | `limits` | List all 68 controls with signs and ranges | `people limits --json` |
 
@@ -153,7 +153,7 @@ Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `pia
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
-`--tone` colors the head study only. `--hair` is saved with a person but does not change any export yet.
+`--tone` colors the head study only. `--hair` is recorded with a person and in GLB metadata, but no export has hair yet.
 
 ### Anatomy and contact
 

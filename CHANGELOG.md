@@ -2,7 +2,7 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`aba23b6`](https://github.com/Dicklesworthstone/franken_people/commit/aba23b68eb6bd870c8c90741289c3261294f59c3) on 2026-12-20. Changes since the first experiment are listed first.
+Scope window: project inception on 2026-12-20 through commit [`c2cbf16`](https://github.com/Dicklesworthstone/franken_people/commit/c2cbf166f5bdec6839298100c53c72fdadf22fb5) on 2026-12-20. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
@@ -28,7 +28,9 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 - Native Sculta builds a closed inspection mesh and independently named structures. A 107-joint rest hierarchy and explicit skin fields replace the earlier rig. The [rebuild instructions](assets/README.md) cover both outputs.
 - The plié uses a bilateral foot constraint with body-specific hip and ankle angles. Motion reports include displacement from the start as well as displacement from the bind pose.
 - A local [FrankenThreeD WebGPU viewer](docs/build.md#viewer) records camera settings, active renderer features and input hashes. Photographic appearance is still under development.
-- `people portrait` exports an unfinished head study with procedural skin and eyes. At `aba23b6` its data file is missing from Git, so that commit does not compile from a clean clone.
+- `people portrait` exports an unfinished head study with procedural skin and eyes. Its data file is missing from Git from `aba23b6` through `96a6401`, so none of those commits compile from a clean clone. [`c2cbf16`](https://github.com/Dicklesworthstone/franken_people/commit/c2cbf166f5bdec6839298100c53c72fdadf22fb5) adds it.
+- `people joints --bind` reports the fitted skeleton before any pose, and `neck`, `left.eye` and `right.eye` work as joint names ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
+- Joint-limit errors state the requested angle, the allowed range and, for clips, the key or frame that failed ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
 - A plan and tracker rewritten around original construction, with nine new G-series tasks.
 
 ### Reopened workstreams
@@ -39,6 +41,8 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 
 - `fp-lup`: the plié no longer slides. Ankles and toe bases stay within 1 mm of their starting positions in all four example bodies ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 - The adult example's neck measured 56 cm on the prototype. The new body and a higher cut give 36 cm ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
+- The collarbones and the top of the neck ended up to 15.6 mm away from the joints they lead to. All 71 shared points now meet in every preset pose ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
+- In custom clips, setting a whole finger in one key and one of its joints in the next no longer makes that joint swing. A finger held still used to move at about 112° per second ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
 
 ### Representative commits
 
@@ -47,6 +51,8 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 - [`f932ae0`](https://github.com/Dicklesworthstone/franken_people/commit/f932ae0558a431b5b8181f6e5e5811c4adf37203) and [`d626992`](https://github.com/Dicklesworthstone/franken_people/commit/d6269929f633d79e4a94fd55a51f1570cd4797c2) Sculta front end and rest skeleton. The skeleton's skin weights are wrong at this commit: where a table repeats a joint, they do not add up to 1.
 - [`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f) The Sculta body, 234 internal structures and the viewer replace the imported data. The body and anatomy files rebuild byte for byte from their recipes.
 - [`aba23b6`](https://github.com/Dicklesworthstone/franken_people/commit/aba23b68eb6bd870c8c90741289c3261294f59c3) Head study. It also changes the head recipe without repacking the body, so the body no longer matches its recipe at this commit.
+- [`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4) Connected joints, finger interpolation, clearer limit errors and independent checks of the rig and tape measurements in [`scripts/accept.py`](scripts/accept.py), which now makes 126 logged invocations.
+- [`c2cbf16`](https://github.com/Dicklesworthstone/franken_people/commit/c2cbf166f5bdec6839298100c53c72fdadf22fb5) The rebuilt body and the missing head study file. All three packs reproduce byte for byte from their recipes again.
 
 ---
 
