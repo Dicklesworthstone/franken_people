@@ -4,7 +4,7 @@
 use crate::{
     Body, CONTACT_BAND_M, Clip, Easing, Error, Frame, MassModel, Point, Result, Segment, Side,
     Site, bounded,
-    mass::{area, hull, margin},
+    mass::{area, edge, hull, margin},
     math::*,
 };
 use serde::{Deserialize, Serialize};
@@ -140,7 +140,31 @@ struct Solver<'a> {
     step: f64,
 }
 
-impl Solver<'_> {
+impl<'a> Solver<'a> {
+    fn new(body: &'a Body, clip: &'a Clip, carried: &'a [Carry]) -> Result<Self> {
+        let end = clip.keys.last().map_or(0., |k| k.time_s);
+        let sole = |sign: f64| {
+            let all: Vec<usize> = (0..body.vertices.len())
+                .filter(|&i| body.vertices[i][2] < 0.012 && body.vertices[i][0] * sign > 0.)
+                .collect();
+            let stride = (all.len() / 500).max(1);
+            all.into_iter().step_by(stride).collect()
+        };
+        Ok(Self {
+            body,
+            clip,
+            model: body.mass_model()?,
+            carried,
+            soles: [sole(1.), sole(-1.)],
+            end,
+            step: if clip.easing == Easing::Linear {
+                0.5 * end / (clip.keys.len() - 1) as f64
+            } else {
+                STEP_S
+            },
+        })
+    }
+
     fn frame(&self, t: f64) -> Result<Frame> {
         // `instant` keeps its stencil inside the clip. The clamp only absorbs rounding.
         self.body
@@ -248,7 +272,48 @@ fn centroid(points: &[[f64; 2]]) -> [f64; 2] {
     })
 }
 
+/// Vertical force and the centre of pressure it needs on a level ground at z = 0.
+fn pressure(parts: &[Motion]) -> (f64, [f64; 2]) {
+    let all: Vec<usize> = (0..parts.len()).collect();
+    let (up, m) = (
+        parts.iter().map(|p| p.force[2]).sum::<f64>(),
+        needed(parts, &all, [0.; 3]),
+    );
+    (up, [-m[1] / up, m[0] / up])
+}
+
 impl Body {
+    /// How far the centre of pressure that each instant needs lies from the feet, as a
+    /// vector towards the nearest point of their outline shrunk to `keep`. None in flight.
+    pub(crate) fn support_gaps(
+        &self,
+        clip: &Clip,
+        times: &[f64],
+        keep: f64,
+    ) -> Result<Vec<Option<[f64; 2]>>> {
+        let solver = Solver::new(self, clip, &[])?;
+        times
+            .iter()
+            .map(|&t| {
+                let now = solver.instant(t)?;
+                let (up, p) = pressure(&now.parts);
+                let feet = solver.contacts(&now.frame).0.concat();
+                let c = centroid(&feet);
+                let inner: Vec<_> = hull(feet)
+                    .into_iter()
+                    .map(|q| [0, 1].map(|k| c[k] + keep * (q[k] - c[k])))
+                    .collect();
+                Ok(edge(&inner, p).filter(|_| up > 0.).map(|(q, m)| {
+                    if m >= 0. {
+                        [0.; 2]
+                    } else {
+                        [q[0] - p[0], q[1] - p[1]]
+                    }
+                }))
+            })
+            .collect()
+    }
+
     /// Loads needed to perform a clip on a level ground at z = 0.
     pub fn loads(
         &self,
@@ -282,27 +347,7 @@ impl Body {
                 "Use smooth easing or denser keys.",
             ));
         }
-        let smoothed = clip.easing == Easing::Linear;
-        let sole = |sign: f64| {
-            let all: Vec<usize> = (0..self.vertices.len())
-                .filter(|&i| self.vertices[i][2] < 0.012 && self.vertices[i][0] * sign > 0.)
-                .collect();
-            let stride = (all.len() / 500).max(1);
-            all.into_iter().step_by(stride).collect()
-        };
-        let solver = Solver {
-            body: self,
-            clip,
-            model: self.mass_model()?,
-            carried,
-            soles: [sole(1.), sole(-1.)],
-            end,
-            step: if smoothed {
-                0.5 * end / (clip.keys.len() - 1) as f64
-            } else {
-                STEP_S
-            },
-        };
+        let solver = Solver::new(self, clip, carried)?;
         let count = ((end * f64::from(fps) - 1e-9).ceil() as usize).max(1);
         if count >= crate::MAX_SAMPLES {
             return Err(Error::new(
@@ -349,14 +394,14 @@ impl Body {
             let (feet, below) = solver.contacts(&now.frame);
             sunk = sunk.max(below);
             let outline = hull(feet.iter().flatten().copied().collect());
-            let edge = cop.and_then(|p| margin(&outline, p));
+            let gap = cop.and_then(|p| margin(&outline, p));
             if pushes {
                 friction = friction.max(force[0].hypot(force[1]) / force[2]);
-                if edge.is_none_or(|m| m < 0.) {
+                if gap.is_none_or(|m| m < 0.) {
                     unsupported += 1;
                 }
             }
-            if let Some(m) = edge {
+            if let Some(m) = gap {
                 least = Some(least.map_or(m, |old| old.min(m)));
             }
             // The lever rule along the line between both contact patches.
@@ -414,7 +459,7 @@ impl Body {
                 com_m: com,
                 force_n: force,
                 center_of_pressure_m: cop,
-                margin_m: edge,
+                margin_m: gap,
                 left_share: share,
             });
         }
@@ -440,7 +485,7 @@ impl Body {
                 "Fifteen rigid segments of uniform density",
                 "Only the feet touch a level ground at z = 0",
                 "With both feet down the load splits by the lever rule, with no squeeze between them",
-                if smoothed {
+                if clip.easing == Easing::Linear {
                     "Frame-by-frame keys limit the accuracy of accelerations"
                 } else {
                     "Accelerations come from the continuous clip, not from its frames"

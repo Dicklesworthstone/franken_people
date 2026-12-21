@@ -421,11 +421,16 @@ pub(crate) fn area(h: &[[f64; 2]]) -> f64 {
 
 /// Signed distance to a counterclockwise outline, positive inside.
 pub(crate) fn margin(h: &[[f64; 2]], p: [f64; 2]) -> Option<f64> {
+    edge(h, p).map(|(_, m)| m)
+}
+
+/// Nearest point of an outline and the signed distance to it, positive inside.
+pub(crate) fn edge(h: &[[f64; 2]], p: [f64; 2]) -> Option<([f64; 2], f64)> {
     if h.is_empty() {
         return None;
     }
     let mut inside = h.len() > 2;
-    let mut nearest = f64::INFINITY;
+    let mut nearest = (p, f64::INFINITY);
     for i in 0..h.len() {
         let (a, b) = (h[i], h[(i + 1) % h.len()]);
         let (d, r) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
@@ -435,10 +440,14 @@ pub(crate) fn margin(h: &[[f64; 2]], p: [f64; 2]) -> Option<f64> {
         } else {
             0.
         };
-        nearest = nearest.min((r[0] - t * d[0]).hypot(r[1] - t * d[1]));
+        let gap = (r[0] - t * d[0]).hypot(r[1] - t * d[1]);
+        if gap < nearest.1 {
+            nearest = ([a[0] + t * d[0], a[1] + t * d[1]], gap);
+        }
         inside &= d[0] * r[1] - d[1] * r[0] >= 0.;
     }
-    Some(if inside { nearest } else { -nearest })
+    let (point, gap) = nearest;
+    Some((point, if inside { gap } else { -gap }))
 }
 
 fn depth(skin: &[Point]) -> f64 {

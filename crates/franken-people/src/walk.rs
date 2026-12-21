@@ -17,6 +17,10 @@ const MIDSTANCE: f64 = 0.265;
 const STRIKE_PITCH: f64 = -17.;
 const LIFT_PITCH: f64 = 49.;
 
+/// Harmonics of the stride in the pelvis shift, and rounds of correction.
+const HARMONICS: usize = 13;
+const PASSES: usize = 12;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Gait {
     pub speed_m_s: f64,
@@ -81,6 +85,11 @@ struct Walk {
     legs: [Leg; 2],
     speed: f64,
     stride: f64,
+    rise: f64,
+    /// Pelvis height below the standing pose at the middle of its rise.
+    level: f64,
+    /// Sideways and forward shifts that repeat every stride, as cosine and sine terms.
+    drift: Vec<[[f64; 2]; 2]>,
 }
 
 impl Walk {
@@ -182,6 +191,22 @@ impl Walk {
 
     /// Solve hip flexion, abduction, knee and ankle for one foot target.
     fn leg(&self, leg: &Leg, root: Point, foot: &Foot, pose: &mut Pose) -> Result<()> {
+        let name = leg.side.name();
+        for (key, value) in ["hip", "hip_out", "knee", "ankle", "toes"]
+            .into_iter()
+            .zip(self.angles(leg, root, foot)?)
+        {
+            pose.set(&format!("{name}.{key}"), value).map_err(|mut e| {
+                e.message = format!("At {:.2} m/s. {}", self.speed, e.message);
+                e.hint = "Lower --speed for this build.".into();
+                e
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Hip flexion, hip abduction, knee, ankle and toe angles in degrees.
+    fn angles(&self, leg: &Leg, root: Point, foot: &Foot) -> Result<[f64; 5]> {
         let target = sub(foot.ankle, add(leg.hip, root));
         let (a, b) = (leg.thigh, leg.shank);
         // Knee flexion that sets the hip to ankle distance.
@@ -211,19 +236,46 @@ impl Walk {
         let tilt = if one.abs() < two.abs() { one } else { two };
         let after = rot(axis(Y, tilt.to_degrees()), w);
         let flex = wrap(after[2].atan2(after[1]) - target[2].atan2(target[1])).to_degrees();
-        let name = leg.side.name();
-        for (key, value) in [
-            ("hip", flex),
-            ("hip_out", -leg.side.sign() * tilt.to_degrees()),
-            ("knee", knee),
-            ("ankle", knee - flex - foot.pitch),
-            ("toes", foot.toes),
-        ] {
-            pose.set(&format!("{name}.{key}"), value).map_err(|mut e| {
-                e.message = format!("At {:.2} m/s. {}", self.speed, e.message);
-                e.hint = "Lower --speed for this build.".into();
-                e
-            })?;
+        Ok([
+            flex,
+            -leg.side.sign() * tilt.to_degrees(),
+            knee,
+            knee - flex - foot.pitch,
+            foot.toes,
+        ])
+    }
+
+    /// Least hip flexion over one stride, which is the most extension.
+    fn extension(&self) -> Result<f64> {
+        let grid = 96;
+        let mut least = f64::INFINITY;
+        for i in 0..grid {
+            let t = self.stride * f64::from(i) / f64::from(grid);
+            let mut at = self.root(t);
+            at[2] = self.level + self.bob(t);
+            for (side, leg) in self.legs.iter().enumerate() {
+                least = least.min(self.angles(leg, at, &self.foot(side, t))?[0]);
+            }
+        }
+        Ok(least)
+    }
+
+    /// The rig has no pelvic rotation, so a pelvis carried forward soon runs the trailing
+    /// hip out of extension. Move it back far enough to keep a degree in hand.
+    fn keep_hips_in_range(&mut self) -> Result<()> {
+        let floor = crate::pose::controls()
+            .iter()
+            .find(|c| c.name == "left.hip")
+            .map_or(-20., |c| c.min_deg)
+            + 1.;
+        for _ in 0..4 {
+            let short = floor - self.extension()?;
+            if short <= 0. {
+                break;
+            }
+            // About one leg length of lever turns the thigh.
+            self.drift[0][0][1] += 1.2 * short.to_radians() * self.length;
+            self.settle();
         }
         Ok(())
     }
@@ -232,6 +284,126 @@ impl Walk {
         // Lean over the standing foot. Side zero is the left, on +X.
         let width = 0.5 * (self.legs[0].ankle[0] - self.legs[1].ankle[0]);
         0.3 * width * (TAU * (t / self.stride - MIDSTANCE)).cos()
+    }
+
+    fn bob(&self, t: f64) -> f64 {
+        0.5 * self.rise * (2. * TAU * (t / self.stride - MIDSTANCE)).cos()
+    }
+
+    /// Pelvis shift at one time, without the rise.
+    fn root(&self, t: f64) -> Point {
+        let mut at = [self.sway(t), -self.speed * t, 0.];
+        for (k, [c, s]) in self.drift.iter().enumerate() {
+            let (sin, cos) = (TAU * k as f64 * t / self.stride).sin_cos();
+            at[0] += c[0] * cos + s[0] * sin;
+            at[1] += c[1] * cos + s[1] * sin;
+        }
+        at
+    }
+
+    /// Keep the smooth rise under the height that both legs can reach.
+    fn settle(&mut self) {
+        let grid = 240;
+        self.level = (0..grid)
+            .map(|i| {
+                let t = self.stride * f64::from(i) / f64::from(grid);
+                self.ceiling(t, self.root(t)) - self.bob(t)
+            })
+            .fold(0., f64::min);
+    }
+
+    fn pose(&self, t: f64, froude: f64) -> Result<Pose> {
+        let swing = 19. * (froude / 0.18).sqrt().clamp(0.3, 1.5);
+        let mut at = self.root(t);
+        at[2] = self.level + self.bob(t);
+        let mut pose = Pose::preset("stand")?;
+        pose.support = Support::Free;
+        pose.translation_m = at;
+        for (side, leg) in self.legs.iter().enumerate() {
+            self.leg(leg, at, &self.foot(side, t), &mut pose)?;
+            // Each arm swings with the opposite leg. The elbow follows a little later.
+            let turn = TAU * (t / self.stride + 0.5 * side as f64);
+            let name = leg.side.name();
+            for (key, value) in [
+                ("shoulder", 3. - swing * turn.cos()),
+                ("elbow", 24. - 0.45 * swing * (turn - 0.35).cos()),
+                ("abduct", 6.),
+            ] {
+                pose.set(&format!("{name}.{key}"), value)?;
+            }
+        }
+        pose.set("twist", -0.22 * swing * (TAU * t / self.stride).cos())?;
+        pose.set("gaze", 0.18 * swing * (TAU * t / self.stride).cos())?;
+        pose.set("spine", 2. + 2. * froude)?;
+        Ok(pose)
+    }
+
+    fn clip(&self, times: impl Iterator<Item = f64>, froude: f64) -> Result<Clip> {
+        let clip = Clip {
+            keys: times
+                .map(|time_s| {
+                    Ok(Key {
+                        time_s,
+                        pose: self.pose(time_s, froude)?,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            easing: Easing::Linear,
+            holds: vec![],
+        };
+        clip.validate()?;
+        Ok(clip)
+    }
+
+    /// Shift the pelvis, stride by stride, until the ground can supply the push that the
+    /// motion needs. The feet stay planted, so a shift also swings the legs. Each pass
+    /// measures the whole body again rather than predicting its answer.
+    fn steady(&mut self, body: &Body, froude: f64) -> Result<()> {
+        const GRID: usize = 96;
+        let step = self.stride / GRID as f64;
+        let times: Vec<f64> = (1..=GRID).map(|i| i as f64 * step).collect();
+        // Keep the pass that needed the least help from outside the feet. The correction can
+        // overshoot from side to side on short, fast strides.
+        let mut best = (f64::INFINITY, self.drift.clone());
+        for _ in 0..PASSES {
+            self.settle();
+            // Stop where a correction would leave the joint ranges. The walk keeps its
+            // best pass, and Clip::walk backs off further if it must.
+            let clip = match self
+                .keep_hips_in_range()
+                .and_then(|()| self.clip((0..GRID + 2).map(|i| i as f64 * step), froude))
+            {
+                Ok(clip) => clip,
+                Err(e) if matches!(e.code.as_str(), "joint_limit" | "unreachable") => break,
+                Err(e) => return Err(e),
+            };
+            let gaps = body.support_gaps(&clip, &times, 0.7)?;
+            let miss: f64 = gaps
+                .iter()
+                .flatten()
+                .map(|g| g[0] * g[0] + g[1] * g[1])
+                .sum();
+            if miss < best.0 {
+                best = (miss, self.drift.clone());
+            }
+            for (k, terms) in self.drift.iter_mut().enumerate() {
+                let w = TAU * k as f64 / self.stride;
+                // Damp the faster terms, which the planted legs pass on less directly.
+                let gain = if k == 0 { 1. } else { 2. }
+                    / GRID as f64
+                    / (1. + 1.2 * self.length / G * w * w);
+                for (&t, gap) in times.iter().zip(&gaps) {
+                    let (sin, cos) = (w * t).sin_cos();
+                    for (axis, e) in gap.unwrap_or_default().into_iter().enumerate() {
+                        terms[0][axis] += gain * e * cos;
+                        terms[1][axis] += gain * e * sin;
+                    }
+                }
+            }
+        }
+        self.drift = best.1;
+        self.settle();
+        Ok(())
     }
 }
 
@@ -293,60 +465,47 @@ impl Clip {
                 toe: at(5),
             }
         });
-        let walk = Walk {
+        // Two smooth rises per stride.
+        let rise = 0.76 * step * step / (8. * leg);
+        let mut walk = Walk {
             length: leg,
             legs,
             speed,
             stride,
+            rise,
+            level: 0.,
+            drift: vec![[[0.; 2]; 2]; HARMONICS],
         };
-        // Two smooth rises per stride, kept under the height that both legs can reach.
-        let rise = 0.76 * step * step / (8. * leg);
-        let bob = |t: f64| 0.5 * rise * (2. * TAU * (t / stride - MIDSTANCE)).cos();
-        let root = |t: f64| [walk.sway(t), -speed * t, 0.];
-        let grid = 240;
-        let level = (0..grid)
-            .map(|i| {
-                let t = stride * f64::from(i) / f64::from(grid);
-                walk.ceiling(t, root(t)) - bob(t)
-            })
-            .fold(0., f64::min);
-        let swing = 19. * (froude / 0.18).sqrt().clamp(0.3, 1.5);
-        let mut keys = Vec::with_capacity(count + 1);
-        for i in 0..=count {
-            let t = if i == count {
-                seconds
-            } else {
-                i as f64 / f64::from(fps)
-            };
-            let mut at = root(t);
-            at[2] = level + bob(t);
-            let mut pose = Pose::preset("stand")?;
-            pose.support = Support::Free;
-            pose.translation_m = at;
-            for (side, leg) in walk.legs.iter().enumerate() {
-                walk.leg(leg, at, &walk.foot(side, t), &mut pose)?;
-                // Each arm swings with the opposite leg. The elbow follows a little later.
-                let turn = TAU * (t / stride + 0.5 * side as f64);
-                let name = leg.side.name();
-                for (key, value) in [
-                    ("shoulder", 3. - swing * turn.cos()),
-                    ("elbow", 24. - 0.45 * swing * (turn - 0.35).cos()),
-                    ("abduct", 6.),
-                ] {
-                    pose.set(&format!("{name}.{key}"), value)?;
+        walk.steady(body, froude)?;
+        let times = || {
+            (0..=count).map(move |i| {
+                if i == count {
+                    seconds
+                } else {
+                    i as f64 / f64::from(fps)
                 }
-            }
-            pose.set("twist", -0.22 * swing * (TAU * t / stride).cos())?;
-            pose.set("gaze", 0.18 * swing * (TAU * t / stride).cos())?;
-            pose.set("spine", 2. + 2. * froude)?;
-            keys.push(Key { time_s: t, pose });
-        }
-        let clip = Self {
-            keys,
-            easing: Easing::Linear,
-            holds: vec![],
+            })
         };
-        clip.validate()?;
+        // A key between the samples of the correction can still cross a limit or outreach a
+        // leg. Give back part of the correction rather than refuse a speed that the plain walk
+        // manages.
+        let full = walk.drift.clone();
+        let mut scale = 1.;
+        let clip = loop {
+            match walk.clip(times(), froude) {
+                Err(e)
+                    if scale > 0. && matches!(e.code.as_str(), "joint_limit" | "unreachable") =>
+                {
+                    scale = (scale - 0.25_f64).max(0.);
+                    walk.drift = full
+                        .iter()
+                        .map(|t| t.map(|r| r.map(|v| v * scale)))
+                        .collect();
+                    walk.settle();
+                }
+                result => break result?,
+            }
+        };
         Ok((
             clip,
             Gait {
@@ -356,7 +515,7 @@ impl Clip {
                 stride_s: stride,
                 froude,
                 pelvis_rise_m: rise,
-                pelvis_drop_m: -(level + 0.5 * rise),
+                pelvis_drop_m: -(walk.level + 0.5 * rise),
             },
         ))
     }
@@ -383,8 +542,12 @@ mod tests {
             // creases where the toes bend.
             let slip = r.peak_contact_slip_m_s / gait.speed_m_s;
             assert!(slip < 0.08, "{desc} {slip}");
-            let travel = samples[120].frame.heads()[0][1] - samples[0].frame.heads()[0][1];
-            assert!((travel + 2. * gait.speed_m_s).abs() < 1e-9);
+            // The pelvis surges a little within each stride, so whole strides cover exactly
+            // their length.
+            let (whole, _) = Clip::walk(&b, None, 2. * gait.stride_s, 60).unwrap();
+            let [first, last] = [&whole.keys[0], whole.keys.last().unwrap()]
+                .map(|k| b.pose(&k.pose).unwrap().heads()[0][1]);
+            assert!((last - first + 2. * gait.stride_s * gait.speed_m_s).abs() < 1e-9);
             let mut low = f64::INFINITY;
             let mut airborne = 0;
             for s in samples.iter().step_by(3) {
@@ -430,6 +593,19 @@ mod tests {
             .map(|k| (k.pose.angle("left.hip") - 8.) * (k.pose.angle("left.shoulder") - 3.))
             .sum();
         assert!(together < 0.);
+    }
+
+    #[test]
+    fn balance_costs_no_speed() {
+        // The fastest walks at 0.1 m/s steps before the pelvis was placed for balance.
+        for (desc, top) in [
+            (EXAMPLE_ADULT, 1.6),
+            (EXAMPLE_CHILD, 1.4),
+            ("26y woman 165cm 60kg", 1.6),
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            assert!(Clip::walk(&b, Some(top), 2.5, 24).is_ok(), "{desc}");
+        }
     }
 
     #[test]

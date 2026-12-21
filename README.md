@@ -154,7 +154,7 @@ people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --
 
 Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
 
-`--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
+`--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. It shifts the pelvis within each stride so the feet can carry the motion. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
@@ -320,7 +320,7 @@ fn main() -> Result<()> {
 
 ## Limitations
 
-- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it. Do not use `loads` figures for the built-in walk. In the adult example at the default speed, its centre of pressure falls outside the feet in 43 of 61 samples, by up to 32 cm, and its ankle moments are about twice those of real walking.
+- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it. With default settings, the walks of the adult, child and woman examples need the centre of pressure outside the feet in at most 1 of 61 samples, by 1 cm or less. Near the top speed the joint ranges win, and `unsupported_samples` grows. The walk's joint moments are still well above measured walking. For the adult example they peak at about 3.0 N m per kg at the hip and 2.5 at the ankle, where gait laboratories report roughly 1 to 1.5. Do not rely on them.
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.

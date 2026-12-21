@@ -113,9 +113,13 @@ def verify_walk(invoke, root):
                    "-o", "walk.json")
     slip = first["motion"]["peak_contact_slip_m_s"]
     assert first["gait"]["speed_m_s"] == 1.2 and slip < 0.1 * 1.2
-    saved = json.loads((root / "walk.json").read_text(encoding="utf8"))
+    # The pelvis surges a little within each stride, so whole strides cover exactly their length.
+    stride = first["gait"]["stride_s"]
+    invoke("animate", *WOMAN, "--motion", "walk", "--speed", "1.2", "--seconds", repr(2 * stride),
+           "-o", "strides.json")
+    saved = json.loads((root / "strides.json").read_text(encoding="utf8"))
     ends = [k["pose"]["translation_m"][1] for k in (saved["clip"]["keys"][0], saved["clip"]["keys"][-1])]
-    assert abs(ends[0] - ends[1] - 2.4) < 1e-9
+    assert abs(ends[0] - ends[1] - 2 * stride * 1.2) < 1e-9
     again = invoke("animate", "-i", "walk.json")
     assert again["motion"] == first["motion"]
     invoke("animate", *WOMAN, "--motion", "squat", "--speed", "1.2", exit_code=2, code="usage")

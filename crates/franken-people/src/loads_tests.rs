@@ -213,10 +213,10 @@ fn a_lopsided_load_and_a_sunken_foot_are_flagged() {
 }
 
 #[test]
-fn walking_force_averages_to_body_weight() {
-    // This says nothing about balance. The authored walk needs a centre of pressure outside
-    // the feet in most samples, and `unsupported_samples` reports that.
-    for text in [EXAMPLE_ADULT, "26y woman 165cm 60kg"] {
+fn walking_keeps_its_weight_and_its_pressure_on_the_feet() {
+    // With its pelvis on a fixed path, the adult example needed the centre of pressure
+    // outside the feet in 43 of 61 samples, up to 32 cm away.
+    for text in [EXAMPLE_ADULT, EXAMPLE_CHILD, "26y woman 165cm 60kg"] {
         let b = fit(text);
         let (clip, gait) = Clip::walk(&b, None, 2. * 1.05, 60).unwrap();
         let r = b.loads(&clip, 60, &[], || Ok(())).unwrap();
@@ -229,10 +229,28 @@ fn walking_force_averages_to_body_weight() {
             .sum::<f64>()
             / (n as f64 * weight);
         assert!((mean - 1.).abs() < 0.05, "{mean}");
+        let stride = &r.history[6..6 + n];
+        let outside = stride
+            .iter()
+            .filter(|s| s.margin_m.is_none_or(|m| m < 0.))
+            .count();
+        assert!(outside <= 3, "{text} {outside} of {n}");
+        let least = stride.iter().filter_map(|s| s.margin_m).fold(1., f64::min);
+        assert!(least > -0.05, "{text} {least}");
         // Weight passes fully from one foot to the other.
         let shares: Vec<f64> = r.history.iter().filter_map(|s| s.left_share).collect();
         assert!(shares.contains(&1.) && shares.contains(&0.));
     }
+}
+
+#[test]
+fn a_fast_child_walk_stays_physical() {
+    // Near this speed the balance correction once swung the pelvis from side to side, and
+    // the loads called for friction of eight times the weight.
+    let b = fit(EXAMPLE_CHILD);
+    let (clip, _) = Clip::walk(&b, Some(1.28), 2.5, 60).unwrap();
+    let r = load(&b, &clip, &[]);
+    assert!(r.required_friction < 1., "{}", r.required_friction);
 }
 
 #[test]
