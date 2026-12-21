@@ -1,4 +1,4 @@
-"""Produce original closed Sculta facial parts and bind them to body/2 in millimetres."""
+"""Produce original closed Sculta facial parts and bind them to the shared rig in millimetres."""
 import argparse
 from pathlib import Path
 import json

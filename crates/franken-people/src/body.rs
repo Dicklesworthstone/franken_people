@@ -8,7 +8,7 @@ use crate::{
 use serde::Serialize;
 
 const DENSITY: f64 = 980.;
-pub const MODEL_VERSION: &str = "frankenpeople.body/2";
+pub const MODEL_VERSION: &str = "frankenpeople.body/3";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Joint {
@@ -21,6 +21,8 @@ pub struct Joint {
 #[derive(Debug, Clone, Serialize)]
 pub struct FitReport {
     pub model: &'static str,
+    pub adult_form: Option<Sex>,
+    pub adult_form_weight: f64,
     pub basis_sha256: &'static str,
     pub vertices: usize,
     pub triangles: usize,
@@ -80,7 +82,7 @@ impl Body {
         let basis = Basis::get()?;
         let r = &person.request;
         let (muscle_control, muscle_source) = muscle(r);
-        let mut shape = Shape::new(&person, muscle_control);
+        let mut shape = Shape::new(&person, muscle_control, basis);
         let age = r.age_years;
         let points = shape.fit(basis, r.mass_kg / DENSITY)?;
         let transverse = shape.transverse;
@@ -132,6 +134,9 @@ impl Body {
             "authored_sculta_sections",
             "estimated_hip_centers",
         ];
+        if shape.adult > 0. {
+            warnings.push("adult_section_form_not_population_calibrated");
+        }
         if r.age_years < 18. {
             warnings.push("developmental_anatomy_unvalidated");
         }
@@ -143,6 +148,8 @@ impl Body {
         }
         let report = FitReport {
             model: MODEL_VERSION,
+            adult_form: (shape.adult > 0.).then_some(r.sex),
+            adult_form_weight: shape.adult,
             basis_sha256: BASIS_SHA256,
             vertices: points.len(),
             triangles: basis.faces.len(),

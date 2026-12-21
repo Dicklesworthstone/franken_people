@@ -8,6 +8,10 @@ use crate::{
 
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
+    form: &'static crate::form::Form,
+    pub(crate) adult: f64,
+    stocky: f64,
+    slender: f64,
     height: f64,
     build: Build,
     juvenile: f64,
@@ -34,9 +38,13 @@ fn lerp(a: f64, b: f64, w: f64) -> f64 {
 }
 
 impl Shape {
-    pub(crate) fn new(person: &Person, muscle: f64) -> Self {
+    pub(crate) fn new(person: &Person, muscle: f64, basis: &'static Basis) -> Self {
         let r = &person.request;
         let age = r.age_years;
+        // Dimensionless size of the requested volume at the authoring scale.
+        // This is fixed during the root solve. It is not a health category.
+        let scaled_mass = r.mass_kg * (1.8/person.height_m).powi(3);
+        let adult=smooth(age,12.,19.);
         // Separate early head growth from the later change in shoulder and hip breadth.
         let juvenile = (0.68 * ((3.5 - age) * 0.14).exp() + 0.32 * smooth(age, 16., 4.))
             * smooth(age, 19., 12.);
@@ -55,6 +63,10 @@ impl Shape {
             .map(|f| ((f - 20. - 8. * female) / 24.).clamp(-0.78, 1.35) * smooth(age, 18., 21.))
             .unwrap_or(0.);
         Self {
+            form: &basis.forms[usize::from(r.sex == Sex::Female)],
+            adult,
+            stocky:adult*smooth(scaled_mass,91.,140.),
+            slender:adult*smooth(scaled_mass,68.,46.),
             height: person.height_m,
             build: r.build,
             juvenile,
@@ -70,7 +82,9 @@ impl Shape {
     }
 
     pub(crate) fn map(&self, region: Region, p: Point) -> Point {
-        let [x, y, z] = p.map(|a| a * 1000.);
+        let section = self.form.at(region, p.map(|a| a * 1000.), self.adult);
+        let [x, y, z] = section.point_mm;
+        let measured = section.weight;
         let w = self.build;
         let s = self.transverse;
         let j = self.juvenile;
@@ -83,11 +97,14 @@ impl Shape {
         let neck = smooth(z, 1470., 1545.);
         let shoulder_width =
             1. + 0.117 * w.shoulders - 0.096 * f - 0.041 * j + 0.048 * self.athletic;
-        let pelvis_width = 1. + 0.098 * w.hips + 0.036 * f;
+        let pelvis_width = 1. + 0.098 * w.hips + 0.036 * f * (1. - measured);
         let neck_width = h * (1. + 0.148 * w.neck - 0.065 * f - 0.16 * j);
-        let waist_width = 0.162 * w.waist - 0.006 * f + 0.068 * j + 0.10 * self.adipose;
-        let chest_width = 0.116 * w.chest + 0.044 * self.athletic - 0.059 * f;
-        let shoulder_location = 187. * (shoulder_width + 0.52 * (s - 1.));
+        let waist_width = 0.162 * w.waist - 0.006 * f + 0.068 * j + 0.061 * self.adipose;
+        let chest_width = 0.116 * w.chest + 0.044 * self.athletic - 0.059 * f * (1. - measured);
+        // The acromion does not shrink in proportion to an underfilled
+        // abdomen. Leave clearance for the adducted arm on a broader trunk.
+        let shoulder_location = 187. * (shoulder_width + 0.52 * (s - 1.))
+            + 23.*self.slender + 18.*self.stocky;
         let leg_length = self.hip / 940.;
         let ankle = 76. * (1. - 0.072 * j);
         let leg_z = if z <= 76. {
@@ -105,27 +122,38 @@ impl Shape {
         };
         let bulk = lerp(s, 1. + (s - 1.) * 0.41, neck);
         let base = 1. + 0.09 * j;
+        // The two axes respond differently as posterior support is removed
+        // from a supine contour. Keep waist, costal margin and pelvis distinct.
+        let upright = measured*(0.047+0.028*f)*bump(z,1134.,171.)
+            + self.adult*(0.036+0.026*f)*bump(z,970.,103.);
+        let lateral_bulk=bulk+(s-1.)*(0.34*section.response-
+            self.stocky*0.29*smooth(z,800.,960.)*smooth(z,1450.,1230.));
+        let sagittal_bulk=bulk+(s-1.)*section.response;
         let breadth =
-            (base + chest_width * chest + waist_width * waist + (pelvis_width - 1.) * hip)
+            (base + chest_width * chest + waist_width * waist + (pelvis_width - 1.) * hip-upright)
                 * (1. + (shoulder_width - 1.) * shoulder);
         let depth = base
             + waist_width * waist
             + chest_width * chest
-            + 0.066 * self.adipose * waist
+            + 0.041 * self.adipose * bump(z,1160.,184.) + upright
             + (0.096 * w.hips - 0.008 * f) * hip;
-        let belly =
-            -(10. * self.adipose + 13. * j + 4. * self.senior) * waist * smooth(y, -4., -80.);
-        let thorax =
-            -(22. * f) * bump(z, 1312., 66.) * bump(x.abs(), 80., 64.) * smooth(y, -14., -90.);
+        let front=smooth(y, -4., -80.);
+        let belly = -(10. * self.adipose + 13. * j + 4. * self.senior)
+            * bump(z,1114.,161.) * front;
+        let thorax = -(22. * f) * bump(z, 1312., 66.) * bump(x.abs(), 80., 64.) * front;
+        let upper=measured*(1.-f)*(6.+5.*self.athletic)
+            *bump(z,1357.,62.)*bump(x.abs(),83.,63.)*front;
+        let seat=self.adult*bump(z,890.,106.)*smooth(y,12.,87.)
+            *((15.+9.*f)*bump(x.abs(),92.,67.)-8.*bump(x,0.,20.));
         // Leave space for the humerus below the glenoid, including a
         // fitted arm in adduction. Keep the clavicle and shoulder independent.
-        let axilla = (22. + 14. * j)
+        let axilla = (22. + 14. * j - 10. * measured)
             * smooth(z, 1020., 1250.)
             * smooth(z, 1470., 1338.)
             * smooth(x.abs(), 0., 180.);
         let torso = [
-            x * bulk * lerp(breadth, neck_width, neck) - x.signum() * axilla,
-            (y * lerp(depth, neck_width, neck) + belly + thorax) * bulk,
+            x * lateral_bulk * lerp(breadth, neck_width, neck) - x.signum() * axilla,
+            (y * lerp(depth, neck_width, neck) + belly + thorax-upper+seat) * sagittal_bulk,
             z_body,
         ];
         let out = match region {
@@ -164,13 +192,15 @@ impl Shape {
                     1. + (s - 1.) * 0.55 + 0.04 * f,
                     smooth(z, 780., 430.),
                 );
-                let vx = center * center_scale + (x - center) * breadth;
+                let hip_flare=self.adult * (0.026+0.07*f+0.032*self.stocky)
+                    *bump(z,808.,100.)*smooth(x.abs(),87.,159.);
+                let vx = (center * center_scale + (x - center) * breadth)*(1.+hip_flare);
                 let vy = y * lerp(
-                    s * local,
+                    (s + (s - 1.) * section.response) * local,
                     1. + 0.056 * j + 0.08 * (s - 1.) - 0.034 * f,
                     foot,
                 );
-                mix([vx, vy, leg_z], torso, smooth(z, 782., 909.))
+                mix([vx, vy+seat*bulk, leg_z], torso, smooth(z, 772., 938.))
             }
             Region::Arm => {
                 let len = (1. + 0.109 * w.arms - 0.066 * j - 0.019 * f)

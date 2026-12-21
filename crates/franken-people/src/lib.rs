@@ -6,6 +6,7 @@ pub use appearance::{Appearance, Hair, Tone};
 mod basis;
 mod body;
 mod document;
+mod form;
 mod shape;
 pub use document::{CLI_SCHEMA, Document, MOTION_SCHEMA, SUBJECT_SCHEMA};
 mod collider;
