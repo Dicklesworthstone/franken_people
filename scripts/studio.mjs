@@ -12,7 +12,8 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
-  preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'}
+  preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
+  staging:{type:'string',default:'full'},light:{type:'string',default:'daylight'}
 }});
 if (opt.help || args.length!==1) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
@@ -21,6 +22,8 @@ if (opt.help || args.length!==1) {
 const person=path.resolve(args[0]);
 if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
+if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
+if(!['daylight','window','rim','overcast','softbox'].includes(opt.light))throw Error('Unknown light');
 const sources=[
   ['/three/build/',path.join(f3d,'upstream/three.js/build')],
   ['/three/examples/jsm/',path.join(f3d,'upstream/three.js/examples/jsm')],
@@ -56,7 +59,8 @@ const server=http.createServer(async(req,res)=>{
   }catch{res.writeHead(404);res.end();}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+(opt.forward?'&forward':'');
+const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
+  '&staging='+opt.staging+'&light='+opt.light+(opt.forward?'&forward':'');
 if (!opt.capture)console.log(url);
 else {
   let browser;

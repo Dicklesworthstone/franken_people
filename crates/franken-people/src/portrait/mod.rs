@@ -1,0 +1,78 @@
+//! Close-up study of the same neutral Sculta head, with original PBR maps.
+//! Mouth, eye, ear and eyelid motion remain subject to separate validation.
+mod mesh;
+mod micro;
+mod pack;
+mod pigment;
+
+use crate::{
+    Body, JOINTS, Result, Sample,
+    gltf::{Buffer, animation, joint_nodes, validate_samples},
+};
+pub use pack::PORTRAIT_SHA256;
+use serde_json::{Value, json};
+
+fn materials() -> Value {
+    json!([
+        {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":0},
+          "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
+          "normalTexture":{"index":1,"scale":0.91},
+          "extensions":{"KHR_materials_ior":{"ior":1.397}},
+          "extras":{"fpThicknessM":0.0025,"fpAttenuationM":0.013,"fpAttenuationColor":[1.,0.31,0.19]}},
+        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.145},
+          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.42,"clearcoatRoughnessFactor":0.115}}},
+        {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
+        {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
+          "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}}
+    ])
+}
+
+impl Body {
+    /// Export the isolated head, cervical region and shoulder transition. The
+    /// neutral inspection body and this study share the fitted kinematic rig.
+    pub fn portrait_glb(&self, samples: &[Sample]) -> Result<Vec<u8>> {
+        validate_samples(self, samples)?;
+        let parts = pack::parts()?;
+        let skin = pigment::Skin::new(self);
+        let mut b = Buffer::default();
+        let mut nodes = joint_nodes(self, &samples[0].frame);
+        let mut meshes = Vec::new();
+        for part in parts {
+            let primitive = mesh::primitive(self, part, &skin, &mut b);
+            nodes.push(
+                json!({"name":format!("Portrait / {}",part.name),"skin":0,"mesh":meshes.len()}),
+            );
+            meshes.push(json!({"name":part.name,"primitives":[primitive]}));
+        }
+        let [base, normal, rough] = micro::skin()?;
+        let mut images = Vec::new();
+        let mut textures = Vec::new();
+        for (name, map) in [
+            ("Dapple", base),
+            ("Pores", normal),
+            ("Oil", rough),
+            ("Iris and sclera", micro::iris()?),
+        ] {
+            let view = b.png(&map);
+            textures.push(json!({"sampler":0,"source":images.len()}));
+            images.push(json!({"name":name,"mimeType":"image/png","bufferView":view}));
+        }
+        let roots: Vec<_> = std::iter::once(0).chain(JOINTS..nodes.len()).collect();
+        let mut doc = json!({
+            "asset":{"version":"2.0","generator":"FrankenPeople","extras":{"id":self.person().id,
+                "model":self.report().model,"shapeBasis":self.report().basis_sha256,
+                "portrait":PORTRAIT_SHA256,"appearance":self.appearance,
+                "source":"Original Sculta construction and procedural materials"}},
+            "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat"],
+            "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,
+            "skins":[{"name":"Fitted rig","inverseBindMatrices":self.inverse_binds(&mut b),
+                "skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
+            "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
+            "materials":materials()
+        });
+        if samples.len() > 1 {
+            doc["animations"] = json!([animation(&mut b, samples)]);
+        }
+        b.pack(doc)
+    }
+}

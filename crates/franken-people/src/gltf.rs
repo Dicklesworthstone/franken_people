@@ -35,6 +35,15 @@ fn pad(bytes: &mut Vec<u8>, byte: u8) {
 }
 
 impl Buffer {
+    pub(crate) fn png(&mut self, bytes: &[u8]) -> usize {
+        pad(&mut self.bin, 0);
+        let index = self.views.len();
+        self.views
+            .push(json!({"buffer":0,"byteOffset":self.bin.len(),"byteLength":bytes.len()}));
+        self.bin.extend_from_slice(bytes);
+        index
+    }
+
     pub(crate) fn write(
         &mut self,
         raw: &[u8],

@@ -5,6 +5,7 @@ pub(crate) const DEMOS: &str = r#"Examples
 
   people create "34 year old male, height 5'11, weight 185 pounds, 12% body fat, long legs" -o adult.glb
   people inspect "3.5 year old girl weighing 37.5 pounds and normal height" --json
+  people portrait --example adult -o head.glb
   people pose --example adult --preset seated --set left.knee=95 -o seated.glb
   people animate --example adult --motion squat --fps 24 --seconds 2.5 -o squat.glb
   people parse "26y woman 165cm 60kg" --json | people create --input - -o person.json
@@ -55,6 +56,17 @@ pub(crate) enum Action {
     /// Fit a body. Write a reusable JSON request, rigged GLB or posed OBJ.
     #[command(visible_aliases=["generate","make"])]
     Create(Export),
+    /// Export the detailed head study with procedural materials as a GLB.
+    #[command(
+        visible_alias = "face",
+        after_help = "people portrait --example woman --tone brown -o face.glb\npeople portrait --example adult --set gaze=12 --json -o turned.glb"
+    )]
+    Portrait {
+        #[command(flatten)]
+        export: Export,
+        #[command(flatten)]
+        posture: Posture,
+    },
     /// Evaluate constraints, surface mass proxy, leg length and fit warnings.
     #[command(visible_alias = "fit")]
     Inspect(Subject),

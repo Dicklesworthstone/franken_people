@@ -1,6 +1,6 @@
 use crate::{
     args::{Action, Cli, Export},
-    artifact::{checkpoint, output},
+    artifact::{checkpoint, output, publish},
     guide,
     input::read,
     store::Store,
@@ -58,6 +58,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         && !dry
         && match command {
             Action::Create(e)
+            | Action::Portrait { export: e, .. }
             | Action::Animate { export: e, .. }
             | Action::Pose { export: e, .. } => e.out.is_some(),
             Action::Anatomy(a) => a.out.is_some(),
@@ -187,6 +188,34 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             )
         }
         Action::Create(export) => ("create", static_figure(cx, export, None, dry)?),
+        Action::Portrait { export, posture } => {
+            let input = export.document()?;
+            let pose = posture.evaluate(&input)?;
+            let body = input.body()?;
+            let frame = body.pose(&pose)?;
+            let artifact = if let Some(path) = export.out.as_deref() {
+                if !path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
+                {
+                    return Err(Error::new(
+                        "invalid_format",
+                        "A portrait needs a GLB file",
+                        "Use people portrait --example adult -o face.glb.",
+                    ));
+                }
+                checkpoint(cx)?;
+                let data = body.portrait_glb(&[Sample { time_s: 0., frame }])?;
+                publish(cx, path, &data, dry)?
+            } else {
+                Value::Null
+            };
+            (
+                "portrait",
+                json!({"person":body.person(),"pose":pose,"appearance":body.appearance(),"artifact":artifact,
+                "portrait_sha256":portrait::PORTRAIT_SHA256,"detail":"head_and_neck","qualification":"appearance study"}),
+            )
+        }
         Action::Pose { export, posture } => {
             ("pose", static_figure(cx, export, Some(posture), dry)?)
         }
