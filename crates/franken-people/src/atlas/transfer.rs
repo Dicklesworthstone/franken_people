@@ -1,11 +1,22 @@
 //! Fit internal solids in the same coordinate system as the skin. The motion
-//! of a rigid component comes from one joint. A flexible span interpolates
-//! transforms between the two explicitly authored attachments.
+//! of a rigid component comes from one joint. A ligament interpolates between
+//! its two authored attachments. A muscle is rigid at each end and follows the
+//! weights of the nearby skin in between, so a bent joint carries the belly with
+//! the limb around it. A tendon starts in muscle, so only its far end is rigid.
 use super::{Element, Mesh};
+use crate::shape::smooth;
 use crate::{Body, Frame, Point, Result, basis::Region, math::*};
 use serde::Serialize;
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/2";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/3";
+
+/// Share of a muscle's length over which each end leaves its bone.
+const ANCHOR: f64 = 0.2;
+/// Skin farther than this from every part of a muscle does not steer it.
+const REACH_M: f64 = 0.07;
+/// Averaging radius that keeps weights smooth right under the skin.
+const SOFT_M: f64 = 0.008;
+const SAMPLES: usize = 1500;
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -57,6 +68,20 @@ impl Binding {
         out.weights = out.weights.map(|w| w / total);
         out
     }
+    /// Keep the four largest shares of `total`, indexed by joint.
+    fn strongest(rest_m: Point, total: &[(u8, f64)]) -> Self {
+        let mut order: Vec<_> = total.iter().copied().filter(|v| v.1 > 1e-6).collect();
+        order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        order.truncate(4);
+        let sum: f64 = order.iter().map(|v| v.1).sum();
+        let mut out = Self::rigid(rest_m, 0);
+        out.weights = [0.; 4];
+        for (i, (j, w)) in order.into_iter().enumerate() {
+            out.joints[i] = j;
+            out.weights[i] = w / sum;
+        }
+        out
+    }
     pub(crate) fn at(&self, b: &Body, f: &Frame) -> Point {
         let mut p = [0.; 3];
         for (&j, &w) in self.joints.iter().zip(&self.weights) {
@@ -77,6 +102,98 @@ pub struct RegistrationReport {
     pub source_hip_spacing_m: f64,
     pub target_hip_spacing_m: f64,
     pub transfer_note: &'static str,
+}
+
+/// Skin around one muscle. Each sample's weights are shared out over the joints
+/// the muscle passes. Skin that moves with another limb is left out.
+struct Sleeve {
+    chain: Vec<u8>,
+    skin: Vec<(Point, Vec<f64>)>,
+}
+impl Sleeve {
+    fn new(b: &Body, first: u8, last: u8, rest: &[Point]) -> Self {
+        let mut chain = vec![last];
+        while chain[chain.len() - 1] != first {
+            match b.joints[usize::from(chain[chain.len() - 1])].parent {
+                Some(j) => chain.push(j as u8),
+                None => break,
+            }
+        }
+        chain.reverse();
+        // Where each joint's weight goes. Joints above the chain count as its top.
+        let place: Vec<Option<usize>> = (0..b.joints.len())
+            .map(|j| {
+                let mut at = Some(j);
+                while let Some(k) = at {
+                    if let Some(i) = chain.iter().position(|&c| usize::from(c) == k) {
+                        let own =
+                            k == j || i == chain.len() - 1 || Region::joint(j) == Region::Body;
+                        return own.then_some(i);
+                    }
+                    at = b.joints[k].parent;
+                }
+                (Region::joint(j) == Region::Body).then_some(0)
+            })
+            .collect();
+        let [low, high] = bounds(rest);
+        let near: Vec<_> = b
+            .vertices
+            .iter()
+            .zip(b.skin())
+            .filter(|(p, row)| {
+                (0..3).all(|k| (low[k] - REACH_M..=high[k] + REACH_M).contains(&p[k]))
+                    && row
+                        .joints
+                        .iter()
+                        .zip(&row.weights)
+                        .all(|(&j, &w)| w == 0. || place[usize::from(j)].is_some())
+            })
+            .collect();
+        let skin = near
+            .iter()
+            .step_by(near.len().div_ceil(SAMPLES).max(1))
+            .map(|(p, row)| {
+                let mut share = vec![0.; chain.len()];
+                for (&j, &w) in row.joints.iter().zip(&row.weights) {
+                    if w > 0.
+                        && let Some(i) = place[usize::from(j)]
+                    {
+                        share[i] += w;
+                    }
+                }
+                (**p, share)
+            })
+            .collect();
+        Self { chain, skin }
+    }
+
+    /// `along` runs from 0 at the first attachment to 1 at the last.
+    fn bind(&self, p: Point, along: f64, origin: bool) -> Binding {
+        let first = if origin {
+            1. - smooth(along, 0., ANCHOR)
+        } else {
+            0.
+        };
+        let last = smooth(along, 1. - ANCHOR, 1.);
+        let mut share = vec![0.; self.chain.len()];
+        let mut total = 0.;
+        for (q, row) in &self.skin {
+            let d = sub(p, *q);
+            let w = (dot(d, d) + SOFT_M * SOFT_M).powi(-2);
+            total += w;
+            for (s, r) in share.iter_mut().zip(row) {
+                *s += w * r;
+            }
+        }
+        let belly = (1. - first - last) / total;
+        for s in &mut share {
+            *s *= belly;
+        }
+        share[0] += first;
+        share[self.chain.len() - 1] += last;
+        let rows: Vec<_> = self.chain.iter().copied().zip(share).collect();
+        Binding::strongest(p, &rows)
+    }
 }
 
 pub struct Registration<'b> {
@@ -113,18 +230,39 @@ impl<'b> Registration<'b> {
                 usize::from(j),
             )
         };
-        mesh.vertices
+        let Some((last, [a, b])) = part.span else {
+            return mesh
+                .vertices
+                .iter()
+                .map(|&p| at(p, part.main_joint))
+                .collect();
+        };
+        let d = sub(b, a);
+        let along = |p| dot(sub(p, a), d) / dot(d, d);
+        let taut: Vec<_> = mesh
+            .vertices
             .iter()
             .map(|&p| {
-                let start = at(p, part.main_joint);
-                if let Some((last, [a, b])) = part.span {
-                    let d = sub(b, a);
-                    let fraction = dot(sub(p, a), d) / dot(d, d);
-                    Binding::blend(start, at(p, last), crate::shape::smooth(fraction, 0., 1.))
-                } else {
-                    start
-                }
+                Binding::blend(
+                    at(p, part.main_joint),
+                    at(p, last),
+                    smooth(along(p), 0., 1.),
+                )
             })
+            .collect();
+        if part.layer == "ligament" {
+            return taut;
+        }
+        let origin = part.layer != "tendon";
+        let rest: Vec<_> = taut.iter().map(|v| v.rest_m).collect();
+        let sleeve = Sleeve::new(self.body, part.main_joint, last, &rest);
+        if sleeve.skin.is_empty() {
+            return taut;
+        }
+        mesh.vertices
+            .iter()
+            .zip(rest)
+            .map(|(&p, r)| sleeve.bind(r, along(p), origin))
             .collect()
     }
 

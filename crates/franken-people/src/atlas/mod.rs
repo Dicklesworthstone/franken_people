@@ -8,7 +8,7 @@ mod export;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "a8a38486eca9671ca5e72979cb53ec0134ceb11402f5e73ad1dbe2d5bce44cb8";
+pub const ATLAS_SHA256: &str = "e5120d030a4cd5b2bc51de1457dc9845b8bbeafec91adf422925e60daf39ba18";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
@@ -89,7 +89,7 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 927369 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        if data.len() != 927349 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
@@ -354,6 +354,73 @@ mod tests {
                 } else {
                     assert!(binding.iter().any(|v| v.weights[1] > 0.), "{}", e.id);
                 }
+            }
+        }
+    }
+
+    /// Blending both ends along the whole length once carried these muscles up to 53 mm
+    /// out of a seated thigh. The same blend is the control here.
+    #[test]
+    fn muscles_stay_with_the_limb_around_them() {
+        let a = Atlas::open(PACK).unwrap();
+        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            for name in ["stand", "seated", "squat"] {
+                let f = b.pose(&Pose::preset(name).unwrap()).unwrap();
+                let skin = b.collider(&f).unwrap();
+                let (mut out, mut deepest) = ([0; 2], [0_f64; 2]);
+                for e in a.elements() {
+                    if e.span.is_none() || e.layer == "ligament" {
+                        continue;
+                    }
+                    let m = a.mesh(&e.id).unwrap();
+                    let straight = Element {
+                        layer: "ligament".into(),
+                        ..e.clone()
+                    };
+                    for (i, part) in [e, &straight].into_iter().enumerate() {
+                        let posed = r.pose(&r.bind(part, &m), &f).unwrap();
+                        let c = skin.containment(&posed, posed.len()).unwrap();
+                        out[i] += c.outside;
+                        deepest[i] = deepest[i].max(c.largest_escape_m);
+                    }
+                }
+                if name == "stand" {
+                    assert!(deepest[0] < 0.004, "{desc} {deepest:?}");
+                    continue;
+                }
+                assert!(deepest[0] < 0.02, "{desc} {name} {deepest:?}");
+                assert!(3 * out[0] < 2 * out[1], "{desc} {name} {out:?}");
+                assert!(
+                    desc == EXAMPLE_CHILD || deepest[1] > 0.03,
+                    "{desc} {name} {deepest:?}"
+                );
+            }
+        }
+    }
+
+    /// Bones never blend, so a standing body shows whether they were drawn inside the skin.
+    #[test]
+    fn standing_bones_lie_inside_the_skin() {
+        let a = Atlas::open(PACK).unwrap();
+        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            let f = b.pose(&Pose::preset("stand").unwrap()).unwrap();
+            let skin = b.collider(&f).unwrap();
+            for e in a.elements().iter().filter(|e| e.layer == "bone") {
+                let m = a.mesh(&e.id).unwrap();
+                let posed = r.pose(&r.bind(e, &m), &f).unwrap();
+                let c = skin.containment(&posed, 600).unwrap();
+                assert!(
+                    c.largest_escape_m < 0.001,
+                    "{desc} {} {}/{} {} m",
+                    e.id,
+                    c.outside,
+                    c.tested,
+                    c.largest_escape_m
+                );
             }
         }
     }

@@ -1,9 +1,9 @@
 {
-  "bytes": 927369,
+  "bytes": 927349,
   "groups": 21,
   "jobs": {
     "foot0": {
-      "obj": "5e2fe35ef012d449b5a0000b8bcfa5ae92517dc13d2ad4414d0e710efcb85a07",
+      "obj": "e23aaf6e08fbeee004db07ab83d0b0c3f3d5b604ece49f95d1798ed673804ce5",
       "parts": {
         "CALCANEUS_L": [
           266,
@@ -186,10 +186,10 @@
           1
         ]
       },
-      "source": "ee8fa8fea9041b3355b9cdc40cb221e7eb365e1ce290d71b05b48d8557cb1ee5"
+      "source": "f1419dac6374b97da25d38ab5a5517402f719a5f409016562ea491c0c608276e"
     },
     "foot1": {
-      "obj": "62ef6737c62845fd49cc3ee0a887fdfc72eb97fa58103ec5c1d4a96ec1beb11d",
+      "obj": "94c9b47f6753f4e7b68a751f181c25ba5b9888e9383bd4cdb2917449393ebe1e",
       "parts": {
         "METATARSAL_2_R": [
           176,
@@ -272,10 +272,10 @@
           1
         ]
       },
-      "source": "b09411454ca1057ed61739c2778e9f41c238bc3ee6613a5f13a8edfd3e9ff866"
+      "source": "e691791b3ad9b9039c34294a9c103332ed90380710b361ae358d41116b9e0812"
     },
     "knee0": {
-      "obj": "68878cacae734c823f9c6ff1e82bb04fe4e0b357165f5c0a8a05e209cef4847d",
+      "obj": "694a0d25f49dfdd8470f6c6a36f6c61f93d3a984616553c4ee9ff85a1a9a8c4c",
       "parts": {
         "ANTERIOR_CRUCIATE_LIGAMENT_L": [
           216,
@@ -418,10 +418,10 @@
           1
         ]
       },
-      "source": "622004d2434367c57d826ac9a1e5c7268db79dd437c0ad2faad91c1813f720a8"
+      "source": "50d166ffa08111a188583a868a02f9ffac9c88d7008a1519da247188d5036013"
     },
     "leg0": {
-      "obj": "053ec15ce7c1b10be1a1701f35051a94b6c49b1da1b2081b7866ffc2c1c0802a",
+      "obj": "482fb316f11455f09ded2d70cd092a4bf73c69e4daae3ab0c29d6e62ae8310db",
       "parts": {
         "ADDUCTOR_LONGUS_L": [
           180,
@@ -604,10 +604,10 @@
           1
         ]
       },
-      "source": "977ff3079234e6bc18f0e5992bac261c88b10f47ab3537b1cf2a35ed4c8e19c9"
+      "source": "78f843103c2c2a388451d6aba3a4c6d81c556c81e6913e05aa2f72887113b0c0"
     },
     "leg1": {
-      "obj": "859b955b7d33f6691468bfb1bfbb3c82d0ae51b36781cc25609bc0dab228aa02",
+      "obj": "053f8b25bd0a02d3e310479488f489992a93379120e68096c434e92da9e1fd3d",
       "parts": {
         "BICEPS_FEMORIS_LONG_HEAD_R": [
           180,
@@ -730,7 +730,7 @@
           1
         ]
       },
-      "source": "20832328798867aac181e8199774c539a5bcc29c4437c2837515a65e475ee19d"
+      "source": "ed05dbbf0eedc59024e0627eaecfc9acf930281e097f38f37c6a71c9193c81e1"
     },
     "thorax0": {
       "obj": "5e62b5ebb669afb81ddcbdfa4d1592520ece02905a2f4ab4700d51357a8f28f7",
@@ -1237,7 +1237,7 @@
   },
   "parts": 234,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "a8a38486eca9671ca5e72979cb53ec0134ceb11402f5e73ad1dbe2d5bce44cb8",
+  "sha256": "e5120d030a4cd5b2bc51de1457dc9845b8bbeafec91adf422925e60daf39ba18",
   "triangles": 140720,
   "vertices": 70780
 }
