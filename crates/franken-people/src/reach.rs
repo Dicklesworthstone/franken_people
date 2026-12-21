@@ -157,8 +157,12 @@ struct Solution {
     trace: Vec<ReachStep>,
 }
 
+/// Half-axes of the combined shoulder range, in degrees.
+const LIFT: f64 = 170.;
+const SPREAD: f64 = 165.;
+
 fn envelope(lift: f64, lateral: f64) -> f64 {
-    (lift.max(0.) / 170.).hypot(lateral.max(0.) / 165.)
+    (lift.max(0.) / LIFT).hypot(lateral.max(0.) / SPREAD)
 }
 
 impl<'a> Problem<'a> {
@@ -399,8 +403,36 @@ impl<'a> Problem<'a> {
             .sum()
     }
 
+    /// Outward normal of the combined shoulder envelope, for each arm resting on it.
+    fn walls(&self, q: &[f64]) -> Vec<[(usize, f64); 2]> {
+        let mut out: Vec<[(usize, f64); 2]> = Vec::new();
+        for g in self.goals {
+            if let (Some(i), Some(j)) = (self.slot(g.side, "shoulder"), self.slot(g.side, "abduct"))
+                && envelope(q[i], q[j]) > 1. - 1e-9
+                && out.iter().all(|w| w[0].0 != i)
+            {
+                let (a, b) = (q[i].max(0.) / LIFT.powi(2), q[j].max(0.) / SPREAD.powi(2));
+                let r = a.hypot(b);
+                out.push([(i, a / r), (j, b / r)]);
+            }
+        }
+        out
+    }
+
     fn step(&self, s: &State, rows: &Matrix, errors: &[f64], damping: f64) -> Option<Vec<f64>> {
-        let mut free = vec![true; self.dofs.len()];
+        // Start from the limits the error itself presses against. A trial step with every
+        // joint free can press a limit only because of joints that are about to be held.
+        let mut free: Vec<bool> = self
+            .dofs
+            .iter()
+            .enumerate()
+            .map(|(k, d)| {
+                let pull: f64 = rows.iter().zip(errors).map(|(row, e)| row[k] * e).sum();
+                !(s.q[k] <= d.min && pull < 0. || s.q[k] >= d.max && pull > 0.)
+            })
+            .collect();
+        let mut rows = rows.clone();
+        let mut walls = self.walls(&s.q);
         loop {
             let n = errors.len();
             let mut normal = vec![vec![0.; n]; n];
@@ -434,6 +466,21 @@ impl<'a> Problem<'a> {
                     held = true;
                 }
             }
+            // Slide along the envelope. Pushing through it and scaling back stops short of
+            // the closest pose, because the way back is not square to an ellipse.
+            walls.retain(|w| {
+                let inside = w.iter().map(|&(k, n)| step[k] * n).sum::<f64>() <= 0.;
+                if !inside {
+                    for row in &mut rows {
+                        let out: f64 = w.iter().map(|&(k, n)| row[k] * n).sum();
+                        for &(k, n) in w {
+                            row[k] -= out * n;
+                        }
+                    }
+                    held = true;
+                }
+                inside
+            });
             if !held {
                 let peak = step.iter().fold(0_f64, |m, v| m.max(v.abs()));
                 let scale = (STEP_RAD / peak.max(1e-300)).min(1.).to_degrees();

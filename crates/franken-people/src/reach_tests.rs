@@ -343,3 +343,51 @@ fn malformed_targets_are_refused() {
     let extra = r#"{"side":"left","target_m":[0,0,1],"speed":2}"#;
     assert!(serde_json::from_str::<Goal>(extra).is_err());
 }
+
+/// Far targets press the arm against its limits, alone or combined. The arm has to slide
+/// along them to the closest pose. It used to stop up to 22 mm short.
+#[test]
+fn far_targets_slide_along_the_shoulder_limits_to_the_closest_pose() {
+    let base = Pose::preset("stand").unwrap();
+    let mut seed = 5_u64;
+    let mut unit = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let mut combined = 0;
+    for body in &bodies()[..2] {
+        for _ in 0..16 {
+            let target = [4. * unit() - 2., 4. * unit() - 2., 0.2 + 2.6 * unit()];
+            let goal = [Goal {
+                site: Site::Wrist,
+                ..Goal::new(Side::Left, target)
+            }];
+            let p = Problem::new(body, &base, &goal, true).unwrap();
+            let s = p.run().unwrap().state;
+            let best = p.residuals(&s)[0];
+            if best < 5. {
+                continue;
+            }
+            let (lift, lateral) = (s.q[0], s.q[1]);
+            combined +=
+                usize::from(lift > 0. && lateral > 0. && envelope(lift, lateral) > 1. - 1e-6);
+            let (mut q, mut low, mut size) = (s.q.clone(), best, 3.);
+            for k in 1..=900 {
+                let near = q.iter().map(|v| v + (unit() - 0.5) * size).collect();
+                let near = p.evaluate(near).unwrap();
+                let r = p.residuals(&near)[0];
+                if r < low {
+                    (low, q) = (r, near.q);
+                }
+                if k % 225 == 0 {
+                    size *= 0.4;
+                }
+            }
+            // A millimetre allows for flat valleys, where the spine can turn 15 degrees for less.
+            assert!(best - low < 1., "{target:?} {best} could be {low}");
+        }
+    }
+    assert!(combined > 8, "{combined}");
+}
