@@ -1100,7 +1100,7 @@ pub(super) fn primitive(
     material: usize,
     data: &mut Buffer,
 ) -> Option<(Value, Sway)> {
-    grow(body, parts, growth).map(|(r, sway)| (write(&r, material, data), sway))
+    grow(body, parts, growth).map(|(r, sway)| (write(r, material, data), sway))
 }
 
 /// Every strand of scalp hair, brow and lash on the fitted head, in millimetres, and the
@@ -1201,21 +1201,31 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
 }
 
 /// Round weights to 16 bits so that they still add up to exactly one.
-fn whole(w: [f64; 4]) -> [f64; 4] {
+fn whole(joints: &mut [u8], w: [f64; 4]) -> [f64; 4] {
     let mut n = w.map(|x| (x * 65535.).round());
     let largest = (0..4).fold(0, |a, i| if n[i] > n[a] { i } else { a });
     n[largest] += 65535. - n.iter().sum::<f64>();
+    // A nonzero influence can round away at the boundary of a lock.
+    // The corresponding JOINTS_0 slot must be empty in the packed GLB.
+    for (joint, weight) in joints.iter_mut().zip(n) {
+        if weight == 0. {
+            *joint = 0;
+        }
+    }
     n.map(|x| x / 65535.)
 }
 
-fn write(r: &Ribbons, material: usize, data: &mut Buffer) -> Value {
+fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
+    for (joints, weights) in r.joints.chunks_exact_mut(4).zip(&mut r.weights) {
+        *weights = whole(joints, *weights);
+    }
     let faces: Vec<u8> = r.faces.iter().flat_map(|i| i.to_le_bytes()).collect();
     let attributes = json!({
         "POSITION":data.floats(r.at.iter().map(|&p| y_up(mul(p, 0.001))),"VEC3",true,true),
         "NORMAL":data.floats(r.normal.iter().map(|&n| y_up(n)),"VEC3",true,false),
         "COLOR_0":data.shares(r.colour.iter().map(|&[r, g, b]| [r, g, b, 1.])),
         "JOINTS_0":data.write(&r.joints,"VEC4",5121,r.at.len(),Some(34962)),
-        "WEIGHTS_0":data.shares(r.weights.iter().map(|&w| whole(w))),
+        "WEIGHTS_0":data.shares(r.weights),
     });
     let indices = data.write(&faces, "SCALAR", 5125, r.faces.len(), Some(34963));
     json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair"}})
@@ -1228,6 +1238,14 @@ mod tests {
     use std::collections::HashSet;
 
     const WOMAN: &str = "26y woman 165cm 60kg";
+
+    #[test]
+    fn unused_links_are_zero_after_quantizing_loose_strands() {
+        let mut joints = [103, 118, 121, 115];
+        let weights = whole(&mut joints, [0.5, 0.000001, 0., 0.499999]);
+        assert_eq!(joints, [103, 0, 0, 115]);
+        assert_eq!(weights.map(|x| x * 65535.), [32768., 0., 0., 32767.]);
+    }
 
     fn body(text: &str, hair: Hair, tone: Tone) -> Body {
         Body::fit(&parse(text).unwrap())
