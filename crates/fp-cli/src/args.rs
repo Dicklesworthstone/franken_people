@@ -381,7 +381,9 @@ pub(crate) struct Hands {
     pub elbow_toward: Vec<f64>,
 }
 
+// The subcommand of the same name already owns the argument group "Reach".
 #[derive(Args)]
+#[group(skip)]
 pub(crate) struct Reach {
     #[command(flatten)]
     pub hands: Hands,
@@ -489,4 +491,16 @@ pub(crate) struct Anatomy {
     /// New .glb or .obj path. Use --reference or provide a fitted subject.
     #[arg(short = 'o', long, visible_alias = "output", value_name = "PATH")]
     pub out: Option<PathBuf>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Clap checks every subcommand here. A debug build would otherwise crash on use.
+    #[test]
+    fn every_command_is_well_formed() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
 }
