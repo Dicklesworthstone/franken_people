@@ -24,6 +24,14 @@ export async function createStudio(canvas,options,onError) {
   return {renderer,device,preset};
 }
 
+/** Ground covered by a whole clip. A walk moves its camera along this at a steady speed.
+ * A squat returns to where it began, so its camera and its planted feet stay still. */
+export function journey(clip) {
+  const p = clip?.tracks.find(track => track.name === 'pelvis.position')?.values;
+  const end = p ? p.length-3 : 0;
+  return p ? new T.Vector3(p[end]-p[0],0,p[end+2]-p[2]) : new T.Vector3();
+}
+
 export function illuminate(scene,setup,level) {
   scene.add(new T.HemisphereLight(0xd6ecff,0xd5b99e,.53));
   function light(color,intensity,x,y,z,point=false) {

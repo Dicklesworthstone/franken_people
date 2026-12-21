@@ -1,7 +1,7 @@
 // Direct FrankenThreeD browser route for camera-controlled construction checks.
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createStudio, illuminate } from '/scene.mjs';
+import { createStudio, illuminate, journey } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -81,17 +81,16 @@ async function boot() {
     ear:[74,-13,-87,94], mouth:[0,-67,29,74], nose:[0,-32,28,72], chin:[0,-87,5,120],
     brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320]
   };
-  // A walk leaves the origin, so whole-body views follow the pelvis across the floor.
-  const pelvis=model.scene.getObjectByName('pelvis');
-  const home=pelvis&&vertex(pelvis);
-  const travel=()=>pelvis?vertex(pelvis).sub(home).setY(0):new T.Vector3();
+  // A walk leaves the origin, so whole-body views travel with it.
+  const path=journey(clip);
+  const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
   async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1}={}) {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
     if (clip) mixer.setTime(time);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
-      (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel());
+      (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
     const d=size*(study?mm:height)*.5/Math.tan(camera.fov*Math.PI/360)*scale;
     const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
