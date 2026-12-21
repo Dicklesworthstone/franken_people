@@ -760,6 +760,18 @@ mod tests {
         assert!(upper.volume > 0. && lower.volume > 0.);
         assert!((upper.volume + lower.volume - whole[10].volume).abs() < 1e-14);
         assert!(dist(add(upper.first, lower.first), whole[10].first) < 1e-14);
+        // Second moments decide the inertia, so they must add up as well.
+        for i in 0..3 {
+            for j in 0..3 {
+                let sum = upper.second[i][j] + lower.second[i][j];
+                let size = whole[10].second[2][2];
+                assert!(
+                    (sum - whole[10].second[i][j]).abs() < 1e-12 * size,
+                    "{i} {j}"
+                );
+                assert!(i != j || upper.second[i][j] < 0.99 * whole[10].second[i][j]);
+            }
+        }
     }
 
     #[test]
