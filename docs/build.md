@@ -12,7 +12,18 @@ Use the nightly in [rust-toolchain.toml](../rust-toolchain.toml), Cargo resolver
 | FrankenThreeD core | `../franken_threed/crates/f3d-core` | `3f0b61dd91fe9ae775b02d2156f3b49218a5455f` |
 | FrankenSim biomechanics | `../frankensim/crates/fs-biomech` | `bf739b4588cea3689a48fd5b75f3b6506200d7d5` |
 
-A usable layout at initial review had FrankenThreeD `b05dfea92ebcfd0920a04bfef9703ae02a9b8ee3` and FrankenSim `5174d64017e6a62d4c613d5db89ea85bab3c3a74`. Keep their workspace manifests. Sculta `bdf85539a2b458ba50e2acd92ec8a15d3bbc048b` was used independently for the [knee study](../studies/README.md).
+A usable layout at initial review had FrankenThreeD `b05dfea92ebcfd0920a04bfef9703ae02a9b8ee3` and FrankenSim `5174d64017e6a62d4c613d5db89ea85bab3c3a74`. Those were local commits and neither was on GitHub on 2026-12-20. Keep their workspace manifests.
+
+The workspace tests, Clippy with warnings denied, the release build and the Wasm build were also run against these public revisions. Use them to reproduce a build from GitHub alone.
+
+| Repository | Public commit | Git trees |
+|---|---|---|
+| [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) | `48a9e48c0d648da6a9b9cafa359ff938bfb678fb` | `f3d-math` `f781ee59d27e58b831b1f2a0795dfd23b43c4c2a`, `f3d-core` `a308f68ac25eaeab3c02894f12e1619c44cc2ede` |
+| [FrankenSim](https://github.com/Dicklesworthstone/frankensim) | `6a5cb443dd503592e322c95e40697cf0634c5a4e` | `fs-biomech` `bf739b4588cea3689a48fd5b75f3b6506200d7d5`, the same as above |
+
+`cargo fmt --all` reads every workspace member of both siblings, so it needs full checkouts. A sparse checkout is enough to build the command line tool.
+
+Sculta `bdf85539a2b458ba50e2acd92ec8a15d3bbc048b` was used independently for the [knee study](../studies/README.md).
 
 The command line uses clap for bounded arguments, Asupersync 0.7.0 for the current-thread runtime and request context, FrankenSQLite 0.6.0 for explicit local storage, and tempfile for same-directory publication without replacement. The synchronous model uses serde and serde_json with round-trip float parsing, sha2 for identity and asset integrity, miniz_oxide for bounded atlas inflation, and png for procedural material textures. The glTF test reader is a dev dependency. The browser binding uses wasm-bindgen 0.2.128.
 

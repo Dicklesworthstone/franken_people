@@ -6,13 +6,15 @@ Scope window: project inception on 2026-12-20 through commit [`2e0b686`](https:/
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
+**This prototype has been superseded.** Later on 2026-12-20 the project owner ruled out existing models and textures. FrankenPeople's geometry and materials will be made from scratch, with [Sculta](https://github.com/wrong-nebula/sculta) as the modeling tool. Everything below describes the earlier prototype, which is built on imported Anny, MakeHuman and BodyParts3D data. Its renders, mesh counts and test results say nothing about the replacement.
+
 ## Version Timeline
 
 There are no Git tags and no GitHub Releases yet. `0.1.0` is the version in [Cargo.toml](Cargo.toml) and the one `people version` prints.
 
 | Version | Kind | Date | Summary |
 |---------|------|------|---------|
-| 0.1.0 | Untagged, unreleased | 2026-12-20 | First working prototype: fitted bodies, rig, motion clips, anatomy atlas, mechanics experiments, CLI and Wasm bindings |
+| 0.1.0 | Untagged, unreleased | 2026-12-20 | First working prototype on imported body and anatomy data, since superseded: fitted bodies, rig, motion clips, anatomy atlas, mechanics experiments, CLI and Wasm bindings |
 
 ---
 
@@ -51,12 +53,12 @@ The rig has 68 named controls with signs and limits. Values outside a limit are 
 - Ten preset poses, per-joint edits and eight authored motion clips, plus custom keyframe clips in JSON.
 - Sampling that keeps every key and both endpoints, eases between keys and reports peak joint rates and foot drift.
 - Skinned glTF 2.0 with four or nine weights per vertex, static OBJ, and JSON that reopens as an editable subject.
-- Procedural hair, clothing and skin tones as display layers. They do not affect the fit.
+- Hair from CC0 MakeHuman assets, plus a practice suit and skin tones, as display layers. They do not affect the fit.
 
 ### Still open
 
 - The code works, but the matching workstreams are not closed. [`fp-l2e`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L48) (B01, joint limits) was in progress at this commit.
-- **Known defect:** in the `plie` clip both feet slide about 6 cm outward and back, tracked as fp-lup. The other seven clips report no foot movement beyond rounding.
+- **Known defect:** in the `plie` clip both feet slide about 6 cm outward and back, tracked as `fp-lup` in the [current tracker](.beads/issues.jsonl). The other seven clips report no foot movement beyond rounding.
 - Clips are kinematic. Balance, torque and contact with objects are not solved.
 
 ### Representative commits
@@ -78,7 +80,7 @@ BodyParts3D 4.0 is packed into one offline file and approximately registered to 
 
 ### Still open
 
-- Registration is uncalibrated. The [reference notes](docs/references.md) report exposed vertices for each test body and name the ribs, temples, heel and kneecap as needing work.
+- Registration is uncalibrated. The [reference notes](docs/references.md) report exposed vertices for three of the four example bodies and for one squat, and name the ribs, temples, heel and kneecap as needing work.
 - Transfers to children have no pediatric validation.
 - No C-series anatomy workstream was closed at this commit.
 
