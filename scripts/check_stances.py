@@ -81,7 +81,8 @@ def verify(exe, folder, capture):
                 frames = json.loads((folder/key/"capture.json").read_text())
                 assert len(frames["shots"])==2 and all(
                     s["result"]["rust"]["initialized"] and not s["result"]["errors"]
-                    and s["result"]["features"]["name"]=="studio"
+                    and s["result"]["requested"]["name"]=="studio"
+                    and not s["result"]["executed"]["missing"]
                     for s in frames["shots"])
                 row["frames"] = [key+"/"+s["file"] for s in frames["shots"]]
             report["poses"].append(row)

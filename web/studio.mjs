@@ -1,6 +1,7 @@
 // Direct FrankenThreeD browser route for camera-controlled construction checks.
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createStudio, illuminate, journey } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -31,6 +32,30 @@ function readConstruction(src) {
   geom.setIndex(indices);
   geom.computeVertexNormals();
   return {scene:new T.Mesh(geom, new T.MeshStandardMaterial({color:0xa1b3ad, roughness:.61})),animations:[]};
+}
+
+/** What the last frame drew, from the renderer's own allocations. The preset only says what was asked for. */
+function executed(renderer,scene,preset,staging) {
+  // A frame drawn wholly by the plain Three.js path has no enhanced record at all.
+  const d=renderer._dispatcher?.entry(scene)?.lastDiagnostics
+    ??{drawCalls:0,deformedMeshCount:0,shadowBytes:0,environmentBytes:0};
+  let skinned=0, sun=false, scatters=false;
+  scene.traverseVisible(node=>{
+    skinned+=node.isSkinnedMesh?1:0;
+    sun||=node.isDirectionalLight===true;
+    scatters||=node.isMesh===true&&evaluateSssActivation(node.material,preset).active;
+  });
+  const asked=preset!=='parity';
+  // Skin scattering and motion vectors exist only on the pipeline that owns the deformed vertices.
+  const enhanced=skinned?d.deformedMeshCount===skinned:null;
+  const features={
+    shadows:{requested:asked&&sun&&['full','shadows'].includes(staging),ran:d.shadowBytes>0},
+    environment:{requested:asked&&Boolean(renderer.info.f3d.visualPreset?.autoIbl),ran:d.environmentBytes>0},
+    scattering:{requested:asked&&scatters,ran:scatters&&enhanced!==false}
+  };
+  return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
+    shadowBytes:d.shadowBytes,environmentBytes:d.environmentBytes,features,
+    missing:Object.keys(features).filter(k=>features[k].requested&&!features[k].ran)};
 }
 
 async function boot() {
@@ -108,8 +133,11 @@ async function boot() {
       targets[view]?limb(view):
       (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
     camera.fov=fov;
-    camera.updateProjectionMatrix();
     const d=size*(study?mm:height)*.5/Math.tan(camera.fov*Math.PI/360)*scale;
+    // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
+    camera.near=Math.max(.008,d-1.2*height);
+    camera.far=d+1.2*height;
+    camera.updateProjectionMatrix();
     const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
     camera.lookAt(c);
@@ -123,7 +151,8 @@ async function boot() {
     const info=renderer.info.f3d;
     return {view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
       optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov,roll},
-      features:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,
+      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full'),
+      rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }
   const first=await shot({view:options.get('view')||'body',azimuth:q('a',0),elevation:q('e',0),time:q('t',0),scale:q('s',1)});

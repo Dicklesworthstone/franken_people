@@ -13,11 +13,12 @@ const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},light:{type:'string'},forms:{type:'string'},pair:{type:'string'}
+  staging:{type:'string'},light:{type:'string'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
+  console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
   process.exit(opt.help?0:2);
@@ -113,10 +114,12 @@ else {
       const file=String(shots.length).padStart(3,'0')+'-'+view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});
       shots.push({file,sha256:sha(bytes),shot,result});
-      console.log(file,bytes.length,result.height,result.adapter,result.features?.name);
+      console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
+      if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }
     const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,shots};
     await writeFile(path.join(output,'capture.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+    if(!opt['allow-missing'] && shots.some(s=>s.result.executed.missing.length))process.exitCode=1;
   } finally {
     await browser?.close();
     server.close();
