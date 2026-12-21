@@ -89,10 +89,10 @@ pub(super) fn skin() -> Result<[Vec<u8>; 3]> {
         let normal_vec = unit([-dx, dy, d]);
         normal.extend(normal_vec.map(|t| byte(127.5 + 127.5 * t)));
         let mottling = |k| noise(k * at(x), k * at(y), k as i32);
-        let tone = 4.6 * mottling(14.)
-            + 5.1 * mottling(39.)
-            + 4.8 * mottling(105.)
-            + 6.1 * mottling(266.)
+        let tone = 1.4 * mottling(14.)
+            + 2.7 * mottling(39.)
+            + 4.1 * mottling(105.)
+            + 5.4 * mottling(266.)
             + 740. * z(x, y);
         let r = 3.4 * mottling(29.) + 2.4 * mottling(8.);
         albedo.extend([

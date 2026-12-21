@@ -170,10 +170,18 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         Action::Joints {
             subject,
             posture,
+            bind,
             name,
         } => {
-            let (body, pose) = subject.posed(posture)?;
-            let frame = body.pose(&pose)?;
+            let input = subject.document()?;
+            let body = input.body()?;
+            let (pose, frame) = if *bind {
+                (None, body.bind_frame())
+            } else {
+                let pose = posture.evaluate(&input)?;
+                let frame = body.pose(&pose)?;
+                (Some(pose), frame)
+            };
             let landmarks = match name {
                 Some(key) => vec![frame.landmark(&body, key)?],
                 None => body
@@ -184,7 +192,10 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             };
             (
                 "joints",
-                json!({"id":body.person().id,"axes":"X left, Y posterior, Z up","units":"m","pose":pose,"landmarks":landmarks}),
+                json!({"id":body.person().id,"axes":"X left, Y posterior, Z up","units":"m",
+                    "frame":if *bind {"fitted_bind"} else {"posed"},"pose":pose,"landmarks":landmarks,
+                    "model":body.report().model,"basis_sha256":body.report().basis_sha256,
+                    "qualification":"Authored rig transforms. Anatomical joint centre uncertainty is unknown."}),
             )
         }
         Action::Create(export) => ("create", static_figure(cx, export, None, dry)?),

@@ -1,6 +1,6 @@
 //! Tape measurements on the fitted, indexed surface. Crossing edges share a
 //! topological key, so separate arms cannot be accidentally joined to the chest.
-use crate::{Body, Error, Frame, Point, Result, math::*};
+use crate::{Body, Error, Frame, Point, Result, Side, math::*};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,6 +67,7 @@ pub struct Section {
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Tape {
+    pub side: Option<Side>,
     pub name: String,
     pub plane: Plane,
     pub candidates: usize,
@@ -77,6 +78,8 @@ pub struct Tape {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Measurements {
+    pub model: &'static str,
+    pub basis_sha256: &'static str,
     pub schema: &'static str,
     pub id: String,
     pub posture: &'static str,
@@ -233,6 +236,40 @@ pub(crate) fn slice(vertices: &[Point], faces: &[[u16; 3]], plane: Plane, paths:
     }
 }
 
+impl Tape {
+    fn select(name: String, cut: Section) -> Self {
+        let mut hits: Vec<_> = cut
+            .rings
+            .into_iter()
+            .filter(|r| r.contains_origin)
+            .collect();
+        let n = hits.len();
+        let reason = if cut.open_components > 0 {
+            Some("open_contour")
+        } else if n > 1 {
+            Some("multiple_enclosing_contours")
+        } else if n == 0 {
+            Some("no_enclosing_contour")
+        } else {
+            None
+        };
+        let ring = if reason.is_none() { hits.pop() } else { None };
+        Self {
+            side: match name.split_once('.') {
+                Some(("left", _)) => Some(Side::Left),
+                Some(("right", _)) => Some(Side::Right),
+                _ => None,
+            },
+            name,
+            plane: cut.plane,
+            candidates: n,
+            method: "convex_hull_of_enclosing_section",
+            ring,
+            reason,
+        }
+    }
+}
+
 impl Body {
     /// Plane in the same world coordinates as the queried frame. Each ring
     /// is separate, including disconnected limbs and any enclosed cavities.
@@ -255,6 +292,8 @@ impl Body {
         let j = |i: usize| self.joints[i].head_m;
         let mid = |a, b| mix(j(a), j(b), 0.5);
         let mut out = Measurements {
+            model: self.report.model,
+            basis_sha256: self.report.basis_sha256,
             schema: "frankenpeople.measurements/1",
             id: self.person.id.clone(),
             posture: "fitted_bind",
@@ -328,33 +367,11 @@ impl Body {
                 continue;
             }
             let plane = Plane::new(origin, normal)?;
-            let cut = slice(&self.vertices, self.triangles(), plane.clone(), paths);
-            let mut hits: Vec<_> = cut
-                .rings
-                .into_iter()
-                .filter(|r| r.contains_origin)
-                .collect();
-            let n = hits.len();
-            let reason = if cut.open_components > 0 {
-                Some("open_contour")
-            } else if n > 1 {
-                Some("multiple_enclosing_contours")
-            } else if n == 0 {
-                Some("no_enclosing_contour")
-            } else {
-                None
-            };
-            let ring = if reason.is_none() { hits.pop() } else { None };
+            let cut = slice(&self.vertices, self.triangles(), plane, paths);
+            let tape = Tape::select(name, cut);
             out.values
-                .insert(name.clone(), ring.as_ref().map(|r| r.tape_m));
-            out.sections.push(Tape {
-                name,
-                plane,
-                candidates: n,
-                method: "convex_hull_of_enclosing_section",
-                ring,
-                reason,
-            });
+                .insert(tape.name.clone(), tape.ring.as_ref().map(|r| r.tape_m));
+            out.sections.push(tape);
         }
         Ok(out)
     }
@@ -395,6 +412,19 @@ mod tests {
         let incomplete = slice(&v, &f[1..], plane.clone(), false);
         assert_eq!(incomplete.open_components, 1);
         assert!(incomplete.rings.is_empty());
+        let rejected = Tape::select("waist_m".into(), incomplete);
+        assert!(rejected.ring.is_none());
+        assert_eq!(rejected.reason, Some("open_contour"));
+        let mut nested = first.clone();
+        nested.rings.push(first.rings[0].clone());
+        let rejected = Tape::select("waist_m".into(), nested);
+        assert!(rejected.ring.is_none());
+        assert_eq!(rejected.reason, Some("multiple_enclosing_contours"));
+        let outside = Plane::new([2., 0., 0.], Z).unwrap();
+        let rejected = Tape::select("right.wrist_m".into(), slice(&v, &f, outside, false));
+        assert_eq!(rejected.side, Some(Side::Right));
+        assert!(rejected.ring.is_none());
+        assert_eq!(rejected.reason, Some("no_enclosing_contour"));
         let q = axis([0.2, 0.4, 0.6], 60.);
         let d = [3.2, 0.7, -5.3];
         let vertices: Vec<_> = [0., 5.]
@@ -472,6 +502,7 @@ mod tests {
                 }
             }
             for key in [
+                "neck_m",
                 "chest_m",
                 "waist_m",
                 "hips_m",

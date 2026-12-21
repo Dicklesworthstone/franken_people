@@ -50,6 +50,9 @@ pub struct Landmark<'a> {
     pub name: &'a str,
     pub index: usize,
     pub parent: Option<usize>,
+    /// Parent-local head translation. For the root this is its world position.
+    pub local_translation_m: Point,
+    pub side: Option<Side>,
     pub head_m: Point,
     pub tail_m: Point,
     pub world_xyzw: [f64; 4],
@@ -89,6 +92,13 @@ impl Frame {
             rot(self.world[i], sub(p, b.joints[i].head_m)),
         )
     }
+    pub(crate) fn local_translation(&self, b: &Body, i: usize) -> Point {
+        let joint = &b.joints[i];
+        match joint.parent {
+            Some(parent) => sub(joint.head_m, b.joints[parent].head_m),
+            None => self.heads[i],
+        }
+    }
     pub fn landmark<'a>(&self, b: &'a Body, name: &str) -> Result<Landmark<'a>> {
         self.check(b)?;
         let i = b.index(name)?;
@@ -97,6 +107,12 @@ impl Frame {
             name: &j.name,
             index: i,
             parent: j.parent,
+            local_translation_m: self.local_translation(b, i),
+            side: match j.name.rsplit_once('.') {
+                Some((_, "L")) => Some(Side::Left),
+                Some((_, "R")) => Some(Side::Right),
+                _ => None,
+            },
             head_m: self.heads[i],
             tail_m: self.transform(b, i, j.tail_m),
             world_xyzw: self.world[i].to_array(),
@@ -105,14 +121,17 @@ impl Frame {
     }
     pub fn contact_drift_m(&self, b: &Body) -> Result<[f64; 2]> {
         self.check(b)?;
-        Ok([6, 26].map(|i| {
-            [i, i + 1, i + 6, i + 12]
+        Ok(FOOT_STATIONS.map(|sites| {
+            sites
                 .into_iter()
                 .map(|j| dist(self.heads[j], b.joints[j].head_m))
                 .fold(0., f64::max)
         }))
     }
 }
+
+/// Ankle and the five toe bases on each side. These are kinematic proxies.
+pub(crate) const FOOT_STATIONS: [[usize; 6]; 2] = [[6, 7, 9, 12, 15, 18], [26, 27, 29, 32, 35, 38]];
 
 fn inverse(mut q: Q) -> Q {
     *q.conjugate()
@@ -145,8 +164,7 @@ impl Body {
         for (name, value) in [("hip", hip), ("ankle", ankle)] {
             let full = format!("{}.{name}", if base == 2 { "left" } else { "right" });
             if let Err(mut err) = Pose::default().set(&full, value) {
-                err.message =
-                    format!("Planted turnout at {knee}° knee flexion needs {full}={value:.2}°");
+                err.message = format!("Planted turnout at {knee}° knee flexion. {}", err.message);
                 err.hint = "Reduce bilateral knee flexion or release the feet.".into();
                 return Err(err);
             }
@@ -246,15 +264,8 @@ impl Body {
             .enumerate()
         {
             let first = 5 + 4 * i;
-            for (k, (segment, ratio)) in [("mcp", 0.8), ("pip", 1.), ("dip", 0.65)]
-                .into_iter()
-                .enumerate()
-            {
-                let angle = p
-                    .angles_deg
-                    .get(&format!("{prefix}.{name}.{segment}"))
-                    .copied()
-                    .unwrap_or(a(name) * ratio);
+            for (k, segment) in ["mcp", "pip", "dip"].into_iter().enumerate() {
+                let angle = p.effective_angle(&format!("{prefix}.{name}.{segment}"));
                 // Flexion bends each thumb segment toward the palmar normal.
                 // Driving it across the adjacent knuckles closes the first web
                 // even when the fingers are relaxed.
@@ -332,6 +343,68 @@ impl Body {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, POSES, parse};
+    #[test]
+    fn shared_stations_stay_connected_across_regional_warps() {
+        for desc in [
+            EXAMPLE_ADULT,
+            EXAMPLE_CHILD,
+            "26y woman 165cm 60kg",
+            "8y boy 128cm 26kg",
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let rest = b.bind_frame();
+            assert_eq!(b.index("neck").unwrap(), 100);
+            assert_eq!(b.index("left.eye").unwrap(), 105);
+            assert_eq!(
+                rest.landmark(&b, "right.ear").unwrap_err().code,
+                "unknown_joint"
+            );
+            assert_eq!(
+                b.joints
+                    .iter()
+                    .map(|j| &j.name)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len(),
+                JOINTS
+            );
+            for key in [
+                "hip", "knee", "ankle", "toes", "shoulder", "elbow", "wrist", "index", "eye",
+            ] {
+                let left = rest.landmark(&b, &format!("left.{key}")).unwrap();
+                let right = rest.landmark(&b, &format!("right.{key}")).unwrap();
+                assert_eq!(
+                    (left.side, right.side),
+                    (Some(Side::Left), Some(Side::Right))
+                );
+                assert!(left.head_m[0] > 0. && right.head_m[0] < 0.);
+            }
+            for sites in FOOT_STATIONS {
+                assert!(sites.iter().all(|&i| rest.heads[i][2] < rest.heads[0][2]));
+            }
+            for pose in POSES {
+                let f = b.pose(&Pose::preset(pose).unwrap()).unwrap();
+                let mut shared = 0;
+                for (i, src) in b.basis.joints.iter().enumerate().skip(1) {
+                    let parent = src.parent.unwrap();
+                    assert!(parent < i);
+                    let point = f.landmark(&b, &src.name).unwrap();
+                    let offset = point.local_translation_m;
+                    assert!(
+                        dist(
+                            point.head_m,
+                            add(f.heads[parent], rot(f.world[parent], offset))
+                        ) < 1e-11
+                    );
+                    if b.basis.joints[parent].tail_m == src.head_m {
+                        shared += 1;
+                        let tip = f.landmark(&b, &b.joints[parent].name).unwrap().tail_m;
+                        assert!(dist(tip, point.head_m) < 1e-11, "{pose} {}", point.name);
+                    }
+                }
+                assert_eq!(shared, 71);
+            }
+        }
+    }
     #[test]
     fn rest_and_constraints() {
         for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {

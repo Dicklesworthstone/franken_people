@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const PACK: &[u8] = include_bytes!("../../../../assets/portrait.fpsolid");
 pub const PORTRAIT_SHA256: &str =
-    "bbd951bff4e2ce32f2aeb67e0c2a0f4aa492fc73017d5a3b29c7e677dd20414a";
+    "9595742ed2789aba4a1e5dcf9b117321d0569e1ee703f20021d79fb075912b1e";
 
 pub(super) struct Part {
     pub name: String,
@@ -83,6 +83,10 @@ fn decode(data: &[u8]) -> Result<Vec<Part>> {
                 || p[1].abs() > 200.
                 || !(1400.0..1900.).contains(&p[2])
                 || links.iter().any(|&i| i as usize >= JOINTS)
+                || links
+                    .iter()
+                    .zip(w)
+                    .any(|(&i, weight)| weight == 0. && i != 0)
                 || (w.iter().sum::<f64>() - 1.).abs() > 1e-8
             {
                 return Err(error());

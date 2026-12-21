@@ -37,32 +37,45 @@ def orbit(x,z,y):
     globe=optical(u,v)
     depth=min(globe,EYE[1]+2.65+.33*u)
     lid=depth-(1.07+.43*bell(edge,1.,1.8))*between(d,16.6,9)
-    crease=1.53*bell(v,superior+3.72+.69*bell(u,5,6),1.14)
+    crease=1.18*bell(v,superior+3.72+.69*bell(u,5,6),1.14)
     roll=.68*bell(v,inferior-3.25,1.6)
     rim=.38*bell(edge,.25,.54)
     fold=(crease-roll-rim)*between(d,15,10)
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
     well=3.7*between(edge,.64,-.92)
-    lid+=fold+well
+    lid+=fold
     weight=between(edge,8.2,1.36)*between(d,16.2,12.7)
-    return y+(lid-y)*weight
+    surface=y+(lid-y)*weight
+    # Support the fold from beneath. A crease added after the globe sag
+    # can otherwise cut through it on the temporal side. Blend this smooth
+    # minimum out beyond the projected equator, then carve the opening.
+    radius=hypot(u/15.26,v/13.5)
+    supported=globe-.62-.18*bell(edge,1,1.6)
+    delta=surface-supported
+    surface-=.5*(delta+hypot(delta,.67))*between(radius,1.27,1.)
+    return surface+well*weight
 
 
 def globe(side,n=144,rows=90):
     """Scleral cap with a central corneal bulge and closed posterior pole."""
     rings=[]
     for j in range(rows+1):
-        a=(j/rows-.5)*(pi-.028)
+        # Stop 0.07 radians short of the poles. The closed planar cap then
+        # retains a resolvable arc at the pack's one-micrometre precision.
+        a=(j/rows-.5)*(pi-.14)
         v=13.5*sin(a)
         row=[]
         for i in range(n):
             b=2*pi*i/n
             u=15.26*sin(b)*cos(a)
             x=side*EYE[0]+u
-            y=optical(side*u,v)
-            if cos(b)<0:
-                y+=(EYE[1]+12.1*cos(a)-y)*(-cos(b))**.56
+            # The front lens is a graph over x,z only inside the visible
+            # region. Continue around a rounded equator and poles instead
+            # of folding that graph onto itself at the last longitude.
+            forward=cos(b)*cos(a)
+            y=EYE[1]+.24*side*u-12.1*forward
+            y+=(optical(side*u,v)-y)*between(forward,.04,.37)
             row.append((x,y))
         rings.append((v+EYE[2],row))
     return loft(rings)

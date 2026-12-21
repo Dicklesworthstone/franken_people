@@ -85,7 +85,7 @@ impl Body {
         let points = shape.fit(basis, r.mass_kg / DENSITY)?;
         let transverse = shape.transverse;
         let weight_control = transverse;
-        let joints: Vec<Joint> = basis
+        let mut joints: Vec<Joint> = basis
             .joints
             .iter()
             .enumerate()
@@ -99,6 +99,16 @@ impl Body {
                 }
             })
             .collect();
+        // A shared station has one fitted position. Across a region boundary
+        // the child's warp owns its pivot, including the end of its parent.
+        // Offset branches such as the digits must keep their authored origins.
+        for (i, source) in basis.joints.iter().enumerate() {
+            if let Some(parent) = source.parent
+                && basis.joints[parent].tail_m == source.head_m
+            {
+                joints[parent].tail_m = joints[i].head_m;
+            }
+        }
         let [min, max] = bounds(&points);
         let height = max[2] - min[2];
         let v = volume(&points, &basis.faces);
@@ -183,6 +193,7 @@ impl Body {
         &self.joints
     }
     pub fn index(&self, name: &str) -> Result<usize> {
+        let name = if name == "neck" { "neck01" } else { name };
         if let Some((side, key)) = name.split_once('.')
             && matches!(side, "left" | "right")
         {
@@ -193,6 +204,7 @@ impl Body {
                 "shoulder" => Some("upperarm01"),
                 "elbow" => Some("lowerarm01"),
                 "wrist" => Some("wrist"),
+                "eye" => Some("eye"),
                 "toes" => Some("toe1-1"),
                 "thumb" => Some("finger1-1"),
                 "index" => Some("finger2-1"),

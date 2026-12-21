@@ -1,6 +1,6 @@
 use super::{
     pack::Part,
-    pigment::{Skin, Surface, uv},
+    pigment::{Skin, Surface, WRAPS, uv},
 };
 use crate::{
     Body, Point,
@@ -31,7 +31,10 @@ fn tangents(v: &[Point], n: &[Point], coords: &[[f64; 2]], faces: &[[u32; 3]]) -
         let (a, b) = (sub(v[j], v[i]), sub(v[k], v[i]));
         let uv = |j: usize| {
             let du = coords[j][0] - coords[i][0];
-            [du - 16. * (du / 16.).round(), coords[j][1] - coords[i][1]]
+            [
+                du - WRAPS * (du / WRAPS).round(),
+                coords[j][1] - coords[i][1],
+            ]
         };
         let ([s, t], [u, w]) = (uv(j), uv(k));
         let det = s * w - t * u;
@@ -68,6 +71,35 @@ fn tangents(v: &[Point], n: &[Point], coords: &[[f64; 2]], faces: &[[u32; 3]]) -
         .collect()
 }
 
+/// Sampler wrapping happens *after* interpolation. Duplicate only the
+/// texture seam, sharing the source vertex's exact normal, tangent and rig.
+fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<u8>) {
+    let mut sources: Vec<_> = (0..part.rest_mm.len()).collect();
+    let mut coords: Vec<_> = part.rest_mm.iter().map(|&p| uv(kind, p)).collect();
+    let mut indices = Vec::with_capacity(part.faces.len() * 12);
+    let mut copies = std::collections::BTreeMap::new();
+    for tri in &part.faces {
+        let start = coords[tri[0] as usize][0];
+        for &index in tri {
+            let i = index as usize;
+            let [u, v] = coords[i];
+            let lift = ((start - u) / WRAPS).round() as i32;
+            let output = if kind == Surface::Face && lift != 0 {
+                *copies.entry((index, lift)).or_insert_with(|| {
+                    let new = sources.len() as u32;
+                    sources.push(i);
+                    coords.push([u + WRAPS * f64::from(lift), v]);
+                    new
+                })
+            } else {
+                index
+            };
+            indices.extend(output.to_le_bytes());
+        }
+    }
+    (sources, coords, indices)
+}
+
 pub(super) fn primitive(body: &Body, part: &Part, skin: &Skin, data: &mut Buffer) -> Value {
     let kind = Surface::for_name(&part.name);
     let mapped: Vec<_> = part
@@ -84,28 +116,27 @@ pub(super) fn primitive(body: &Body, part: &Part, skin: &Skin, data: &mut Buffer
         })
         .collect();
     let ns = normals(&mapped, &part.faces);
+    let (sources, coords, indices) = chart(part, kind);
+    let mut joints = Vec::with_capacity(sources.len() * 4);
+    for &i in &sources {
+        joints.extend_from_slice(&part.joints[i * 4..i * 4 + 4]);
+    }
     let mut attr = json!({
-        "POSITION":data.floats(mapped.iter().map(|&p|y_up(mul(p,0.001))),"VEC3",true,true),
-        "NORMAL":data.floats(ns.iter().copied().map(y_up),"VEC3",true,false),
-        "JOINTS_0":data.write(&part.joints,"VEC4",5121,mapped.len(),Some(34962)),
-        "WEIGHTS_0":data.floats(part.weights.iter().copied(),"VEC4",true,false),
+        "POSITION":data.floats(sources.iter().map(|&i|y_up(mul(mapped[i],0.001))),"VEC3",true,true),
+        "NORMAL":data.floats(sources.iter().map(|&i|y_up(ns[i])),"VEC3",true,false),
+        "JOINTS_0":data.write(&joints,"VEC4",5121,sources.len(),Some(34962)),
+        "WEIGHTS_0":data.floats(sources.iter().map(|&i|part.weights[i]),"VEC4",true,false),
     });
     if kind.material() <= 1 {
-        let colors = part.rest_mm.iter().map(|&p| skin.at(kind, p));
+        let colors = sources.iter().map(|&i| skin.at(kind, part.rest_mm[i]));
         attr["COLOR_0"] = json!(data.floats(colors, "VEC3", true, false));
-        let coords: Vec<_> = part.rest_mm.iter().map(|&p| uv(kind, p)).collect();
         if kind.material() == 0 {
             let tangents = tangents(&mapped, &ns, &coords, &part.faces);
-            attr["TANGENT"] = json!(data.floats(tangents, "VEC4", true, false));
+            attr["TANGENT"] =
+                json!(data.floats(sources.iter().map(|&i| tangents[i]), "VEC4", true, false));
         }
         attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
     }
-    let indices: Vec<_> = part
-        .faces
-        .iter()
-        .flatten()
-        .flat_map(|i| i.to_le_bytes())
-        .collect();
     let idx = data.write(&indices, "SCALAR", 5125, indices.len() / 4, Some(34963));
     json!({"attributes":attr,"indices":idx,"material":kind.material(),"extras":{"part":part.name}})
 }

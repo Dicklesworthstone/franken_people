@@ -55,8 +55,8 @@ fn eased(x: f64) -> f64 {
 fn pose_between(a: &Pose, b: &Pose, t: f64) -> Pose {
     let mut angles = BTreeMap::new();
     for k in a.angles_deg.keys().chain(b.angles_deg.keys()) {
-        let u = a.angle(k);
-        let v = b.angle(k);
+        let u = a.effective_angle(k);
+        let v = b.effective_angle(k);
         angles.insert(k.clone(), u + (v - u) * t);
     }
     Pose {
@@ -364,7 +364,7 @@ impl Clip {
             max_step_s = max_step_s.max(dt);
             let rate = 1.875 / (b.time_s - a.time_s);
             for key in a.pose.angles_deg.keys().chain(b.pose.angles_deg.keys()) {
-                let v = rate * (a.pose.angle(key) - b.pose.angle(key)).abs();
+                let v = rate * (a.pose.effective_angle(key) - b.pose.effective_angle(key)).abs();
                 let entry = rates.entry(key.clone()).or_default();
                 *entry = entry.max(v);
             }
@@ -372,15 +372,17 @@ impl Clip {
         let mut samples: Vec<Sample> = Vec::with_capacity(n + 1);
         let mut travel = [0_f64; 2];
         let mut peak = [0_f64; 2];
-        for time_s in times {
+        for (index, time_s) in times.into_iter().enumerate() {
             checkpoint()?;
-            let frame = b.pose(&self.interpolate(time_s))?;
+            let frame = b.pose(&self.interpolate(time_s)).map_err(|mut e| {
+                e.message = format!("Frame {index} at {time_s} s. {}", e.message);
+                e
+            })?;
             let drift = frame.contact_drift_m(b)?;
             for side in 0..2 {
                 peak[side] = peak[side].max(drift[side]);
                 if let Some(first) = samples.first() {
-                    let foot = 6 + side * 20;
-                    for j in [foot, foot + 1, foot + 3, foot + 6, foot + 9, foot + 12] {
+                    for j in crate::rig::FOOT_STATIONS[side] {
                         travel[side] =
                             travel[side].max(dist(first.frame.heads()[j], frame.heads()[j]));
                     }
@@ -388,7 +390,14 @@ impl Clip {
             }
             samples.push(Sample { time_s, frame });
         }
-        let root = b.pose(&self.interpolate(0.5 * duration))?.heads()[0];
+        let mid = 0.5 * duration;
+        let root = b
+            .pose(&self.interpolate(mid))
+            .map_err(|mut e| {
+                e.message = format!("Midpoint at {mid} s. {}", e.message);
+                e
+            })?
+            .heads()[0];
         let report = MotionReport {
             kind: "authored_kinematic",
             samples: samples.len(),
@@ -409,6 +418,45 @@ impl Clip {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, parse};
+    #[test]
+    fn sparse_phalanx_overrides_interpolate_from_inherited_angles() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let mut a = Pose::default();
+        a.edit("index=60").unwrap();
+        let mut b = a.clone();
+        b.edit("index.mcp=48").unwrap();
+        b.edit("index.pip=60").unwrap();
+        b.edit("index.dip=39").unwrap();
+        let mut clip = Clip {
+            keys: vec![
+                Key {
+                    time_s: 0.,
+                    pose: a.clone(),
+                },
+                Key {
+                    time_s: 1.,
+                    pose: b,
+                },
+                Key {
+                    time_s: 2.,
+                    pose: a,
+                },
+            ],
+        };
+        let (samples, report) = clip.sample(&body, 20).unwrap();
+        assert!(report.peak_channel_rate_deg_s.values().all(|&v| v == 0.));
+        for sample in &samples {
+            assert_eq!(sample.frame.heads(), samples[0].frame.heads());
+        }
+        clip.keys[1].pose.edit("left.index.pip=80").unwrap();
+        for t in [0.5, 1.5] {
+            assert_eq!(clip.at(t).unwrap().angle("left.index.pip"), 70.);
+        }
+        assert_eq!(
+            clip.sample(&body, 20).unwrap().1.peak_channel_rate_deg_s["left.index.pip"],
+            37.5
+        );
+    }
     #[test]
     fn bounded_time_and_feet() {
         for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {

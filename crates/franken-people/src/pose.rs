@@ -104,6 +104,20 @@ impl Pose {
         self.angles_deg.get(key).copied().unwrap_or(0.)
     }
 
+    /// Sparse finger overrides inherit the whole finger's curl. Resolve this
+    /// at each key before interpolation, including the limiting pose at a key.
+    pub(crate) fn effective_angle(&self, key: &str) -> f64 {
+        if let Some(&value) = self.angles_deg.get(key) {
+            return value;
+        }
+        match key.rsplit_once('.') {
+            Some((finger, "mcp")) => self.angle(finger) * 0.8,
+            Some((finger, "pip")) => self.angle(finger),
+            Some((finger, "dip")) => self.angle(finger) * 0.65,
+            _ => 0.,
+        }
+    }
+
     pub fn set(&mut self, key: &str, angle: f64) -> Result<()> {
         let limit = controls()
             .iter()
@@ -173,14 +187,22 @@ impl Pose {
             {
                 return Err(Error::new(
                     "joint_limit",
-                    format!("{side} shoulder exceeds the combined elevation envelope"),
+                    format!(
+                        "{side} shoulder={}° with abduct={}° exceeds the combined elevation envelope",
+                        a("shoulder"),
+                        a("abduct")
+                    ),
                     "Reduce shoulder flexion or lateral abduction. See people limits.",
                 ));
             }
             if (a("hip").max(0.) / 126.).powi(2) + (a("hip_out") / 54.).powi(2) > 1.000000001 {
                 return Err(Error::new(
                     "joint_limit",
-                    format!("{side} hip exceeds the combined flexion and abduction envelope"),
+                    format!(
+                        "{side} hip={}° with hip_out={}° exceeds the combined flexion and abduction envelope",
+                        a("hip"),
+                        a("hip_out")
+                    ),
                     "Reduce hip or hip_out.",
                 ));
             }
@@ -312,7 +334,7 @@ fn validate_angle(c: &Control, value: f64) -> Result<()> {
     Err(Error::new(
         "joint_limit",
         format!(
-            "{} must be within {}..={} degrees",
+            "{} must be within {}..={} degrees (requested {value})",
             c.name, c.min_deg, c.max_deg
         ),
         format!("Try --set {}=0 or inspect people limits --json.", c.name),
@@ -333,11 +355,16 @@ mod tests {
     #[test]
     fn ranges() {
         for c in controls() {
-            for x in [c.min_deg, c.max_deg, 0.] {
+            for x in [c.min_deg, c.min_deg + 1e-4, c.max_deg - 1e-4, c.max_deg, 0.] {
                 Pose::default().set(&c.name, x).unwrap();
             }
             for x in [c.min_deg - 1e-4, c.max_deg + 1e-4, f64::NAN, f64::INFINITY] {
-                assert!(Pose::default().set(&c.name, x).is_err());
+                let e = Pose::default().set(&c.name, x).unwrap_err();
+                assert_eq!(e.code, "joint_limit");
+                assert!(e.message.contains(&c.name) && e.message.contains(&x.to_string()));
+                let mut raw = Pose::default();
+                raw.angles_deg.insert(c.name.clone(), x);
+                assert_eq!(raw.validate().unwrap_err(), e);
             }
         }
         for key in POSES {

@@ -140,6 +140,9 @@ pub(crate) enum Action {
         subject: Subject,
         #[command(flatten)]
         posture: Posture,
+        /// Inspect the unposed fitted skeleton, ignoring any saved pose.
+        #[arg(long, conflicts_with_all = ["preset", "edits", "pose_file"])]
+        bind: bool,
         /// A fitted joint, e.g. lowerleg01.L or finger2-2.R.
         #[arg(long, visible_alias = "joint")]
         name: Option<String>,

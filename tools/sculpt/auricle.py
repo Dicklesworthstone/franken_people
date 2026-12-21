@@ -1,5 +1,5 @@
 """Pinna and attached lobule. The ridges and depressions share a continuous surface."""
-from math import sin,cos,pi
+from math import sin,cos,pi,hypot
 from .engine import profile,between,bell,loft
 
 # z-height relative to the centre, anterior limit, posterior limit, lateral axis.
@@ -25,24 +25,30 @@ def pinna(h,t):
     radius=4.42+1.84*bell(h,-24.1,7.36)
     x=centre+(.24+.198*spread)*(y-14.)+width*radius*u
     root=between(y,17.7,-1)*bell(h,2.45,18.)
-    x-=root*(5.4+1.7*between(u,.04,-.6))
+    x-=root*(1.75+5.35*between(u,.44,-.55))
+    # Keep the medial attachment inside the temporal plane while the
+    # anterior edge turns outward. Round the superior free margin.
+    x+=3.5*bell(y,4.,8.)*bell(h,13.,10.)*between(u,-.4,.54)
+    x-=2.8*bell(y,11.,8.)*bell(h,9.,15.)*between(u,0.,-.55)
     if u<=0:
         x-=7.45*bell(y,13,10.8)*bell(h,-5.5,19.1)*(-u)
     else:
         # Free helical rim curls back over the scapha. Its crus continues
         # anteriorly into the concha and is progressively less prominent.
-        edge=min(posterior-y,34.7-h+.011*(y-22)**2,y-anterior+15*between(h,15,3))
-        helix=3.05*bell(edge,2.13,2.58)*between(h,-23,-8)
-        scapha=-2.32*bell(edge,6.7,2.17)*between(h,-24,-8)
+        def rounded(a,b):
+            return .5*(a+b-hypot(a-b,3.2))
+        edge=rounded(rounded(posterior-y,34.7-h),y-anterior+15*between(h,15,3))
+        helix=3.82*bell(edge,2.61,3.)*between(h,-23,-8)
+        scapha=-2.32*bell(edge,7.75,2.39)*between(h,-24,-8)
         crus=3.25*bell(h,6.7+.014*(y-11)**2,2.12)*bell(y,8,8.24)
         # Paired crura divide above the bowl of the concha.
         track=22.98+.16*h- .018*(h+3)**2
         stem=3.72*bell(y,track,3.77)*between(h,-20,-11)*between(h,20,11)
         lower=2.52*bell(h,12.5-.24*(y-20),2.38)*bell(y,14,8.91)
         upper=2.99*bell(y,21.6-.13*(h-12),3.86)*bell(h,19,7.18)
-        concha=-5.13*bell(y,13.56,7.26)*bell(h,-1.92,10.)
+        concha=-4.65*bell(y,13.56,7.26)*bell(h,-1.92,10.)
         meatus=-1.9*bell(y,9.69,3.39)*bell(h,-5.2,4.0)
-        tragus=5.17*bell(y,4.63,3.65)*bell(h,-5.43,5.12)
+        tragus=6.2*bell(y,4.63,4.05)*bell(h,-5.43,5.32)
         knob=2.12*bell(y,14.8,3.8)*bell(h,-14.61,3.68)
         x+=(helix+scapha+crus+stem+lower+upper+concha+meatus+tragus+knob)*between(u,0,.41)*width
     return x,y

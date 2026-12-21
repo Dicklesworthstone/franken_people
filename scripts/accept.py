@@ -3,6 +3,9 @@ import argparse
 from hashlib import sha256
 from math import dist
 from check_squat import frames
+from check_rig import verify_rig
+from check_tapes import verify_tapes
+from check_limits import verify_limits
 import json
 import os
 from pathlib import Path
@@ -47,6 +50,8 @@ def main():
                       stdout_bytes=len(p.stdout), stderr_bytes=len(p.stderr),
                       stdout=p.stdout.decode(), stderr=p.stderr.decode())
         runs.append(record)
+        if input_data is not None and len(input_data) <= 4096:
+            record["stdin"] = input_data.decode()
         with ledger.open("a", encoding="utf8") as stream:
             stream.write(json.dumps(record) + "\n")
         print(p.returncode, " ".join(args), f'{record["time_s"]:.3f}s', flush=True)
@@ -63,6 +68,8 @@ def main():
 
     def pipe(data):
         return json.dumps({"ok": True, "schema": "frankenpeople.cli/1", "data": data}).encode()
+
+    verify_limits(invoke, root)
 
     for desc in [CHILD, ADULT]:
         saved = invoke("save", desc, "--db", "people.db")
@@ -151,6 +158,8 @@ def main():
         model = invoke("create", *x, "-o", path)
         assert dry["artifact"]["sha256"] == model["artifact"]["sha256"]
         exported=validate_glb(root/path)
+        bind = verify_rig(invoke, root, profile, exported)
+        verify_tapes(invoke, root, profile, exported, bind)
         assert "animations" not in exported and "images" not in exported and "textures" not in exported
         assert len(exported["meshes"])==1 and len(exported["materials"])==1
         invoke("create", *x, "-o", path, exit_code=5, code="already_exists")

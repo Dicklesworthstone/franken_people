@@ -36,6 +36,8 @@ impl Surface {
     }
 }
 
+pub(super) const WRAPS: f64 = 16.;
+
 pub(super) fn uv(kind: Surface, [x, y, z]: Point) -> [f64; 2] {
     match kind {
         Surface::Globe => [
@@ -43,7 +45,16 @@ pub(super) fn uv(kind: Surface, [x, y, z]: Point) -> [f64; 2] {
             0.5 - (z - 1683.85) / 32.,
         ],
         Surface::Ear => [y / TILE_MM, -z / TILE_MM],
-        _ => [x.atan2(13. - y) * 16. / TAU, -z / TILE_MM],
+        _ => {
+            // Offset the periodic pore field in rest millimetres. The warp
+            // depends only on the 3D point, so it agrees across the rear cut.
+            let du = 0.19 * z + 2.8 * noise((x + 0.6 * y) / 19., z / 21., 2048);
+            let dv = 0.14 * x + 2.3 * noise((x - 0.4 * y) / 17., z / 16., 2048);
+            [
+                x.atan2(13. - y) * WRAPS / TAU + du / TILE_MM,
+                (dv - z) / TILE_MM,
+            ]
+        }
     }
 }
 

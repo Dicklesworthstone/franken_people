@@ -1,8 +1,5 @@
 //! Self-contained glTF 2.0 binary with a real joint hierarchy and inverse binds.
-use crate::{
-    Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample,
-    math::{Q, sub},
-};
+use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math::Q};
 use serde_json::{Value, json};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -236,7 +233,7 @@ pub(crate) fn joint_nodes(b: &Body, start: &Frame) -> Vec<Value> {
         }
     }
     b.joints.iter().enumerate().map(|(i,j)|{
-        let offset=match j.parent {Some(p)=>sub(j.head_m,b.joints[p].head_m),None=>start.heads[0]};
+        let offset=start.local_translation(b,i);
         let mut node=json!({"name":j.name,"translation":y_up(offset),"rotation":orientation(start.local[i])});
         if !children[i].is_empty(){node["children"]=json!(children[i]);}
         node

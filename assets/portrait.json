@@ -2,7 +2,7 @@
   "columns": 432,
   "jobs": {
     "portrait": {
-      "obj": "2c22c055c7e7f258c331e31870be7be1c4c8d4563e9774eec13ccc7cbe03f85c",
+      "obj": "365f8cfbf0fd0bd0ba0f20d57ea6721fe5bf6744bef6093767130f96d77741ea",
       "parts": {
         "corner_L": [
           614,
@@ -60,13 +60,13 @@
           1
         ]
       },
-      "source": "70d450d2f41093bb09f0f0e5ba1b1c1a841f830d4ed4302b7fca835625f65450"
+      "source": "9b66eac1d6bbf97b733cb168d4061d9cf2c478655323172172dac4854219fa6d"
     }
   },
   "length_unit": "micrometre",
   "rows": 304,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "bbd951bff4e2ce32f2aeb67e0c2a0f4aa492fc73017d5a3b29c7e677dd20414a",
+  "sha256": "9595742ed2789aba4a1e5dcf9b117321d0569e1ee703f20021d79fb075912b1e",
   "triangulated": [
     [
       "corner_L",
