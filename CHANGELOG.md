@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- The anatomy catalog has hip bones with sockets, cartilage, socket rims and both pelvic joints, 243 parts in all. All eleven hip muscles on each side start at a named place on the bone. They used to start up to 16 mm away from where it now is. A woman's pelvis is wider below the sockets and under the pubic arch. Four widths of the pelvic canal lie within two standard deviations of [published CT means](https://pmc.ncbi.nlm.nih.gov/articles/PMC5768563/) in one example man and one example woman ([`d50fe1d`](https://github.com/Dicklesworthstone/franken_people/commit/d50fe1d718a6527f71877e1c8459e72807baa8b2)).
 - `people portrait` grows hair, brows and lashes strand by strand. `--hair` picks a crop, bob, ponytail, coils or none. Greying and receding temples follow age, and the same person always gets the same strands ([`1f19eab`](https://github.com/Dicklesworthstone/franken_people/commit/1f19eabcfed82c03345be5d8cbcf23e2ae6359f5)).
 - `people portrait --motion walk`, or `--clip` with your own keys, exports a moving head. A bob or ponytail lags, swings past and settles, and it hangs by its weight when the head tilts. It is plain joint animation, so any glTF viewer plays it ([`bf3f348`](https://github.com/Dicklesworthstone/franken_people/commit/bf3f348c7c926a036e468071f8be42161a47fe13)).
 - The head study's ears join the head. It has eyelid rims, nostrils, a lip lining and twelve front teeth, and `--set jaw=15` opens the mouth. [`check_portrait.py`](scripts/check_portrait.py) and [`check_lids.py`](scripts/check_lids.py) inspect an exported file ([`b593b9f`](https://github.com/Dicklesworthstone/franken_people/commit/b593b9f05432d3a226aeaa3b29645b382e8d2b42)).
@@ -49,6 +50,8 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Known faults
 
+- The front spine of the hip bone comes through the skin when the hips bend: in the seated pose by 6 to 14 mm in four example bodies, and in the squat by 5 to 13 mm. The belly skin follows the thigh too far up. Standing, the whole pelvis is inside the skin.
+- The skeleton widens with body weight. In two men of 178 cm, the hip joints are 180 mm apart at 78 kg and 223 mm at 130 kg. Real bones would not do that.
 - The built-in walk's joint moments are too high to use. For the adult example at the default speed, the hip peaks at about 3.0 N m per kg and the ankle at 2.5, where gait laboratories report roughly 1 to 1.5.
 - Near the top speed, the walk gives back its balance correction to stay inside the joint ranges, and its centre of pressure leaves the feet again. `people loads` reports this in `unsupported_samples`.
 - The adductor magnus still comes out of a bent thigh in a squat: by up to 10 mm in the adult and woman examples and 5 mm in the child, at [`b593b9f`](https://github.com/Dicklesworthstone/franken_people/commit/b593b9f05432d3a226aeaa3b29645b382e8d2b42).
