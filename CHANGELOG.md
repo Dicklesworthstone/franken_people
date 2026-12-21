@@ -2,7 +2,7 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`c2cbf16`](https://github.com/Dicklesworthstone/franken_people/commit/c2cbf166f5bdec6839298100c53c72fdadf22fb5) on 2026-12-20. Changes since the first experiment are listed first.
+Scope window: project inception on 2026-12-20 through commit [`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7) on 2026-12-21. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
@@ -20,10 +20,17 @@ There are no Git tags and no GitHub Releases yet. `0.1.0` is the version in [Car
 
 ## Since the prototype
 
-The native tool now reads the body/2 surface and anatomy solids. The old geometry, rig arrays, texture masks and study outfit have left the runtime and build inputs. Historical numbers below refer only to the revisions that produced them.
+The native tool now reads the body/3 surface and anatomy solids. The old geometry, rig arrays, texture masks and study outfit have left the runtime and build inputs. Historical numbers below refer only to the revisions that produced them.
 
 ### Delivered capability
 
+- `people reach` puts one or both hands on targets in metres. Joint limits always hold and planted feet stay put. If a target is out of range, the error names the closest point ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
+- `people mass`, `people balance` and `people loads` report segment masses and inertia, support under the feet, and the ground force and joint moments that a clip needs. Loads come from the motion alone. They are not measurements and not a strength check ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
+- `people animate --motion walk` builds a gait for the fitted legs at a chosen speed. Clips can hold a hand on a fixed point, and dense clips can use linear easing ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
+- `scripts/studio.mjs --forms` opens a local editor that shows two people side by side and refits them in the browser as you change their measurements ([`9e32842`](https://github.com/Dicklesworthstone/franken_people/commit/9e328423a86f3a47e0ba87d2e8db7edf553f78c1)).
+- Whole-body shots in the viewer follow a person who walks ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
+- The body/3 basis has 63,878 vertices and separate adult section fields for men and women. Builds blend continuously between them, and the adult field stays off through age 18 ([`329496b`](https://github.com/Dicklesworthstone/franken_people/commit/329496b4381e003f6607534b075e7c4ed66fb088), [`28c8631`](https://github.com/Dicklesworthstone/franken_people/commit/28c8631b1c93b16a555194f4778b08777491c874)).
+- Hips and knees have corrective shapes that limit volume loss when they bend. GLB files carry them as morph targets ([`51e51bc`](https://github.com/Dicklesworthstone/franken_people/commit/51e51bc2a35fe81be707d876ae11dadc971e6f50)).
 - `people measure` reports tape measurements and joint spans of the fitted body, and cuts plane sections through a posed body. The Wasm bindings expose the measurements.
 - Native Sculta builds a closed inspection mesh and independently named structures. A 107-joint rest hierarchy and explicit skin fields replace the earlier rig. The [rebuild instructions](assets/README.md) cover both outputs.
 - The plié uses a bilateral foot constraint with body-specific hip and ankle angles. Motion reports include displacement from the start as well as displacement from the bind pose.
@@ -39,6 +46,9 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 
 ### Fixed
 
+- The collarbone used to start moving abruptly at 32° of arm elevation. It now eases in between 20° and 44°, which changes any pose by less than 0.85° ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
+- Muscles no longer cut across a bent hip. In a seated adult the adductor magnus came up to 42 mm out of the thigh, and now it is at most 13 mm out. The short tendons behind the knee still come out by up to 16 mm in a squat ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
+- The gracilis now ends on the tibia, not the femur. The biceps femoris came up to 17 mm out of a standing thigh, and now it is at most 4 mm out. Every bone of a standing person is inside the skin to within 1 mm ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
 - `fp-lup`: the plié no longer slides. Ankles and toe bases stay within 1 mm of their starting positions in all four example bodies ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 - The adult example's neck measured 56 cm on the prototype. The new body and a higher cut give 36 cm ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 - The collarbones and the top of the neck ended up to 15.6 mm away from the joints they lead to. All 71 shared points now meet in every preset pose ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
@@ -53,6 +63,12 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 - [`aba23b6`](https://github.com/Dicklesworthstone/franken_people/commit/aba23b68eb6bd870c8c90741289c3261294f59c3) Head study. It also changes the head recipe without repacking the body, so the body no longer matches its recipe at this commit.
 - [`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4) Connected joints, finger interpolation, clearer limit errors and independent checks of the rig and tape measurements in [`scripts/accept.py`](scripts/accept.py), which now makes 126 logged invocations.
 - [`c2cbf16`](https://github.com/Dicklesworthstone/franken_people/commit/c2cbf166f5bdec6839298100c53c72fdadf22fb5) The rebuilt body and the missing head study file. All three packs reproduce byte for byte from their recipes again.
+- [`9b0fabb`](https://github.com/Dicklesworthstone/franken_people/commit/9b0fabbdb1b25e1f715a0fd9e97fc933212e734c), [`3d168e2`](https://github.com/Dicklesworthstone/franken_people/commit/3d168e224ef33cecd0d2cd91736c6be2ecab8d09) and [`329496b`](https://github.com/Dicklesworthstone/franken_people/commit/329496b4381e003f6607534b075e7c4ed66fb088) The body form and its data. The first two pin a hash that the committed data file only matches from the third onward, so they refuse to load a body.
+- [`28c8631`](https://github.com/Dicklesworthstone/franken_people/commit/28c8631b1c93b16a555194f4778b08777491c874) Adult proportions and joint folds, with tests over several builds.
+- [`9e24cbc`](https://github.com/Dicklesworthstone/franken_people/commit/9e24cbc24c1881b27722bda1d78e0fb1b7d6ff9c) Checks for exported people and for the skinned surface in motion.
+- [`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39) Reach, segment mass, balance, loads and the walk. Start with [`reach.rs`](crates/franken-people/src/reach.rs), [`mass.rs`](crates/franken-people/src/mass.rs), [`loads.rs`](crates/franken-people/src/loads.rs) and [`walk.rs`](crates/franken-people/src/walk.rs).
+- [`9e32842`](https://github.com/Dicklesworthstone/franken_people/commit/9e328423a86f3a47e0ba87d2e8db7edf553f78c1) and [`2814eea`](https://github.com/Dicklesworthstone/franken_people/commit/2814eead0dd97acd4d20d704794616b548846a4b) The two-person forms editor, and a check of exported poses against forward kinematics.
+- [`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7) Muscle binding in [`atlas/transfer.rs`](crates/franken-people/src/atlas/transfer.rs) and the rebuilt anatomy pack.
 
 ---
 
@@ -97,7 +113,7 @@ The rig has 68 named controls with signs and limits. Values outside a limit are 
 
 - The code works, but the matching workstreams are not closed. [`fp-l2e`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L48) (B01, joint limits) was in progress at this commit.
 - **Known defect, since fixed:** in the `plie` clip both feet slid about 6 cm outward and back, tracked as `fp-lup` in the [current tracker](.beads/issues.jsonl). The other seven clips report no foot movement beyond rounding.
-- Clips are kinematic. Balance, torque and contact with objects are not solved.
+- Clips were kinematic at this commit, with no balance, torque or contact with objects.
 
 ### Representative commits
 
