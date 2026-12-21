@@ -359,8 +359,11 @@ impl Shape {
             * front;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
         let thorax = -f * lerp(legacy, pad, self.adult);
+        // Hand the generic projection over to the more specific pectoral
+        // field. Stacking the two produces a shelf below the clavicle.
         let upper = coverage
             * (1. - f)
+            * (1. - g)
             * (7. + 8. * self.athletic)
             * bump(z, 1357., 62.)
             * bump(x.abs(), 83., 63.)
@@ -429,8 +432,10 @@ impl Shape {
                 // A change in thigh girth must not translate the entire
                 // femur laterally. Ease its outer contour into the hip.
                 let sweep = self.adult * (1. - 0.71 * f) * bump(z, 722., 91.);
-                let outside = (20.8 + 3.01 * g) * smooth(radius, 106., 175.);
-                let inside = (6.5 + 5.78 * g) * smooth(radius, 3., 22.) * smooth(radius, 85., 41.);
+                // The mass solve already narrows the limbs as trunk relief
+                // grows. Let the thigh expand on both sides of the shaft.
+                let outside = 20.8 * smooth(radius, 106., 175.);
+                let inside = (6.5 + 8. * g) * smooth(radius, 3., 22.) * smooth(radius, 85., 41.);
                 let thigh = x.signum() * sweep * (outside + inside);
                 let vx = (center * center_scale + (x + delta[0] + lx - thigh - center) * breadth)
                     * (1. + hip_flare);

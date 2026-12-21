@@ -15,6 +15,22 @@ node scripts/check_editor.mjs out/web out/editor
 
 The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on all 50 poses and 45 animations. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. Use the [editor guide](forms.md) to change the inputs.
 
+## Changing the build at fixed mass
+
+```bash
+node scripts/check_physiques.cjs out/js/fp_wasm.js out/fits/muscular.json out/builds \
+  out/qa/node_modules/gltf-validator
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_motion_surface.py -- --midpoints out/builds/*.glb
+node scripts/studio.mjs out/builds/muscular-188-stand.glb --capture out/taper \
+  --width 660 --height 840 --light window --preset studio --staging none \
+  --shots body:0:0:0:1:11,body:55:0:0:1:11,body:90:0:0:1:11,body:140:0:0:1:11,body:180:0:0:1:11,torso:0,torso:65,torso:155,torso:180,knee:18:-7:0:1.65
+```
+
+The [build check](../scripts/check_physiques.cjs) uses the 1.88 m, 107 kg example at 9% body fat. It repeats the comparison at 1.65 and 2 m, scaling mass with height cubed. Within each pair only the explicit muscularity control changes, from 0.5 to 1. The fit recovers mass from the enclosed volume after changing the shape. Check the chest, waist and both upper arms, thighs and calves. The old control could enlarge the chest at the expense of both thighs.
+
+The run writes seven paired OBJ and GLB poses per fit, plus squat, wave and walk GLBs for each of the three developed fits. Read the motion report for all 51 GLBs, including the maximum and 95th percentile OBJ discrepancies on the 42 static poses. Compare the two builds at the same camera distance. Check the deltoid transition, the lumbar and shoulder contours in rear view and the thigh from the side. These are synthetic controls. Their section changes do not estimate an individual's muscle mass.
+
 ## Joint studies
 
 ```bash

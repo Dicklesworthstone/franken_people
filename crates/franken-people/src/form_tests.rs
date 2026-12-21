@@ -39,6 +39,40 @@ fn raised_shoulders_and_gluteal_relief_preserve_fitted_volume() {
 }
 
 #[test]
+fn developed_build_grows_the_limbs_at_fixed_mass() {
+    for height in [1.65_f64, 1.88, 2.0] {
+        let mass = 107. * (height / 1.88).powi(3);
+        let tapes = |control| {
+            fit(&Request {
+                age_years: 29.,
+                body_fat_percent: Some(9.),
+                muscularity: Some(control),
+                ..request(Sex::Male, height, mass)
+            })
+            .measure(false)
+            .unwrap()
+            .values
+        };
+        let middle = tapes(0.5);
+        let developed = tapes(1.);
+        for key in [
+            "chest_m",
+            "waist_m",
+            "left.upper_arm_m",
+            "right.upper_arm_m",
+            "left.thigh_m",
+            "right.thigh_m",
+            "left.calf_m",
+            "right.calf_m",
+        ] {
+            let change = developed[key].unwrap() - middle[key].unwrap();
+            let expected = if key == "waist_m" { -change } else { change };
+            assert!(expected > 0., "height {height}, {key} changed by {change}");
+        }
+    }
+}
+
+#[test]
 fn continuous_on_angular_seam_and_at_stations() {
     let basis = Basis::get().unwrap();
     for form in &basis.forms {
