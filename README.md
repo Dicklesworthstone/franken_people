@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video, me
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to four example profiles, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate head study with procedural skin and eyes is in progress.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -85,7 +85,16 @@ cd franken_people && cargo build --locked --release -p fp-cli
 
 ### If a sibling has moved on
 
-Cargo does not pin path dependencies. See the [build notes](docs/build.md) for the sibling trees and other biomechanical inputs. Use full checkouts to work on those dependencies.
+Cargo does not pin path dependencies, so a later change in a sibling can break the build. These are the public revisions this version was tested with. For the small checkout, run this in the folder that holds all three repositories:
+
+```bash
+git -C franken_threed fetch --depth 1 origin 48a9e48c0d648da6a9b9cafa359ff938bfb678fb
+git -C franken_threed checkout FETCH_HEAD
+git -C frankensim fetch --depth 1 origin 6a5cb443dd503592e322c95e40697cf0634c5a4e
+git -C frankensim checkout FETCH_HEAD
+```
+
+With full checkouts, skip the `fetch` lines, which would cut off their history, and check out the same two commits directly. The [build notes](docs/build.md) list the other inputs.
 
 ### Browser or Node
 
@@ -127,6 +136,7 @@ These flags work with every command:
 | `inspect` | Fit and report | `people inspect --example woman` |
 | `create` | Fit and export `.glb`, `.obj` or `.json` | `people create --example boy -o boy.glb` |
 | `measure` | Tape measurements, joint spans and plane sections, in metres | `people measure --example woman --section 0,0,1.0 --json` |
+| `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown -o head.glb` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
 | `joints` | World positions and rotations of joints | `people joints --example adult --preset squat --name left.ankle` |
@@ -142,6 +152,8 @@ people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --
 Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
+
+`--tone` colors the head study only. `--hair` is saved with a person but does not change any export yet.
 
 ### Anatomy and contact
 
@@ -273,10 +285,11 @@ fn main() -> Result<()> {
 | Message | Cause and fix |
 |---|---|
 | `failed to load manifest for dependency f3d-math` | A sibling checkout is missing. Put `franken_threed` and `frankensim` next to `franken_people`, as shown in [Installation](#installation). |
+| `couldn't find file ... data/anatomy/human/...` | The small FrankenSim checkout lacks its data folder. Run `git -C frankensim sparse-checkout set crates/fs-biomech data/anatomy/human`. |
 | `cannot update the lock file ... because --locked was passed` | A sibling's version or dependencies changed. Check out the [tested revisions](#if-a-sibling-has-moved-on). |
 | `The output path already exists [already_exists]` | Files are never replaced. Choose a new `-o` path. |
 | `... covers ages 24–60 months [height_required]` | Normal height is known only for ages 2 to 5. Add a height such as `168cm`. |
-| `Required transverse scale ... [infeasible]` | The body data cannot reach that height and mass together. Check the units first, then try a less extreme shape. |
+| `Requested volume ... is outside the monotone fit ... [infeasible]` | The body cannot reach that height and mass together. Check the units first, then try a less extreme shape. |
 | `... must be within ... degrees [joint_limit]` | Run `people limits --json` for the range and sign of that control. |
 | `Unexpected word at token N [invalid_description]` | Remove words outside the grammar, or use typed flags. |
 | `A field selector cannot accompany publication` | Drop `--select`, or add `--dry-run`. |
@@ -285,12 +298,13 @@ fn main() -> Result<()> {
 ## Limitations
 
 - **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. There is no inverse kinematics for reaching a target.
-- **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the heel and five toe bases relative to the first sample. These checks do not establish balance, pressure distribution or friction.
+- **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish balance, pressure distribution or friction.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
-- **Platforms.** The native viewer workflow uses Chrome with WebGPU and a local FrankenThreeD checkout. See the [build notes](docs/build.md) for the tested paths. Windows is untested.
+- **Platforms.** The command line tool has been run on macOS (Apple silicon) and built and tested on x86-64 Linux. Windows is untested. There is no hosted CI yet.
+- **The viewer is a developer tool.** It needs Chrome with WebGPU and a full, built FrankenThreeD checkout. See the [build notes](docs/build.md#viewer). Exported GLBs also open in Blender.
 
 ## Privacy
 

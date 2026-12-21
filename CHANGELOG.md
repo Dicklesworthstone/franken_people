@@ -2,7 +2,7 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-The project started on 2026-12-20. Changes since the first experiment are listed first.
+Scope window: project inception on 2026-12-20 through commit [`aba23b6`](https://github.com/Dicklesworthstone/franken_people/commit/aba23b68eb6bd870c8c90741289c3261294f59c3) on 2026-12-20. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
@@ -28,17 +28,25 @@ The native tool now reads the body/2 surface and anatomy solids. The old geometr
 - Native Sculta builds a closed inspection mesh and independently named structures. A 107-joint rest hierarchy and explicit skin fields replace the earlier rig. The [rebuild instructions](assets/README.md) cover both outputs.
 - The plié uses a bilateral foot constraint with body-specific hip and ankle angles. Motion reports include displacement from the start as well as displacement from the bind pose.
 - A local [FrankenThreeD WebGPU viewer](docs/build.md#viewer) records camera settings, active renderer features and input hashes. Photographic appearance is still under development.
+- `people portrait` exports an unfinished head study with procedural skin and eyes. At `aba23b6` its data file is missing from Git, so that commit does not compile from a clean clone.
 - A plan and tracker rewritten around original construction, with nine new G-series tasks.
 
 ### Reopened workstreams
 
-- [`fp-tvu`](https://github.com/Dicklesworthstone/franken_people/blob/d6269929f633d79e4a94fd55a51f1570cd4797c2/.beads/issues.jsonl) A04 and `fp-xuh` A05, the body surface and the fit. Both were closed on the prototype's evidence, which no longer counts.
+- [`fp-tvu`](https://github.com/Dicklesworthstone/franken_people/blob/d6269929f633d79e4a94fd55a51f1570cd4797c2/.beads/issues.jsonl) A04 and `fp-xuh` A05, the body surface and the fit. Both were closed on the prototype's evidence, which no longer counts. They were closed again with the Sculta body in [`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f).
+
+### Fixed
+
+- `fp-lup`: the plié no longer slides. Ankles and toe bases stay within 1 mm of their starting positions in all four example bodies ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
+- The adult example's neck measured 56 cm on the prototype. The new body and a higher cut give 36 cm ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 
 ### Representative commits
 
 - [`604d389`](https://github.com/Dicklesworthstone/franken_people/commit/604d3895ea8cdc7e09dfbef30465d014af9f9380) New direction, plan and [consumer handoffs](docs/consumers.md).
 - [`1d313f1`](https://github.com/Dicklesworthstone/franken_people/commit/1d313f1e530dfee335e7abc07897ccb151828ed7) Surface measurements and plane sections.
 - [`f932ae0`](https://github.com/Dicklesworthstone/franken_people/commit/f932ae0558a431b5b8181f6e5e5811c4adf37203) and [`d626992`](https://github.com/Dicklesworthstone/franken_people/commit/d6269929f633d79e4a94fd55a51f1570cd4797c2) Sculta front end and rest skeleton. The skeleton's skin weights are wrong at this commit: where a table repeats a joint, they do not add up to 1.
+- [`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f) The Sculta body, 234 internal structures and the viewer replace the imported data. The body and anatomy files rebuild byte for byte from their recipes.
+- [`aba23b6`](https://github.com/Dicklesworthstone/franken_people/commit/aba23b68eb6bd870c8c90741289c3261294f59c3) Head study. It also changes the head recipe without repacking the body, so the body no longer matches its recipe at this commit.
 
 ---
 
@@ -82,7 +90,7 @@ The rig has 68 named controls with signs and limits. Values outside a limit are 
 ### Still open
 
 - The code works, but the matching workstreams are not closed. [`fp-l2e`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L48) (B01, joint limits) was in progress at this commit.
-- **Known defect:** in the `plie` clip both feet slide about 6 cm outward and back, tracked as `fp-lup` in the [current tracker](.beads/issues.jsonl). The other seven clips report no foot movement beyond rounding.
+- **Known defect, since fixed:** in the `plie` clip both feet slid about 6 cm outward and back, tracked as `fp-lup` in the [current tracker](.beads/issues.jsonl). The other seven clips report no foot movement beyond rounding.
 - Clips are kinematic. Balance, torque and contact with objects are not solved.
 
 ### Representative commits
@@ -161,5 +169,5 @@ These are separate calculations with stated assumptions. None of them drives the
 
 - Tracker state at `2e0b686` was 9 closed, 4 in progress and 58 open. Read the current [`.beads/issues.jsonl`](.beads/issues.jsonl) for later changes.
 - Codes such as A05 and D09 match headings in the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Each heading gives the acceptance evidence required to close it. The [current plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) keeps the codes but has rewritten some entries.
-- A capability listed here existed in the code at the commit cited. Only the closed workstreams met their written acceptance evidence, and two of those have since been reopened.
+- A capability listed here existed in the code at the commit cited. Only the closed workstreams met their written acceptance evidence. Two of those were later reopened and closed again on new evidence.
 - When a version is tagged, add it to the timeline and say whether it is a tag or a GitHub Release.

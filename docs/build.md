@@ -13,6 +13,13 @@ Use the nightly in [rust-toolchain.toml](../rust-toolchain.toml), Cargo resolver
 | FrankenSim | `crates/fs-biomech` | `a065eca93302e230ce27ebe5ca5f355ab5358522` |
 | FrankenSim | `data/anatomy/human` | `707cee8ff95204155738a393c9e9a228159417c3` |
 
+The two FrankenThreeD trees are local and are not on GitHub. To build from GitHub alone, use these public revisions. The workspace tests, Clippy with warnings denied, the release build and the Wasm build have been run against them.
+
+| Repository | Public commit |
+|---|---|
+| [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) | `48a9e48c0d648da6a9b9cafa359ff938bfb678fb` |
+| [FrankenSim](https://github.com/Dicklesworthstone/frankensim) | `6a5cb443dd503592e322c95e40697cf0634c5a4e` |
+
 Include the sibling workspace manifests. The biomechanics crate compiles `flexion.json` and `contact_patch.rs` from its sibling data directory. A subsequent airway edit in the development checkout also reads `buccal.rs`. Match the data directory to the code under test. A remote build needs these inputs even if the synchronizer only discovers the crate directory.
 
 `cargo fmt --all` reads every workspace member of both siblings, so it needs full checkouts. A sparse checkout is enough to build the command line tool.
@@ -74,4 +81,4 @@ try {
 JS
 ```
 
-Use the matching wasm-bindgen CLI. For browser modules substitute `--target web` and initialize the generated module. The database stays out of the Wasm dependency graph. Load the separate atlas explicitly if the application needs it. Only use the data packs with their [credits and provenance](../assets/README.md).
+Use the matching wasm-bindgen CLI. For browser modules substitute `--target web` and initialize the generated module. The database stays out of the Wasm dependency graph. Load the separate atlas explicitly if the application needs it. The packs are original work. See [how they are built](../assets/README.md).
