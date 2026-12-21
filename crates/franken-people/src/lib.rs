@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod appearance;
 mod balance;
+mod girth;
 pub mod portrait;
 pub use appearance::{Appearance, Hair, Tone};
 mod basis;

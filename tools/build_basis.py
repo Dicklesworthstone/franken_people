@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import struct
 import json
-from sculpt.engine import Studio, digest
+from sculpt.engine import Studio, between, digest
 from sculpt.skeleton import joints
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
@@ -11,6 +11,14 @@ from sculpt.temple import skull_parts, attach_head
 from sculpt import nasal, oral, face
 from sculpt.join import Shell
 from sculpt import forms
+
+
+def armpit(tag,point):
+    """Where the arm meets the chest wall, clear of the cuff and the elbow."""
+    if tag not in ('arm','body'):return 0
+    x,_,z=point
+    return (between(z,1210,1250)*between(z,1440,1400)
+            *between(abs(x),155,185)*between(abs(x),320,290))
 
 
 def construct(studio):
@@ -26,6 +34,9 @@ def construct(studio):
     oral.attach(studio,skull['head'],face.N,face.NZ,lining=lining)
     attach_head(body,skull,neck,lining)
     body.finish(vertex_limit=400_000)
+    # The arm and chest weights met in a few millimetres here, so a raised arm
+    # pushed its inner side through itself.
+    body.spread(armpit,60)
     return body,forms.build(studio,parts,arms)
 
 

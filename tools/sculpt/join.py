@@ -174,6 +174,30 @@ class Shell:
         self.validate(vertex_limit)
         return used
 
+    def spread(self, share, steps, rate=.8):
+        """Ease skin weights across the surface without moving a point.
+
+        `share(tag, point)` is 1 where a point takes the full rate and 0
+        where its weights stay as authored.
+        """
+        mask={i:k for i,(tag,p) in enumerate(zip(self.tags,self.points,strict=True))
+              if (k:=share(tag,p))>0}
+        neighbors=defaultdict(set)
+        for tri in self.tris:
+            for a,b in pairs(tri):
+                if a in mask:neighbors[a].add(b)
+                if b in mask:neighbors[b].add(a)
+        for _ in range(steps):
+            changes={}
+            for i,k in mask.items():
+                f=k*rate
+                ring=sorted(neighbors[i])
+                w=defaultdict(float,{j:x*(1-f) for j,x in self.weights[i].items()})
+                for q in ring:
+                    for j,x in self.weights[q].items():w[j]+=f*x/len(ring)
+                changes[i]=w
+            for i,w in changes.items():self.weights[i]=w
+
     def validate(self, vertex_limit):
         n=len(self.points)
         if n>vertex_limit:raise ValueError(f'{n} vertices exceed profile limit {vertex_limit}')

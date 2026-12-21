@@ -3,6 +3,7 @@
 use crate::{
     Build, Error, Legs, Person, Point, Result, Sex,
     basis::{Basis, Region},
+    girth::Girth,
     math::{mix, volume},
 };
 
@@ -24,6 +25,7 @@ pub(crate) struct Shape {
     adipose: f64,
     senior: f64,
     pub(crate) transverse: f64,
+    girth: Girth,
 }
 
 pub(crate) fn smooth(x: f64, a: f64, b: f64) -> f64 {
@@ -84,6 +86,7 @@ impl Shape {
             adipose,
             senior: smooth(age, 42., 86.),
             transverse: 1.,
+            girth: Girth::new(r.sex == Sex::Female, age, adult, scaled_mass, developed),
         }
     }
 
@@ -284,6 +287,7 @@ impl Shape {
             1. + 0.117 * w.shoulders - 0.096 * f - 0.041 * j + 0.048 * self.athletic;
         let pelvis_width = 1. + 0.098 * w.hips + 0.036 * f * (1. - coverage);
         let neck_width = h
+            * self.girth.along_neck(z)
             * (1. + 0.148 * w.neck - 0.145 * f - 0.16 * j + 0.038 * self.stocky
                 - 0.03 * self.slender);
         let tone = self.adult
@@ -293,7 +297,8 @@ impl Shape {
             + 0.068 * j
             + lerp(0.10, 0.112, self.adult) * self.adipose
             - self.adult * (0.043 + 0.064 * self.athletic + 0.031 * f) * (1. - 0.71 * self.stocky);
-        let chest_width = 0.116 * w.chest + 0.044 * self.athletic - 0.059 * f * (1. - coverage);
+        let chest_width = 0.116 * w.chest + 0.044 * self.athletic - 0.059 * f * (1. - coverage)
+            + (self.girth.chest - 1.);
         // The acromion does not shrink in proportion to an underfilled
         // abdomen. Leave clearance for the adducted arm on a broader trunk.
         let g = self.developed;
@@ -413,6 +418,8 @@ impl Shape {
                 // Keep femoral heads inside their sockets and preserve a gap
                 // between medial surfaces even when diameter increases.
                 let center = (91. + 10. * smooth(z, 940., 76.)) * x.signum();
+                let local =
+                    local * (1. + (self.girth.thigh - 1.) * upper + (self.girth.calf - 1.) * lower);
                 let breadth = (1. + (s - 1.) * 0.72) * local * (1. - 0.06 * f * upper);
                 let center_scale = lerp(
                     breadth,
@@ -468,14 +475,19 @@ impl Shape {
                     (1. - 0.056 * f + 0.088 * j + 0.125 * g) * (1. + (s - 1.) * 0.24),
                     hand,
                 );
-                let center = shoulder_location + (line - 187.) * len;
+                let slim = self.girth.along_arm(z);
+                let width = width * slim;
+                // Keep the inner surface of a slimmer arm beside the ribs.
+                let center = shoulder_location + (line - 187.) * len - 52. * (1. - self.girth.arm);
                 let delta = self.arm_detail([x, y, z], tone, line);
                 let [ax, ay, az] = if g > 0. && z > 925. {
                     crate::physique::arm([x, y, z], line).map(|v| v * g * smooth(z, 925., 960.))
                 } else {
                     [0.; 3]
                 };
-                let cx = x.signum() * center + (x + delta[0] + ax - x.signum() * line) * width;
+                let across = x + delta[0] + ax - x.signum() * line;
+                let cap = self.girth.deltoid(across * x.signum(), z);
+                let cx = x.signum() * center + across * width * cap;
                 let cy = lerp(-14., 9., smooth(z, 930., 1183.));
                 let arm = [
                     cx,
