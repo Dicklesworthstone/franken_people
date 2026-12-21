@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Serve or capture a single local FrankenPeople GLB or diagnostic OBJ with FrankenThreeD. */
+/** Serve the local body editor or inspect a single GLB or diagnostic OBJ with FrankenThreeD. */
 import http from 'node:http';
 import {readFile, stat, mkdir, writeFile,realpath} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -13,24 +13,44 @@ const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string',default:'full'},light:{type:'string',default:'daylight'}
+  staging:{type:'string'},light:{type:'string'},forms:{type:'string'},pair:{type:'string'}
 }});
-if (opt.help || args.length!==1) {
+const editing=opt.forms!==undefined;
+if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
+  console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
   process.exit(opt.help?0:2);
 }
-const person=path.resolve(args[0]);
-if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
+opt.staging??=editing?'none':'full';
+opt.light??=editing?'window':'daylight';
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
 if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
 if(!['daylight','window','rim','overcast','softbox'].includes(opt.light))throw Error('Unknown light');
+if(opt.pair!==undefined && !/^(?:adult|woman|short|tall),(?:adult|woman|short|tall)$/.test(opt.pair))
+  throw Error('Expected two comma-separated forms from adult, woman, short, tall.');
 const sources=[
   ['/three/build/',path.join(f3d,'upstream/three.js/build')],
   ['/three/examples/jsm/',path.join(f3d,'upstream/three.js/examples/jsm')],
   ['/ingest/',path.join(f3d,'tools/ingest')],
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
-const routes=new Map([['/',path.join(repo,'web/studio.html')],['/studio.mjs',path.join(repo,'web/studio.mjs')],['/person',person]]);
+const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs'] : ['studio.mjs'];
+for (const name of ['scene.mjs', ...pages]) {
+  routes.set('/'+name,path.join(repo,'web',name));
+}
+if(editing){
+  const root=await realpath(opt.forms);
+  for (const name of ['fp_wasm.js','fp_wasm_bg.wasm']){
+    const file=await realpath(path.join(root,name));
+    if (path.dirname(file)!==root || !(await stat(file)).isFile()) throw Error('Expected wasm-bindgen --target web output');
+    routes.set('/'+name,file);
+  }
+}else{
+  const person=path.resolve(args[0]);
+  if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
+  routes.set('/person',person);
+}
 async function resolveResource(url){
   if(routes.has(url))return routes.get(url);
   for(const [prefix,root] of sources) {
@@ -40,7 +60,7 @@ async function resolveResource(url){
   }
   throw Error('Unknown resource');
 }
-const types={'.html':'text/html; charset=UTF-8','.js':'text/javascript','.mjs':'text/javascript',
+const types={'.html':'text/html; charset=UTF-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css',
   '.wasm':'application/wasm','.obj':'text/plain','.glb':'model/gltf-binary'};
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hashes=new Map();
@@ -54,13 +74,13 @@ const server=http.createServer(async(req,res)=>{
     hashes.set(key,sha(data));
     res.writeHead(200,{'Content-Type':types[path.extname(file).toLowerCase()],'Cache-Control':'no-store',
        'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff',
-       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' data: blob:; connect-src 'self' blob: data:; style-src 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"});
+       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' data: blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"});
     res.end(data);
   }catch{res.writeHead(404);res.end();}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
-  '&staging='+opt.staging+'&light='+opt.light+(opt.forward?'&forward':'');
+  '&staging='+opt.staging+'&light='+opt.light+(opt.forward?'&forward':'')+(opt.pair?'&pair='+opt.pair:'');
 if (!opt.capture)console.log(url);
 else {
   let browser;

@@ -51,6 +51,32 @@ fn motion(input: &str, duration_s: f64) -> Result<Clip> {
 #[wasm_bindgen]
 pub struct Model(Body);
 
+impl Model {
+    fn frame(&self, input: &str) -> Result<franken_people::Frame> {
+        if input == "fitted_bind" {
+            Ok(self.0.bind_frame())
+        } else {
+            self.0.pose(&posture(input)?)
+        }
+    }
+
+    fn cut(&self, pose: &str, plane: &str, paths: bool) -> Result<String> {
+        limit(plane)?;
+        let plane = serde_json::from_str(plane).map_err(Error::json)?;
+        let section = if pose == "fitted_bind" {
+            self.0.bind_section(&plane, paths)?
+        } else {
+            self.0.section(&self.frame(pose)?, &plane, paths)?
+        };
+        Ok(json!({
+            "id": self.0.person().id,
+            "posture": pose,
+            "section": section
+        })
+        .to_string())
+    }
+}
+
 #[wasm_bindgen]
 impl Model {
     #[wasm_bindgen(constructor)]
@@ -66,6 +92,17 @@ impl Model {
     pub fn measure(&self, paths: bool) -> std::result::Result<String, JsValue> {
         Ok(json!(self.0.measure(paths).map_err(wire)?).to_string())
     }
+
+    /// Cut the posed triangles in body space. Pass "fitted_bind" for the
+    /// reference posture and a JSON plane with origin_m and normal triples.
+    pub fn section(
+        &self,
+        pose: &str,
+        plane: &str,
+        paths: bool,
+    ) -> std::result::Result<String, JsValue> {
+        self.cut(pose, plane, paths).map_err(wire)
+    }
     pub fn style(&mut self, input: &str) -> std::result::Result<(), JsValue> {
         limit(input).map_err(wire)?;
         let style = serde_json::from_str(input)
@@ -76,7 +113,7 @@ impl Model {
     }
 
     pub fn joints(&self, pose: &str) -> std::result::Result<String, JsValue> {
-        let f = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
+        let f = self.frame(pose).map_err(wire)?;
         let points = self
             .0
             .joints()
@@ -88,7 +125,7 @@ impl Model {
     }
 
     pub fn pose(&self, input: &str) -> std::result::Result<Vec<u8>, JsValue> {
-        let f = self.0.pose(&posture(input).map_err(wire)?).map_err(wire)?;
+        let f = self.frame(input).map_err(wire)?;
         self.0.posed_glb(&f).map_err(wire)
     }
 
@@ -104,7 +141,7 @@ impl Model {
     }
 
     pub fn obj(&self, pose: &str) -> std::result::Result<String, JsValue> {
-        let f = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
+        let f = self.frame(pose).map_err(wire)?;
         self.0.obj(&f).map_err(wire)
     }
     pub fn probe(
@@ -114,7 +151,7 @@ impl Model {
         y: f64,
         z: f64,
     ) -> std::result::Result<String, JsValue> {
-        let f = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
+        let f = self.frame(pose).map_err(wire)?;
         let hit = self
             .0
             .collider(&f)
@@ -170,7 +207,7 @@ impl Model {
         };
         let a = Atlas::open(atlas).map_err(wire)?;
         let parts = a.select(&layers, &terms).map_err(wire)?;
-        let frame = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
+        let frame = self.frame(pose).map_err(wire)?;
         a.glb(
             &parts,
             Some((&self.0, &[Sample { time_s: 0., frame }])),
@@ -185,6 +222,7 @@ impl Model {
 pub fn capabilities() -> String {
     json!({"schema":"frankenpeople.wasm/1","controls":franken_people::controls(),
         "poses":franken_people::POSES,"motions":franken_people::CLIPS,
+        "reference_pose":"fitted_bind","section":{"plane":["origin_m","normal"],"units":"m"},
         "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"]})
     .to_string()
 }
@@ -192,6 +230,32 @@ pub fn capabilities() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn horizontal_cuts_match_the_bind_measurement() {
+        let model = Model(load(franken_people::EXAMPLE_ADULT).unwrap());
+        let measurements = model.0.measure(true).unwrap();
+        let waist = measurements
+            .sections
+            .iter()
+            .find(|r| r.name == "waist_m")
+            .unwrap();
+        let plane = json!(waist.plane).to_string();
+        let cut = model.cut("fitted_bind", &plane, true).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&cut).unwrap();
+        assert_eq!(data["id"], model.0.person().id);
+        assert_eq!(data["section"]["open_components"], 0);
+        assert_eq!(data["section"]["rings"][0], json!(waist.ring));
+        let mut invalid = json!(waist.plane);
+        invalid["normal"] = json!([0., 0., 0.]);
+        assert!(model.cut("stand", &invalid.to_string(), true).is_err());
+        assert!(model.cut("fitted_bind", "{}", false).is_err());
+        assert!(
+            model
+                .cut("fitted_bind", &" ".repeat(MAX_INPUT_BYTES + 1), true)
+                .is_err()
+        );
+        assert!(model.cut("imaginary", &plane, false).is_err());
+    }
     #[test]
     fn bounded_inputs() {
         let b = load(franken_people::EXAMPLE_ADULT).unwrap();

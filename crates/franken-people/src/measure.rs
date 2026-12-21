@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 const Z: Point = [0., 0., 1.];
 type Edge = [u16; 2];
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plane {
     pub origin_m: Point,
     pub normal: Point,
@@ -276,6 +277,13 @@ impl Body {
     pub fn section(&self, frame: &Frame, plane: &Plane, paths: bool) -> Result<Section> {
         let p = Plane::new(plane.origin_m, plane.normal)?;
         Ok(slice(&self.skin_frame(frame)?, self.triangles(), p, paths))
+    }
+
+    /// Slice the exact fitted coordinates used for reference measurements,
+    /// without applying an identity palette or allocating a posed mesh.
+    pub fn bind_section(&self, plane: &Plane, paths: bool) -> Result<Section> {
+        let p = Plane::new(plane.origin_m, plane.normal)?;
+        Ok(slice(&self.vertices, self.triangles(), p, paths))
     }
 
     /// A reproducible reference posture independent of any animation. Sites

@@ -1,19 +1,13 @@
 // Direct FrankenThreeD browser route for camera-controlled construction checks.
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createWebGPURendererClass } from '/ingest/three_renderer.mjs';
+import { createStudio, illuminate } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
 const canvas = document.querySelector('canvas');
 const errors = [];
 const q = (name, fallback) => options.has(name) ? Number(options.get(name)) : fallback;
-
-async function loadRustCore() {
-  const mod = await import('/runtime/f3d_runtime.js');
-  await mod.default();
-  return mod;
-}
 
 // Direct OBJ construction inspection keeps Sculta's shared indices for smoothing.
 function readConstruction(src) {
@@ -40,20 +34,8 @@ function readConstruction(src) {
 }
 
 async function boot() {
-  if (!navigator.gpu || T.REVISION !== '186') throw Error('Requires WebGPU and the pinned Three.js r186.');
-  const preset = options.get('preset') || 'studio';
-  const Renderer = createWebGPURendererClass(T, {
-    visualPreset:preset, forwardStudio:options.has('forward'),
-    visualStaging:options.get('staging')??undefined,
-    loadRustCore, requireRustWasm:true,
-  });
-  const renderer = new Renderer({canvas, antialias:true, alpha:false});
-  await renderer.init();
+  const {renderer,device,preset}=await createStudio(canvas,options,message=>errors.push(message));
   renderer.setSize(innerWidth,innerHeight,false);
-  const device=renderer._device;
-  if (!device || !renderer.info.f3d) throw Error('FrankenThreeD WebGPU unavailable.');
-  device.addEventListener('uncapturederror', event => errors.push(event.error.message));
-  device.lost.then(e => errors.push('Device lost '+e.message));
   const scene = new T.Scene();
   scene.background = new T.Color(0x303b42);
   const camera = new T.PerspectiveCamera(26,innerWidth/innerHeight,.008,30);
@@ -76,26 +58,12 @@ async function boot() {
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
   if (clip) mixer.clipAction(clip).setLoop(T.LoopOnce,1).play().clampWhenFinished=true;
-  scene.add(new T.HemisphereLight(0xd6ecff,0xd5b99e,.53));
-  function light(color,intensity,x,y,z,point=false) {
-    const l=point?new T.PointLight(color,intensity):new T.DirectionalLight(color,intensity);
-    l.position.set(x,y,z);scene.add(l);return l;
-  }
   const setup=options.get('light')||'daylight';
   const box=new T.Box3().setFromObject(model.scene,true);
   const height=box.max.y-box.min.y;
   const focus=box.getCenter(new T.Vector3());
   const level=height<.6?focus.y+.04:box.max.y-.15;
-  const lights={
-    daylight:[[0xffe2c7,2.35,-3,3.7,3.9],[0xc6e2ff,1.72,2.5,2,-2.8]],
-    window:[[0xfff1dc,2.42,-3.25,2.35,4.2],[0xccdbff,.44,4,1,2],[0xd7eeff,1.6,2,3,-3]],
-    softbox:[[0xffeddc,1.1,-.71,level+.46,.86,true],[0xffebd7,.95,-.53,level+.18,.81,true],
-      [0xfff6eb,.93,-.23,level+.55,.82,true],[0xe3f3ff,.75,.93,level+.14,.52,true],
-      [0xffebd7,.21,.27,level-.48,.56,true],[0xe3edff,1.86,.38,level+.59,-.62,true]],
-    rim:[[0xd3dfff,.85,2,1.5,5],[0xffdfb5,4,-3,4,-2],[0xfff0eb,.64,-3,2,3]],
-    overcast:[[0xfff8f3,1.42,2,2,4],[0xd6e2ff,1.22,-3,2.5,3],[0xf4f7ff,1.6,4,2,-4]]
-  }[setup];
-  for (const args of lights) light(...args);
+  const lights=illuminate(scene,setup,level);
   const views={
     body:[0,.50,0,1.13], face:[0,.934,.013,.194], eye:[.0177,.935,.05,.053],
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],

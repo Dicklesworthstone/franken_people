@@ -1,0 +1,319 @@
+import * as T from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createStudio, illuminate } from './scene.mjs';
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const rad = Math.PI/180;
+
+function release(row) {
+  row.mixer?.stopAllAction();
+  row.mixer?.uncacheRoot(row.root);
+  row.root.removeFromParent();
+  row.root.traverse(node => {
+    node.geometry?.dispose();
+    node.material?.dispose();
+    node.skeleton?.dispose();
+  });
+}
+
+// Both models rotate about their own vertical axes, with a shared metric frustum.
+// Reuse the camera, lights and renderer between fits.
+export async function createView(canvas, onError, onTime) {
+  const options = new URLSearchParams(location.search);
+  const {renderer, device, preset} = await createStudio(canvas, options, onError);
+  const scene = new T.Scene();
+  scene.background = new T.Color(0x28383f);
+  const setup = options.get('light') || 'window';
+  const lights = illuminate(scene, setup, 1.63);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.05, 14);
+  const loader = new GLTFLoader();
+  const guides = document.getElementById('guides');
+  let loops = [];
+  function projectGuides() {
+    if (!loops.length) return;
+    camera.updateMatrixWorld();
+    guides.setAttribute('viewBox',[0,0,width,height].join(' '));
+    const point = new T.Vector3();
+    for (const {row, section, path} of loops) {
+      row.root.updateMatrixWorld();
+      path.setAttribute('d',section.rings.map(ring => 'M'+ring.path_m.map(([x,y,z]) => {
+        point.set(x,z,-y).applyMatrix4(row.root.matrixWorld).project(camera);
+        return [(point.x+1)*width/2,(1-point.y)*height/2].join(',');
+      }).join('L')+'Z').join(' '));
+    }
+  }
+  const events = new AbortController();
+  const listen = (node, type, fn) => node.addEventListener(type, fn, {signal:events.signal});
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const views = document.querySelectorAll('[data-angle]');
+  let rows = [], width = 1, height = 1, span = 2.32, pitch = 0, yaw = 0, zoom = 1;
+  let offsetX = 0, offsetY = 0, distance = 0, sweep = 0;
+  let last = 0, frame = 0, dirty = false, rendering = false, dead = false;
+  let duration = 0, playing = false, position = 0, pending;
+  let presentation;
+  const wake = () => {
+    if (!dead && !frame && !rendering && !document.hidden) frame = requestAnimationFrame(draw);
+  };
+  const invalidate = () => { dirty = true; wake(); };
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h || (Math.abs(width-w)<2 && Math.abs(height-h)<2)) return;
+    width = w;
+    height = h;
+    renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+    renderer.setSize(width,height,false);
+    invalidate();
+  }
+
+  function compose() {
+    const aspect = width / height;
+    const maxHeight = Math.max(1.9,...rows.map(row => row.height));
+    const spacing = rows.length === 2 ? distance : 0;
+    span = Math.max(2.32, maxHeight*(height<420 ? 1.35 : 1.2), (spacing+Math.max(1.04, distance))/aspect)/zoom;
+    const half = span/2;
+    camera.left = -half*aspect;
+    camera.right = half*aspect;
+    camera.top = half;
+    camera.bottom = -half;
+    const level = maxHeight/2 + offsetY + (rows.length===2 ? .009 : .03)*span;
+    camera.position.set(offsetX,level+5*Math.sin(pitch*rad),5*Math.cos(pitch*rad));
+    camera.lookAt(offsetX,level,0);
+    camera.updateProjectionMatrix();
+    for (const [index, row] of rows.entries()) {
+      row.root.position.x = index ? spacing/2 : -spacing/2;
+      row.root.rotation.y = -yaw*rad;
+    }
+    projectGuides();
+    for (const button of views) {
+      const diff = Math.abs((yaw-Number(button.dataset.angle))%360);
+      button.setAttribute('aria-pressed', String(Math.min(diff,360-diff)<0.5 && Math.abs(pitch)<0.5));
+    }
+  }
+
+  function seek(t) {
+    position = clamp(t,0,duration);
+    for (const row of rows) {
+      if (!row.mixer) continue;
+      row.action.paused = false;
+      row.mixer.setTime(position);
+    }
+    onTime({position,duration,playing});
+    invalidate();
+  }
+
+  function pause() {
+    playing = false;
+    last = 0;
+    onTime({position,duration,playing});
+  }
+
+  async function draw(now) {
+    frame = 0;
+    if (dead || document.hidden) return;
+    rendering = true;
+    const dt = last ? Math.min(.1,(now-last)/1000) : 0;
+    last = now;
+    try {
+      if (pending) {
+        for (const row of rows) release(row);
+        rows = pending.rows;
+        distance = pending.distance;
+        duration = rows[0].clip?.duration ?? 0;
+        rows.forEach(row => scene.add(row.root));
+        pending = undefined;
+        seek(position);
+      }
+      if (playing) {
+        if (position+dt>=duration) pause();
+        seek(position+dt);
+      }
+      if (Math.abs(sweep)>.02) {
+        yaw += sweep*dt;
+        sweep *= Math.exp(-9*dt);
+        dirty = true;
+      }
+      if (dirty && rows.length) {
+        dirty = false;
+        compose();
+        await renderer.renderAsync(scene,camera);
+        await renderer.waitForGPU();
+        if (presentation && !pending) {
+          presentation.resolve(true);
+          presentation = undefined;
+        }
+      }
+    } catch (error) {
+      playing = false;
+      presentation?.reject(error);
+      presentation = undefined;
+      onError(error.message);
+    } finally {
+      rendering = false;
+      if (playing || dirty && rows.length || pending || Math.abs(sweep)>.02) wake();
+      else last = 0;
+    }
+  }
+
+  async function show(results, action, current) {
+    const incoming = [];
+    try {
+      for (const {info, bytes} of results) {
+        const model = await loader.parseAsync(bytes.buffer,'');
+        const root = model.scene;
+        const clip = model.animations[0];
+        const mixer = clip && new T.AnimationMixer(root);
+        const playback = mixer?.clipAction(clip).setLoop(T.LoopOnce,1).play();
+        if (playback) playback.clampWhenFinished = true;
+        incoming.push({root, clip, mixer, action:playback, height:info.fit.height_m});
+        if (action.startsWith('clip/') !== Boolean(clip)) throw Error('Missing or unexpected movement.');
+      }
+    } catch (error) {
+      incoming.forEach(release);
+      throw error;
+    }
+    if (!current() || dead) {
+      incoming.forEach(release);
+      return false;
+    }
+    const h = Math.max(...incoming.map(row => row.height));
+    const wide = ['pose/a-pose','pose/reach','clip/reach','clip/wave','clip/violin'].includes(action);
+    pending = {rows:incoming,distance:Math.max(1.04,h*(wide ? .84 : .56))};
+    return new Promise((resolve,reject) => {
+      presentation = {resolve,reject};
+      invalidate();
+    });
+  }
+
+  function orient(angle = 0) {
+    zoom = 1;
+    pitch = offsetX = offsetY = sweep = 0;
+    yaw = Number(angle);
+    invalidate();
+  }
+
+  for (const button of views) listen(button,'click',() => orient(button.dataset.angle));
+  listen(document.querySelector('#home'),'click',() => orient());
+  const zoomTo = value => { zoom = clamp(value,.6,7); invalidate(); };
+  const pointers = new Map();
+  let gesture, tap = 0;
+  function snapshot() {
+    const [a,b] = pointers.values();
+    if (!a) return undefined;
+    const x = b ? (a.clientX+b.clientX)/2 : a.clientX;
+    const y = b ? (a.clientY+b.clientY)/2 : a.clientY;
+    const gap = b ? Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY) : 0;
+    return {x,y,gap,yaw,pitch,zoom,offsetX,offsetY,span};
+  }
+  let velocity = 0;
+  listen(canvas,'pointerdown', e => {
+    if (e.button>1) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,e);
+    sweep = velocity = 0;
+    gesture = snapshot();
+    if (pointers.size>1) tap = 0;
+  });
+  listen(canvas,'pointermove', e => {
+    const before = pointers.get(e.pointerId);
+    if (!before) return;
+    pointers.set(e.pointerId,e);
+    const point = snapshot();
+    const dx = point.x-gesture.x, dy = point.y-gesture.y;
+    if (pointers.size>1 || e.shiftKey || e.buttons===4) {
+      if (gesture.gap>0) zoomTo(gesture.zoom*point.gap/gesture.gap);
+      offsetX = gesture.offsetX-dx*gesture.span/height;
+      offsetY = gesture.offsetY+dy*gesture.span/height;
+      velocity = 0;
+    } else {
+      yaw = gesture.yaw-dx*.48;
+      pitch = clamp(gesture.pitch+dy*.31,-65,65);
+      velocity = clamp((before.clientX-e.clientX)*480/Math.max(8,e.timeStamp-before.timeStamp),-240,240);
+    }
+    invalidate();
+  });
+  function endPointer(e) {
+    const before = pointers.get(e.pointerId);
+    if (!before) return;
+    const single = pointers.size===1 && e.type==='pointerup';
+    pointers.delete(e.pointerId);
+    if (single && Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<5) {
+      if (tap && e.timeStamp-tap<310) { orient(); tap=0; }
+      else tap = e.timeStamp;
+    } else if (single && e.timeStamp-before.timeStamp<60 && !reduced.matches) {
+      sweep = velocity;
+      invalidate();
+    }
+    gesture = snapshot();
+    velocity = 0;
+  }
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) listen(canvas,type,endPointer);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomTo(zoom*Math.exp(-.0014*e.deltaY));
+  },{passive:false,signal:events.signal});
+  listen(canvas,'keydown', e => {
+    switch(e.key) {
+      case 'Home': orient(); break;
+      case 'ArrowRight': yaw+=10; break;
+      case 'ArrowLeft': yaw-=10; break;
+      case 'ArrowDown': pitch = Math.max(-65,pitch-5); break;
+      case 'ArrowUp': pitch = Math.min(65,pitch+5); break;
+      case '+': case '=': zoomTo(zoom*1.12); break;
+      case '-': zoomTo(zoom/1.12); break;
+      default:return;
+    }
+    e.preventDefault();
+    sweep = 0;
+    invalidate();
+  });
+  listen(document,'visibilitychange',() => {
+    last = 0;
+    if (document.hidden) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    } else invalidate();
+  });
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+  return {
+    show, pause, seek, orient,
+    guide(sections) {
+      guides.replaceChildren();
+      loops = sections.map((section,i) => {
+        const path = document.createElementNS(guides.namespaceURI,'path');
+        if (i!==sections.length-1) path.classList.add('ref');
+        guides.append(path);
+        return {section,row:rows[i],path};
+      });
+      projectGuides();
+    },
+    toggle() {
+      if (!duration || playing) return pause();
+      playing = true;
+      seek(position===duration ? 0 : position);
+    },
+    record() {
+      const info = renderer.info.f3d;
+      const weights = [];
+      for (const row of rows) row.root.traverse(n => {
+        if (n.isSkinnedMesh) weights.push(n.morphTargetInfluences?.slice() ?? []);
+      });
+      return {preset,setup,lights,revision:T.REVISION,adapter:device.adapterInfo?.architecture,
+        visual:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,
+        camera:{yaw,pitch,span_m:span,position_m:camera.position.toArray(),width,height,zoom},
+        position,duration,weights};
+    },
+    dispose() {
+      dead = true;
+      events.abort();
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      presentation?.resolve(false);
+      pending?.rows.forEach(release);
+      rows.forEach(release);
+      renderer.dispose();
+    }
+  };
+}
