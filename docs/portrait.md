@@ -6,6 +6,8 @@ Export the same synthetic subject twice to see what the jaw moves. Use new desti
 people portrait --example adult --preset stand -o closed.glb
 people portrait --example adult --preset stand --set jaw=15 -o open.glb
 python3 scripts/check_lids.py closed.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_lashes.py -- closed.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/test_lashes.py -- closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- closed.glb open.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_mouth.py -- closed.glb
 ```
@@ -35,6 +37,10 @@ The azimuth and elevation are in degrees. Record the input SHA-256 and keep the 
 ## What the checks establish
 
 The [lid check](../scripts/check_lids.py) casts anterior rays through the exported bind triangles. It requires one continuous exposed interval in each of 193 columns per eye. It checks the central aperture and the depth order just beyond both margins. This cannot verify blinks, gaze or appearance in profile.
+
+The [lash check](../scripts/check_lashes.py) needs a portrait with hair. It follows the connected rings of the four tear sweeps in bind space. For each eye it finds 118 upper and 64 lower strands on the appropriate side of the margin. Roots must be in order, inside the skin by at most 1/64 of the margin width and within 1/16 of its width vertically. Each centreline must emerge in its first segment. The check traces the remaining segments along the centre and both edges, rejects reversals and verifies the taper, indices and rigid attachment to the head. It reports distances in fitted millimetres. These checks describe the neutral drawing. They do not test blinking, collisions between strands or the scalp.
+
+The [damage test](../scripts/test_lashes.py) reads the original file once and alters eight copies in memory. It detaches a root, buries a tip, forces a crossing, misplaces a root, flips a ribbon, swaps two strands, breaks a triangle and changes a joint. All eight must fail. Inspect the upper fan and lower row at `iris:0`, `iris:19`, `iris:55` and `iris:82` in the viewer.
 
 The [portrait check](../scripts/check_portrait.py) reads the first posed frame, joins matching seam vertices and checks the 21 solids underlying the 23 closed-surface draws. The separate hair draw uses open ribbons. The reader checks which skin each draw uses and where the hair chains attach, but excludes the ribbons from volume and intersection tests. For the solids it checks directed edges, volume, self-intersection, rigid crown attachments and crossings between the mouth and teeth. It also casts rays in head coordinates. No enamel should be visible from the front at zero jaw angle. The upper row must become visible by seven degrees. The ocular pieces intentionally enter the surrounding skin, so their mutual intersections are outside this check.
 

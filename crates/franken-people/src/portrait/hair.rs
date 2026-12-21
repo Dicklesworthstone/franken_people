@@ -21,6 +21,8 @@ use std::{
     f64::consts::{PI, TAU},
 };
 
+mod lids;
+
 /// Head centre of the rest section.
 const CENTRE: Point = [0., 10., 1712.];
 /// Where the hair spirals out on the crown.
@@ -354,11 +356,6 @@ impl Guard {
             _ => p,
         }
     }
-
-    /// Move a point in or out until it stands `gap` off the skin.
-    fn settle(&self, p: Point, gap: f64) -> Point {
-        self.over(p).map_or(p, |(h, n)| add(p, mul(n, gap - h)))
-    }
 }
 
 struct Root {
@@ -474,7 +471,7 @@ struct Groomer<'a> {
     growth: &'a Growth,
     shell: Shell,
     ears: Guard,
-    lids: Guard,
+    lids: lids::Lids,
     face: &'a Part,
     scale: f64,
     whorl: Point,
@@ -1009,66 +1006,6 @@ impl Groomer<'_> {
         let away = |_, p| self.shell.out(p);
         self.out.push(&path, away, &look, (&j, w));
     }
-
-    /// Lashes along one lid, rooted on the tear film that marks its margin.
-    fn lashes(&mut self, film: &Part, at: &[Point], upper: bool) {
-        const ROWS: usize = 6;
-        let side = film.rest_mm[0][0].signum();
-        let count = if upper { 118 } else { 64 };
-        let (inner, outer) = film
-            .rest_mm
-            .iter()
-            .fold((f64::INFINITY, 0_f64), |(a, b), p| {
-                (a.min(p[0].abs()), b.max(p[0].abs()))
-            });
-        for i in 0..count {
-            let mut dice = Dice::new(0x1A5 ^ (i as u64) << 3 ^ u64::from(upper) << 20);
-            let u = (f64::from(i) + 0.5 + 0.35 * dice.swing()) / f64::from(count);
-            let r = inner + (outer - inner) * (0.06 + 0.92 * u);
-            // The most forward film vertex near this station.
-            let Some(k) = (0..at.len())
-                .filter(|&k| (film.rest_mm[k][0].abs() - r).abs() < 0.9)
-                .min_by(|&a, &b| at[a][1].total_cmp(&at[b][1]))
-            else {
-                continue;
-            };
-            let up = if upper { 1. } else { -1. };
-            // The film lies on the globe. The lash grows from the rim of the lid beside it.
-            let beside = mul([side * 0.1 * dice.swing(), -0.5, 0.75 * up], self.scale);
-            let root = self.lids.settle(add(at[k], beside), -0.3 * self.scale);
-            let long = if upper {
-                4.6 + 4.6 * smooth(u, 0., 0.7)
-            } else {
-                2.8 + 1.9 * smooth(u, 0., 0.7)
-            } * dice.between(0.75, 1.05)
-                * self.scale;
-            let fan = side * (1.15 * (u - 0.36)) + 0.16 * dice.swing();
-            let first = unit([fan, -1., if upper { -0.12 } else { -0.34 }]);
-            let path: Vec<Point> = (0..ROWS)
-                .map(|k| {
-                    let s = k as f64 / (ROWS - 1) as f64;
-                    let curl = if upper { 0.62 } else { -0.18 } * s * s * long;
-                    let p = add(root, add(mul(first, long * s), [0., 0., curl]));
-                    if k == 0 {
-                        p
-                    } else {
-                        self.lids.clear(p, 0.15 * self.scale)
-                    }
-                })
-                .collect();
-            let colour = mul(self.growth.colour, 0.35);
-            let look = Look {
-                width: if upper { 0.17 } else { 0.11 } * self.scale,
-                taper: 0.15,
-                root: colour,
-                tip: colour,
-                twist: 0.,
-            };
-            let bind = (film.joints[k * 4..k * 4 + 4].to_vec(), film.weights[k]);
-            let away = |_, p| self.shell.out(p);
-            self.out.push(&path, away, &look, (&bind.0, bind.1));
-        }
-    }
 }
 
 /// Position along the brow from 0 at the nose to 1 at the tail, and distance from its line.
@@ -1122,15 +1059,11 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
     // Both ears follow the skull in the mesh of the head.
     let skull = face.sections[0].vertices;
     let skin_at = |i: usize| (skin[i], ns[i]);
-    let by_eye = |&i: &usize| {
-        let [x, y, z] = face.rest_mm[i];
-        (10. ..60.).contains(&x.abs()) && y < -45. && (1670. ..1708.).contains(&z)
-    };
     let mut g = Groomer {
         growth,
         shell: Shell::new(centre, scale, solid),
         ears: Guard::new((skull..skin.len()).map(skin_at)),
-        lids: Guard::new((0..skull).filter(by_eye).map(skin_at)),
+        lids: lids::Lids::new(face, &skin),
         face,
         scale,
         whorl: place(WHORL),
@@ -1216,7 +1149,10 @@ fn whole(joints: &mut [u8], w: [f64; 4]) -> [f64; 4] {
 }
 
 fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
-    for (joints, weights) in r.joints.chunks_exact_mut(4).zip(&mut r.weights) {
+    let (links, tail) = r.joints.as_chunks_mut::<4>();
+    debug_assert!(tail.is_empty());
+    debug_assert_eq!(links.len(), r.weights.len());
+    for (joints, weights) in links.iter_mut().zip(&mut r.weights) {
         *weights = whole(joints, *weights);
     }
     let faces: Vec<u8> = r.faces.iter().flat_map(|i| i.to_le_bytes()).collect();

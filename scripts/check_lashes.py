@@ -38,18 +38,47 @@ def strips(model, primitive):
     weights = model.read(attr['WEIGHTS_0'])
     assert len(joints) == len(weights) == len(points)
     assert (joints[start:] == [head, 0, 0, 0]).all()
-    assert model.doc['accessors'][attr['WEIGHTS_0']]['normalized']
+    if model.doc['accessors'][attr['WEIGHTS_0']].get('normalized') is not True:
+        raise ValueError('hair weights must be normalized')
     assert weights.dtype == np.uint16 and (weights[start:] == [65535, 0, 0, 0]).all()
     ribbons = points[start:].reshape(STRANDS, STATIONS, 2, 3)
     assert np.isfinite(ribbons).all()
     return ribbons
 
 
-def measure(skin, name, margin, ribbons):
+def centerline(model, sweep):
+    """Recover the 60 ten-point rings even when vertices follow draw order."""
+    points = model.read(sweep['attributes']['POSITION'])
+    assert points.shape == (600, 3) and np.isfinite(points).all()
+    faces = model.read(sweep['indices']).reshape(-1, 3)
+    assert faces.shape == (1196, 3) and faces.max() < len(points)
+    neighbors = [set() for _ in points]
+    for a, b, c in faces:
+        neighbors[a].update((b, c))
+        neighbors[b].update((c, a))
+        neighbors[c].update((a, b))
+    # Interior stations have six neighbours per vertex. Only the two
+    # capped rings have other valences. Start at the medial cap.
+    ends = [i for i, row in enumerate(neighbors) if len(row) != 6]
+    assert len(ends) == 20
+    first = sorted(ends, key=lambda i: abs(points[i, 0]))[:10]
+    assert set().union(*(neighbors[i] for i in first)).intersection(ends) == set(first)
+    seen = set()
+    row = set(first)
+    centers = []
+    for _ in range(60):
+        assert len(row) == 10
+        centers.append(points[sorted(row)].mean(axis=0))
+        seen.update(row)
+        row = set().union(*(neighbors[i] for i in row)) - seen
+    assert not row and len(seen) == len(points)
+    return np.array(centers)
+
+
+def measure(skin, name, rim, ribbons):
     # glTF +Y is up and +Z faces the camera. Measure in millimetres near the eye.
     side = 1 if name.endswith('_L') else -1
     up = 1 if name.startswith('film_') else -1
-    rim = margin.reshape(60, 10, 3).mean(axis=1)
     lateral = side * rim[:, 0]
     assert np.all(np.diff(lateral) > 0)
     center = ribbons.mean(axis=2)
@@ -105,8 +134,8 @@ def measure(skin, name, margin, ribbons):
                 min_tip_clearance_mm=float(depths[:, -1].min()), passed=not any(counts.values()))
 
 
-def check(path):
-    model = Export(path, shared_meshes=['face'])
+def check(path, *, blob=None):
+    model = Export(path, shared_meshes=['face'], blob=blob)
     meshes = {m['name']: m for m in model.doc['meshes']}
     hair, = meshes['hair']['primitives']
     ribbons = strips(model, hair)
@@ -116,7 +145,7 @@ def check(path):
     rows, start = [], 0
     for name, count in ROWS:
         sweep, = meshes[name]['primitives']
-        rim = model.read(sweep['attributes']['POSITION'])
+        rim = centerline(model, sweep)
         row = ribbons[start:start + count]
         rows.append(measure(skin, name, (rim - origin) * 1000, (row - origin) * 1000))
         start += count
