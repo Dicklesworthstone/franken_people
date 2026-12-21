@@ -10,7 +10,7 @@ The [source program](knee.sculta) is a local anatomical section in [Sculta](http
 
 ```bash
 python3 scripts/knee_study.py --people target/release/people \
-    --sculta /dp/sculta/target/release/sculta --example adult --out out/knee
+    --sculta ../sculta/target/release/sculta --example adult --out out/knee
 ```
 
 Use an unused directory. Pass `--subject "26y woman 165cm 60kg"` for another leg length. The helper calls native `people` to fit the person and export each source element, then runs the native Sculta evaluator in strict scene mode on both sides. Each directory contains the raw reference OBJs, the study inputs, both final DSL programs, two quad-view images, GLBs, a JSON geometry report per side, input hashes, part counts and credit. Keep CREDIT.txt with any downstream export.
