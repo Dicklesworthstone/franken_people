@@ -46,6 +46,8 @@ struct Section {
     spread: f64,
     gap: f64,
     front: f64,
+    slide: f64,
+    cushion: f64,
 }
 
 impl Section {
@@ -56,17 +58,35 @@ impl Section {
         let d = z - 501.;
         let side = smooth(u, -1., 33.);
         let band = bump(d, 0., self.width);
-        let radial = self.depth * (1. + self.outer * side) * band * smooth(y, -18., 36.);
         let c = self.cos;
         let r = self.sin * (2. * lower - 1.);
-        let axial = relative[2] * c + relative[1] * r;
+        // Keep the back of the distal thigh with the femur as the shin
+        // swings. Remove part of the shank contribution in the bisector
+        // plane. The rotated offsets differ by 2 sin(theta/2) times the
+        // perpendicular to the vector from the knee.
+        let posterior = smooth(y, -10., 35.);
+        let back = posterior * smooth(u, 55., -17.);
+        let thigh = back * smooth(d, 10., 80.) * smooth(d, 270., 178.);
+        let unwind = 2. * self.sin * 0.52 * thigh * lower;
+        // Moving the fold toward the calf also moves skin away from
+        // the proximal tibia and fibula. Carry depth across both heads.
+        let flexion = self.sin * self.sin;
+        let cushion = self.cushion * posterior * flexion * bump(d, -21., 116.);
+        let radial = self.depth * (1. + self.outer * side) * band * smooth(y, -18., 36.)
+            + unwind * relative[2]
+            + cushion;
+        let axial = relative[2] * c + relative[1] * (r - unwind);
         let need = self.gap * (d.abs() / 41.).tanh() - d.signum() * axial;
-        let lift = 0.5
+        let open = 0.5
             * (need + need.hypot(1.3))
             * d.signum()
             * smooth(d.abs(), 0., 21.)
             * smooth(d.abs(), 303., 220.)
             * smooth(y, -30., 24.);
+        // Translate both banks of the fold towards the calf together.
+        // Compressing just one bank can reverse the order of the rows.
+        let slide = self.slide * back * flexion * bump(d, 0., 233.);
+        let lift = open - unwind * relative[1] - slide;
         // Invert the local 2 by 2 blend [c, -r; r, c]. Even at the last
         // knot the determinant is at least cos(65 degrees)^2.
         let det = c * c + r * r;
@@ -93,6 +113,8 @@ impl Knees {
             spread,
             gap,
             front,
+            slide: 14. + 13. * body.shape.stocky + 6. * young,
+            cushion: 12. + 9. * body.shape.stocky,
         };
         let cuts = [
             section(a, 9.6, 0.60, 100., 3., 2., 2.6 * young),

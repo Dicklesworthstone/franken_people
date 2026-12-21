@@ -90,6 +90,17 @@ def leg(sign):
                +.135*bell(z,143,63)*bell(u,0,.32)*max(0,v))
             x=center+rx*u*(1+f)
             y=cy+ry*v*(1+f)
+            # The back of the thigh has a broad medial mass, a longer
+            # lateral belly and an outer cord which rounds the knee.
+            # Leave the hollow between the two tendons at joint height.
+            posterior=(7.25*bell(u,.26,.57)*bell(z,611,80)
+                       +4.8*bell(u,.02,.64)*bell(z,682,88)
+                       +8.5*bell(u,-.69,.49)*bell(z,698,97))
+            lateral=4.4*bell(u,.91,.32)*bell(z,562,62)
+            dr=(posterior*between(v,.03,.74)+lateral*between(v,-.15,.25))
+            dr*=between(z,488,539)*between(z,812,742)
+            x+=u*dr
+            y+=v*dr
             x+=(4.31*bell(y,16.,15.7)*bell(z,66.,18.3)*between(u,.46,.9)
                 -2.76*bell(y,3.,17.)*bell(z,77.,22.)*between(u,-.46,-.9))
             # The medial seam is a saddle. Its anterior and posterior margins

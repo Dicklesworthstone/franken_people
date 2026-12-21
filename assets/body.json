@@ -20,7 +20,7 @@
     },
     "format": "SCLFORM1",
     "recipe_sha256": "d9e8e16299298969cbf6f6a12f9a75c684a3c50d3abb0d1dbf5c313aeac8ec94",
-    "sha256": "ae0952867479f67cae53320094d2a2b5ba751c058850add3ff0e42886ec0a7e6"
+    "sha256": "f55c9435bc84706d0ffb4c09bbc6740248f0daae5af845bd6381355d8d0b35e2"
   },
   "jobs": {
     "base_of_nose": {
@@ -251,7 +251,7 @@
       "source": "c2eb05498e7d54087d57e9e471d19fe79c9d52ff62daca6e6377f7962e6b4c17"
     },
     "torso": {
-      "obj": "d37e331b719735b8e0e58480ad7538bce69bb69eafe29453ffcf961bbc3fc8b1",
+      "obj": "f4c0afa60d1c2e87e00c0902cdca46638cdcb9136b41157f0fe0407ee5ecfdfd",
       "parts": {
         "thigh_shank_L": [
           12480,
@@ -269,13 +269,13 @@
           1
         ]
       },
-      "source": "97057844d7c8f8d67e23d07876edf5d5c4f401f12b8718890ff69f7936039e6f"
+      "source": "912aa45c290dad843c846d033166b08d3eb3df649bc7ca567332f17be57b1e37"
     }
   },
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "0a8a7956899bd12083c2bd96cf684bf749b90fb041511f4707a927509d040ebf",
+  "sha256": "3099d7b260bbb3e046f10139df2897c7d7b840210af0ea62d2c99725915dd75e",
   "triangles": 325550,
   "vertices": 162777
 }
