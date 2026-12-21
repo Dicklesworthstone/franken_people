@@ -19,13 +19,15 @@ people parse "3.5 year old girl weighing 37.5 pounds and normal height" --json
 
 ## TL;DR
 
-The source of each body part is an original [Sculta](https://github.com/wrong-nebula/sculta) construction. Anatomical dimensions, muscle attachments, landmark positions and joint axes belong to the same fit. The surface has **no outfit**. Optional garments come from [FrankenTextiles](https://github.com/Dicklesworthstone/franken_textiles).
+Each body part is being rebuilt as an original [Sculta](https://github.com/wrong-nebula/sculta) construction. Anatomical dimensions, muscle attachments, landmark positions and joint axes belong to the same fit. The new surface has **no outfit**. Optional garments come from [FrankenTextiles](https://github.com/Dicklesworthstone/franken_textiles).
 
 Builds must work without a model repository, texture library or private scan. Photographs, video, medical images and published measurements provide checks on what we build. There is no scan-to-mesh, photo projection, imported rig or prebuilt character in the design.
 
 ## Status
 
 **The original imported-asset prototype is superseded.** Work is underway to replace its geometry and materials. Its renders, mesh counts and tests describe only that earlier revision. See the [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) for the acceptance criteria and the [tracker](.beads/issues.jsonl) for current evidence.
+
+**The code in this repository still runs on the prototype's data.** The body, hair and material masks come from Anny and MakeHuman, the anatomy comes from BodyParts3D, and exported bodies wear the old study suit. The commands below work on that data until the Sculta body replaces it. Sources and credits are under [License](#license).
 
 | What matters | What will count as evidence |
 |---|---|
@@ -103,7 +105,7 @@ wasm-bindgen --target nodejs --out-dir out/js target/wasm32-unknown-unknown/rele
 
 The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md) have a Node example, details of the sibling revisions and the full list of checks.
 
-`cargo install --git` cannot work while the siblings are path dependencies, and nothing is published on crates.io. Sculta is a separate authoring tool. Details of the geometry rebuild live in the [source register](assets/README.md).
+`cargo install --git` cannot work while the siblings are path dependencies, and nothing is published on crates.io. Sculta is a separate authoring tool, and building the `people` command does not need it.
 
 ## Quick start
 
@@ -133,6 +135,7 @@ These flags work with every command:
 | `parse` | Normalize a description to SI units | `people parse "42 months girl 37.5lb" --json` |
 | `inspect` | Fit and report | `people inspect --example woman` |
 | `create` | Fit and export `.glb`, `.obj` or `.json` | `people create --example boy -o boy.glb` |
+| `measure` | Tape measurements, joint spans and plane sections, in metres | `people measure --example woman --section 0,0,1.0 --json` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
 | `joints` | World positions and rotations of joints | `people joints --example adult --preset squat --name left.ankle` |
@@ -153,11 +156,11 @@ GLB files carry the fitted skeleton. Reader support for multiple weight sets var
 
 | Command | What it does | Example |
 |---|---|---|
+| `anatomy` | Search or export the prototype's atlas meshes | `people anatomy --reference --id FJ3259 -o femur.obj` |
 | `probe` | Signed distance from a point to the skin | `people probe --example adult --point 0,-0.3,1.2 --json` |
 | `finger` | Layered fingertip pressure and force | `people finger --depth-mm 1 --speed-m-s 0.02` |
 | `breathe` | Lung volume over a pressure phrase | `people breathe --json` |
 | `pulse` | One-dimensional cabin and belt loads | `people pulse --example adult --delta-v 10 --pulse-ms 120 --history --json` |
-
 
 ### Local records and discovery
 
@@ -226,11 +229,11 @@ Each key is a complete pose and unspecified angles are zero. Times start at zero
  ┌──────────────────────────────────────────────────────────┐
  │ franken-people                                           │
  │                                                          │
- │  Sculta ─► Body::fit ──► rig ──► pose / clip ──► frames  │
+ │  basis  ─► Body::fit ──► rig ──► pose / clip ──► frames  │
  │  (CC0)     height, mass  163      limits, foot           │
  │            and legs      joints   anchoring              │
  │                │                     │                   │
- │                ├─► Sculta anatomy ◄──┤                   │
+ │                ├─► anatomy atlas ◄───┤                   │
  │                ├─► collider  ◄───────┘                   │
  │                └─► restraint model (uses mass only)      │
  │                                                          │
@@ -250,10 +253,9 @@ Each key is a complete pose and unspecified angles are zero. Times start at zero
 | [fp-core](crates/fp-core) | Grammar, SI normalization, height provenance, identity and recoverable errors |
 | [franken-people](crates/franken-people) | Fitting, rig, motion, contact, mechanics, anatomy and interchange |
 | [fp-cli](crates/fp-cli) | The `people` command, file publication and local storage |
-| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node: bodies, motion, joints, probes and anatomy. The mechanics experiments and storage are CLI only. |
+| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node: bodies, motion, joints, measurements, probes and anatomy. The mechanics experiments and storage are CLI only. |
 
 [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math. [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.
-
 
 **Axes and units.** Body space is right-handed and in metres: +X is the person's left, -Y is forward and +Z is up. glTF exports map to `[X, Z, -Y]`. User-facing angles are in degrees.
 
@@ -294,6 +296,7 @@ fn main() -> Result<()> {
 - **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. There is no inverse kinematics for reaching a target.
 - **The plié slides.** In the adult example both feet drift 6 cm outward by mid-clip and then return, because shifting the pelvis cannot correct two feet moving apart. The drift report says 13 cm because it measures from the neutral stance. The other seven clips report no foot movement beyond rounding.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.
+- **The neck measurement is wrong for some builds.** `people measure` gives the adult example a 56 cm neck, partly because the cut lands on the slope of the shoulders.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
 - **Platforms.** It has been run on macOS (Apple silicon) and built and tested on x86-64 Linux. Windows is untested. There is no hosted CI yet.
@@ -307,12 +310,11 @@ The tool makes no network requests and saves nothing unless you pass `-o` or `--
 
 **Is this a medical or crash-safety tool?** No. It has no injury model and no clinical validation.
 
-**Can I match a specific real person?** Only roughly. Age, sex, height, mass, leg proportion and the shape controls are inputs. Fitting to tape measurements or a scan is planned work.
+**Can I match a specific real person?** Only roughly. Age, sex, height, mass, leg proportion and the shape controls are inputs. Fitting to tape measurements is planned work.
 
 **Why does the mass match to a fraction of a gram?** The fit solves for it. That figure shows that the solver converged and says nothing about how accurate the assumed density is.
 
 **Does the ID change when I change the pose or clothes?** No. It covers every field of the normalized request, including body fat and shape controls, plus where the height came from. The same person in pounds or kilograms gets the same ID. A height you type and the same height taken from the WHO table give different IDs.
-
 
 **Why do I need two other repositories?** Rotation math and tissue mechanics are maintained there, so this project does not carry its own copies.
 
@@ -324,4 +326,6 @@ The tool makes no network requests and saves nothing unless you pass `-o` or `--
 
 ## License
 
-Original work uses the [MIT License with an OpenAI/Anthropic rider](LICENSE). See the [source register](assets/README.md) for authorship and reproducibility.
+Original work uses the [MIT License with an OpenAI/Anthropic rider](LICENSE). The prototype's model data keeps [its own terms](assets/README.md). The body, hair and material masks derive from CC0 sources. The anatomy atlas needs this credit:
+
+**BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International**. [Source](https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/README_e.html) · [license](https://creativecommons.org/licenses/by/4.0/) · [changes made](assets/README.md)

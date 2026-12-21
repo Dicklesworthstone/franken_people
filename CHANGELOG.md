@@ -2,11 +2,11 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) on 2026-12-20.
+Scope window: project inception on 2026-12-20 through commit [`d626992`](https://github.com/Dicklesworthstone/franken_people/commit/d6269929f633d79e4a94fd55a51f1570cd4797c2) on 2026-12-20.
 
-**Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
+**Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
-**This prototype has been superseded.** Later on 2026-12-20 the project owner ruled out existing models and textures. FrankenPeople's geometry and materials will be made from scratch, with [Sculta](https://github.com/wrong-nebula/sculta) as the modeling tool. Everything below describes the earlier prototype, which is built on imported Anny, MakeHuman and BodyParts3D data. Its renders, mesh counts and test results say nothing about the replacement.
+**This prototype has been superseded.** Later on 2026-12-20 the project owner ruled out existing models and textures. FrankenPeople's geometry and materials will be made from scratch, with [Sculta](https://github.com/wrong-nebula/sculta) as the modeling tool. Sections 1 to 5 describe the earlier prototype, which is built on imported Anny, MakeHuman and BodyParts3D data. Its renders, mesh counts and test results say nothing about the replacement. Evidence links in those sections are pinned to `2e0b686`, because the files have moved on.
 
 ## Version Timeline
 
@@ -15,6 +15,28 @@ There are no Git tags and no GitHub Releases yet. `0.1.0` is the version in [Car
 | Version | Kind | Date | Summary |
 |---------|------|------|---------|
 | 0.1.0 | Untagged, unreleased | 2026-12-20 | First working prototype on imported body and anatomy data, since superseded: fitted bodies, rig, motion clips, anatomy atlas, mechanics experiments, CLI and Wasm bindings |
+
+---
+
+## Since the prototype
+
+The rebuild has started but does not produce a person yet. At `d626992` the library and the `people` command still load the prototype's imported data.
+
+### Delivered capability
+
+- `people measure` reports tape measurements and joint spans of the fitted body, and cuts plane sections through a posed body. The Wasm bindings expose the measurements.
+- The first Sculta authoring tools: a front end that runs Sculta without file access and rejects open or badly wound solids, plus a new 107-joint rest skeleton. Nothing in the library uses them yet.
+- A plan and tracker rewritten around original construction, with nine new G-series tasks.
+
+### Reopened workstreams
+
+- [`fp-tvu`](https://github.com/Dicklesworthstone/franken_people/blob/d6269929f633d79e4a94fd55a51f1570cd4797c2/.beads/issues.jsonl) A04 and `fp-xuh` A05, the body surface and the fit. Both were closed on the prototype's evidence, which no longer counts.
+
+### Representative commits
+
+- [`604d389`](https://github.com/Dicklesworthstone/franken_people/commit/604d3895ea8cdc7e09dfbef30465d014af9f9380) New direction, plan and [consumer handoffs](docs/consumers.md).
+- [`1d313f1`](https://github.com/Dicklesworthstone/franken_people/commit/1d313f1e530dfee335e7abc07897ccb151828ed7) Surface measurements and plane sections.
+- [`f932ae0`](https://github.com/Dicklesworthstone/franken_people/commit/f932ae0558a431b5b8181f6e5e5811c4adf37203) and [`d626992`](https://github.com/Dicklesworthstone/franken_people/commit/d6269929f633d79e4a94fd55a51f1570cd4797c2) Sculta front end and rest skeleton. The skeleton's skin weights are wrong at this commit: where a table repeats a joint, they do not add up to 1.
 
 ---
 
@@ -40,7 +62,7 @@ A description becomes SI values, a stable ID and then a body whose skin and skel
 
 ### Representative commits
 
-- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`fp-core/src/description.rs`](crates/fp-core/src/description.rs), [`fp-core/src/height.rs`](crates/fp-core/src/height.rs) and [`tests/fit.rs`](crates/franken-people/tests/fit.rs).
+- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`fp-core/src/description.rs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/crates/fp-core/src/description.rs), [`fp-core/src/height.rs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/crates/fp-core/src/height.rs) and [`tests/fit.rs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/crates/franken-people/tests/fit.rs).
 
 ---
 
@@ -63,7 +85,7 @@ The rig has 68 named controls with signs and limits. Values outside a limit are 
 
 ### Representative commits
 
-- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`franken-people/src/rig.rs`](crates/franken-people/src/rig.rs) and [`scripts/check_squat.py`](scripts/check_squat.py), an independent reader for exported squats.
+- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`franken-people/src/rig.rs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/crates/franken-people/src/rig.rs) and [`scripts/check_squat.py`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/scripts/check_squat.py), an independent reader for exported squats.
 
 ---
 
@@ -76,17 +98,17 @@ BodyParts3D 4.0 is packed into one offline file and approximately registered to 
 - 2,234 addressable meshes and 2,905 concept groups across 12 layers, searchable by name, group or ID.
 - Export in the original atlas pose, or on a posed or animated rig, with the required credit embedded in the file.
 - A check of how many vertices of each part fall outside the fitted skin.
-- A two-sided [knee study](studies/README.md) built with Sculta from atlas bones and muscles plus hand-drawn soft tissue.
+- A two-sided [knee study](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/studies/README.md) built with Sculta from atlas bones and muscles plus hand-drawn soft tissue.
 
 ### Still open
 
-- Registration is uncalibrated. The [reference notes](docs/references.md) report exposed vertices for three of the four example bodies and for one squat, and name the ribs, temples, heel and kneecap as needing work.
+- Registration is uncalibrated. The [reference notes](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/docs/references.md) report exposed vertices for three of the four example bodies and for one squat, and name the ribs, temples, heel and kneecap as needing work.
 - Transfers to children have no pediatric validation.
 - No C-series anatomy workstream was closed at this commit.
 
 ### Representative commits
 
-- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`assets/README.md`](assets/README.md) for sources and credits, then [`scripts/check_registration.mjs`](scripts/check_registration.mjs).
+- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`assets/README.md`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/assets/README.md) for sources and credits, then [`scripts/check_registration.mjs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/scripts/check_registration.mjs).
 
 ---
 
@@ -105,11 +127,11 @@ These are separate calculations with stated assumptions. None of them drives the
 - [`fp-ian`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L44) D06: layered pad contact
 - [`fp-cw6`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L29) D07: lip and lung airflow with volume accounting
 - [`fp-vn1`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L64) D09: bounded restraint pulse with load history
-- [`fp-c8b`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L26) Decision on where fitting, rig and physics are each authoritative, backed by the [reasoning report](MODES_OF_REASONING_REPORT_AND_ANALYSIS_OF_PROJECT.md)
+- [`fp-c8b`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl#L26) Decision on where fitting, rig and physics are each authoritative, backed by the [reasoning report](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/MODES_OF_REASONING_REPORT_AND_ANALYSIS_OF_PROJECT.md)
 
 ### Representative commits
 
-- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation, in the [`franken-people`](crates/franken-people) crate.
+- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation, in the [`franken-people`](https://github.com/Dicklesworthstone/franken_people/tree/2e0b686f361b851826b78417398f79798248dc2d/crates/franken-people) crate.
 
 ---
 
@@ -129,13 +151,13 @@ These are separate calculations with stated assumptions. None of them drives the
 
 ### Representative commits
 
-- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`fp-cli/src/args.rs`](crates/fp-cli/src/args.rs) and [`scripts/accept.py`](scripts/accept.py), which drives the real binary through 93 logged invocations.
+- [`2e0b686`](https://github.com/Dicklesworthstone/franken_people/commit/2e0b686f361b851826b78417398f79798248dc2d) Initial implementation. Start with [`fp-cli/src/args.rs`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/crates/fp-cli/src/args.rs) and [`scripts/accept.py`](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/scripts/accept.py), which drives the real binary through 93 logged invocations.
 
 ---
 
 ## Notes for Agents
 
 - Tracker state at `2e0b686` was 9 closed, 4 in progress and 58 open. Read the current [`.beads/issues.jsonl`](.beads/issues.jsonl) for later changes.
-- Codes such as A05 and D09 match headings in the [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Each heading gives the acceptance evidence required to close it.
-- A capability listed here exists in the code. Only the closed workstreams have met their written acceptance evidence.
+- Codes such as A05 and D09 match headings in the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Each heading gives the acceptance evidence required to close it. The [current plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) keeps the codes but has rewritten some entries.
+- A capability listed here existed in the code at the commit cited. Only the closed workstreams met their written acceptance evidence, and two of those have since been reopened.
 - When a version is tagged, add it to the timeline and say whether it is a tag or a GitHub Release.
