@@ -1,92 +1,80 @@
-"""Compile the independently distributable shape and rig basis from default Anny data.
-
-Only needed for regeneration. See assets/README.md. Writes a fresh file.
-"""
-
+"""Compile the original, welded human inspection surface with native Sculta."""
 import argparse
-from hashlib import sha256
-from importlib.metadata import version
-from itertools import product
-import json
 from pathlib import Path
 import struct
-
-import anny
-from anny.anthropometry import Anthropometry
-import numpy as np
-import torch
-
-SHAPE = (13718, 163, 27420)
-GRID = ([0, 1], [0, 1 / 3, 2 / 3, 1], [0, .5, 1], [0, .5, 1])
-MORPHS = [
-    "upperleg-height", "lowerleg-height", "upperarm-length", "lowerarm-length",
-    "waist-circ", "hips-circ", "shoulder-dist", "bust-circ", "calf-circ",
-    "thigh-circ", "neck-circ", "napetowaist-dist",
-]
+import json
+from sculpt.engine import Studio, digest
+from sculpt.skeleton import joints
+from sculpt.trunk import trunk, leg, trunk_legs
+from sculpt.extremities import arm_parts, hands, foot_parts, feet
+from sculpt.face import head, attach_head
+from sculpt.join import Shell
 
 
-def millimetres_20(positions):
-    """Signed units of 1/20 mm. Snap numerical noise before rounding ties."""
-    u = np.rint(np.round(positions * 20000, 6))
-    if not np.isfinite(u).all() or np.abs(u).max() > 32767:
-        raise ValueError("point outside format")
-    return u.astype("<i2").tobytes()
+def construct(studio):
+    body=Shell()
+    parts=studio.run("torso",dict(trunk=trunk(),thigh_shank_L=leg(1),thigh_shank_R=leg(-1)))
+    neck,ankles,sockets=trunk_legs(body,parts)
+    hands(body,studio.run("hands",arm_parts()),sockets)
+    feet(body,studio.run("feet",foot_parts()),ankles)
+    attach_head(body,studio.run("skull",dict(head=head())),neck)
+    body.finish()
+    return body
 
 
-@torch.no_grad()
-def compile_basis(cache):
-    if version("anny") != "0.6.1":
-        raise ValueError("this basis requires anny==0.6.1")
-    torch.set_num_threads(1)
-    anny.paths.set_anny_cache_path(str(cache.resolve()))
-    model = anny.create_fullbody_model(
-        rig="default", topology="default", local_changes="all",
-        remove_unattached_vertices=True, triangulate_faces=True,
-        pose_parameterization="local-bone", bone_orientation="blender-rootidentity",
-        skinning_method="lbs",
-    ).eval()
-    if (len(model.template_vertices), len(model.bone_labels), len(model.faces)) != SHAPE:
-        raise ValueError("wrong topology")
-    desc = json.dumps(dict(
-        names=list(model.bone_labels), parents=list(map(int, model.bone_parents)),
-        morphs=MORPHS, waist=Anthropometry(model).waist_vertex_indices,
-    ), separators=(",", ":")).encode("ascii")
-    result = bytearray(b"FPBASIS1" + struct.pack("<I", len(desc)) + desc)
-    faces = model.faces.numpy()
-    joints = model.vertex_bone_indices.numpy()
-    weights = model.vertex_bone_weights.numpy()
-    if not (faces.min() >= 0 and faces.max() < SHAPE[0] and joints.min() >= 0
-            and joints.max() < SHAPE[1] and weights.shape == joints.shape == (SHAPE[0], 9)
-            and weights.min() >= 0 and np.allclose(weights.sum(axis=1), 1)):
-        raise ValueError("invalid faces or skin")
-    order = np.argsort(-weights, axis=1, kind="stable")
-    result.extend(faces.astype("<u2").tobytes())
-    result.extend(np.take_along_axis(joints, order, axis=1).astype("u1").tobytes())
-    result.extend(np.rint(np.take_along_axis(weights, order, axis=1) * 65535).astype("<u2").tobytes())
-
-    for gender, age, muscle, weight in product(*GRID):
-        parameters = model.get_phenotype_blendshape_coefficients(
-            gender=float(gender), age=float(age), muscle=float(muscle), weight=float(weight))
-        rest = model.get_rest_model(parameters)
-        for key in ("rest_vertices", "rest_bone_heads", "rest_bone_tails"):
-            result.extend(millimetres_20(rest[key][0].numpy()))
-
-    for key in MORPHS:
-        idx = model.local_change_labels.index("measure-" + key + "-incr")
-        for sign in (0, 1):
-            row = len(model.blendshape_labels) - 2 * len(model.local_change_labels) + 2 * idx + sign
-            for data in (model.blendshapes, model.bone_heads_blendshapes, model.bone_tails_blendshapes):
-                result.extend(millimetres_20(data[row].numpy()))
-    return result
+def pack(shell):
+    ranges={}
+    for i,tag in enumerate(shell.tags):
+        if tag not in ranges or ranges[tag][-1][1]!=i:
+            ranges.setdefault(tag,[]).append([i,i+1])
+        else:
+            ranges[tag][-1][1]=i+1
+    header=json.dumps(dict(joints=joints(),waist=shell.waist,regions=ranges,
+                           vertices=len(shell.points),faces=len(shell.tris)),
+                      sort_keys=True,separators=(',',':')).encode()
+    data=bytearray(b'SCLBODY2'+struct.pack('<I',len(header))+header)
+    for point,weights in zip(shell.points,shell.weights,strict=True):
+        row=sorted(((j,w) for j,w in weights.items() if w>0),key=lambda it:(-it[1],it[0]))
+        active=row[:9]
+        total=sum(w for _,w in active)
+        if total<.999 or total>1.000001:raise ValueError(f'weight coverage {total}')
+        quant=[round(w/total*65535) for _,w in active]
+        quant[0]+=65535-sum(quant)
+        # Compensating for the last unit of rounding can swap near-equal
+        # influences. Preserve decoder order and the complete 16-bit budget.
+        pairs=sorted(((j if q else 0,q) for (j,_),q in zip(active,quant)),
+                     key=lambda it:(-it[1],it[0]))
+        order,quant=zip(*pairs)
+        if sum(quant)!=65535 or min(quant)<0:
+            raise ValueError('invalid influence quantization')
+        data.extend(struct.pack('<iii9B9H',*[round(x*1000) for x in point],
+                                *order,*([0]*(9-len(active))),*quant,*([0]*(9-len(active)))))
+    for tri in shell.tris:
+        data.extend(struct.pack('<3H',*tri))
+    return data
 
 
-if __name__ == "__main__":
-    args = argparse.ArgumentParser(description=__doc__)
-    args.add_argument("output", type=Path)
-    args.add_argument("--cache", type=Path, default=Path("out/anny-cache"))
-    options = args.parse_args()
-    options.cache.mkdir(parents=True, exist_ok=True)
-    data = compile_basis(options.cache)
-    print(json.dumps(dict(size=len(data), sha256=sha256(data).hexdigest())))
-    with options.output.open("xb") as out:
-        out.write(data)
+def write_obj(path,shell):
+    with path.open('x') as out:
+        out.write('# FrankenPeople original Sculta assembly, mm\no skin\n')
+        for x,y,z in shell.points:out.write(f'v {x:.4f} {y:.4f} {z:.4f}\n')
+        for a,b,c in shell.tris:out.write(f'f {a+1} {b+1} {c+1}\n')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory',type=Path,help='New output directory')
+    parser.add_argument('--sculta',type=Path)
+    args=parser.parse_args()
+    studio=Studio(args.directory,args.sculta)
+    shell=construct(studio)
+    write_obj(studio.path/'shell.obj',shell)
+    payload=pack(shell)
+    with (studio.path/'body.fpsolid').open('xb') as out:out.write(payload)
+    receipt=studio.receipt()
+    receipt.update(sha256=digest(payload),vertices=len(shell.points),triangles=len(shell.tris),
+                   joints=len(joints()),length_unit='micrometre')
+    with (studio.path/'body.json').open('x') as out:
+        json.dump(receipt,out,sort_keys=True,indent=2)
+        out.write('\n')
+    print(receipt['sha256'])

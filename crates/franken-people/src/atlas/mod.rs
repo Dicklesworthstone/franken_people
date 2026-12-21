@@ -8,11 +8,11 @@ mod export;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "b6a7eef32671eff89891a74225a92a8351c3e0c0349d968e336c6ae2c4771293";
-pub const CREDIT: &str = "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International";
-pub const SOURCE: &str = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/README_e.html";
-pub const LICENSE: &str = "https://creativecommons.org/licenses/by/4.0/";
-pub const ELEMENT_COUNT: usize = 2234;
+pub const ATLAS_SHA256: &str = "a8a38486eca9671ca5e72979cb53ec0134ceb11402f5e73ad1dbe2d5bce44cb8";
+pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
+pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
+pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
+pub const ELEMENT_COUNT: usize = 234;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {
@@ -20,8 +20,10 @@ pub struct Element {
     pub id: String,
     pub concept: String,
     pub name: String,
-    /// True if the source header lacked a name and a containing group was used.
-    pub group_label: bool,
+    /// Primary controlling joint in the original rig.
+    main_joint: u8,
+    /// Optional second joint and two rest attachment stations, in metres.
+    span: Option<(u8, [Point; 2])>,
     pub layer: String,
     pub vertices: usize,
     pub triangles: usize,
@@ -63,7 +65,7 @@ fn bad() -> Error {
     Error::new(
         "asset",
         "The anatomical atlas failed verification",
-        "Regenerate assets/bodyparts3d.fpatlas from the pinned 4.0 archive.",
+        "Regenerate assets/anatomy.fpsolid with tools/build_atlas.py.",
     )
 }
 fn missing(q: &str) -> Error {
@@ -87,19 +89,14 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 38_391_090
-            || !data.starts_with(b"FPATLAS1")
-            || digest(data) != ATLAS_SHA256
-        {
+        if data.len() != 927369 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
         let (block, bytes) = data[12..].split_at_checked(n).ok_or_else(bad)?;
         let raw = inflate(block, 4_194_304).map_err(|_| bad())?;
         let index: Index = serde_json::from_slice(&raw).map_err(|_| bad())?;
-        if index.credit != CREDIT
-            || index.parts.len() != ELEMENT_COUNT
-            || index.groups.len() != 2905
+        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 21
         {
             return Err(bad());
         }
@@ -111,6 +108,12 @@ impl<'a> Atlas<'a> {
                 || p.vertices < 3
                 || p.triangles == 0
                 || p.name.is_empty()
+                || p.id.is_empty()
+                || p.layer.is_empty()
+                || usize::from(p.main_joint) >= crate::JOINTS
+                || p.span.is_some_and(|(last, [a, b])| {
+                    usize::from(last) >= crate::JOINTS || crate::math::dist(a, b) < 1e-6
+                })
                 || by_id.insert(p.id.clone(), i).is_some()
             {
                 return Err(bad());
@@ -152,7 +155,7 @@ impl<'a> Atlas<'a> {
     }
 
     /// Layers use OR. Terms use OR. When both are supplied their intersection is returned.
-    /// Exact FMA identifiers expand to all member meshes, with duplicates removed.
+    /// Exact group identifiers expand to all member meshes, with duplicates removed.
     pub fn select(&self, layers: &[&str], terms: &[&str]) -> Result<Vec<&Element>> {
         let allowed = self.layers();
         let mut kinds = BTreeSet::new();
@@ -230,47 +233,45 @@ impl<'a> Atlas<'a> {
         Ok(selected)
     }
 
-    /// Fixed-point coordinates are independently delta-coded per axis. The
-    /// wrapping sums reverse the compiler's modular differences exactly.
+    /// Independent zlib streams of signed micrometres followed by u16 faces.
     pub fn mesh(&self, id: &str) -> Result<Mesh> {
         let p = self.element(id)?;
         let n = p.vertices;
-        let f = p.triangles;
-        let width = if n <= 65535 { 2 } else { 4 };
-        let len = n * 6 + f * 3 * width;
+        let len = n * 12 + p.triangles * 6;
         let block = inflate(&self.bytes[p.offset..p.offset + p.length], len).map_err(|_| bad())?;
         if block.len() != len {
             return Err(bad());
         }
-        let (pos, idx) = block.split_at(n * 6);
-        let mut vertices = Vec::with_capacity(n);
-        let mut acc = [0_i16; 3];
-        for i in 0..n {
-            let v = std::array::from_fn(|axis| {
-                let k = i + axis * 2 * n;
-                let d = i16::from_le_bytes([pos[k], pos[k + n]]);
-                acc[axis] = acc[axis].wrapping_add(d);
-                f64::from(acc[axis]) / 32000. + if axis == 2 { 0.8 } else { 0. }
+        let (pos, idx) = block.split_at(n * 12);
+        let vertices = pos
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .map(|row| {
+                std::array::from_fn(|i| {
+                    let k = 4 * i;
+                    f64::from(i32::from_le_bytes([
+                        row[k],
+                        row[k + 1],
+                        row[k + 2],
+                        row[k + 3],
+                    ])) / 1e6
+                })
+            })
+            .collect();
+        let mut triangles = Vec::with_capacity(p.triangles);
+        for row in idx.as_chunks::<6>().0 {
+            let tri: [u32; 3] = std::array::from_fn(|i| {
+                u32::from(u16::from_le_bytes([row[i * 2], row[i * 2 + 1]]))
             });
-            vertices.push(v);
-        }
-        let mut triangles = Vec::with_capacity(f);
-        let mut prev = [0_u32; 3];
-        for i in 0..f {
-            for (axis, v) in prev.iter_mut().enumerate() {
-                let k = i + axis * width * f;
-                let d = u32::from_le_bytes(std::array::from_fn(|plane| {
-                    if plane < width { idx[k + f * plane] } else { 0 }
-                }));
-                *v = v.wrapping_add(d);
-                if width == 2 {
-                    *v &= 0xffff;
-                }
-                if *v as usize >= n {
-                    return Err(bad());
-                }
+            if tri.iter().any(|&i| i as usize >= n)
+                || tri[0] == tri[1]
+                || tri[1] == tri[2]
+                || tri[2] == tri[0]
+            {
+                return Err(bad());
             }
-            triangles.push(prev);
+            triangles.push(tri);
         }
         Ok(Mesh {
             vertices,
@@ -282,7 +283,9 @@ impl<'a> Atlas<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const PACK: &[u8] = include_bytes!("../../../../assets/bodyparts3d.fpatlas");
+    use crate::{Body, EXAMPLE_ADULT, EXAMPLE_CHILD, Pose, math::*, parse};
+    const PACK: &[u8] = include_bytes!("../../../../assets/anatomy.fpsolid");
+
     #[test]
     fn trusted_bounds_names_and_groups() {
         assert!(Atlas::open(&PACK[..11]).is_err());
@@ -290,42 +293,68 @@ mod tests {
         wrong[8] ^= 1;
         assert!(Atlas::open(&wrong).is_err());
         let a = Atlas::open(PACK).unwrap();
-        assert_eq!(a.layers()["bone"], 203);
-        assert_eq!(a.elements().iter().filter(|p| p.group_label).count(), 17);
-        assert_eq!(a.select(&[], &["FMA7574", "FMA7574"]).unwrap().len(), 24);
         assert_eq!(a.select(&["bone"], &["femur"]).unwrap().len(), 2);
-        assert_eq!(a.element("FJ3259").unwrap().laterality(), Some("left"));
+        assert_eq!(a.element("FEMUR_L").unwrap().laterality(), Some("left"));
         assert!(a.select(&[], &["femur", "phantom part"]).is_err());
-        let [low, high] = a.mesh("FJ3259").unwrap().bounds_m();
-        assert!((low[2] - 0.368056).abs() < 0.000016 && (high[2] - 0.834239).abs() < 0.000016);
-        let skin = a.mesh("FJ2810").unwrap();
-        assert!((skin.bounds_m()[1][2] - 1.64136).abs() < 0.000016);
+        assert_eq!(a.select(&[], &["ribs", "ribs"]).unwrap().len(), 24);
+        let [low, high] = a.mesh("FEMUR_L").unwrap().bounds_m();
+        assert!(
+            low[0] > 0.04
+                && high[0] < 0.18
+                && (0.47..0.52).contains(&low[2])
+                && (0.95..0.98).contains(&high[2])
+        );
     }
+
     #[test]
-    fn every_indexed_element_decodes() {
+    fn every_solid_is_closed_consistently_wound_and_positive() {
         let a = Atlas::open(PACK).unwrap();
-        let (mut nv, mut nt) = (0, 0);
-        for part in a.elements() {
-            let mesh = a.mesh(&part.id).unwrap();
-            let [l, h] = mesh.bounds_m();
+        for e in a.elements() {
+            let m = a.mesh(&e.id).unwrap();
+            let mut edges = BTreeSet::new();
+            let mut volume6 = 0.;
+            for tri in &m.triangles {
+                let [x, y, z] = tri.map(|i| m.vertices[i as usize]);
+                assert!(length(cross(sub(y, x), sub(z, x))) > 1e-15, "{}", e.id);
+                volume6 += dot(x, cross(y, z));
+                for i in 0..3 {
+                    assert!(edges.insert((tri[i], tri[(i + 1) % 3])), "{}", e.id)
+                }
+            }
             assert!(
-                l[0] > -0.34
-                    && h[0] < 0.34
-                    && l[1] > -0.25
-                    && h[1] < 0.05
-                    && l[2] > -0.08
-                    && if part.id == "FJ2813" {
-                        // The atlas hair reaches above the measured skin shell.
-                        (h[2] - 1.65163).abs() < 0.000016
-                    } else {
-                        h[2] <= 1.641376
-                    },
+                edges.iter().all(|&(i, j)| edges.contains(&(j, i))) && volume6 > 0.,
                 "{}",
-                part.id
+                e.id
             );
-            nv += mesh.vertices.len();
-            nt += mesh.triangles.len();
         }
-        assert_eq!((nv, nt), (4_209_773, 6_681_030));
+    }
+
+    #[test]
+    fn rigid_bones_retain_lengths_and_spans_follow_two_joints() {
+        let a = Atlas::open(PACK).unwrap();
+        for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            let f = b.pose(&Pose::preset("squat").unwrap()).unwrap();
+            for e in a.elements() {
+                let m = a.mesh(&e.id).unwrap();
+                let binding = r.bind(e, &m);
+                let posed = r.pose(&binding, &f).unwrap();
+                assert!(posed.iter().flatten().all(|x| x.is_finite()));
+                if e.span.is_none() {
+                    for i in (1..binding.len()).step_by(13) {
+                        assert!(
+                            (dist(posed[i], posed[0]) - dist(binding[i].rest_m, binding[0].rest_m))
+                                .abs()
+                                < 1e-10,
+                            "{}",
+                            e.id
+                        );
+                    }
+                } else {
+                    assert!(binding.iter().any(|v| v.weights[1] > 0.), "{}", e.id);
+                }
+            }
+        }
     }
 }

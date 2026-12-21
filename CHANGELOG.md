@@ -2,11 +2,11 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`d626992`](https://github.com/Dicklesworthstone/franken_people/commit/d6269929f633d79e4a94fd55a51f1570cd4797c2) on 2026-12-20.
+The project started on 2026-12-20. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
-**This prototype has been superseded.** Later on 2026-12-20 the project owner ruled out existing models and textures. FrankenPeople's geometry and materials will be made from scratch, with [Sculta](https://github.com/wrong-nebula/sculta) as the modeling tool. Sections 1 to 5 describe the earlier prototype, which is built on imported Anny, MakeHuman and BodyParts3D data. Its renders, mesh counts and test results say nothing about the replacement. Evidence links in those sections are pinned to `2e0b686`, because the files have moved on.
+**This prototype has been superseded.** Later on 2026-12-20 the project owner ruled out existing models and textures. FrankenPeople now builds its own solids using [Sculta](https://github.com/wrong-nebula/sculta) as the modeling tool. Sections 1 to 5 describe the earlier prototype, which is built on imported Anny, MakeHuman and BodyParts3D data. Its renders, mesh counts and test results say nothing about the replacement. Evidence links in those sections are pinned to `2e0b686`, because the files have moved on.
 
 ## Version Timeline
 
@@ -20,12 +20,14 @@ There are no Git tags and no GitHub Releases yet. `0.1.0` is the version in [Car
 
 ## Since the prototype
 
-The rebuild has started but does not produce a person yet. At `d626992` the library and the `people` command still load the prototype's imported data.
+The native tool now reads the body/2 surface and anatomy solids. The old geometry, rig arrays, texture masks and study outfit have left the runtime and build inputs. Historical numbers below refer only to the revisions that produced them.
 
 ### Delivered capability
 
 - `people measure` reports tape measurements and joint spans of the fitted body, and cuts plane sections through a posed body. The Wasm bindings expose the measurements.
-- The first Sculta authoring tools: a front end that runs Sculta without file access and rejects open or badly wound solids, plus a new 107-joint rest skeleton. Nothing in the library uses them yet.
+- Native Sculta builds a closed inspection mesh and independently named structures. A 107-joint rest hierarchy and explicit skin fields replace the earlier rig. The [rebuild instructions](assets/README.md) cover both outputs.
+- The plié uses a bilateral foot constraint with body-specific hip and ankle angles. Motion reports include displacement from the start as well as displacement from the bind pose.
+- A local [FrankenThreeD WebGPU viewer](docs/build.md#viewer) records camera settings, active renderer features and input hashes. Photographic appearance is still under development.
 - A plan and tracker rewritten around original construction, with nine new G-series tasks.
 
 ### Reopened workstreams

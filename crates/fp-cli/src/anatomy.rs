@@ -6,7 +6,7 @@ use asupersync::Cx;
 use franken_people::{Body, Clip, Error, Result, Sample, atlas::*};
 use serde_json::{Value, json};
 
-const PACK: &[u8] = include_bytes!("../../../assets/bodyparts3d.fpatlas");
+const PACK: &[u8] = include_bytes!("../../../assets/anatomy.fpsolid");
 
 fn usage(message: &str) -> Error {
     Error::new(
@@ -119,13 +119,13 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
     }
     let next = (a.offset as usize).saturating_add(records.len());
     Ok(json!({
-        "source":{"edition":"BodyParts3D 4.0","credit":CREDIT,"license":LICENSE,"url":SOURCE,"sha256":ATLAS_SHA256,
+        "source":{"edition":"Sculta 2","credit":CREDIT,"license":LICENSE,"url":SOURCE,"sha256":ATLAS_SHA256,
              "elements":atlas.elements().len(),"groups":atlas.groups().len(),"layers":atlas.layers()},
         "registration":reg.as_ref().map(Registration::report),"id":body.as_ref().map(Body::person).map(|p|&p.id),
         "selection":{"count":parts.len(),"vertices":parts.iter().map(|p|p.vertices).sum::<usize>(),"triangles":parts.iter().map(|p|p.triangles).sum::<usize>()},
         "records":records,"offset":a.offset,"next_offset":(next<parts.len()).then_some(next),
         "space":if subject{"registered"}else{"reference"},"axes":"X left, Y posterior, Z up in metres. GLB maps to [X,Z,-Y].",
-        "qualification":"An adult source atlas with a coarse display classification. Named elements can be subparts or groups. No individual tissue mechanics or injury inference.",
+        "qualification":"Original Sculta studies. Coverage is partial and structures are schematic. No individual tissue mechanics or injury inference.",
         "motion":trace,"artifact":artifact
     }))
 }

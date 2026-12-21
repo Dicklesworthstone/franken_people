@@ -1,5 +1,8 @@
 //! Deterministic, bounded clips with a continuous time API and explicit endpoints.
-use crate::{Body, Error, Frame, Point, Pose, Result, bounded, math::mix};
+use crate::{
+    Body, Error, Frame, Point, Pose, Result, Support, bounded,
+    math::{dist, mix},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -37,6 +40,9 @@ pub struct MotionReport {
     pub duration_s: f64,
     pub peak_left_foot_drift_m: f64,
     pub peak_right_foot_drift_m: f64,
+    /// Maximum ankle or toe-base displacement from the first exported sample.
+    pub peak_left_foot_travel_from_start_m: f64,
+    pub peak_right_foot_travel_from_start_m: f64,
     pub peak_channel_rate_deg_s: BTreeMap<String, f64>,
     pub root_at_midpoint_m: Point,
     pub max_step_s: f64,
@@ -126,7 +132,13 @@ impl Clip {
                 add(1., stand);
             }
             "plie" => {
-                let up = edits(stand, &["turnout=45", "abduct=40", "elbow=20"])?;
+                let up = edits(
+                    Pose {
+                        support: Support::Turnout,
+                        ..stand
+                    },
+                    &["turnout=45", "abduct=40", "elbow=20"],
+                )?;
                 add(0., up.clone());
                 add(0.5, Pose::preset("plie")?);
                 add(1., up);
@@ -266,6 +278,16 @@ impl Clip {
                         "Allow at least 1 ms between keys.",
                     ));
                 }
+                if k.pose.support == Support::Turnout
+                    && (k.pose.angle("left.turnout") != prev.pose.angle("left.turnout")
+                        || k.pose.translation_m != prev.pose.translation_m)
+                {
+                    return Err(Error::new(
+                        "invalid_clip",
+                        "A planted turnout cannot translate or change foot angles",
+                        "Keep the same turnout and translation on all keys.",
+                    ));
+                }
                 if k.pose.support != prev.pose.support {
                     return Err(Error::new(
                         "invalid_clip",
@@ -347,7 +369,8 @@ impl Clip {
                 *entry = entry.max(v);
             }
         }
-        let mut samples = Vec::with_capacity(n + 1);
+        let mut samples: Vec<Sample> = Vec::with_capacity(n + 1);
+        let mut travel = [0_f64; 2];
         let mut peak = [0_f64; 2];
         for time_s in times {
             checkpoint()?;
@@ -355,6 +378,13 @@ impl Clip {
             let drift = frame.contact_drift_m(b)?;
             for side in 0..2 {
                 peak[side] = peak[side].max(drift[side]);
+                if let Some(first) = samples.first() {
+                    let foot = 6 + side * 20;
+                    for j in [foot, foot + 1, foot + 3, foot + 6, foot + 9, foot + 12] {
+                        travel[side] =
+                            travel[side].max(dist(first.frame.heads()[j], frame.heads()[j]));
+                    }
+                }
             }
             samples.push(Sample { time_s, frame });
         }
@@ -365,6 +395,8 @@ impl Clip {
             duration_s: duration,
             peak_left_foot_drift_m: peak[0],
             peak_right_foot_drift_m: peak[1],
+            peak_left_foot_travel_from_start_m: travel[0],
+            peak_right_foot_travel_from_start_m: travel[1],
             peak_channel_rate_deg_s: rates,
             root_at_midpoint_m: root,
             max_step_s,
@@ -415,6 +447,46 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn plie_fixes_each_foot_relative_to_the_first_frame() {
+        for desc in [
+            EXAMPLE_ADULT,
+            EXAMPLE_CHILD,
+            "26y woman 165cm 60kg",
+            "8y boy 128cm 26kg",
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let mut c = Clip::preset("plie", 2.5).unwrap();
+            let (samples, r) = c.sample(&b, 24).unwrap();
+            assert!(
+                r.peak_left_foot_travel_from_start_m < 1e-11
+                    && r.peak_right_foot_travel_from_start_m < 1e-11
+            );
+            // The turned-out stance still differs from the forward bind stance.
+            assert!(r.peak_left_foot_drift_m > 0.04 && r.peak_right_foot_drift_m > 0.04);
+            assert!(samples[30].frame.heads()[0][2] < samples[0].frame.heads()[0][2] - 0.03);
+            for sample in &samples {
+                for index in (6..=20).chain(26..=40) {
+                    assert!(
+                        dist(sample.frame.heads()[index], samples[0].frame.heads()[index]) < 1e-11
+                    );
+                }
+            }
+            let p = &mut c.keys[1].pose;
+            p.edit("knee=110").unwrap();
+            assert_eq!(b.pose(p).unwrap_err().code, "joint_limit");
+            p.edit("left.knee=10").unwrap();
+            assert!(p.validate().is_err());
+            p.edit("knee=0").unwrap();
+            p.edit("hip=0").unwrap();
+            assert!(p.validate().is_err());
+            p.angles_deg.remove("left.hip");
+            p.angles_deg.remove("right.hip");
+            p.edit("turnout=30").unwrap();
+            assert!(c.validate().is_err());
+        }
+    }
+
     #[test]
     fn malformed_keys() {
         let mut c = Clip::preset("wave", 3.).unwrap();

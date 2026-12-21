@@ -1,5 +1,7 @@
 # MOR Case
 
+> Historical decision record. The [current design](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) replaces the original sourcing and qualification decisions. Reproduce current geometry from the [Sculta recipes](assets/README.md).
+
 ## Decision Contract
 
 Which representation should be authoritative for fitting, animating and coupling a person in the first working release of FrankenPeople?

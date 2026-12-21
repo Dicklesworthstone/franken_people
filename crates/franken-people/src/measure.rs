@@ -285,7 +285,8 @@ impl Body {
             1. / self.basis.waist.len() as f64,
         );
         for (name, origin) in [
-            ("neck", mix(j(100), j(101), 0.66)),
+            // Below the mandibular turn, above the shoulder flare.
+            ("neck", mix(j(101), j(102), 0.38)),
             ("chest", mix(waist, mid(50, 76), 0.6)),
             ("waist", waist),
             ("hips", mid(2, 22)),

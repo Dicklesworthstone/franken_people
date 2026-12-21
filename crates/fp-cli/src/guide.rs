@@ -39,6 +39,7 @@ pub(crate) fn guide() -> Value {
         "Inspect fit warnings before using a model. A height median or shape prior remains an estimate.",
         "Generate a new artifact with -o and its extension. Existing files are preserved. Use --dry-run for preflight.",
         "Use --json. Read one object on stdout on success, one error object on stderr on failure. Branch on error.code.",
+        "Turnout support plants both feet. Supply symmetric knee and turnout angles. The solver owns the hip and ankle. See peak_left_foot_travel_from_start_m for movement within the clip.",
         "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
         "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."
     ],"trial_failure":"people pose --example adult --set left.knee=-10 --json",
@@ -59,7 +60,7 @@ pub(crate) fn schema(kind: Schema) -> Value {
         props.insert(ctrl.name.clone(), number(ctrl.min_deg, ctrl.max_deg));
     }
     let pose = json!({"type":"object","additionalProperties":false,"properties":{
-        "support":{"enum":["both","left","right","free"]},
+        "support":{"enum":["both","turnout","left","right","free"]},
         "translation_m":{"type":"array","minItems":3,"maxItems":3,"items":number(-1000.,1000.)},
         "angles_deg":{"type":"object","additionalProperties":false,"properties":props}
     }});

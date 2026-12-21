@@ -149,7 +149,7 @@ impl Scene {
         });
         let name = format!("{} · {}", part.id, part.name);
         let mut node = json!({"name":name,"mesh":self.meshes.len(),"extras":{
-            "id":part.id,"concept":part.concept,"layer":part.layer,"derivedLabel":part.group_label,
+            "id":part.id,"concept":part.concept,"layer":part.layer,"joint":part.main_joint,"span":part.span,
             "laterality":part.laterality(),"fittedEnvelope":shell}});
         if bindings.is_some() {
             node["skin"] = json!(0);
@@ -167,7 +167,8 @@ impl Scene {
             layer: "envelope".into(),
             vertices: b.vertices.len(),
             triangles: b.triangles().len(),
-            group_label: false,
+            main_joint: 0,
+            span: None,
             offset: 0,
             length: 0,
         };
@@ -215,7 +216,7 @@ impl Atlas<'_> {
     ) -> Result<String> {
         self.check_selection(parts)?;
         let mut out = format!(
-            "# {CREDIT}\n# {LICENSE}\n# {SOURCE}\n# 4.0 reference, quantized to 1/32 mm. Units m, Z up, X left, Y posterior.\n"
+            "# {CREDIT}\n# {LICENSE}\n# {SOURCE}\n# metres, +X anatomical left, +Y posterior, +Z up. Sculta 2, micrometre encoding.\n"
         );
         let reg = fitted.map(|(b, _)| Registration::new(b));
         if let Some(reg) = &reg {
@@ -287,8 +288,8 @@ impl Atlas<'_> {
             slots: BTreeMap::new(),
         };
         let mut doc = json!({"asset":{"version":"2.0","generator":"FrankenPeople","copyright":CREDIT,"extras":{
-            "license":LICENSE,"source":SOURCE,"digest":ATLAS_SHA256,"edition":"BodyParts3D 4.0",
-            "changes":"1/32 mm quantization, axis conversion, material assignment and optional transfer",
+            "license":LICENSE,"source":SOURCE,"digest":ATLAS_SHA256,"edition":"Sculta 2",
+            "changes":"micrometre encoding, axis conversion, material assignment and optional transfer",
             "space":if fitted.is_some(){"registered"}else{"reference"}
         }},"scene":0});
         let mut registration = None;

@@ -1,10 +1,11 @@
 //! Parametric bodies, pose, movement, anatomy, dynamics and exchange.
 #![forbid(unsafe_code)]
 mod appearance;
-pub use appearance::{Appearance, Hair, Suit, Tone};
+pub use appearance::{Appearance, Hair, Tone};
 mod basis;
 mod body;
 mod document;
+mod shape;
 pub use document::{CLI_SCHEMA, Document, MOTION_SCHEMA, SUBJECT_SCHEMA};
 mod collider;
 pub use collider::{Collider, Contact, Containment};

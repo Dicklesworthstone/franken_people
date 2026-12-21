@@ -123,7 +123,7 @@ class Studio:
         self.exe = Path(exe or os.getenv('SCULTA') or shutil.which('sculta') or
                         '/dp/sculta/target/release/sculta').resolve(strict=True)
         self.version = subprocess.check_output([self.exe, '--version'], text=True).strip()
-        if '0.4.8' not in self.version:
+        if self.version != 'sculta 0.4.8-dev':
             raise RuntimeError('Requalify the Sculta version before changing the compiler.')
         self.log = {}
 
@@ -147,14 +147,15 @@ class Studio:
             raise RuntimeError(f'{job}: Sculta exited {proc.returncode} ' +
                                (proc.stderr or proc.stdout)[:720])
         report = json.loads(proc.stdout)
-        if (not report['ok'] or report.get('boolean_approximate') or
+        if (not report['ok'] or report.get('boolean_approximate') is not False or
                 set(report['parts']) != set(pieces)):
             raise ValueError('incomplete or approximated Sculta build')
         summaries = {}
         for name, facts in sorted(report['parts'].items()):
             if (not facts['watertight'] or not facts['consistent_winding'] or
                     facts['non_manifold_edges'] or facts['non_manifold_verts'] or
-                    facts['degenerate_faces'] or facts['signed_volume'] <= 0 or
+                    facts['degenerate_faces'] or not isfinite(facts['signed_volume']) or
+                    facts['components'] != 1 or facts['signed_volume'] <= 0 or
                     facts['nan_verts'] or facts['boundary_edges']):
                 raise ValueError(f'invalid solid {name} {facts}')
             summaries[name] = [facts['verts'], facts['faces'], facts['components']]

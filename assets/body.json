@@ -1,0 +1,184 @@
+{
+  "jobs": {
+    "feet": {
+      "obj": "28971b44fa9fc2bcce22219429f38514187ea97c64a80afd81575cf19d751321",
+      "parts": {
+        "foot_L": [
+          1520,
+          1482,
+          1
+        ],
+        "foot_R": [
+          1520,
+          1482,
+          1
+        ],
+        "toe0_L": [
+          320,
+          306,
+          1
+        ],
+        "toe0_R": [
+          320,
+          306,
+          1
+        ],
+        "toe1_L": [
+          320,
+          306,
+          1
+        ],
+        "toe1_R": [
+          320,
+          306,
+          1
+        ],
+        "toe2_L": [
+          288,
+          274,
+          1
+        ],
+        "toe2_R": [
+          288,
+          274,
+          1
+        ],
+        "toe3_L": [
+          224,
+          210,
+          1
+        ],
+        "toe3_R": [
+          224,
+          210,
+          1
+        ],
+        "toe4_L": [
+          160,
+          146,
+          1
+        ],
+        "toe4_R": [
+          160,
+          146,
+          1
+        ]
+      },
+      "source": "0de3e0c1be67841a295be70057acd527b31a9db4b40732eafa8daa8b03572417"
+    },
+    "hands": {
+      "obj": "f2363cb2995d3dd28e6fb013d10ac4a3de77759b7bef9a6cde747010b731f3eb",
+      "parts": {
+        "arm_L": [
+          2560,
+          2522,
+          1
+        ],
+        "arm_R": [
+          2560,
+          2522,
+          1
+        ],
+        "digit0_L": [
+          256,
+          242,
+          1
+        ],
+        "digit0_R": [
+          256,
+          242,
+          1
+        ],
+        "digit1_L": [
+          400,
+          386,
+          1
+        ],
+        "digit1_R": [
+          400,
+          386,
+          1
+        ],
+        "digit2_L": [
+          448,
+          434,
+          1
+        ],
+        "digit2_R": [
+          448,
+          434,
+          1
+        ],
+        "digit3_L": [
+          416,
+          402,
+          1
+        ],
+        "digit3_R": [
+          416,
+          402,
+          1
+        ],
+        "digit4_L": [
+          320,
+          306,
+          1
+        ],
+        "digit4_R": [
+          320,
+          306,
+          1
+        ],
+        "shoulder_L": [
+          280,
+          242,
+          1
+        ],
+        "shoulder_R": [
+          280,
+          242,
+          1
+        ]
+      },
+      "source": "e6c39bd584e2accec1dd07cda52f8de38b984c117952b6ff5ae266aa7e5b2416"
+    },
+    "skull": {
+      "obj": "3e1f145d07c4c3cf2b9a3b70f0c89def1faa4a9c421a2133ad7f3891ee552df6",
+      "parts": {
+        "head": [
+          31104,
+          30914,
+          1
+        ]
+      },
+      "source": "923d98b88f9cdb3ef55ac0f4a00f2c662c17087d0b75d5eef90fbf0363bfb3be"
+    },
+    "torso": {
+      "obj": "a986dfdce2889c96c3f9eca8ac362d8519dfec08fb272f520d1542a45ecb99a4",
+      "parts": {
+        "thigh_shank_L": [
+          5824,
+          5762,
+          1
+        ],
+        "thigh_shank_R": [
+          5824,
+          5762,
+          1
+        ],
+        "trunk": [
+          7392,
+          7298,
+          1
+        ]
+      },
+      "source": "51787171f3c4909d1252f94421c38ed1755d29eec6ba5bc69e5665cb2681372d"
+    }
+  },
+  "joints": 107,
+  "length_unit": "micrometre",
+  "sculta": "sculta 0.4.8-dev",
+  "sha256": "26068671d736e303091d03e26c5a13163505ec3cf9d9697152c63f8e752a5737",
+  "triangles": 127752,
+  "vertices": 63878
+}

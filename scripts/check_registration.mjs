@@ -1,5 +1,5 @@
 // Independent first-frame check on a FrankenPeople anatomy GLB with --overlay.
-// Apply serialized skin matrices. Count projected +Z ray crossings in a 2D grid.
+// Apply serialized skin matrices. Compare three oblique ray counts in 2D grids.
 // This is a check on discrete containment, never a certification of correspondence.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -63,7 +63,14 @@ function decode(buffer) {
     return {doc,posed};
 }
 
-function grid({v,tri}) {
+function grid({v:source,tri},tiltX,tiltY) {
+    // Shear the point and surface by the same area-preserving transform.
+    // This avoids coincident projected edges along bilateral symmetry axes.
+    const v=source.slice();
+    for(let i=0;i<v.length;i+=3){
+        v[i]+=v[i+2]*tiltX;
+        v[i+1]+=v[i+2]*tiltY;
+    }
     const cells=new Map(), step=0.01;
     const index=x=>Math.floor(x/step), key=(x,y)=>x+y*1048576;
     for(let t=0;t<tri.length;t+=3) {
@@ -81,6 +88,8 @@ function grid({v,tri}) {
         }
     }
     return (x,y,z)=>{
+        x+=tiltX*z;
+        y+=tiltY*z;
         let winding=0, front=false,back=false;
         for(const f of cells.get(key(index(x),index(y)))??[]){
             const dx=x-f.ax,dy=y-f.ay;
@@ -98,12 +107,15 @@ function inspect(file) {
     const bytes=readFileSync(file), {doc,posed}=decode(bytes);
     const parts=doc.nodes.filter(n=>n.mesh!==undefined);
     assert.equal(parts[0].extras.fittedEnvelope,true,"Supply an anatomy --overlay GLB.");
-    const winding=grid(posed(parts[0]));
+    const surface=posed(parts[0]);
+    const probes=[[.314159,-.271828],[-.334545,.453984],[.163285,.822418]].map(t=>grid(surface,...t));
     const records=parts.slice(1).map(node=>{
         const {v}=posed(node);
         let outside=0,ambiguous=0,recessed=0;
         for(let i=0;i<v.length;i+=3) {
-            const h=winding(v[i],v[i+1],v[i+2]);
+            const results=probes.map(winding=>winding(v[i],v[i+1],v[i+2]));
+            const h=results[0];
+            if(results.some(q=>q.winding!==h.winding)){ambiguous++;continue;}
             if(!h.winding){outside++;if(h.bracketed)recessed++;}
             else if(h.winding!==1)ambiguous++;
         }
@@ -111,7 +123,7 @@ function inspect(file) {
     });
     const sum=k=>records.reduce((n,r)=>n+r[k],0);
     return {file,sha256:createHash("sha256").update(bytes).digest("hex"),
-        method:"GLB skin and independent +Z grid winding in the first frame",count:records.length,
+        method:"GLB skin and three independent oblique ray windings in the first frame",count:records.length,
         tested:sum("tested"),outside:sum("outside"),ambiguous:sum("ambiguous"),
         recessed:sum("recessed"),exposed:sum("exposed"),
         records:records.sort((a,b)=>b.outside-a.outside)};

@@ -1,29 +1,15 @@
-# The knee as a test of the shared model
+# Knee sections
 
-The [source program](knee.sculta) is a local anatomical section in [Sculta](https://github.com/wrong-nebula/sculta). This view uses the leg length of `people inspect --example adult`.
-
-![Four Sculta views of a left knee with the femur, tibia, fibula, patella, sectioned muscles, menisci and supporting bands](../docs/images/knee.png)
-
-**BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International**. [Source](https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/README_e.html) and [license](https://creativecommons.org/licenses/by/4.0/). The study selects the largest connected component, quantizes, translates, scales, sections, colors and optionally reflects the underlying meshes. Newly drawn soft tissue structures are illustrations.
-
-## Run
+The [study driver](../scripts/knee_study.py) builds the original [lower limb](../tools/sculpt/lower.py) twice, once per side. It submits the same expressions used by the runtime atlas plus [section and material functions](knee.sculta) to the separate Sculta process. There is no input mesh.
 
 ```bash
-python3 scripts/knee_study.py --people target/release/people \
-    --sculta ../sculta/target/release/sculta --example adult --out out/knee
+export SCULTA=/dp/sculta/target/release/sculta
+python3 scripts/knee_study.py out/left --side L
+python3 scripts/knee_study.py out/right --side R
+(cd out/left && "$SCULTA" eval --strict --no-fs --scene --json --out joint.glb - <joint.sculta)
+node scripts/studio.mjs out/left/joint.glb --capture out/left-views --shots body:16:6:0:1.22,body:145:4:0:1.22
 ```
 
-Use an unused directory. Pass `--subject "26y woman 165cm 60kg"` for another leg length. The helper calls native `people` to fit the person and export each source element, then runs the native Sculta evaluator in strict scene mode on both sides. Each directory contains the raw reference OBJs, the study inputs, both final DSL programs, two quad-view images, GLBs, a JSON geometry report per side, input hashes, part counts and credit. Keep CREDIT.txt with any downstream export.
+The script writes the expanded pipe program, component OBJ and JSON receipt into a new directory. Expect 22 closed solids per side in a 231 mm slab, including the distal femur, patella, tibial plateau, proximal fibula, collateral and cruciate ligaments, menisci, articular pads and sections of the flexors and extensor apparatus. The quadriceps tendon approaches the patella from above. The patellar ligament continues toward the anterior tibia. Inspect the condyles and posterior horns from behind.
 
-## What to inspect
-
-- The neutral anatomical frame has +X pointing left, −Y forward and +Z up. In the left front view the small lateral bone should appear at the viewer's right. The patella rides in front. The tibia carries the larger medial plateau.
-- Source bones are FJ3259, FJ3282, FJ3260 and FJ3275. The anterior muscles are rectus femoris and the medial and lateral vasti. Posteriorly look for the long head of biceps femoris, semitendinosus and both gastrocnemius heads. See [the selection](../scripts/knee_study.py).
-- The knee section uses a local origin at `[76,-80,368]` mm in the reference. The uniform scale is the ratio of fitted to reference hip–knee plus knee–ankle distances. The pivot is 14 mm above the section origin. Right-side geometry is a reflection of the left. The shape and tissue composition of a particular individual remain unknown.
-- Medial and lateral menisci, crossed cruciates, collateral bands, quadriceps tendon and patellar ligament are hand-authored from the [knee references](../docs/references.md). The bands approximate paths. Attachment surfaces, cartilage geometry, wrap, prestrain and contact mechanics remain unqualified. The fixed cut planes can mask interpenetration. The sections do not animate.
-
-## Integrity checks
-
-A strict run with the adult example and one with the preschool example each produced 19 parts per side. Each part passed positive area and signed volume, winding, one component, zero boundary and non-manifold edges, finite vertices, zero degenerate faces, mirrored bounds and positive laterality checks where applicable. The principal-component step records input and output triangle counts, refuses to silently skip large components and keeps the full inputs. This was necessary because the raw medial gastrocnemius imported into Sculta as three components. Mirroring by negative X scale avoids retaining both limbs in one part.
-
-A clean report establishes mesh integrity for local inspection. It does not establish non-intersection, pediatric shape, ligament mechanics or the suitability of a knee for an impact simulation.
+For the complete lengths on a fitted rig use `people anatomy --example adult --search knee --motion squat -o knee.glb`. The cut study stays in the author's rest coordinates. Section planes and different materials make structures easier to inspect. The placement is schematic. Attachment accuracy, clearance between solids, tracking of the patella and strain under load remain unverified. See the [reference discussion](../docs/references.md).

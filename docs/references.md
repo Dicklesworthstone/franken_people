@@ -8,7 +8,7 @@ The [WHO Child Growth Standards](https://www.who.int/tools/child-growth-standard
 
 At 42 months the girl's height defaults to 0.990448 m. A specified height takes precedence. This describes a synthetic subject at a population median. The decimal places come from the table. They should never be read as confidence in a specific child's height. The input mass is a separate observation. No growth or health assessment follows from these two numbers.
 
-The skin fit uses a uniform density proxy of 980 kg/m³ and artist controls. Height, mass and a fat percentage do not determine skeletal maturity, lean distribution, adipose compartments, material behavior or internal anatomy. [Anny](https://github.com/naver/anny) supplies a continuous basis for exterior shape. The shape controls have no individual diagnostic interpretation.
+The skin fit uses a uniform density proxy of 980 kg/m³ and artist controls. Height, mass and a fat percentage do not determine skeletal maturity, lean distribution, adipose compartments, material behavior or internal anatomy. The [section warp](../crates/franken-people/src/shape.rs) changes the width, depth and spacing of original Sculta sections. The shape controls have no individual diagnostic interpretation.
 
 ## Anatomy and motion policy
 
@@ -42,18 +42,18 @@ The example column below describes the superseded experiment. The [check](../scr
 | Approximate projected quantity | Video parallel | Video deep | Example man, clip bottom |
 |---|---:|---:|---:|
 | Trunk forward from vertical | 7° | 15° | 18° |
-| Shank forward from vertical | 26° | 24° | 30° |
+| Shank forward from vertical | 26° | 24° | 29° |
 | Knee flexion from line segments | 113° | 141° | 120° |
-| Hip height above knee / projected shank length | 0.03 | −0.39 | 0.01 |
+| Hip height above knee / projected shank length | 0.03 | −0.39 | −0.02 |
 
 These are **screen measurements**. In particular the anatomical authoring angle and projected angle differ because of bind pose offsets. Eight pixels of landmark uncertainty per axis give corner perturbations from roughly 69° to 145° for the parallel knee measurement. That wide range prevents any precision claim. Camera calibration, repeated manual labels and held-out multi-view motion are still needed.
 
-For the initial four GLBs at 24 fps and 2.5 s, the independent reader measured 61 frames per clip. The man's hip dropped 0.523 m and retreated 0.255 m, the preschool example dropped 0.282 m and retreated 0.142 m. Across all four examples the maximum ankle or first-toe joint drift was below 0.001 mm. This measures the transform constraint. Sole penetration, pressure, balance and friction are separate questions.
+For four Sculta body/2 GLBs at 24 fps and 2.5 s, the independent reader measured 61 frames per clip. The man's hip dropped 0.531 m and retreated 0.247 m, the preschool example dropped 0.244 m and retreated 0.109 m. Across all four examples the maximum ankle or first-toe joint drift was below 0.001 mm. This measures the transform constraint. Sole penetration, pressure, balance and friction are separate questions.
 
-## Historical evidence from the superseded experiment
+## Anatomical landmarks and comparison
 
-None of the following counts transfers to original Sculta solids.
+- The [musculoskeletal assessment illustrated review](https://www.ncbi.nlm.nih.gov/books/NBK593190/) and [knee cross sections](https://www.ncbi.nlm.nih.gov/sites/books/NBK561512/) inform the relative position of the menisci, cruciates, tibial plateau and extensor apparatus. The [bone landmarks](https://www.ncbi.nlm.nih.gov/books/NBK513259/) and [talus anatomy](https://www.ncbi.nlm.nih.gov/books/NBK541086/) guide the naming and sequence of structures.
+- [Thoracic anatomy](https://www.ncbi.nlm.nih.gov/books/NBK538328/) distinguishes the sternal attachments of the first seven pairs from the indirect attachments and floating ribs. [Spinal anatomy](https://www.ncbi.nlm.nih.gov/books/NBK525969/) guides the order of the vertebral bodies and discs. Section radii, bows and offsets are authored estimates.
+- The [frontal portrait](https://commons.wikimedia.org/wiki/File:Human_male_face.jpg) is useful for the relative scale of the eyes, ears, nose and lips. Check the [corneal surfaces](https://pmc.ncbi.nlm.nih.gov/articles/PMC12528774/), [nasal profile](https://pmc.ncbi.nlm.nih.gov/articles/PMC2526105/) and [external ear](https://www.ncbi.nlm.nih.gov/books/NBK470359/) from oblique and side views as well. No part of a reference image becomes surface data.
 
-`node scripts/check_registration.mjs` with one or more skeleton-overlay GLBs independently reads the first frame, skins its meshes and tests rays against the fitted surface. See the [script](../scripts/check_registration.mjs) for assumptions. An outside vertex bracketed along the test axis can lie in a mouth cavity, be in a gap between surfaces or be misplaced. A vertex exposed on the outside is a strong reason to inspect the local mapping. Neither category is a certificate of correct containment.
-
-In a 348,984-vertex bone, tooth and disc overlay, the first adult alignment had 20,920 exposed vertices. Revising hip centers, axial landmarks, toes and thumb frames reduced that to 947. The other checkpoints gave 501 for the preschool example, 2,141 for the adult woman and 1,412 for the adult squat. These are development observations with the same underlying surface used for fitting. Rib, temporal, heel and kneecap alignment need inspection. Preserve every failed case when changing the transfer.
+Run [check_registration.mjs](../scripts/check_registration.mjs) on a fitted GLB with `--overlay`. It reads the exported skin and joint matrices, then compares winding numbers from three oblique directions for every internal vertex in the first frame. Disagreement is ambiguous. A point that all three classify outside needs investigation. Agreement cannot prove the placement of a structure within the envelope. The check is discrete and can miss a triangle crossing the surface between vertices.

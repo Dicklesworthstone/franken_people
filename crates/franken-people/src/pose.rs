@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, sync::OnceLock};
 pub enum Support {
     #[default]
     Both,
+    /// Symmetric turned-out feet. The knee drives coupled hip and ankle flexion.
+    Turnout,
     Left,
     Right,
     Free,
@@ -149,6 +151,21 @@ impl Pose {
         for v in self.translation_m {
             bounded("translation_m", v, -1000., 1000.)?;
         }
+        if self.support == Support::Turnout
+            && (self.angle("left.turnout") != self.angle("right.turnout")
+                || self.angle("left.knee") != self.angle("right.knee")
+                || self.angles_deg.keys().any(|key| {
+                    key.split_once('.').is_some_and(|(_, name)| {
+                        matches!(name, "hip" | "hip_out" | "ankle" | "toes")
+                    })
+                }))
+        {
+            return Err(Error::new(
+                "invalid_support",
+                "Planted turnout requires symmetric knees and turnout with the other leg channels free",
+                "Use knee and turnout. Omit hip, hip_out, ankle and toes, or choose a different support mode.",
+            ));
+        }
         for side in ["left", "right"] {
             let a = |name: &str| self.angle(&format!("{side}.{name}"));
             if (a("shoulder").max(0.) / 170.).powi(2) + (a("abduct").max(0.) / 165.).powi(2)
@@ -264,9 +281,8 @@ impl Pose {
                 p.set("neck", -16.)?;
             }
             "plie" => {
-                both("hip", 35.);
-                both("knee", 58.);
-                both("ankle", 23.);
+                p.support = Support::Turnout;
+                both("knee", 56.);
                 both("turnout", 45.);
                 both("abduct", 77.);
                 both("elbow", 22.);

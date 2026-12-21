@@ -19,15 +19,15 @@ people parse "3.5 year old girl weighing 37.5 pounds and normal height" --json
 
 ## TL;DR
 
-Each body part is being rebuilt as an original [Sculta](https://github.com/wrong-nebula/sculta) construction. Anatomical dimensions, muscle attachments, landmark positions and joint axes belong to the same fit. The new surface has **no outfit**. Optional garments come from [FrankenTextiles](https://github.com/Dicklesworthstone/franken_textiles).
+Each body part begins as an original [Sculta](https://github.com/wrong-nebula/sculta) construction. Anatomical dimensions, muscle attachments, landmark positions and joint axes belong to the same fit. The new surface has **no outfit**. Optional garments come from [FrankenTextiles](https://github.com/Dicklesworthstone/franken_textiles).
 
-Builds must work without a model repository, texture library or private scan. Photographs, video, medical images and published measurements provide checks on what we build. There is no scan-to-mesh, photo projection, imported rig or prebuilt character in the design.
+Builds run without a model repository or texture library. Photographs, video, medical images and published measurements provide checks on what we build. There is no scan-to-mesh, photo projection, imported rig or prebuilt character in the design.
 
 ## Status
 
-**The original imported-asset prototype is superseded.** Work is underway to replace its geometry and materials. Its renders, mesh counts and tests describe only that earlier revision. See the [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) for the acceptance criteria and the [tracker](.beads/issues.jsonl) for current evidence.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to four example profiles, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details.
 
-**The code in this repository still runs on the prototype's data.** The body, hair and material masks come from Anny and MakeHuman, the anatomy comes from BodyParts3D, and exported bodies wear the old study suit. The commands below work on that data until the Sculta body replaces it. Sources and credits are under [License](#license).
+**Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
 | What matters | What will count as evidence |
 |---|---|
@@ -63,7 +63,7 @@ git clone https://github.com/Dicklesworthstone/franken_people
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Dicklesworthstone/franken_threed
 git -C franken_threed sparse-checkout set crates/f3d-core crates/f3d-math
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Dicklesworthstone/frankensim
-git -C frankensim sparse-checkout set crates/fs-biomech
+git -C frankensim sparse-checkout set crates/fs-biomech data/anatomy/human
 
 cd franken_people
 cargo build --locked --release -p fp-cli
@@ -85,16 +85,7 @@ cd franken_people && cargo build --locked --release -p fp-cli
 
 ### If a sibling has moved on
 
-Cargo does not pin path dependencies, so a later change in a sibling can break the build. These are the public revisions this version was tested with. For the small checkout, run this in the folder that holds all three repositories:
-
-```bash
-git -C franken_threed fetch --depth 1 origin 48a9e48c0d648da6a9b9cafa359ff938bfb678fb
-git -C franken_threed checkout FETCH_HEAD
-git -C frankensim fetch --depth 1 origin 6a5cb443dd503592e322c95e40697cf0634c5a4e
-git -C frankensim checkout FETCH_HEAD
-```
-
-With full checkouts, skip the `fetch` lines, which would cut off their history, and check out the same two commits directly.
+Cargo does not pin path dependencies. See the [build notes](docs/build.md) for the sibling trees and other biomechanical inputs. Use full checkouts to work on those dependencies.
 
 ### Browser or Node
 
@@ -150,13 +141,13 @@ people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --
 
 Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
 
-GLB files carry the fitted skeleton. Reader support for multiple weight sets varies.
+GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
 ### Anatomy and contact
 
 | Command | What it does | Example |
 |---|---|---|
-| `anatomy` | Search or export the prototype's atlas meshes | `people anatomy --reference --id FJ3259 -o femur.obj` |
+| `anatomy` | Search original parts by layer, group, name or stable ID | `people anatomy --reference --id FEMUR_L -o femur.obj` |
 | `probe` | Signed distance from a point to the skin | `people probe --example adult --point 0,-0.3,1.2 --json` |
 | `finger` | Layered fingertip pressure and force | `people finger --depth-mm 1 --speed-m-s 0.02` |
 | `breathe` | Lung volume over a pressure phrase | `people breathe --json` |
@@ -202,7 +193,7 @@ There is no configuration file and no environment variable to set. Everything li
 }
 ```
 
-Only `sex`, `age_years` and `mass_kg` are always required. `height_m` becomes required above age 5. Accepted ranges are 2 to 110 years, 5 to 350 kg and 0.55 to 2.65 m, although some combinations inside them are still infeasible. `muscularity` runs from 0 to 1. Without it, an adult with a body-fat figure gets a value estimated from that figure and everyone else gets 0.5. Body fat does not change the shape of anyone under 18. The nine `build` controls (`arms`, `shoulders`, `chest`, `waist`, `hips`, `thigh`, `calf`, `neck`, `torso`) run from -1 to 1. Unknown fields are rejected.
+Only `sex`, `age_years` and `mass_kg` are always required. `height_m` becomes required above age 5. Accepted ranges are 2 to 110 years, 5 to 350 kg and 0.55 to 2.65 m, although some combinations inside them are still infeasible. `muscularity` runs from 0 to 1. The default is 0.5. If you supply body fat, the adult shape and muscle estimates fade in between 18 and 21. This is an artist control with no effect on a child’s shape. The nine `build` controls (`arms`, `shoulders`, `chest`, `waist`, `hips`, `thigh`, `calf`, `neck`, `torso`) run from -1 to 1. Unknown fields are rejected.
 
 A custom clip is a list of timed poses for `people animate --example adult --clip bend.json -o bend.glb`:
 
@@ -230,7 +221,7 @@ Each key is a complete pose and unspecified angles are zero. Times start at zero
  │ franken-people                                           │
  │                                                          │
  │  basis  ─► Body::fit ──► rig ──► pose / clip ──► frames  │
- │  (CC0)     height, mass  163      limits, foot           │
+ │  Sculta    height, mass  107      limits, foot           │
  │            and legs      joints   anchoring              │
  │                │                     │                   │
  │                ├─► anatomy atlas ◄───┤                   │
@@ -255,7 +246,7 @@ Each key is a complete pose and unspecified angles are zero. Times start at zero
 | [fp-cli](crates/fp-cli) | The `people` command, file publication and local storage |
 | [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node: bodies, motion, joints, measurements, probes and anatomy. The mechanics experiments and storage are CLI only. |
 
-[FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math. [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.
+[FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math and the [local WebGPU viewer](docs/build.md#viewer). [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.
 
 **Axes and units.** Body space is right-handed and in metres: +X is the person's left, -Y is forward and +Z is up. glTF exports map to `[X, Z, -Y]`. User-facing angles are in degrees.
 
@@ -294,13 +285,12 @@ fn main() -> Result<()> {
 ## Limitations
 
 - **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. There is no inverse kinematics for reaching a target.
-- **The plié slides.** In the adult example both feet drift 6 cm outward by mid-clip and then return, because shifting the pelvis cannot correct two feet moving apart. The drift report says 13 cm because it measures from the neutral stance. The other seven clips report no foot movement beyond rounding.
+- **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the heel and five toe bases relative to the first sample. These checks do not establish balance, pressure distribution or friction.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.
-- **The neck measurement is wrong for some builds.** `people measure` gives the adult example a 56 cm neck, partly because the cut lands on the slope of the shoulders.
+- **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
-- **Platforms.** It has been run on macOS (Apple silicon) and built and tested on x86-64 Linux. Windows is untested. There is no hosted CI yet.
-- **There is no viewer.** Open GLB files in Blender or another glTF tool.
+- **Platforms.** The native viewer workflow uses Chrome with WebGPU and a local FrankenThreeD checkout. See the [build notes](docs/build.md) for the tested paths. Windows is untested.
 
 ## Privacy
 
@@ -318,7 +308,7 @@ The tool makes no network requests and saves nothing unless you pass `-o` or `--
 
 **Why do I need two other repositories?** Rotation math and tissue mechanics are maintained there, so this project does not carry its own copies.
 
-**How do I check a change?** Run the commands in the [build notes](docs/build.md). `python3 scripts/accept.py target/release/people --output out` drives the real binary through 93 logged invocations.
+**How do I check a change?** Run the commands in the [build notes](docs/build.md). `python3 scripts/accept.py target/release/people --output out` drives the real binary and logs each invocation.
 
 ## About Contributions
 
@@ -326,6 +316,4 @@ The tool makes no network requests and saves nothing unless you pass `-o` or `--
 
 ## License
 
-Original work uses the [MIT License with an OpenAI/Anthropic rider](LICENSE). The prototype's model data keeps [its own terms](assets/README.md). The body, hair and material masks derive from CC0 sources. The anatomy atlas needs this credit:
-
-**BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International**. [Source](https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/README_e.html) · [license](https://creativecommons.org/licenses/by/4.0/) · [changes made](assets/README.md)
+The code and original Sculta constructions use the [MIT License with an OpenAI/Anthropic rider](LICENSE). See [how the assets are built](assets/README.md). The external Sculta executable has [its own terms](https://github.com/wrong-nebula/sculta).

@@ -1,187 +1,199 @@
-//! The offline basis. Validate the entire immutable buffer before decoding any counts.
+//! Original native Sculta construction. This decoder consumes no environmental data.
 use crate::{Error, Point, Result, digest};
 use serde::Deserialize;
-use std::{collections::BTreeSet, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
-pub const BASIS_SHA256: &str = "b9d54fd41b1b6f5faab18d7c4977cfc844e85a06d071db5e57628dd5feb83514";
-const PACK: &[u8] = include_bytes!("../../../assets/default.fpbasis");
-pub const VERTICES: usize = 13718;
-pub const FACES: usize = 27420;
-pub const JOINTS: usize = 163;
-pub(crate) const POINTS: usize = VERTICES + 2 * JOINTS;
-const SHAPES: usize = 72;
-const MORPHS: usize = 12;
-pub(crate) const STRIDE: usize = 9;
-static MODEL: OnceLock<Result<Basis>> = OnceLock::new();
+pub const BASIS_SHA256: &str = "26068671d736e303091d03e26c5a13163505ec3cf9d9697152c63f8e752a5737";
+pub const VERTICES: usize = 63878;
+pub const FACES: usize = 127752;
+pub const JOINTS: usize = 107;
+const PACK: &[u8] = include_bytes!("../../../assets/body.fpsolid");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
-    names: Vec<String>,
-    parents: Vec<i32>,
-    morphs: Vec<String>,
+    joints: Vec<(String, i32, Point, Point)>,
     waist: Vec<usize>,
+    regions: BTreeMap<String, Vec<[usize; 2]>>,
+    vertices: usize,
+    faces: usize,
 }
 
-/// Each row includes every influence from the source. Order is decreasing weight.
 #[derive(Debug, Clone, Copy)]
 pub struct Influence {
-    pub joints: [u8; STRIDE],
-    pub weights: [f64; STRIDE],
+    pub joints: [u8; 9],
+    pub weights: [f64; 9],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Region {
+    Body,
+    Leg,
+    Foot,
+    Arm,
+    Head,
+}
+
+impl Region {
+    pub(crate) fn joint(i: usize) -> Self {
+        match i {
+            2..=5 | 22..=25 => Self::Leg,
+            6..=20 | 26..=40 => Self::Foot,
+            49..=73 | 75..=99 => Self::Arm,
+            103..=106 => Self::Head,
+            _ => Self::Body,
+        }
+    }
+}
 pub(crate) struct Basis {
-    pub(crate) names: Vec<String>,
-    pub(crate) parents: Vec<Option<usize>>,
+    pub(crate) joints: Vec<crate::Joint>,
     pub(crate) waist: Vec<usize>,
     pub(crate) faces: Vec<[u16; 3]>,
     pub(crate) influences: Vec<Influence>,
-    points: Vec<[i16; 3]>,
+    pub(crate) points: Vec<Point>,
+    pub(crate) regions: Vec<Region>,
 }
 
 fn asset_error() -> Error {
     Error::new(
         "asset",
-        "The body basis failed verification",
-        "Restore the pinned assets/default.fpbasis or regenerate it using tools/build_basis.py.",
+        "Sculta construction failed verification",
+        "Rebuild body.fpsolid from the matching tools/build_basis.py revision.",
     )
 }
 
+/// Validate this exact assembly, including every vertex, joint, influence and triangle.
 pub fn verify_basis(bytes: &[u8]) -> Result<()> {
-    if bytes.len() != 8_627_359 || !bytes.starts_with(b"FPBASIS1") || digest(bytes) != BASIS_SHA256
+    if bytes.len() != PACK.len() || !bytes.starts_with(b"SCLBODY2") || digest(bytes) != BASIS_SHA256
     {
         return Err(asset_error());
     }
     Ok(())
 }
 
-struct Reader<'a>(&'a [u8]);
-impl Reader<'_> {
-    fn read<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let (first, rest) = self.0.split_at_checked(N).ok_or_else(asset_error)?;
-        self.0 = rest;
-        first.try_into().map_err(|_| asset_error())
+struct Bytes<'a>(&'a [u8]);
+impl Bytes<'_> {
+    fn next<const N: usize>(&mut self) -> Result<[u8; N]> {
+        let (a, b) = self.0.split_at_checked(N).ok_or_else(asset_error)?;
+        self.0 = b;
+        a.try_into().map_err(|_| asset_error())
     }
-    fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.read()?))
+    fn short(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.next()?))
     }
 }
-impl Basis {
-    fn read(bytes: &[u8]) -> Result<Self> {
-        verify_basis(bytes)?;
-        let mut r = Reader(&bytes[8..]);
-        let len = u32::from_le_bytes(r.read()?) as usize;
-        let (json, rest) = r.0.split_at_checked(len).ok_or_else(asset_error)?;
-        let h: Header = serde_json::from_slice(json).map_err(|_| asset_error())?;
-        r.0 = rest;
-        if h.names.len() != JOINTS
-            || h.names.iter().collect::<BTreeSet<_>>().len() != JOINTS
-            || h.parents.len() != JOINTS
-            || h.names[0] != "root"
-            || h.parents[0] != -1
-            || h.waist.len() < 3
-            || h.waist.iter().any(|&i| i >= VERTICES)
-            || h.morphs
-                != [
-                    "upperleg-height",
-                    "lowerleg-height",
-                    "upperarm-length",
-                    "lowerarm-length",
-                    "waist-circ",
-                    "hips-circ",
-                    "shoulder-dist",
-                    "bust-circ",
-                    "calf-circ",
-                    "thigh-circ",
-                    "neck-circ",
-                    "napetowaist-dist",
-                ]
-        {
-            return Err(asset_error());
-        }
-        let mut parents = vec![None];
-        for (i, p) in h.parents.into_iter().enumerate().skip(1) {
-            if p < 0 || p as usize >= i {
-                return Err(asset_error());
-            }
-            parents.push(Some(p as usize));
-        }
-        let mut faces = Vec::with_capacity(FACES);
-        for _ in 0..FACES {
-            let t = [r.u16()?, r.u16()?, r.u16()?];
-            if t.iter().any(|&i| usize::from(i) >= VERTICES)
-                || t[0] == t[1]
-                || t[0] == t[2]
-                || t[1] == t[2]
-            {
-                return Err(asset_error());
-            }
-            faces.push(t);
-        }
-        let mut influences = Vec::with_capacity(VERTICES);
-        for _ in 0..VERTICES {
-            let joints: [u8; STRIDE] = r.read()?;
-            if joints.iter().any(|&j| usize::from(j) >= JOINTS) {
-                return Err(asset_error());
-            }
-            influences.push(Influence {
-                joints,
-                weights: [0.; STRIDE],
-            });
-        }
-        for row in &mut influences {
-            for w in &mut row.weights {
-                *w = f64::from(r.u16()?);
-            }
-            let total: f64 = row.weights.iter().sum();
-            if (total - 65535.).abs() > 5. || row.weights.windows(2).any(|p| p[1] > p[0]) {
-                return Err(asset_error());
-            }
-            for w in &mut row.weights {
-                *w /= total;
-            }
-        }
-        let count = (SHAPES + 2 * MORPHS) * POINTS;
-        if r.0.len() != count * 6 {
-            return Err(asset_error());
-        }
-        let points = r
-            .0
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .map(|raw| std::array::from_fn(|i| i16::from_le_bytes([raw[2 * i], raw[2 * i + 1]])))
-            .collect();
-        Ok(Self {
-            names: h.names,
-            parents,
-            waist: h.waist,
-            faces,
-            influences,
-            points,
-        })
-    }
 
+impl Basis {
     pub(crate) fn get() -> Result<&'static Self> {
-        MODEL
-            .get_or_init(|| Self::read(PACK))
+        static DATA: OnceLock<Result<Basis>> = OnceLock::new();
+        DATA.get_or_init(|| Self::read(PACK))
             .as_ref()
             .map_err(Clone::clone)
     }
 
-    pub(crate) fn accumulate(&self, points: &mut [Point], row: usize, weight: f64) {
-        if weight == 0. {
-            return;
-        }
-        let s = weight / 20_000.;
-        for (p, v) in points
-            .iter_mut()
-            .zip(&self.points[row * POINTS..(row + 1) * POINTS])
+    fn read(data: &[u8]) -> Result<Self> {
+        verify_basis(data)?;
+        let mut bytes = Bytes(&data[8..]);
+        let n = u32::from_le_bytes(bytes.next()?) as usize;
+        let (header, rest) = bytes.0.split_at_checked(n).ok_or_else(asset_error)?;
+        bytes.0 = rest;
+        let h: Header = serde_json::from_slice(header).map_err(|_| asset_error())?;
+        if h.joints.len() != JOINTS
+            || h.vertices != VERTICES
+            || h.faces != FACES
+            || h.waist.len() < 3
+            || h.waist.iter().any(|&i| i >= VERTICES)
+            || h.joints.iter().map(|j| &j.0).collect::<BTreeSet<_>>().len() != JOINTS
         {
-            for i in 0..3 {
-                p[i] += f64::from(v[i]) * s;
+            return Err(asset_error());
+        }
+        let mut joints = Vec::with_capacity(JOINTS);
+        for (i, (name, parent, head, tail)) in h.joints.into_iter().enumerate() {
+            if (i == 0 && parent != -1)
+                || (i != 0 && !(0..i as i32).contains(&parent))
+                || head.iter().chain(&tail).any(|v| !v.is_finite())
+            {
+                return Err(asset_error());
+            }
+            joints.push(crate::Joint {
+                name,
+                parent: usize::try_from(parent).ok(),
+                head_m: head.map(|x| x / 1000.),
+                tail_m: tail.map(|x| x / 1000.),
+            });
+        }
+        let mut labels = vec![None; VERTICES];
+        for (tag, ranges) in h.regions {
+            let region = match tag.as_str() {
+                "body" => Region::Body,
+                "skull" => Region::Head,
+                "leg" => Region::Leg,
+                "arm" | "digit0" | "digit1" | "digit2" | "digit3" | "digit4" => Region::Arm,
+                "foot" | "toe0" | "toe1" | "toe2" | "toe3" | "toe4" => Region::Foot,
+                _ => return Err(asset_error()),
+            };
+            for [a, b] in ranges {
+                for cell in labels.get_mut(a..b).ok_or_else(asset_error)? {
+                    if cell.replace(region).is_some() {
+                        return Err(asset_error());
+                    }
+                }
             }
         }
+        let regions = labels
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(asset_error)?;
+        let mut influences = Vec::with_capacity(VERTICES);
+        let mut points = Vec::with_capacity(VERTICES);
+        for _ in 0..VERTICES {
+            let mut p = [0.; 3];
+            for v in &mut p {
+                *v = f64::from(i32::from_le_bytes(bytes.next()?)) / 1e6;
+            }
+            let joint_ids = bytes.next::<9>()?;
+            let mut weights = [0.; 9];
+            for v in &mut weights {
+                *v = f64::from(bytes.short()?) / 65535.;
+            }
+            if joint_ids.iter().any(|&i| usize::from(i) >= JOINTS)
+                || (weights.iter().sum::<f64>() - 1.).abs() > 1e-12
+                || weights.windows(2).any(|pair| pair[0] < pair[1])
+            {
+                return Err(asset_error());
+            }
+            influences.push(Influence {
+                joints: joint_ids,
+                weights,
+            });
+            points.push(p);
+        }
+        let mut faces = Vec::with_capacity(FACES);
+        for _ in 0..FACES {
+            let f = [bytes.short()?, bytes.short()?, bytes.short()?];
+            if f.iter().any(|&i| i as usize >= VERTICES)
+                || f[0] == f[1]
+                || f[1] == f[2]
+                || f[0] == f[2]
+            {
+                return Err(asset_error());
+            }
+            faces.push(f);
+        }
+        if !bytes.0.is_empty() {
+            return Err(asset_error());
+        }
+        Ok(Self {
+            joints,
+            waist: h.waist,
+            faces,
+            influences,
+            points,
+            regions,
+        })
     }
 }
 

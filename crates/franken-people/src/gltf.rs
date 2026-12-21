@@ -1,7 +1,7 @@
 //! Self-contained glTF 2.0 binary with a real joint hierarchy and inverse binds.
 use crate::{
     Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample,
-    math::{Q, normals, sub},
+    math::{Q, sub},
 };
 use serde_json::{Value, json};
 
@@ -35,15 +35,6 @@ fn pad(bytes: &mut Vec<u8>, byte: u8) {
 }
 
 impl Buffer {
-    fn image(&mut self, png: &[u8]) -> Value {
-        pad(&mut self.bin, 0);
-        let i = self.views.len();
-        self.views
-            .push(json!({"buffer":0,"byteOffset":self.bin.len(),"byteLength":png.len()}));
-        self.bin.extend_from_slice(png);
-        json!({"bufferView":i,"mimeType":"image/png"})
-    }
-
     pub(crate) fn write(
         &mut self,
         raw: &[u8],
@@ -146,8 +137,6 @@ impl Body {
             true,
             false
         ));
-        attributes["TEXCOORD_0"] = json!(data.floats(self.suit_uv(), "VEC2", true, false));
-        attributes["COLOR_0"] = json!(data.floats(self.modulation(), "VEC3", true, false));
         let groups = if weights == Weights::Four { 1 } else { 3 };
         for group in 0..groups {
             let mut joints = Vec::with_capacity(self.vertices.len() * 4);
@@ -180,61 +169,25 @@ impl Body {
         let faces = data.write(&idx, "SCALAR", 5123, idx.len() / 2, Some(34963));
         let inverse_binds = self.inverse_binds(&mut data);
         let mut nodes = joint_nodes(self, &samples[0].frame);
-        nodes.push(json!({"name":"FrankenPeople / practice suit","mesh":0,"skin":0}));
-        let mut meshes = vec![
+        nodes.push(json!({"name":"FrankenPeople / surface","mesh":0,"skin":0}));
+        let meshes = vec![
             json!({"name":"Fitted surface","primitives":[{"attributes":attributes,"indices":faces,"material":0}]}),
         ];
-        let mut images = vec![data.image(&self.appearance.suit_texture()?)];
-        let mut materials = vec![json!({"name":"Matte study suit","pbrMetallicRoughness":{
-            "baseColorTexture":{"index":0},"metallicFactor":0.,"roughnessFactor":0.78},"doubleSided":true})];
-        for part in self.head_parts()? {
-            let pos = data.floats(part.vertices.iter().copied().map(y_up), "VEC3", true, true);
-            let ns = data.floats(
-                normals(&part.vertices, part.faces).into_iter().map(y_up),
-                "VEC3",
-                true,
-                false,
-            );
-            let uv = data.floats(part.uv, "VEC2", true, false);
-            let raw = part
-                .faces
-                .iter()
-                .flatten()
-                .flat_map(|i| i.to_le_bytes())
-                .collect::<Vec<_>>();
-            let idx = data.write(&raw, "SCALAR", 5123, raw.len() / 2, Some(34963));
-            let mesh = meshes.len();
-            meshes.push(json!({"name":part.name,"primitives":[{"attributes":{"POSITION":pos,"NORMAL":ns,"TEXCOORD_0":uv},"indices":idx,"material":mesh}]}));
-            images.push(data.image(part.texture));
-            let tint = match part.name {
-                "bob02" | "ponytail01" => [0.14, 0.067, 0.037, 1.],
-                "short01" => [0.53, 0.41, 0.35, 1.],
-                _ => [1.; 4],
-            };
-            materials.push(json!({"name":part.name,"doubleSided":true,"alphaMode":"MASK","alphaCutoff":0.28,
-                "pbrMetallicRoughness":{"baseColorTexture":{"index":mesh},"baseColorFactor":tint,"metallicFactor":0.,"roughnessFactor":0.86}}));
-            let id = nodes.len();
-            nodes[103]["children"]
-                .as_array_mut()
-                .expect("head has facial children")
-                .push(json!(id));
-            nodes.push(json!({"name":part.name,"mesh":mesh}));
-        }
-        let textures = (0..images.len())
-            .map(|source| json!({"source":source,"sampler":0}))
-            .collect::<Vec<_>>();
+        let materials = vec![
+            json!({"name":"Neutral anatomical inspection","pbrMetallicRoughness":{
+        "baseColorFactor":[0.39,0.46,0.42,1.],"metallicFactor":0.,"roughnessFactor":0.63}}),
+        ];
         let mut doc = json!({
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{
                 "id":self.person().id, "model":self.report().model,
                 "shapeBasis":self.report().basis_sha256,"weights":if groups==1{"top_four_normalized"}else{"all_nine"},
-                "source":"Anny default / MPFB2 and MakeHuman system assets (CC0)", "motion":"kinematic",
+                "source":"FrankenPeople / native Sculta authored sections", "motion":"kinematic",
                 "appearance":self.appearance
             }},
             "scene":0,"scenes":[{"nodes":[0,JOINTS]}],
             "nodes":nodes,
             "skins":[{"name":"Fitted rig","inverseBindMatrices":inverse_binds,"skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
-            "meshes":meshes,"materials":materials,"images":images,"textures":textures,
-            "samplers":[{"wrapS":33071,"wrapT":33071,"minFilter":9987,"magFilter":9729}]
+            "meshes":meshes,"materials":materials
         });
         if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);

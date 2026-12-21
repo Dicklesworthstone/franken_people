@@ -132,6 +132,28 @@ impl Body {
         }
     }
 
+    // In the turned-out sagittal plane, bend the shank first. Rotate the
+    // resultant back to the bind ankle's anterior coordinate. The descending
+    // branch keeps the pelvis above the foot. The ankle restores foot pitch.
+    fn turnout_angles(&self, base: usize, knee: f64) -> Result<(f64, f64)> {
+        let at = |i: usize| self.joints[base + i].head_m;
+        let v = add(sub(at(2), at(0)), rot(axis(X, knee), sub(at(4), at(2))));
+        let reach = v[1].hypot(v[2]);
+        let initial = at(4)[1] - at(0)[1];
+        let hip = (v[1].atan2(-v[2]) - (initial / reach).asin()).to_degrees();
+        let ankle = knee - hip;
+        for (name, value) in [("hip", hip), ("ankle", ankle)] {
+            let full = format!("{}.{name}", if base == 2 { "left" } else { "right" });
+            if let Err(mut err) = Pose::default().set(&full, value) {
+                err.message =
+                    format!("Planted turnout at {knee}° knee flexion needs {full}={value:.2}°");
+                err.hint = "Reduce bilateral knee flexion or release the feet.".into();
+                return Err(err);
+            }
+        }
+        Ok((hip, ankle))
+    }
+
     pub fn pose(&self, p: &Pose) -> Result<Frame> {
         p.validate()?;
         let mut local = vec![Q::identity(); JOINTS];
@@ -150,13 +172,18 @@ impl Body {
             let s = side.sign();
             let a = |channel: &str| p.angle(&format!("{}.{channel}", side.name()));
             let hip = if side == Side::Left { 2 } else { 22 };
+            let (flexion, dorsiflexion) = if p.support == Support::Turnout {
+                self.turnout_angles(hip, a("knee"))?
+            } else {
+                (a("hip"), a("ankle"))
+            };
             local[hip] = product(&[
                 axis(Z, s * a("turnout")),
-                axis(X, -a("hip")),
+                axis(X, -flexion),
                 axis(Y, -s * a("hip_out")),
             ]);
             local[hip + 2] = axis(X, a("knee"));
-            local[hip + 4] = axis(X, -a("ankle"));
+            local[hip + 4] = axis(X, -dorsiflexion);
             for toe in [5, 7, 10, 13, 16] {
                 local[hip + toe] = axis(X, -a("toes"));
             }
@@ -219,11 +246,6 @@ impl Body {
             .enumerate()
         {
             let first = 5 + 4 * i;
-            let bend = if i == 0 {
-                unit(cross(sub(at(first + 1), at(first)), sub(at(17), at(first))))
-            } else {
-                unit(cross(palm_line, palm))
-            };
             for (k, (segment, ratio)) in [("mcp", 0.8), ("pip", 1.), ("dip", 0.65)]
                 .into_iter()
                 .enumerate()
@@ -233,7 +255,16 @@ impl Body {
                     .get(&format!("{prefix}.{name}.{segment}"))
                     .copied()
                     .unwrap_or(a(name) * ratio);
-                q[base + first + k] = axis(bend, angle);
+                // Flexion bends each thumb segment toward the palmar normal.
+                // Driving it across the adjacent knuckles closes the first web
+                // even when the fingers are relaxed.
+                let direction = if i == 0 {
+                    let seg = &self.joints[base + first + k];
+                    sub(seg.tail_m, seg.head_m)
+                } else {
+                    palm_line
+                };
+                q[base + first + k] = axis(cross(direction, palm), angle);
             }
         }
     }
@@ -259,7 +290,7 @@ impl Body {
         shift = add(
             shift,
             match support {
-                Support::Both => mix(correction(6), correction(26), 0.5),
+                Support::Both | Support::Turnout => mix(correction(6), correction(26), 0.5),
                 Support::Left => correction(6),
                 Support::Right => correction(26),
                 Support::Free => [0.; 3],

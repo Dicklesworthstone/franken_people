@@ -1,6 +1,8 @@
 """Run a fresh, logged cross-process CLI check. Only synthetic profiles are used."""
 import argparse
 from hashlib import sha256
+from math import dist
+from check_squat import frames
 import json
 import os
 from pathlib import Path
@@ -18,12 +20,14 @@ def validate_glb(path):
     assert len(data) == int.from_bytes(data[8:12], "little")
     n = int.from_bytes(data[12:16], "little")
     doc = json.loads(data[20:20+n])
-    assert len(doc["skins"][0]["joints"]) == 163
+    assert len(doc["skins"][0]["joints"]) == 107
     assert doc["asset"]["version"] == "2.0"
     return doc
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Acceptance checks require an interpreter with assertions enabled.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--output", type=Path, default=Path(os.getenv("BIG_SCRATCH", "out")))
@@ -83,13 +87,13 @@ def main():
     invoke("parse","--sex","male","--age","34","--height","84kg","--weight","180cm",
            exit_code=2,code="invalid_description")
     posed = invoke("pose", ADULT, "--preset", "seated", "--set", "left.knee=95",
-                   "--hair", "bob", "--suit", "sienna", "-o", "seated.json")
+                   "--hair", "bob", "--tone", "brown", "-o", "seated.json")
     reused = invoke("create", "-i", "seated.json", "-o", "seated-copy.json")
     assert (root/"seated.json").read_bytes() == (root/"seated-copy.json").read_bytes()
     assert reused["appearance"] == posed["appearance"] and reused["appearance"]["hair"] == "bob"
     assert reused["pose"]["angles_deg"]["left.knee"] == 95
     assert invoke("joints", "-i", "seated.json", "--name", "left.knee")["pose"] == posed["pose"]
-    assert invoke("pose", "-i", "-", "--suit", "cobalt", input_data=pipe(posed))["pose"] == posed["pose"]
+    assert invoke("pose", "-i", "-", "--tone", "light", input_data=pipe(posed))["pose"] == posed["pose"]
     tampered = dict(text, id="incorrect")
     invoke("inspect", "-i", "-", input_data=pipe(tampered), exit_code=2, code="identity_mismatch")
     clip = invoke("animate", "-i", "seated.json", "--motion", "wave", "--fps", "21",
@@ -118,9 +122,10 @@ def main():
     assert air["elapsed_ms"]==900 and air["inhaled_l"]>0 and abs(air["closure_error_l"])<1e-9
     failure=invoke("breathe","--phrase","-",input_data=b'[{"duration_ms":5000,"pressure_pa":400,"out_l_s":1}]',exit_code=3,code="outside_model")
     assert "ms failed" in failure["message"]
-    atlas=invoke("anatomy","--reference","--id","FJ3259","-o","femur.obj")
-    assert atlas["selection"]==dict(vertices=1623,triangles=3204,count=1)
-    assert "BodyParts3D" in (root/"femur.obj").read_text()
+    atlas=invoke("anatomy","--reference","--id","FEMUR_L","-o","femur.obj")
+    assert atlas["selection"]==dict(vertices=3539,triangles=7074,count=1)
+    if "Original FrankenPeople solids authored with Sculta" not in (root/"femur.obj").read_text():
+        raise AssertionError("Missing Sculta attribution on exported femur")
     anatomy=invoke("anatomy",ADULT,"--search","femur","--layer","bone","--overlay","--detail",
                    "--check-vertices","2000","--motion","squat","-o","femurs.glb")
     assert anatomy["selection"]["count"]==2 and not anatomy["registration"]["calibrated"]
@@ -146,7 +151,8 @@ def main():
         model = invoke("create", *x, "-o", path)
         assert dry["artifact"]["sha256"] == model["artifact"]["sha256"]
         exported=validate_glb(root/path)
-        assert "animations" not in exported and len(exported["images"])==4
+        assert "animations" not in exported and "images" not in exported and "textures" not in exported
+        assert len(exported["meshes"])==1 and len(exported["materials"])==1
         invoke("create", *x, "-o", path, exit_code=5, code="already_exists")
         assert sha256((root/path).read_bytes()).hexdigest() == model["artifact"]["sha256"]
         invoke("create", *x, "-o", profile+".json")
@@ -158,6 +164,16 @@ def main():
         assert validate_glb(root/name)["animations"][0]["channels"]
         joint = invoke("joints", *x, "--name", "lowerleg01.L", "--preset", "squat")
         assert joint["landmarks"][0]["name"] == "lowerleg01.L"
+        plie=profile+'-plie.glb'
+        report=invoke('animate',*x,'--motion','plie','--fps','24','-o',plie)['motion']
+        assert report['peak_left_foot_drift_m']>.04 and report['peak_right_foot_drift_m']>.04
+        assert max(report['peak_'+side+'_foot_travel_from_start_m'] for side in ['left','right'])<.001
+        seq=list(frames((root/plie).read_bytes()))
+        assert len(seq)==61 and seq[30][1]['pelvis'][1]<seq[0][1]['pelvis'][1]-.03
+        for part in ('foot','toe1-1','toe2-1','toe3-1','toe4-1','toe5-1'):
+            for side in ('L','R'):
+                key=part+'.'+side
+                assert max(dist(joints[key],seq[0][1][key]) for _,joints in seq)<.001
         pulse = invoke("pulse", *x)
         assert pulse["fracture"] == pulse["bruise"] == "unknown"
         assert abs(pulse["energy"]["balance_error_j"]) < 1e-6

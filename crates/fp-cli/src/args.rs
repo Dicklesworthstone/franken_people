@@ -93,7 +93,7 @@ pub(crate) enum Action {
     /// Find anatomical parts or export a reference, posed or animated anatomy GLB.
     #[command(
         visible_alias = "atlas",
-        after_help = "people anatomy --search femur --json\npeople anatomy --layer bone --example adult --overlay -o skeleton.glb\npeople anatomy --reference --id FJ3259 -o femur.obj"
+        after_help = "people anatomy --search femur --json\npeople anatomy --layer bone --example adult --overlay -o skeleton.glb\npeople anatomy --reference --id femur_L -o femur.obj"
     )]
     Anatomy(Anatomy),
     /// Query signed clearance, nearest point, face ID and dominant joint. Metres.
@@ -296,9 +296,6 @@ pub(crate) struct Export {
     /// Skin palette, independent of fit.
     #[arg(long,value_parser=["light","warm","brown","deep"])]
     pub tone: Option<String>,
-    /// Opaque practice suit palette.
-    #[arg(long,value_parser=["lagoon","sienna","cobalt","graphite"])]
-    pub suit: Option<String>,
 }
 
 #[derive(Args)]
@@ -308,7 +305,7 @@ pub(crate) struct Anatomy {
     /// Repeat for a union, e.g. --layer bone --layer muscle. Omit to search all layers.
     #[arg(long, value_delimiter = ',')]
     pub layer: Vec<String>,
-    /// Case insensitive name, FMA group or mesh ID. Repeat for a union.
+    /// Case insensitive name, anatomical group or mesh ID. Repeat for a union.
     #[arg(long,visible_aliases=["part","id"],value_name="TERM")]
     pub search: Vec<String>,
     /// Explicitly use the adult reference in its source pose, with no subject.
@@ -333,7 +330,7 @@ pub(crate) struct Anatomy {
     #[arg(long,requires="detail",value_parser=clap::value_parser!(u32).range(1..=200000))]
     pub check_vertices: Option<u32>,
     /// Maximum number of records to list. Exports include the entire selection.
-    #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u32).range(1..=2234))]
+    #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u32).range(1..=10000))]
     pub limit: u32,
     #[arg(long, default_value_t = 0)]
     pub offset: u32,

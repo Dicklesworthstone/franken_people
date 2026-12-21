@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/** Serve or capture a single local FrankenPeople GLB or diagnostic OBJ with FrankenThreeD. */
+import http from 'node:http';
+import {readFile, stat, mkdir, writeFile,realpath} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {parseArgs} from 'node:util';
+import {createHash} from 'node:crypto';
+
+const repo=fileURLToPath(new URL('../',import.meta.url));
+const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
+const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
+  capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
+  preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'}
+}});
+if (opt.help || args.length!==1) {
+  console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
+  process.exit(opt.help?0:2);
+}
+const person=path.resolve(args[0]);
+if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
+if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
+const sources=[
+  ['/three/build/',path.join(f3d,'upstream/three.js/build')],
+  ['/three/examples/jsm/',path.join(f3d,'upstream/three.js/examples/jsm')],
+  ['/ingest/',path.join(f3d,'tools/ingest')],
+  ['/runtime/',path.join(f3d,'out/browser-probe')]
+];
+const routes=new Map([['/',path.join(repo,'web/studio.html')],['/studio.mjs',path.join(repo,'web/studio.mjs')],['/person',person]]);
+async function resolveResource(url){
+  if(routes.has(url))return routes.get(url);
+  for(const [prefix,root] of sources) {
+    if(!url.startsWith(prefix) || !/\.(?:m?js|wasm)$/.test(url)) continue;
+    const full=await realpath(path.resolve(root,url.slice(prefix.length)));
+    if(full.startsWith((await realpath(root))+path.sep))return full;
+  }
+  throw Error('Unknown resource');
+}
+const types={'.html':'text/html; charset=UTF-8','.js':'text/javascript','.mjs':'text/javascript',
+  '.wasm':'application/wasm','.obj':'text/plain','.glb':'model/gltf-binary'};
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const hashes=new Map();
+const server=http.createServer(async(req,res)=>{
+  try {
+    if(req.method!=='GET' || req.headers.host!==server.address().address+':'+server.address().port ||
+        !['none','same-origin',undefined].includes(req.headers['sec-fetch-site']))throw Error('Local requests only');
+    const key=new URL(req.url,'http://127.0.0.1').pathname;
+    const file=await resolveResource(key);
+    const data=await readFile(file);
+    hashes.set(key,sha(data));
+    res.writeHead(200,{'Content-Type':types[path.extname(file).toLowerCase()],'Cache-Control':'no-store',
+       'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff',
+       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' data: blob:; connect-src 'self' blob: data:; style-src 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"});
+    res.end(data);
+  }catch{res.writeHead(404);res.end();}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+(opt.forward?'&forward':'');
+if (!opt.capture)console.log(url);
+else {
+  let browser;
+  try {
+    const require=createRequire(path.join(repo,'out/vis/package.json'));
+    const {chromium}=require('playwright-core');
+    const viewport={width:Number(opt.width??960),height:Number(opt.height??960)};
+    const output=path.resolve(opt.capture);
+    await mkdir(output,{recursive:false});
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
+    const page=await browser.newPage({viewport,deviceScaleFactor:1});
+    const warnings=[];
+    page.on('pageerror',err=>{warnings.push(err.message);console.error(err.message);});
+    page.on('response',r=>{if (r.status()>=400)console.error(r.status(),new URL(r.url()).pathname);});
+    page.on('console',msg=>{if(['warning','error'].includes(msg.type())){warnings.push(msg.text());console.error(msg.text().slice(0,600));}});
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.study || window.studyError,null,{timeout:45000});
+    const error=await page.evaluate(()=>window.studyError);
+    if(error)throw Error(error);
+    const shots=[];
+    for (const spec of (opt.shots??'body,face,face:45,face:90').split(',')){
+      const [view,a,e,t,s]=spec.split(':');
+      const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),scale:Number(s??1)};
+      const result=await page.evaluate(p=>window.study.shot(p),shot);
+      const file=String(shots.length).padStart(3,'0')+'-'+view+'.png';
+      const bytes=await page.screenshot({path:path.join(output,file)});
+      shots.push({file,sha256:sha(bytes),shot,result});
+      console.log(file,bytes.length,result.height,result.adapter,result.features?.name);
+    }
+    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,shots};
+    await writeFile(path.join(output,'capture.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+  } finally {
+    await browser?.close();
+    server.close();
+  }
+}

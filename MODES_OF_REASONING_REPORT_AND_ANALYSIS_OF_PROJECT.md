@@ -1,5 +1,7 @@
 # Which body should each solver use?
 
+> Historical design review. The [current plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) supersedes its asset choices and qualification results. All geometry now starts in original Sculta constructions.
+
 Use one fitted rest body and bind its derived representations explicitly (C009).
 A change to leg length moves the skin and its joint frames together (C003).
 Recompute the bind transforms before generating a motion, a contact site or a garment export.
