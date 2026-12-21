@@ -48,6 +48,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 - The built-in walk's joint moments are too high to use. For the adult example at the default speed, the hip peaks at about 3.0 N m per kg and the ankle at 2.5, where gait laboratories report roughly 1 to 1.5.
 - Near the top speed, the walk gives back its balance correction to stay inside the joint ranges, and its centre of pressure leaves the feet again. `people loads` reports this in `unsupported_samples`.
+- A bent knee's skin does not cover its bones. In the adult example at [`16b1de7`](https://github.com/Dicklesworthstone/franken_people/commit/16b1de7a9409d85135b7ea17167f0476a28de323), the head of the fibula comes up to 19 mm out of the skin in a squat and 18 mm when seated. The femur and tibia come up to 12 mm out in a squat. The skin over the outer knee takes most of its weight from the thigh, while the fibula turns with the shank. Standing, every bone stays inside.
 
 ### Fixed
 
@@ -57,7 +58,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 - The viewer camera followed the pelvis in every clip, so planted feet seemed to slide during a squat. It now moves only along the ground that a clip covers ([`91266b8`](https://github.com/Dicklesworthstone/franken_people/commit/91266b8e8793c38d2748a9fe30febd271f223146)).
 - Two holds on one hand can no longer share the same instant ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
 - The collarbone used to start moving abruptly at 32° of arm elevation. It now eases in between 20° and 44°, which changes any pose by less than 0.85° ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
-- Muscles no longer cut across a bent hip. In a seated adult the adductor magnus came up to 42 mm out of the thigh, and now it is at most 13 mm out. The short tendons behind the knee still come out by up to 16 mm in a squat ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
+- Muscles no longer cut across a bent hip. In a seated adult the adductor magnus came up to 42 mm out of the thigh, and now it is at most 13 mm out. The biceps femoris still comes out by up to 16 mm in a squat, at its end on the fibula, because the bone itself comes out there (see Known faults) ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
 - The gracilis now ends on the tibia, not the femur. The biceps femoris came up to 17 mm out of a standing thigh, and now it is at most 4 mm out. Every bone of a standing person is inside the skin to within 1 mm ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
 - `fp-lup`: the plié no longer slides. Ankles and toe bases stay within 1 mm of their starting positions in all four example bodies ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 - The adult example's neck measured 56 cm on the prototype. The new body and a higher cut give 36 cm ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
