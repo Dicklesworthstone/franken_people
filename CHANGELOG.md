@@ -2,7 +2,7 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7) on 2026-12-21. Changes since the first experiment are listed first.
+Scope window: project inception on 2026-12-20 through commit [`91266b8`](https://github.com/Dicklesworthstone/franken_people/commit/91266b8e8793c38d2748a9fe30febd271f223146) on 2026-12-21. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
@@ -44,8 +44,16 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 - [`fp-tvu`](https://github.com/Dicklesworthstone/franken_people/blob/d6269929f633d79e4a94fd55a51f1570cd4797c2/.beads/issues.jsonl) A04 and `fp-xuh` A05, the body surface and the fit. Both were closed on the prototype's evidence, which no longer counts. They were closed again with the Sculta body in [`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f).
 
+### Known faults
+
+- The built-in walk is not dynamically consistent. `people loads --motion walk` reports this in `unsupported_samples`, and its joint moments are too high to use.
+
 ### Fixed
 
+- `people balance` could report `balanced: true` for a body that was partly below the floor. In [`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39) through [`b723004`](https://github.com/Dicklesworthstone/franken_people/commit/b72300445d702f4537072c69b0b85b29801674de), bending the knees to 90° without moving the hips passed with the shins 12.7 cm under. `balanced` is now false when any skin is more than 6 mm below the floor. `pose` and `reach` report the depth as `ground_penetration_m`, and `loads` reports the depth of the soles ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
+- `people loads` marked leg moments as `determinate` while both feet touched the floor, if all the weight fell on one of them. The flag now needs exactly one foot in contact. Clips with more than 1,801 samples are refused. They used to be sampled more coarsely without a message ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
+- The viewer camera followed the pelvis in every clip, so planted feet seemed to slide during a squat. It now moves only along the ground that a clip covers ([`91266b8`](https://github.com/Dicklesworthstone/franken_people/commit/91266b8e8793c38d2748a9fe30febd271f223146)).
+- Two holds on one hand can no longer share the same instant ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
 - The collarbone used to start moving abruptly at 32° of arm elevation. It now eases in between 20° and 44°, which changes any pose by less than 0.85° ([`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39)).
 - Muscles no longer cut across a bent hip. In a seated adult the adductor magnus came up to 42 mm out of the thigh, and now it is at most 13 mm out. The short tendons behind the knee still come out by up to 16 mm in a squat ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
 - The gracilis now ends on the tibia, not the femur. The biceps femoris came up to 17 mm out of a standing thigh, and now it is at most 4 mm out. Every bone of a standing person is inside the skin to within 1 mm ([`b513880`](https://github.com/Dicklesworthstone/franken_people/commit/b5138806dd63b92733bcdb913eb70d15af8df7e7)).
