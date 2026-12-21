@@ -4,14 +4,14 @@ The two lips close to a narrow slit in rest pose. Their inner surfaces
 remain distinct and the section closes behind the visible margins.
 The portrait continues the same section around both anterior arches.
 """
-from math import hypot
+from math import hypot,tanh
 from .engine import bell,between,insert_sheet,mix,profile
 
 
 def lip_line(x):
     r=hypot(x,1.32)
-    return (1618.73+.75*bell(r,9.4,6.3)-.44*bell(x,.5,4.74)
-            -.00138*r*r+.018*x+.61*bell(x,17.1,7.3)-.31*bell(x,-15.,6.7))
+    return (1618.89+.68*bell(r,9.4,6.3)-.49*bell(x,.5,4.74)
+            -.00229*r*r+.017*x+.52*bell(x,17.1,7.3)-.26*bell(x,-15.,6.7))
 
 
 # Each station along a meridian gives depth behind the roll and height
@@ -68,19 +68,43 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
             # Let the reflected inner wall become a monotone arc before
             # the port narrows at either commissure. The surrounding loft
             # changes height relative to the asymmetric line of the lips.
-            w=between(r,28.4,19.3)*between(abs(q),7.8,4.1)
+            w=between(r,29.1,22.84)*between(abs(q),7.8,4.1)
             fold=between(r,22.35,19.2)
             h=lip+(lining_z-lip)*fold
             behind=depth+(inner-depth)*fold
-            turn=between(r,23.7,19.7)
+            turn=between(r,23.15,20.12)
             # Close the fissure laterally before blending to the outer
             # meridian. A full-height return leaves pinholes at both ends.
-            margin=.84-.63*bell(r,23.8,3.1)*between(abs(q),5.4,2.)
-            height=h*turn+margin*q*(1.-turn)
+            tight=bell(r,23.35,4.4)*between(abs(q),5.4,2.)
+            margin=.84-.695*tight
+            height=h*turn+(q*margin+.12*tight*tanh(3.8*q))*(1.-turn)
+            # Both surfaces of the lip seal turn downward together behind
+            # the red margin. Keep the taper clear of the dental arches.
+            setback=behind*(1.-.95*between(r,19.69,24.42))
+            slope=.33*(.15+.85*between(r,14.,21.75))+.058*between(r,18.,21.7)
+            # Anchor the deep lower sulcus independently of the lip tilt.
+            # Setback alone cannot distinguish the roll and the inner wall.
+            slope*=between(h,-13.4,-4.6)
+            height-=slope*(setback-1.1)*between(setback,20.,6.)*between(r,24.,22.5)
+            # Both margins roll over the lower lip and then tuck under
+            # the upper one. Shear the two surfaces together in depth
+            # so they overlap in projection without welding the slit.
+            roll_in=bell(setback,3.13,1.35)-.86*bell(setback,5.91,1.6)
+            height+=.53*roll_in*between(r,22.,18.3)
+            corner_turn=between(r,20.18,21.58)*between(r,24.,23.)
+            height-=.07*corner_turn*between(setback,7.,3.)*(setback-1.1)
             # Use a shared depth datum at the seal. The projected peaks
             # of the upper and lower rolls lie at different depths.
-            y=low+(high-low)*(.5+.5*between(abs(q),1.95,3.69)*(1 if q>0 else -1))
-            y+=behind*(1.-.94*between(r,19.8,24.3))
+            peak=between(abs(q),1.95,3.69)*between(r,24.,19.)
+            y=low+(high-low)*(.5+.5*peak*(1 if q>0 else -1))
+            y+=setback
+            # Near the commissure the recess shortens, and the rolls
+            # have different setbacks. Bend both at the same *physical*
+            # depth. A shear in that coordinate preserves their order
+            # and closes the view from above without joining the lips.
+            roll_zone=between(r,16.,20.4)*between(r,23.86,22.52)*between(abs(q),6.3,3.52)
+            distance=y-(low+high)*.5
+            height-=.92*roll_zone*tanh((distance-2.3)/.84)*between(distance,14.,5.)
             if w:
                 # A point on the inner roof has different attachment from
                 # a nearby point on the mobile lip. Preserve its chart.
@@ -89,7 +113,10 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
                 corner=.53*between(q,8.,-8.)
                 roll=corner+(.69*between(q,1.,-1.)-corner)*aperture
                 blend=between(abs(q),1.81,.98) if close_up else 0.
-                weight=between(r,22.35,14.5)*between(abs(q),8.1,2.7)
+                # Keep following the chart through the corner turn. At
+                # one height the two sides of the fold can be moving in
+                # opposite directions when the jaw opens.
+                weight=between(r,23.3,16.5)*between(abs(q),8.1,2.7)
                 lining[k]=(roll+(arch-roll)*blend,max(weight,fold*blend))
             design.append(mix(p,(x,y,z+height),w))
             amount=w*between(behind,1.48,6.4)*between(r,22.6,18.2)

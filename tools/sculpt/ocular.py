@@ -13,9 +13,11 @@ def aperture(u,side,*,pad=False):
     # Use the exact margin only at the open eye. Continue each roll
     # past its end without carrying the point of the canthus into the cheek.
     s=.5*(d+hypot(d,.28)) if pad else max(0.,d)
-    tilt=.082*u-1.21*t*t+.24*side
-    upper=tilt+(3.12-.22*side)*s**.81*(1-.29*t)-.52*bell(t,.7,.28)*s
-    lower=tilt-(4.23+.09*side)*s**.76*(1+.14*t)+.44*bell(t,-.77,.18)*s
+    # The upper margin peaks medially. The low point of the lower arc
+    # lies further out, then rises into the lateral canthus.
+    tilt=.066*u-.96*t*t+.29*side
+    upper=tilt+(3.45-.18*side)*s**.82*(1-.37*t)-.41*bell(t,.68,.31)*s
+    lower=tilt-(3.79+.12*side)*s**.76*(1+.24*t)+.28*bell(t,-.76,.21)*s
     return upper,lower
 
 
@@ -53,20 +55,20 @@ def orbit(x,z,y,inspection=False):
     lid=globe-(1.13+.35*top+.25*bell(edge,1.,1.23))*along
     lid-=lift*(.60-.009*u)*between(lift,13.8,5.1)
     arc=superior+1.77+.55*bell(u,-6,9)-.043*u
-    crease=.87*bell(v,arc,.67)
-    hood=(2.94+1.36*bell(u,5,10))*bell(v,arc+1.89,3.77)
-    roll=.76*bell(v,inferior-1.77,1.92)
-    rim=.34*bell(edge,.68,.66)
-    bag=.31*bell(v,inferior-4.33+.004*u*u-.064*u,1.51)*bell(u,1,13.)
+    crease=.83*bell(v,arc,.97)
+    hood=(3.04+1.51*bell(u,5,10))*bell(v,arc+2.26,4.15)
+    roll=.78*bell(v,inferior-1.68,2.29)
+    rim=.35*bell(edge,.76,.81)
+    bag=.36*bell(v,inferior-4.33+.004*u*u-.064*u,1.34)*bell(u,1,13.)
     fold=(crease+bag-roll-rim-hood)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
-    well=4.05*between(margin,.55,-.83)
+    well=4.15*between(margin,.69,-.94)
     weight=between(edge,12.6-4.2*top,-.82)*between(d,22.4,10.7)
     surface=y+(lid-y)*weight+fold
     # The lateral lid is continuous with a smooth pad under the brow.
     surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
-    surface-=1.96*bell(u,14.7,6.8)*bell(v,-5.2,6.1)
+    surface-=1.87*bell(u,14.7,6.8)*bell(v,-5.2,6.1)
     # Support the fold from beneath. A crease added after the globe sag
     # can otherwise cut through it on the temporal side. Blend this smooth
     # minimum out beyond the projected equator, then carve the opening.

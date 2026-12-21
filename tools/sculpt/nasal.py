@@ -70,12 +70,18 @@ def underside(point):
     # lower and further forward than the outer ends of the sills.
     ala=bell(r,15.2,3.9)*bell(t,4.,4.7)
     groove=bell(r,12.2-.45*(t-6.),1.94)*bell(t,6.,3.69)
-    dome=bell(r,3.16,5.93)*bell(t,6.26,4.81)
-    depth+=.44*lip-1.74*recess+.18*side+.85*ala-.57*groove-.48*dome
-    h+=3.97*recess-.26*lip-.28*side+.81*bell(r,3.,8.)*bell(t,1.,6.)
+    dome=bell(r,1.4,7.1)*bell(t,6.26,4.81)
+    # A rounded triangular tip with a high lateral turn. The narrow
+    # septal base continues below it between the two nostrils.
+    crest=bell(r,7.36,5.68)*bell(t,6.32,5.57)
+    septum=bell(r,0.,5.4)*bell(t,.63,4.1)
+    depth+=.39*lip-1.82*recess+.18*side+.29*ala-.23*groove-.72*dome
+    depth+=.46*crest+.4*septum-.87*bell(r,2.1,9.8)*bell(t,14.,9.5)
+    h+=3.97*recess-.26*lip-.28*side+.65*bell(r,2.,9.2)*bell(t,1.,6.)
     # Raise the tip without compressing the columella or opening a gap
     # at the transition to the superior nasal bridge.
-    h+=1.01*bell(t,1.,10.8)+1.96*bell(r,0.,11.4)*bell(t,6.38,5.7)
+    h+=1.21*bell(t,1.,10.8)+2.13*bell(r,0.,11.4)*bell(t,6.38,5.7)
+    h+=.57*bell(r,15.,6.4)*bell(t,1.6,7.7)-.44*septum
     return x,y+cover*(-depth-y),z+cover*(h-t)
 
 

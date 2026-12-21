@@ -132,6 +132,13 @@ def encode(parts,regions,recess,lining):
             value[0]+=65535-sum(value)
             j=[joint if weight else 0 for joint,weight in zip(j,value,strict=True)]
             cavity=round(255*recess.get(index,0.)) if name=='face' else 0
+            if cavity:
+                # Match the SCLFACE2 reader on the quantized position.
+                x,y,z=xyz
+                nose=1_631_000<=z<1_665_000 and abs(x)<=23_000 and y<=-76_000
+                mouth=1_603_000<=z<1_632_000 and abs(x)<=27_000 and y<=-55_000
+                if not (nose or mouth):
+                    raise ValueError(f'face vertex {index}: recess outside nasal or oral chart at {xyz} um')
             data.extend(struct.pack('<iii4B4HhB',*xyz,*j,*value,material_chart(name,p),cavity))
         oriented=set()
         for f in part.faces:

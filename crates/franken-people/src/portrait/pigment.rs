@@ -108,16 +108,19 @@ impl Skin {
             return 0.;
         }
         let side = x.signum();
-        let arch = 9.3 + 4.16 * bell(r, 36.4 + side, 15.6) - 0.33 * (r - 43.).max(0.) + 0.43 * side;
+        let arch =
+            8.45 + 3.74 * bell(r, 34.9 + side, 19.8) - 0.21 * (r - 43.).max(0.) + 0.61 * side;
         let scatter = noise(x * 0.53, v * 0.84, 2048);
-        let d = v - arch - scatter * 0.61 - self.arch * (1.6 * bell(r, 41., 11.) + 0.7);
-        let radius = 1.79 + 2.36 * bell(r, 24., 16.) + 0.48 * bell(r, 38., 9.);
-        let slant = -0.41 + 0.98 * smooth(r, 15., 41.);
-        let field = noise(0.51 * x, 1.6 * (v + r * slant), 2048);
-        let root = 0.71 + 0.17 * field + 0.16 * scatter;
-        let breadth = bell(d, 0., radius * (1. - 0.21 * self.arch - 0.15 * self.young))
-            * (0.88 + 0.12 * bell(d, -1.25, 1.87));
-        let length = smooth(r + 0.58 * d, 11.6, 19.) * smooth(r, 56.8, 43.1);
+        let d = v - arch - scatter * 0.59 - self.arch * (1.87 * bell(r, 41., 11.) + 1.47);
+        let radius = 1.77 + 2.05 * bell(r, 23., 16.) + 1.62 * bell(r, 39., 13.);
+        // At the inner end fibres rise steeply. Their slope decreases
+        // continuously across the arch, then falls towards the temple.
+        let curve = v + 0.0204 * (r - 35.7).powi(2);
+        let field = noise(0.29 * x, 1.55 * curve, 2048);
+        let root = 0.80 + 0.24 * field + 0.13 * scatter;
+        let breadth = bell(d, 0., radius * (1. - 0.27 * self.arch - 0.18 * self.young))
+            * (0.83 + 0.17 * bell(d, -1.36, 2.44));
+        let length = smooth(r + 0.56 * d, 10.8, 18.7) * smooth(r, 57.7, 44.4);
         (root * breadth * length * (1.05 - 0.22 * self.age - 0.44 * self.young)).clamp(0., 0.91)
     }
 
@@ -192,7 +195,7 @@ impl Skin {
         let feather = if d >= 0. {
             3.51 + 0.64 * bell(r, 8., 6.)
         } else {
-            8.1 - 0.44 * bell(x, 0., 3.)
+            7.64 - 0.33 * bell(x, 0., 3.)
         };
         let lip = smooth(d.abs(), feather * h + 1.28, (feather * h - 0.84).max(0.))
             * smooth(r, 27., 20.)
@@ -227,7 +230,7 @@ impl Skin {
             * (1. - ear * (0.54 * concha + 0.19 * fold + 0.27 * helix))
             * (1. - freckle.clamp(0., 0.38))
             * occlusion;
-        let pigment = mix(skin, lips, lip);
+        let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);
         let surface = mul(linear(mix(pigment, [51., 36., 29.], follicles)), shadow);
         if oral == 0. {

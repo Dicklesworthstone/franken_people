@@ -68,7 +68,7 @@
       "source": "fbcd6ffd8389e2a6bd65f8d7bd74114f26523e4632d4a07d6e32f9cba3f64dd1"
     },
     "base_of_nose": {
-      "obj": "f46e6eb9ada64959c39b4d71a9c784bca93b8f48b6174864ec9f42af0c225b63",
+      "obj": "b35fa9d493430cbcc505e99d023a718e16159ed135671976851af5869c2b7bb7",
       "parts": {
         "alar": [
           9164,
@@ -76,10 +76,10 @@
           1
         ]
       },
-      "source": "dfbb71359d3886e3a6702aeb6a96cc391c1c01f9d73ecc73412aa3c1eaa8de4b"
+      "source": "c084bc8b3cd74a3ec48b713453f6fd42e4658996d559b9f6ffc0d986848919b0"
     },
     "oral_folds": {
-      "obj": "483fd06d2e2b583c5e96320775e28713b86b246aa354e558dac7e593cf23e84d",
+      "obj": "8387ed052302f85271b13ec0eb56becb187470e9cab6157159aec2bbdce9e8b8",
       "parts": {
         "vestibule": [
           17222,
@@ -87,10 +87,10 @@
           1
         ]
       },
-      "source": "e6ede051c1c0a143c6ec90fcb70a20158acfd2b21b053011201e1ef2daf9e6db"
+      "source": "e49aef21f01fc91e39e79fb66aaf019537226b9e82d2f36b37de24561a16e535"
     },
     "portrait_parts": {
-      "obj": "9805e6ee2f21f50888179917eb80a80aad46c355204fcdf98edfccf24c585ff3",
+      "obj": "a880889ea17941bf1438c9aa6fea7a9218bc50233e8edb9ff4c4b5c06370ca0b",
       "parts": {
         "corner_L": [
           926,
@@ -103,8 +103,8 @@
           1
         ],
         "face": [
-          146016,
-          145586,
+          155088,
+          154658,
           1
         ],
         "film_L": [
@@ -148,13 +148,13 @@
           1
         ]
       },
-      "source": "13fb23fb21a36fcd9f66eb6e92134adce39a1475a4bbf9f382d22db098d0d158"
+      "source": "5c7c6b9463aad2d5c5a94a5a5afb52fc4c86126f961d0ca9fbf8414f78d23ea5"
     }
   },
   "length_unit": "micrometre",
-  "rows": 338,
+  "rows": 359,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "71a975e427ccfe3d9e0a2add71f6b2008805faba0e63476961453e19029b6c6e",
+  "sha256": "de8189ca77b8dbd0d3d19ee4a585f70be403c13681329b064be701c97e3b8f11",
   "triangulated": [
     [
       [
@@ -173,18 +173,18 @@
     [
       [
         "face",
-        142377,
-        284302
+        150649,
+        300766
       ],
       [
         "pinna_L",
         12924,
-        26072
+        26112
       ],
       [
         "pinna_R",
         12924,
-        26072
+        26112
       ]
     ],
     [
