@@ -45,7 +45,6 @@ class Export:
         assert dtype==b"BIN\0" and self.start+size==length
         self.doc = doc
         self.nodes = doc["nodes"]
-        skin, = doc["skins"]
         if shared_meshes is None:
             mesh, = doc["meshes"]
             extras = []
@@ -54,6 +53,9 @@ class Export:
             meshes = {m["name"]:m for m in doc["meshes"]}
             assert len(meshes) == len(doc["meshes"])
             mesh, *extras = [meshes[name] for name in shared_meshes]
+        # Loose hair on a portrait brings a second skin. Read the one that this mesh uses.
+        index = doc["meshes"].index(mesh)
+        skin = doc["skins"][next(n["skin"] for n in self.nodes if n.get("mesh")==index)]
         primitive, = mesh["primitives"]
         self.joints = skin["joints"]
         self.binds = self.read(skin["inverseBindMatrices"]).reshape(-1,4,4).transpose(0,2,1)
@@ -82,6 +84,8 @@ class Export:
         self.parents = [None for _ in self.joints]
         for i in self.joints:
             for child in self.nodes[i].get("children",[]):
+                if child>=len(self.joints):
+                    continue  # A hair joint, which carries no skin.
                 assert i<child and self.parents[child] is None
                 self.parents[child] = i
         self.channels = {}

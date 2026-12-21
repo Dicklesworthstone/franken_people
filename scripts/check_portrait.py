@@ -113,7 +113,8 @@ def check(path):
             trees[name]=tree
         results.append(dict(part=names[0],vertices=len(points),triangles=len(faces),
             volume_m3=v,pairs=len(hits),samples=[points[faces[i,0]].tolist() for i,_ in hits[:3]]))
-    if set(m['name'] for m in model.doc['meshes'])!={name for group in parts for name in group}:
+    # Hair is open ribbons, so it has no volume or closed surface to check here.
+    if set(m['name'] for m in model.doc['meshes'])-{'hair'}!={name for group in parts for name in group}:
         raise ValueError('unrecognised portrait surface inventory')
     ok=not overlap and all(r['pairs']==0 and r['volume_m3']>0 for r in results)
     angle,seen=aperture(model,trees['face'],crowns)
