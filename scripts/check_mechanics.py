@@ -74,6 +74,12 @@ def verify_balance(invoke):
     assert stand["balanced"] and 0.02 < stand["margin_m"] < 0.2
     seated = invoke("balance", *ADULT, "--preset", "seated")["balance"]
     assert not seated["balanced"] and seated["margin_m"] < 0
+    # Planted ankles with bent knees push the shins through the floor. That is not balance.
+    kneel = invoke("balance", *ADULT, "--set", "knee=90")["balance"]
+    assert kneel["ground_penetration_m"] > 0.05 and not kneel["balanced"]
+    posed = invoke("pose", *ADULT, "--set", "knee=90")
+    assert posed["ground_penetration_m"] == kneel["ground_penetration_m"]
+    assert invoke("pose", *ADULT, "--preset", "seated")["ground_penetration_m"] < 1e-6
 
 
 def verify_loads(invoke, root):
@@ -95,6 +101,8 @@ def verify_loads(invoke, root):
         assert "history" not in r
         peaks.append(r["peak_vertical_body_weights"])
     assert 1 < peaks[0] < peaks[1] < peaks[2] < 4, peaks
+    assert plain["sole_penetration_m"] < 0.002
+    invoke("loads", *ADULT, "--seconds", "120", "--fps", "60", exit_code=2, code="too_many_frames")
     invoke("loads", *ADULT, "--carry", "foot=3", exit_code=2, code="usage")
     invoke("loads", *ADULT, "--carry", "left=1", "--carry", "both=1", exit_code=2,
            code="invalid_load")

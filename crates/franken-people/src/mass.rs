@@ -375,7 +375,8 @@ pub struct Balance {
     /// From the projected centre to the nearest edge. Negative outside the outline.
     /// Null when nothing touches the ground.
     pub margin_m: Option<f64>,
-    /// The body could hold this pose on its own contact with the ground.
+    /// The body could hold this pose on its own contact with the ground. Always false when
+    /// skin sinks further than `CONTACT_BAND_M`, because no real floor allows that pose.
     pub balanced: bool,
     /// Deepest skin below the ground plane.
     pub ground_penetration_m: f64,
@@ -438,6 +439,10 @@ pub(crate) fn margin(h: &[[f64; 2]], p: [f64; 2]) -> Option<f64> {
         inside &= d[0] * r[1] - d[1] * r[0] >= 0.;
     }
     Some(if inside { nearest } else { -nearest })
+}
+
+fn depth(skin: &[Point]) -> f64 {
+    (-bounds(skin)[0][2]).max(0.)
 }
 
 impl Body {
@@ -530,6 +535,12 @@ impl Body {
         })
     }
 
+    /// Deepest skin below a level ground at z = 0. Support modes place the ankles, so a
+    /// knee or a hand can still end up under the floor.
+    pub fn ground_penetration_m(&self, frame: &Frame) -> Result<f64> {
+        Ok(depth(&self.skin_frame(frame)?))
+    }
+
     /// Compare the centre of mass with the skin that touches a level ground at z = 0.
     pub fn balance(&self, frame: &Frame) -> Result<Balance> {
         let skin = self.skin_frame(frame)?;
@@ -549,14 +560,15 @@ impl Body {
                 .collect(),
         );
         let margin_m = margin(&support, [com[0], com[1]]);
+        let sunk = depth(&skin);
         Ok(Balance {
             com_m: com,
             rigid_model_gap_mm: dist(com, rigid) * 1000.,
             support_area_m2: area(&support),
             support_polygon_m: support,
             margin_m,
-            balanced: margin_m.is_some_and(|m| m > 0.),
-            ground_penetration_m: (-bounds(&skin)[0][2]).max(0.),
+            balanced: margin_m.is_some_and(|m| m > 0.) && sunk <= CONTACT_BAND_M,
+            ground_penetration_m: sunk,
             posed_volume_change: whole.volume / self.report.volume_m3 - 1.,
         })
     }
@@ -901,6 +913,18 @@ mod tests {
             lean.translation_m = [0., 0., 0.4];
             let floating = at(&lean);
             assert!(floating.margin_m.is_none() && !floating.balanced);
+            // Bent knees with planted ankles put the shins through the floor. The outline of
+            // that skin surrounds the centre of mass, and still nothing holds the body up.
+            let mut kneel = Pose::preset("stand").unwrap();
+            kneel.edit("knee=90").unwrap();
+            let sunk = at(&kneel);
+            assert!(sunk.margin_m.unwrap() > 0. && !sunk.balanced, "{sunk:?}");
+            assert!(sunk.ground_penetration_m > 0.05 * b.report().height_m);
+            let frame = b.pose(&kneel).unwrap();
+            assert_eq!(
+                b.ground_penetration_m(&frame).unwrap(),
+                sunk.ground_penetration_m
+            );
             for pose in POSES {
                 let r = at(&Pose::preset(pose).unwrap());
                 assert!(

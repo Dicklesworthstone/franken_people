@@ -39,10 +39,11 @@ fn static_figure(
     checkpoint(cx)?;
     let frame = body.pose(&pose)?;
     let drift = frame.contact_drift_m(&body)?;
+    let sunk = body.ground_penetration_m(&frame)?;
     let doc = json!({"schema":SUBJECT_SCHEMA,"request":body.person().request,"pose":pose,"appearance":body.appearance(),"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256});
     let artifact = output(cx, export, &body, &[Sample { time_s: 0., frame }], doc, dry)?;
     Ok(
-        json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"foot_drift_m":drift,"artifact":artifact}),
+        json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"foot_drift_m":drift,"ground_penetration_m":sunk,"artifact":artifact}),
     )
 }
 

@@ -157,6 +157,7 @@ pub(crate) fn reach(
     }
     let frame = body.pose(&pose)?;
     let drift = frame.contact_drift_m(&body)?;
+    let sunk = body.ground_penetration_m(&frame)?;
     let doc = json!({"schema":SUBJECT_SCHEMA,"request":body.person().request,"pose":pose,"appearance":body.appearance(),"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256});
     let artifact = output(cx, export, &body, &[Sample { time_s: 0., frame }], doc, dry)?;
     let mut reach = json!(report);
@@ -165,7 +166,7 @@ pub(crate) fn reach(
     }
     Ok(
         json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"reach":reach,"tolerance_mm":REACH_TOLERANCE_MM,
-        "axes":"X left, Y posterior, Z up","units":"m","foot_drift_m":drift,"artifact":artifact,
+        "axes":"X left, Y posterior, Z up","units":"m","foot_drift_m":drift,"ground_penetration_m":sunk,"artifact":artifact,
         "qualification":"The solver keeps joint limits. It does not check the hand or arm against the body or other objects."}),
     )
 }

@@ -435,26 +435,29 @@ impl Clip {
 
     fn validate_holds(&self) -> Result<()> {
         let end = self.duration();
-        let mut busy: Vec<(Side, f64, f64)> = Vec::new();
+        let mut busy: Vec<(Side, [f64; 2], [f64; 2])> = Vec::new();
         for h in &self.holds {
             validate_goals(&h.goals)?;
             bounded("blend_s", h.blend_s, 0., 120.)?;
             bounded("from_s", h.from_s, 0., end)?;
             let to = h.to_s.unwrap_or(end);
             bounded("to_s", to, h.from_s, end)?;
-            let window = (h.from_s - h.blend_s, to + h.blend_s);
+            let held = [h.from_s, to];
+            let window = [h.from_s - h.blend_s, to + h.blend_s];
             for g in &h.goals {
-                if busy
-                    .iter()
-                    .any(|&(side, a, b)| side == g.side && window.0 < b && a < window.1)
-                {
+                // Blends may meet, because both have let go there. The holds may not.
+                if busy.iter().any(|&(side, other, wide)| {
+                    side == g.side
+                        && (window[0] < wide[1] && wide[0] < window[1]
+                            || held[0] <= other[1] && other[0] <= held[1])
+                }) {
                     return Err(Error::new(
                         "invalid_clip",
                         format!("Two holds claim the {} hand at once", g.side.name()),
                         "Separate the holds, including their blend time.",
                     ));
                 }
-                busy.push((g.side, window.0, window.1));
+                busy.push((g.side, held, window));
             }
         }
         Ok(())
@@ -838,6 +841,17 @@ mod tests {
             clip.holds[0].goals[0].target_m[1] = -0.35;
             clip.holds.push(clip.holds[0].clone());
             assert_eq!(clip.validate().unwrap_err().code, "invalid_clip");
+            // Two holds may not share even one instant, unless both have eased off by then.
+            for (blend, ok) in [(0., false), (0.1, true)] {
+                for (h, [from, to]) in clip
+                    .holds
+                    .iter_mut()
+                    .zip([[0.4, 0.8], [0.8 + 2. * blend, 1.6]])
+                {
+                    (h.from_s, h.to_s, h.blend_s) = (from, Some(to), blend);
+                }
+                assert_eq!(clip.validate().is_ok(), ok, "{blend}");
+            }
         }
     }
 

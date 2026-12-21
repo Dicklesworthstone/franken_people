@@ -64,6 +64,9 @@ pub struct LoadReport {
     /// Samples whose centre of pressure lies outside the feet. These need another contact,
     /// such as a seat or a rail.
     pub unsupported_samples: usize,
+    /// Deepest sole skin below the ground. A sunken foot still counts as contact, so check
+    /// this before trusting the split between feet.
+    pub sole_penetration_m: f64,
     pub joints: Vec<JointLoad>,
     pub assumptions: [&'static str; 4],
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -139,7 +142,7 @@ struct Solver<'a> {
 
 impl Solver<'_> {
     fn frame(&self, t: f64) -> Result<Frame> {
-        // Beyond either end the motion continues at its last velocity.
+        // `instant` keeps its stencil inside the clip. The clamp only absorbs rounding.
         self.body
             .pose(&self.clip.resolve(self.body, t.clamp(0., self.end))?)
     }
@@ -189,16 +192,21 @@ impl Solver<'_> {
         Ok(Instant { parts, frame })
     }
 
-    /// Skin of each foot that touches the ground at z = 0.
-    fn contacts(&self, frame: &Frame) -> [Vec<[f64; 2]>; 2] {
-        [0, 1].map(|k| {
+    /// Skin of each foot that touches the ground at z = 0, and the deepest point below it.
+    fn contacts(&self, frame: &Frame) -> ([Vec<[f64; 2]>; 2], f64) {
+        let mut sunk = 0_f64;
+        let feet = [0, 1].map(|k| {
             self.soles[k]
                 .iter()
                 .map(|&i| self.body.skin_point(frame, i))
                 .filter(|p| p[2] <= CONTACT_BAND_M)
-                .map(|p| [p[0], p[1]])
+                .map(|p| {
+                    sunk = sunk.max(-p[2]);
+                    [p[0], p[1]]
+                })
                 .collect()
-        })
+        });
+        (feet, sunk)
     }
 
     /// Carried parts that belong to a set of segments.
@@ -295,7 +303,14 @@ impl Body {
                 STEP_S
             },
         };
-        let count = ((end * f64::from(fps)).ceil() as usize).clamp(1, crate::MAX_SAMPLES - 1);
+        let count = ((end * f64::from(fps) - 1e-9).ceil() as usize).max(1);
+        if count >= crate::MAX_SAMPLES {
+            return Err(Error::new(
+                "too_many_frames",
+                format!("Loads take at most {} samples", crate::MAX_SAMPLES),
+                "Lower fps or shorten the clip.",
+            ));
+        }
         let weight = solver.model.mass_kg * GRAVITY_M_S2;
         let names = HANGING
             .iter()
@@ -313,7 +328,7 @@ impl Body {
             .collect();
         let mut history = Vec::with_capacity(count + 1);
         let (mut friction, mut least) = (0_f64, None::<f64>);
-        let mut unsupported = 0;
+        let (mut unsupported, mut sunk) = (0, 0_f64);
         for i in 0..=count {
             checkpoint()?;
             let time = end * i as f64 / count as f64;
@@ -331,7 +346,8 @@ impl Body {
             let pushes = force[2] > 0.02 * weight;
             // A flat contact supplies no moment about a horizontal axis at its own centre.
             let cop = pushes.then(|| [-moment[1] / force[2], moment[0] / force[2]]);
-            let feet = solver.contacts(&now.frame);
+            let (feet, below) = solver.contacts(&now.frame);
+            sunk = sunk.max(below);
             let outline = hull(feet.iter().flatten().copied().collect());
             let edge = cop.and_then(|p| margin(&outline, p));
             if pushes {
@@ -372,6 +388,8 @@ impl Body {
                 for (k, (_, joint, foot, segments)) in STANDING.iter().enumerate() {
                     let part = if *foot == 0 { left } else { 1. - left };
                     let single = left <= 0. || left >= 1.;
+                    // With both feet down even an all-or-nothing split is an assumption.
+                    let alone = feet[0].is_empty() != feet[1].is_empty();
                     let at = now.frame.heads[*joint];
                     let mut m = needed(&now.parts, segments, at);
                     if part > 0. {
@@ -388,7 +406,7 @@ impl Body {
                         let lever = sub([point[0], point[1], 0.], at);
                         m = sub(m, cross(lever, mul(force, part)));
                     }
-                    record(HANGING.len() + k, m, single);
+                    record(HANGING.len() + k, m, alone);
                 }
             }
             history.push(LoadSample {
@@ -416,6 +434,7 @@ impl Body {
             required_friction: friction,
             least_margin_m: least,
             unsupported_samples: unsupported,
+            sole_penetration_m: sunk,
             joints,
             assumptions: [
                 "Fifteen rigid segments of uniform density",

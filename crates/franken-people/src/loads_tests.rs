@@ -172,7 +172,7 @@ fn a_carried_mass_shifts_and_mirrors() {
 }
 
 #[test]
-fn a_seat_and_a_deep_lean_show_up_as_missing_support() {
+fn a_seat_shows_up_as_missing_support() {
     let b = fit("26y woman 165cm 60kg");
     let seated = Pose::preset("seated").unwrap();
     let r = load(&b, &between(seated.clone(), seated, 1.), &[]);
@@ -181,7 +181,41 @@ fn a_seat_and_a_deep_lean_show_up_as_missing_support() {
 }
 
 #[test]
-fn walking_loads_look_like_walking() {
+fn a_lopsided_load_and_a_sunken_foot_are_flagged() {
+    let b = fit("26y woman 165cm 60kg");
+    let stand = Pose::preset("stand").unwrap();
+    let still = |p: &Pose| between(p.clone(), p.clone(), 1.);
+    let heavy = [Carry {
+        side: Side::Left,
+        mass_kg: 80.,
+    }];
+    // All the weight goes to the left foot, but the right one still touches. The split
+    // stays an assumption.
+    let r = load(&b, &still(&stand), &heavy);
+    assert!(r.history.iter().all(|s| s.left_share == Some(1.)));
+    assert!(!joint(&r, "left.knee").determinate && !joint(&r, "right.knee").determinate);
+    assert!(joint(&r, "left.elbow").determinate);
+    assert!(r.sole_penetration_m < 0.002);
+    // The left ankle is planted and its knee bends, so the straight right leg sinks.
+    let mut bent = stand;
+    bent.support = Support::Left;
+    for edit in ["left.knee=50", "left.hip=25", "left.ankle=25"] {
+        bent.edit(edit).unwrap();
+    }
+    let r = load(&b, &still(&bent), &[]);
+    assert!(r.sole_penetration_m > 0.03, "{}", r.sole_penetration_m);
+    // On one foot nothing is split.
+    let mut lifted = Pose::preset("stand").unwrap();
+    lifted.support = Support::Left;
+    lifted.edit("right.knee=60").unwrap();
+    let r = load(&b, &still(&lifted), &[]);
+    assert!(joint(&r, "left.knee").determinate, "{r:?}");
+}
+
+#[test]
+fn walking_force_averages_to_body_weight() {
+    // This says nothing about balance. The authored walk needs a centre of pressure outside
+    // the feet in most samples, and `unsupported_samples` reports that.
     for text in [EXAMPLE_ADULT, "26y woman 165cm 60kg"] {
         let b = fit(text);
         let (clip, gait) = Clip::walk(&b, None, 2. * 1.05, 60).unwrap();

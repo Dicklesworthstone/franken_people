@@ -172,6 +172,8 @@ Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up
 
 `reach` moves the arms first and brings in the trunk when an arm is too short. A target out of range is an error that names the closest point. `--nearest` accepts that point. The solver does not stop a hand from passing through the body.
 
+The ankles stay planted, so bent knees alone push the shins through the floor. `pose` and `balance` report that depth as `ground_penetration_m`. `balanced` is always false when it exceeds 6 mm.
+
 `loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
 
 ### Anatomy and contact
@@ -318,7 +320,7 @@ fn main() -> Result<()> {
 
 ## Limitations
 
-- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it.
+- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it. Do not use `loads` figures for the built-in walk. In the adult example at the default speed, its centre of pressure falls outside the feet in 43 of 61 samples, by up to 32 cm, and its ankle moments are about twice those of real walking.
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.

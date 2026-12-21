@@ -65,6 +65,14 @@ fn emit(verb: &str, data: Value, machine: bool, dry_run: bool) -> Result<()> {
         if let Some(pose) = data.get("pose") {
             report.push_str(&format!("\nPose    {}", pose["angles_deg"]));
         }
+        if let Some(sunk) = data.get("ground_penetration_m").and_then(Value::as_f64)
+            && sunk > franken_people::CONTACT_BAND_M
+        {
+            report.push_str(&format!(
+                "\nThis pose reaches {:.1} cm below the floor. Raise it, or bend the hips and ankles with the knees.",
+                sunk * 100.
+            ));
+        }
         if let Some(path) = data.pointer("/artifact/path").and_then(Value::as_str) {
             report.push_str(&format!(
                 "\n{} {}    {} bytes",
