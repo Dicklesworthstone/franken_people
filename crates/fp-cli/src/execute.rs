@@ -207,6 +207,13 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             posture,
             timeline,
         } => {
+            if export.detail.is_some() {
+                return Err(Error::new(
+                    "usage",
+                    "A portrait always shows the detailed head",
+                    "Use people pose or people animate with --detail person for the whole figure.",
+                ));
+            }
             let input = export.document()?;
             let pose = posture.evaluate(&input)?;
             let body = input.body()?;

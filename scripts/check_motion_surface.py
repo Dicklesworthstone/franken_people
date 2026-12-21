@@ -86,7 +86,7 @@ class Export:
             mesh, = doc["meshes"]
             extras = []
         else:
-            # Separate named draw calls can share a single skinned surface.
+            # Separate named draw calls can make up a single skinned surface.
             meshes = {m["name"]:m for m in doc["meshes"]}
             assert len(meshes) == len(doc["meshes"])
             mesh, *extras = [meshes[name] for name in shared_meshes]
@@ -95,22 +95,29 @@ class Export:
         self.joints = skin["joints"]
         self.binds = self.read(skin["inverseBindMatrices"]).reshape(-1,4,4).transpose(0,2,1)
         attr = primitive["attributes"]
-        self.vertices = self.read(attr["POSITION"])
-        self.normals = self.read(attr["NORMAL"])
+        draws = [primitive]
+        for part in extras:
+            draw, = part["primitives"]
+            assert draw["attributes"].keys()==attr.keys() and "targets" not in draw
+            draws.append(draw)
+        # Each draw has its own points. Number them one after another.
+        def gather(key):
+            return np.concatenate([self.read(draw["attributes"][key]) for draw in draws])
+        self.vertices = gather("POSITION")
+        self.normals = gather("NORMAL")
         self.targets = [self.read(entry["POSITION"]) for entry in primitive.get("targets",[])]
         self.default = np.array(mesh.get("weights",[]),dtype=float)
         assert len(self.default) == len(self.targets)
-        indices = [self.read(primitive["indices"])]
-        for part in extras:
-            draw, = part["primitives"]
-            assert draw["attributes"] == attr and "targets" not in draw
-            indices.append(self.read(draw["indices"]))
+        indices, offset = [], 0
+        for draw in draws:
+            indices.append(self.read(draw["indices"])+offset)
+            offset += self.doc["accessors"][draw["attributes"]["POSITION"]]["count"]
         self.faces = np.concatenate(indices).reshape(-1,3)
         self.faces_list = self.faces.tolist()
         self.groups = sum(k.startswith("WEIGHTS_") for k in attr)
         assert self.groups in (1,3) and self.joints==list(range(len(self.binds)))
         def join(key):
-            return np.hstack([self.read(attr[key+str(i)]) for i in range(self.groups)])
+            return np.hstack([gather(key+str(i)) for i in range(self.groups)])
         self.weights = join("WEIGHTS_")
         self.indices = join("JOINTS_")
         assert self.indices.max()<len(self.joints) and self.weights.min()>=0.

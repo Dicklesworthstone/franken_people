@@ -1,6 +1,7 @@
 use super::{
     hair::Growth,
     pack::Part,
+    person::{Weld, drawn},
     pigment::{Skin, Surface, WRAPS, uv},
 };
 use crate::{
@@ -10,9 +11,15 @@ use crate::{
     math::{add, cross, dot, length, mul, normals, sub, unit},
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 /// Per-vertex tangent with the glTF handedness sign. UVs are in the rest chart.
-fn tangents(v: &[Point], n: &[Point], coords: &[[f64; 2]], faces: &[[u32; 3]]) -> Vec<[f64; 4]> {
+pub(super) fn tangents(
+    v: &[Point],
+    n: &[Point],
+    coords: &[[f64; 2]],
+    faces: &[[u32; 3]],
+) -> Vec<[f64; 4]> {
     let mut ta = vec![[0.; 3]; v.len()];
     let mut ba = ta.clone();
     for f in faces {
@@ -62,18 +69,18 @@ fn tangents(v: &[Point], n: &[Point], coords: &[[f64; 2]], faces: &[[u32; 3]]) -
 
 /// Sampler wrapping happens *after* interpolation. Duplicate only the
 /// texture seam, sharing the source vertex's exact normal, tangent and rig.
-fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<u8>) {
+fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<[u32; 3]>) {
     let mut sources: Vec<_> = (0..part.rest_mm.len()).collect();
     let mut coords: Vec<_> = part.rest_mm.iter().map(|&p| uv(kind, p)).collect();
-    let mut indices = Vec::with_capacity(part.faces.len() * 12);
+    let mut faces = Vec::with_capacity(part.faces.len());
     let mut copies = std::collections::BTreeMap::new();
     for tri in &part.faces {
         let start = coords[tri[0] as usize][0];
-        for &index in tri {
+        faces.push(tri.map(|index| {
             let i = index as usize;
             let [u, v] = coords[i];
             let lift = ((start - u) / WRAPS).round() as i32;
-            let output = if kind == Surface::Face && lift != 0 {
+            if kind == Surface::Face && lift != 0 {
                 *copies.entry((index, lift)).or_insert_with(|| {
                     let new = sources.len() as u32;
                     sources.push(i);
@@ -82,11 +89,10 @@ fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<u8>) {
                 })
             } else {
                 index
-            };
-            indices.extend(output.to_le_bytes());
-        }
+            }
+        }));
     }
-    (sources, coords, indices)
+    (sources, coords, faces)
 }
 
 /// The part on this body's own head, in millimetres.
@@ -105,63 +111,88 @@ pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
         .collect()
 }
 
+/// One draw for each section of a part. On a welded figure the skin takes its place and its
+/// normals from the joined surface, and stops at the cut.
 pub(super) fn primitives<'a>(
     body: &Body,
     part: &'a Part,
     skin: &Skin,
     growth: &Growth,
+    weld: Option<&Weld>,
     data: &mut Buffer,
 ) -> Vec<(&'a str, Value)> {
     let primary = &part.sections[0];
     let kind = Surface::for_name(&primary.name);
-    let mapped = fitted(body, part);
-    let ns = normals(&mapped, &part.faces);
-    let (sources, coords, indices) = chart(part, kind);
-    let mut joints = Vec::with_capacity(sources.len() * 4);
-    for &i in &sources {
-        joints.extend_from_slice(&part.joints[i * 4..i * 4 + 4]);
-    }
-    let mut attr = json!({
-        "POSITION":data.floats(sources.iter().map(|&i|y_up(mul(mapped[i],0.001))),"VEC3",true,true),
-        "NORMAL":data.floats(sources.iter().map(|&i|y_up(ns[i])),"VEC3",true,false),
-        "JOINTS_0":data.write(&joints,"VEC4",5121,sources.len(),Some(34962)),
-        "WEIGHTS_0":data.floats(sources.iter().map(|&i|part.weights[i]),"VEC4",true,false),
-    });
-    if !matches!(kind, Surface::Caruncle | Surface::Tear) {
+    let weld = weld.filter(|_| kind == Surface::Face);
+    let (mapped, ns) = match weld {
+        Some(w) => (Cow::Borrowed(&w.points), Cow::Borrowed(&w.normals)),
+        None => {
+            let mapped = fitted(body, part);
+            let ns = normals(&mapped, &part.faces);
+            (Cow::Owned(mapped), Cow::Owned(ns))
+        }
+    };
+    let (sources, coords, faces) = chart(part, kind);
+    let skull = primary.vertices;
+    let colour = |i: usize| {
+        let p = part.rest_mm[i];
+        let colour = skin.at(kind, p, part.landmarks[i]);
         // The ears follow the skull in this mesh and grow no hair.
-        let skull = primary.vertices;
-        let colors = sources.iter().map(|&i| {
-            let p = part.rest_mm[i];
-            let colour = skin.at(kind, p, part.landmarks[i]);
-            if kind == Surface::Face && i < skull {
-                growth.tint(colour, p)
-            } else {
-                colour
-            }
-        });
-        attr["COLOR_0"] = json!(data.floats(colors, "VEC3", true, false));
-        if kind == Surface::Face {
-            let tangents = tangents(&mapped, &ns, &coords, &part.faces);
-            attr["TANGENT"] =
-                json!(data.floats(sources.iter().map(|&i| tangents[i]), "VEC4", true, false));
+        if kind == Surface::Face && i < skull {
+            growth.tint(colour, p)
+        } else {
+            colour
         }
-        if matches!(kind, Surface::Face | Surface::Globe) {
-            attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
-        }
-    }
-    // Keep the face and both ears independently addressable in glTF while
-    // sharing the full normal, tangent, colour and rig attributes at each join.
+    };
+    let tangents = match kind {
+        Surface::Face => tangents(&mapped, &ns, &coords, &part.faces),
+        _ => Vec::new(),
+    };
+    // Keep the face and both ears independently addressable in glTF. Each carries only the
+    // points it draws, with the same normal, tangent, colour and rig attributes at each join.
     let mut offset = 0;
     let mut draws = Vec::with_capacity(part.sections.len());
     for s in &part.sections {
-        let end = offset + s.triangles * 12;
-        let idx = data.write(
-            &indices[offset..end],
-            "SCALAR",
-            5125,
-            s.triangles * 3,
-            Some(34963),
-        );
+        let end = offset + s.triangles;
+        let mut slots = vec![u32::MAX; sources.len()];
+        let mut used = Vec::new();
+        let mut indices = Vec::with_capacity(s.triangles * 12);
+        for (_, face) in part.faces[offset..end]
+            .iter()
+            .zip(&faces[offset..end])
+            .filter(|(rest, _)| weld.is_none() || drawn(part, rest.as_slice()))
+        {
+            for &i in face {
+                let slot = &mut slots[i as usize];
+                if *slot == u32::MAX {
+                    *slot = used.len() as u32;
+                    used.push(i as usize);
+                }
+                indices.extend(slot.to_le_bytes());
+            }
+        }
+        let from = || used.iter().map(|&k| sources[k]);
+        let joints: Vec<_> = from()
+            .flat_map(|i| part.joints[i * 4..i * 4 + 4].iter().copied())
+            .collect();
+        let mut attr = json!({
+            "POSITION":data.floats(from().map(|i|y_up(mul(mapped[i],0.001))),"VEC3",true,true),
+            "NORMAL":data.floats(from().map(|i|y_up(ns[i])),"VEC3",true,false),
+            "JOINTS_0":data.write(&joints,"VEC4",5121,used.len(),Some(34962)),
+            "WEIGHTS_0":data.floats(from().map(|i|part.weights[i]),"VEC4",true,false),
+        });
+        if !matches!(kind, Surface::Caruncle | Surface::Tear) {
+            attr["COLOR_0"] = json!(data.floats(from().map(colour), "VEC3", true, false));
+            if kind == Surface::Face {
+                attr["TANGENT"] =
+                    json!(data.floats(from().map(|i| tangents[i]), "VEC4", true, false));
+            }
+            if matches!(kind, Surface::Face | Surface::Globe) {
+                let coords = used.iter().map(|&k| coords[k]);
+                attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
+            }
+        }
+        let idx = data.write(&indices, "SCALAR", 5125, indices.len() / 4, Some(34963));
         let primitive = json!({
             "attributes": attr, "indices": idx, "material": kind.material(),
             "extras": {"part": s.name}

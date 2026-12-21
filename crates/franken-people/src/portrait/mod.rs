@@ -4,6 +4,7 @@ mod hair;
 mod mesh;
 mod micro;
 mod pack;
+mod person;
 mod pigment;
 mod sway;
 
@@ -39,8 +40,23 @@ impl Body {
     /// Export the isolated head, cervical region and shoulder transition. The
     /// neutral inspection body and this study share the fitted kinematic rig.
     pub fn portrait_glb(&self, samples: &[Sample]) -> Result<Vec<u8>> {
+        self.figure(samples, false)
+    }
+
+    /// Export the whole person: the posable body with the detailed head, eyes, teeth, hair
+    /// and skin of the study welded to it. Knees and hips keep their pose correctives.
+    pub fn person_glb(&self, samples: &[Sample]) -> Result<Vec<u8>> {
+        self.figure(samples, true)
+    }
+
+    fn figure(&self, samples: &[Sample], whole: bool) -> Result<Vec<u8>> {
         validate_samples(self, samples)?;
         let parts = pack::parts()?;
+        let face = parts
+            .iter()
+            .find(|p| p.sections[0].name == "face")
+            .filter(|_| whole);
+        let weld = face.map(|f| person::Weld::new(self, f));
         let skin = pigment::Skin::new(self);
         let growth = hair::Growth::new(self);
         let mut b = Buffer::default();
@@ -52,8 +68,19 @@ impl Body {
         ];
         let mut roots = vec![0];
         let mut clip = (samples.len() > 1).then(|| animation(&mut b, samples));
+        // The pose correctives act on mesh zero, on the node after the joints.
+        let mut order = Vec::new();
+        if let (Some(weld), Some(face)) = (&weld, face) {
+            let (primitive, from) = weld.body(self, face, &skin, &mut b);
+            order = from;
+            roots.push(nodes.len());
+            nodes.push(json!({"name":"FrankenPeople / surface","skin":0,"mesh":0}));
+            meshes.push(json!({"name":"body","primitives":[primitive]}));
+        }
         for part in parts {
-            for (name, primitive) in mesh::primitives(self, part, &skin, &growth, &mut b) {
+            for (name, primitive) in
+                mesh::primitives(self, part, &skin, &growth, weld.as_ref(), &mut b)
+            {
                 roots.push(nodes.len());
                 nodes.push(
                     json!({"name":format!("Portrait / {name}"),"skin":0,"mesh":meshes.len()}),
@@ -100,8 +127,16 @@ impl Body {
             "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
             "materials":materials(growth.roughness())
         });
+        if whole && person::neutral(self) {
+            let list = doc["materials"].as_array_mut().unwrap();
+            debug_assert_eq!(list.len(), person::NEUTRAL);
+            list.push(crate::gltf::study_material());
+        }
         if let Some(clip) = clip {
             doc["animations"] = json!([clip]);
+        }
+        if whole {
+            self.write_flexion_in(&mut b, &mut doc, samples, Some(&order));
         }
         b.pack(doc)
     }

@@ -1,4 +1,7 @@
-use crate::{args::Export, io_error};
+use crate::{
+    args::{Detail, Export},
+    io_error,
+};
 use asupersync::Cx;
 use franken_people::*;
 use serde_json::{Value, json};
@@ -71,11 +74,19 @@ pub(crate) fn output(
     document: Value,
     dry: bool,
 ) -> Result<Value> {
+    let whole = x.detail == Some(Detail::Person);
+    if whole && x.full_weights {
+        return Err(Error::new(
+            "invalid_format",
+            "A detailed person carries four skin influences",
+            "Omit --full-weights, or use --detail surface.",
+        ));
+    }
     let Some(path) = x.out.as_deref() else {
-        if x.full_weights {
+        if x.full_weights || whole {
             return Err(Error::new(
                 "invalid_format",
-                "Full weights require a GLB output",
+                "Full weights and a detailed person require a GLB output",
                 "Use --out model.glb.",
             ));
         }
@@ -87,10 +98,10 @@ pub(crate) fn output(
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    if x.full_weights && ext != "glb" {
+    if (x.full_weights || whole) && ext != "glb" {
         return Err(Error::new(
             "invalid_format",
-            "Full weights require a GLB output",
+            "Full weights and a detailed person require a GLB output",
             "Use --out model.glb.",
         ));
     }
@@ -101,6 +112,7 @@ pub(crate) fn output(
     };
     checkpoint(cx)?;
     let bytes = match ext.as_str() {
+        "glb" if whole => body.person_glb(samples)?,
         "glb" => body.glb(samples, weights)?,
         "obj" if samples.len() == 1 => body.obj(&samples[0].frame)?.into_bytes(),
         "json" => serde_json::to_vec_pretty(&document).map_err(Error::json)?,

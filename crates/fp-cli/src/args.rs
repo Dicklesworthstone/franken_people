@@ -446,12 +446,23 @@ pub(crate) struct Export {
     /// Include all nine skin influences. Default keeps the four largest for portability.
     #[arg(long)]
     pub full_weights: bool,
-    /// Grow hair, brows and lashes on the head study. Other exports record the choice only.
+    /// What a GLB of the body shows. A person has skin, eyes, teeth and hair. Default is the
+    /// neutral inspection surface.
+    #[arg(long, value_enum)]
+    pub detail: Option<Detail>,
+    /// Grow hair, brows and lashes on a person or a head study. Other exports record the
+    /// choice only.
     #[arg(long,value_parser=["auto","crop","bob","ponytail","coils","none"])]
     pub hair: Option<String>,
-    /// Set the portrait palette. The inspection surface stays neutral.
+    /// Set the skin palette. The inspection surface stays neutral.
     #[arg(long,value_parser=["light","warm","brown","deep"])]
     pub tone: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Detail {
+    Surface,
+    Person,
 }
 
 #[derive(Args)]

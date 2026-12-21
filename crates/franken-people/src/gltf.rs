@@ -12,6 +12,11 @@ pub enum Weights {
     All,
 }
 
+pub(crate) fn study_material() -> Value {
+    json!({"name":"Neutral anatomical inspection","pbrMetallicRoughness":{
+        "baseColorFactor":[0.39,0.46,0.42,1.],"metallicFactor":0.,"roughnessFactor":0.63}})
+}
+
 pub(crate) fn y_up([x, y, z]: Point) -> Point {
     [x, z, -y]
 }
@@ -192,10 +197,7 @@ impl Body {
         let meshes = vec![
             json!({"name":"Fitted surface","primitives":[{"attributes":attributes,"indices":faces,"material":0}]}),
         ];
-        let materials = vec![
-            json!({"name":"Neutral anatomical inspection","pbrMetallicRoughness":{
-        "baseColorFactor":[0.39,0.46,0.42,1.],"metallicFactor":0.,"roughnessFactor":0.63}}),
-        ];
+        let materials = vec![study_material()];
         let mut doc = json!({
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{
                 "id":self.person().id, "model":self.report().model,

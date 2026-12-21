@@ -51,6 +51,18 @@ impl Body {
     /// on the node immediately after the joints. Omit channels that never
     /// engage, including the entire neutral bind pose.
     pub(crate) fn write_flexion(&self, data: &mut Buffer, doc: &mut Value, samples: &[Sample]) {
+        self.write_flexion_in(data, doc, samples, None);
+    }
+
+    /// `order` names the body point behind each point of mesh zero, when that mesh has an
+    /// order of its own. Points without one never move.
+    pub(crate) fn write_flexion_in(
+        &self,
+        data: &mut Buffer,
+        doc: &mut Value,
+        samples: &[Sample],
+        order: Option<&[Option<usize>]>,
+    ) {
         let frames: Vec<_> = samples
             .iter()
             .map(|s| self.envelope_weights(&s.frame))
@@ -62,6 +74,11 @@ impl Body {
             return;
         }
         let base = self.rest_normals();
+        let count = order.map_or(base.len(), <[_]>::len);
+        let gap = |k: usize, a: &[Point], b: &[Point]| match order {
+            Some(from) => from[k].map_or([0.; 3], |i| sub(a[i], b[i])),
+            None => sub(a[k], b[k]),
+        };
         let mut targets = Vec::new();
         let mut names = Vec::new();
         for &i in &active {
@@ -70,15 +87,12 @@ impl Body {
             let bent = self.envelope_bind(basis);
             let shading = normals(&bent, self.triangles());
             let positions = data.sparse_delta(
-                bent.iter().zip(&self.vertices).map(|(&a, &b)| sub(a, b)),
-                bent.len(),
+                (0..count).map(|k| gap(k, &bent, &self.vertices)),
+                count,
                 true,
             );
-            let directions = data.sparse_delta(
-                shading.iter().zip(&base).map(|(&a, &b)| sub(a, b)),
-                base.len(),
-                false,
-            );
+            let directions =
+                data.sparse_delta((0..count).map(|k| gap(k, &shading, &base)), count, false);
             targets.push(json!({"POSITION":positions,"NORMAL":directions}));
             names.push(NAMES[i]);
         }

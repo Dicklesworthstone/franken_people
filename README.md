@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video and
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate [portrait study](docs/portrait.md) has joined ears, procedural skin, eyes, hair, brows, lashes and a mouth with movable lower teeth. The skin still looks synthetic. Facial expression and speech remain open work.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A [portrait study](docs/portrait.md) has joined ears, procedural skin, eyes, hair, brows, lashes and a mouth with movable lower teeth. `--detail person` joins that head to the posable body in one file. The skin still looks synthetic, and the body has less detail than the head. Facial expression and speech remain open work.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -113,7 +113,7 @@ The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md)
 2. **Save the person.** `people create "26y woman 165cm 60kg" -o woman.json` keeps the request, pose and appearance.
 3. **Pose them.** `people pose -i woman.json --preset seated --set right.elbow=70 -o seated.json`
 4. **Export.** `people create -i seated.json -o seated.glb` opens in Blender or any glTF 2.0 viewer.
-5. **Animate.** `people animate -i woman.json --motion walk --fps 30 -o walk.glb`
+5. **Animate.** `people animate -i woman.json --motion walk --fps 30 -o walk.glb`. Add `--detail person` for skin, eyes, teeth and hair.
 6. **Reach for something.** `people reach -i woman.json --left 0.2,-0.4,1.1 -o reach.glb` puts the left palm on that point, in metres.
 7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments.
 
@@ -146,7 +146,7 @@ These flags work with every command:
 | `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
 | `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
 | `presets` | List poses, motions and examples | `people presets` |
-| `limits` | List all 68 controls with signs and ranges | `people limits --json` |
+| `limits` | List all 71 controls with signs and ranges | `people limits --json` |
 
 Choose one subject source per command: a quoted sentence, `--example`, `--input FILE` (`-` for stdin), or typed flags:
 
@@ -156,11 +156,11 @@ people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --
 
 Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
 
-`--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. It shifts the pelvis within each stride so the feet can carry the motion. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
+`--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. It shifts the pelvis within each stride so the feet can carry the motion. The squat leans at the ankles, hips and spine for the same reason. In your own clip, `"balance": true` does this for any motion with both feet planted. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
-`--tone` colors the head study only. `--hair` grows hair, brows and lashes on the head study. `auto` gives men a crop and everyone else a bob. The other styles are `crop`, `bob`, `ponytail`, `coils` and `none`. Hair greys with age, and men's temples recede. Give `portrait` a `--motion` or `--clip` and the head moves. A bob or ponytail then lags behind, swings past and settles. In a fixed pose it hangs by its weight. Try `people portrait --example woman --hair ponytail --motion walk -o moving.glb`. Other exports record the choice in their metadata only.
+`--tone` colors a head study or a detailed person. `--hair` grows hair, brows and lashes on either. Below the neck, people under 18 keep the matte inspection surface. `auto` gives men a crop and everyone else a bob. The other styles are `crop`, `bob`, `ponytail`, `coils` and `none`. Hair greys with age, and men's temples recede. Give `portrait` a `--motion` or `--clip` and the head moves. A bob or ponytail then lags behind, swings past and settles. In a fixed pose it hangs by its weight. Try `people portrait --example woman --hair ponytail --motion walk -o moving.glb`. Other exports record the choice in their metadata only.
 
 ### Forces and balance
 
