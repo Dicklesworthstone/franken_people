@@ -1,5 +1,6 @@
 //! Close-up study of the same neutral Sculta head, with original PBR maps.
 //! Mouth, eye, ear and eyelid motion remain subject to separate validation.
+mod hair;
 mod mesh;
 mod micro;
 mod pack;
@@ -12,7 +13,10 @@ use crate::{
 pub use pack::PORTRAIT_SHA256;
 use serde_json::{Value, json};
 
-fn materials() -> Value {
+/// Index of the hair in the list below.
+const HAIR: usize = 5;
+
+fn materials(hair: f64) -> Value {
     json!([
         {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":0},
           "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
@@ -25,7 +29,8 @@ fn materials() -> Value {
         {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
           "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}},
         {"name":"Crown enamel","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.37},
-          "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.19,"clearcoatRoughnessFactor":0.24}}}
+          "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.19,"clearcoatRoughnessFactor":0.24}}},
+        {"name":"Hair","doubleSided":true,"pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":hair}}
     ])
 }
 
@@ -36,16 +41,21 @@ impl Body {
         validate_samples(self, samples)?;
         let parts = pack::parts()?;
         let skin = pigment::Skin::new(self);
+        let growth = hair::Growth::new(self);
         let mut b = Buffer::default();
         let mut nodes = joint_nodes(self, &samples[0].frame);
         let mut meshes = Vec::new();
         for part in parts {
-            for (name, primitive) in mesh::primitives(self, part, &skin, &mut b) {
+            for (name, primitive) in mesh::primitives(self, part, &skin, &growth, &mut b) {
                 nodes.push(
                     json!({"name":format!("Portrait / {name}"),"skin":0,"mesh":meshes.len()}),
                 );
                 meshes.push(json!({"name":name,"primitives":[primitive]}));
             }
+        }
+        if let Some(primitive) = hair::primitive(self, parts, &growth, HAIR, &mut b) {
+            nodes.push(json!({"name":"Portrait / hair","skin":0,"mesh":meshes.len()}));
+            meshes.push(json!({"name":"hair","primitives":[primitive]}));
         }
         let [base, normal, rough] = micro::skin()?;
         let mut images = Vec::new();
@@ -64,14 +74,14 @@ impl Body {
         let mut doc = json!({
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{"id":self.person().id,
                 "model":self.report().model,"shapeBasis":self.report().basis_sha256,
-                "portrait":PORTRAIT_SHA256,"appearance":self.appearance,
+                "portrait":PORTRAIT_SHA256,"appearance":self.appearance,"hair":growth.style,
                 "source":"Original Sculta construction and procedural materials"}},
             "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat"],
             "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,
             "skins":[{"name":"Fitted rig","inverseBindMatrices":self.inverse_binds(&mut b),
                 "skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
             "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
-            "materials":materials()
+            "materials":materials(growth.roughness())
         });
         if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut b, samples)]);

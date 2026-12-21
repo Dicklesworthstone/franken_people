@@ -1,4 +1,5 @@
 use super::{
+    hair::Growth,
     pack::Part,
     pigment::{Skin, Surface, WRAPS, uv},
 };
@@ -88,16 +89,9 @@ fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<u8>) {
     (sources, coords, indices)
 }
 
-pub(super) fn primitives<'a>(
-    body: &Body,
-    part: &'a Part,
-    skin: &Skin,
-    data: &mut Buffer,
-) -> Vec<(&'a str, Value)> {
-    let primary = &part.sections[0];
-    let kind = Surface::for_name(&primary.name);
-    let mapped: Vec<_> = part
-        .rest_mm
+/// The part on this body's own head, in millimetres.
+pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
+    part.rest_mm
         .iter()
         .map(|&p| {
             let region = if p[2] < 1567. {
@@ -108,7 +102,19 @@ pub(super) fn primitives<'a>(
             let v = body.shape.map(region, mul(p, 0.001));
             mul(v, 1000.)
         })
-        .collect();
+        .collect()
+}
+
+pub(super) fn primitives<'a>(
+    body: &Body,
+    part: &'a Part,
+    skin: &Skin,
+    growth: &Growth,
+    data: &mut Buffer,
+) -> Vec<(&'a str, Value)> {
+    let primary = &part.sections[0];
+    let kind = Surface::for_name(&primary.name);
+    let mapped = fitted(body, part);
     let ns = normals(&mapped, &part.faces);
     let (sources, coords, indices) = chart(part, kind);
     let mut joints = Vec::with_capacity(sources.len() * 4);
@@ -122,9 +128,17 @@ pub(super) fn primitives<'a>(
         "WEIGHTS_0":data.floats(sources.iter().map(|&i|part.weights[i]),"VEC4",true,false),
     });
     if !matches!(kind, Surface::Caruncle | Surface::Tear) {
-        let colors = sources
-            .iter()
-            .map(|&i| skin.at(kind, part.rest_mm[i], part.landmarks[i]));
+        // The ears follow the skull in this mesh and grow no hair.
+        let skull = primary.vertices;
+        let colors = sources.iter().map(|&i| {
+            let p = part.rest_mm[i];
+            let colour = skin.at(kind, p, part.landmarks[i]);
+            if kind == Surface::Face && i < skull {
+                growth.tint(colour, p)
+            } else {
+                colour
+            }
+        });
         attr["COLOR_0"] = json!(data.floats(colors, "VEC3", true, false));
         if kind == Surface::Face {
             let tangents = tangents(&mapped, &ns, &coords, &part.faces);

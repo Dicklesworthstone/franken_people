@@ -1,0 +1,1240 @@
+//! Scalp hair, brows and lashes, grown strand by strand from the fitted skin.
+//! Every strand is a narrow opaque ribbon, so no viewer has to sort transparency.
+//! Regions are written in rest millimetres and strands follow the fitted head.
+use super::{
+    mesh::fitted,
+    micro::{bell, noise},
+    pack::Part,
+    pigment::linear,
+};
+use crate::{
+    Body, Hair, Point, Sex, Tone,
+    basis::Region,
+    gltf::{Buffer, y_up},
+    math::{add, cross, dist, dot, length, mix, mul, normals, sub, unit},
+    shape::smooth,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    f64::consts::{PI, TAU},
+};
+
+/// Head centre of the rest section.
+const CENTRE: Point = [0., 10., 1712.];
+/// Where the hair spirals out on the crown.
+const WHORL: Point = [8., 66., 1788.];
+const DOWN: Point = [0., 0., -1.];
+/// Side of a parting, as rest millimetres to the left of the midline.
+const PART: f64 = 20.;
+
+/// Lower edge of the scalp hair, as azimuth from the front in degrees and height.
+const HAIRLINE: [(f64, f64); 13] = [
+    (0., 1757.),
+    (22., 1758.),
+    (38., 1751.),
+    (50., 1733.),
+    (58., 1712.),
+    (63., 1694.),
+    (68., 1670.),
+    (77., 1666.),
+    (82., 1706.),
+    (107., 1706.),
+    (114., 1656.),
+    (134., 1609.),
+    (180., 1597.),
+];
+
+fn table(rows: &[(f64, f64)], x: f64) -> f64 {
+    let i = rows.partition_point(|r| r.0 <= x).clamp(1, rows.len() - 1);
+    let (a, b) = (rows[i - 1], rows[i]);
+    a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0)).clamp(0., 1.)
+}
+
+/// Azimuth about the head axis in degrees. Zero is the front and 180 is the back.
+fn around([x, y, _]: Point) -> f64 {
+    x.abs().atan2(CENTRE[1] - y).to_degrees()
+}
+
+/// Centre of the lock a root belongs to, in rest millimetres. Locks are the cells around
+/// jittered points of a grid, so neighbouring hairs share one and no pattern repeats.
+fn lock_centre(p: Point, cell: f64, seed: u64) -> Point {
+    let home = p.map(|x| (x / cell).floor() as i64);
+    let mut best = (f64::INFINITY, p);
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                let c = [home[0] + dx, home[1] + dy, home[2] + dz];
+                let key = (c[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    ^ (c[1] as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+                    ^ (c[2] as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+                let mut dice = Dice::new(seed ^ key);
+                let q = c.map(|i| (i as f64 + dice.next()) * cell);
+                let d = dist(p, q);
+                if d < best.0 {
+                    best = (d, q);
+                }
+            }
+        }
+    }
+    best.1
+}
+
+/// A repeatable stream of values in 0..1.
+struct Dice(u64);
+impl Dice {
+    fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5DEE_CE66)
+    }
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
+    }
+    /// Uniform in -1..1.
+    fn swing(&mut self) -> f64 {
+        2. * self.next() - 1.
+    }
+    fn between(&mut self, a: f64, b: f64) -> f64 {
+        a + (b - a) * self.next()
+    }
+}
+
+/// What this person's hair looks like.
+pub(super) struct Growth {
+    pub(super) style: Hair,
+    colour: Point,
+    grey: f64,
+    recession: f64,
+    child: f64,
+}
+
+impl Growth {
+    pub(super) fn new(b: &Body) -> Self {
+        let r = &b.person().request;
+        let look = b.appearance();
+        let male = r.sex == Sex::Male;
+        let style = match look.hair {
+            Hair::Auto if male => Hair::Crop,
+            Hair::Auto => Hair::Bob,
+            chosen => chosen,
+        };
+        let child = 1. - smooth(r.age_years, 6., 17.);
+        let shade = match look.tone {
+            Tone::Light => [122., 90., 60.],
+            Tone::Warm => [66., 44., 31.],
+            Tone::Brown => [38., 27., 22.],
+            Tone::Deep => [25., 20., 18.],
+        };
+        Self {
+            style,
+            colour: linear(mul(shade, 1. + 0.16 * child)),
+            grey: smooth(r.age_years, 36., 82.),
+            recession: if male {
+                smooth(r.age_years, 22., 75.)
+            } else {
+                0.
+            },
+            child,
+        }
+    }
+
+    /// Share of full root density at a point of the rest head, 0 to 1.
+    pub(super) fn cover(&self, p: Point) -> f64 {
+        if self.style == Hair::None || p[2] < 1585. {
+            return 0.;
+        }
+        let az = around(p);
+        // The temples recede first. Sideburns are a grown man's.
+        let temple = 13. * self.recession * bell(az, 36., 15.) + 5. * self.recession;
+        let burn = (1. - 0.75 * self.recession.max(0.25)) * 26. * bell(az, 72., 7.);
+        let wander = 2.6 * noise(p[0] / 5.2, (p[2] + p[1]) / 6.1, 2048);
+        let line = table(&HAIRLINE, az) + temple + burn + wander;
+        smooth(p[2], line - 1., line + 7.)
+    }
+
+    /// Tight coils scatter light, while straight locks keep a soft streak.
+    pub(super) fn roughness(&self) -> f64 {
+        if self.style == Hair::Coils {
+            0.62
+        } else {
+            0.44
+        }
+    }
+
+    /// Hair and its shadow tint the skin between the strands.
+    pub(super) fn tint(&self, skin: Point, p: Point) -> Point {
+        let under = mix(mul(skin, 0.42), self.colour, 0.6);
+        mix(skin, under, 0.9 * self.cover(p))
+    }
+
+    /// Colour of one strand. Greying turns whole hairs, not the average colour.
+    fn strand(&self, dice: &mut Dice) -> Point {
+        if dice.next() < self.grey {
+            return linear(mul([186., 182., 175.], dice.between(0.86, 1.05)));
+        }
+        let warm = 1. + 0.10 * dice.swing();
+        let light = dice.between(0.72, 1.32);
+        [
+            self.colour[0] * light * warm,
+            self.colour[1] * light,
+            self.colour[2] * light / warm,
+        ]
+    }
+}
+
+/// Outer surface of the head as a radius over azimuth and height. Above the centre the
+/// radius is spherical, and below it the radius is cylindrical. Both agree at the centre.
+struct Shell {
+    centre: Point,
+    scale: f64,
+    radius: Vec<f64>,
+}
+
+const TURNS: usize = 120;
+const RINGS: usize = 84;
+/// Table rows above the centre. Each spans an equal angle.
+const CAP: usize = 24;
+/// Height of one row below the centre, in rest millimetres.
+const RING_MM: f64 = 4.;
+
+impl Shell {
+    fn new(centre: Point, scale: f64, skin: &[Point]) -> Self {
+        let mut s = Self {
+            centre,
+            scale,
+            radius: vec![0.; TURNS * RINGS],
+        };
+        for p in skin {
+            let (turn, ring, r) = s.locate(*p);
+            let i = (turn.round() as usize) % TURNS;
+            let k = (ring.round() as usize).min(RINGS - 1);
+            let cell = &mut s.radius[k * TURNS + i];
+            *cell = cell.max(r);
+        }
+        // Fill the cells that no vertex fell into from their neighbours.
+        for _ in 0..6 {
+            let old = s.radius.clone();
+            for k in 0..RINGS {
+                for i in 0..TURNS {
+                    if old[k * TURNS + i] > 0. {
+                        continue;
+                    }
+                    let near = [
+                        old[k * TURNS + (i + 1) % TURNS],
+                        old[k * TURNS + (i + TURNS - 1) % TURNS],
+                        old[(k + 1).min(RINGS - 1) * TURNS + i],
+                        old[k.saturating_sub(1) * TURNS + i],
+                    ];
+                    s.radius[k * TURNS + i] = near.into_iter().fold(0., f64::max);
+                }
+            }
+        }
+        s
+    }
+
+    /// Fractional column, fractional row and radius.
+    fn locate(&self, p: Point) -> (f64, f64, f64) {
+        let d = sub(p, self.centre);
+        let flat = d[0].hypot(d[1]);
+        let turn = (d[0].atan2(-d[1]) / TAU).rem_euclid(1.) * TURNS as f64;
+        if d[2] >= 0. {
+            let up = d[2].atan2(flat) / (0.5 * PI);
+            (turn, CAP as f64 * (1. - up), length(d))
+        } else {
+            (turn, CAP as f64 - d[2] / (RING_MM * self.scale), flat)
+        }
+    }
+
+    fn at(&self, turn: f64, ring: f64) -> f64 {
+        let (i, k) = (turn.floor(), ring.floor());
+        let (a, b) = (turn - i, ring - k);
+        let g = |di: usize, dk: usize| {
+            let col = (i as usize + di) % TURNS;
+            let row = (k as usize + dk).min(RINGS - 1);
+            self.radius[row * TURNS + col]
+        };
+        (g(0, 0) * (1. - a) + g(1, 0) * a) * (1. - b) + (g(0, 1) * (1. - a) + g(1, 1) * a) * b
+    }
+
+    /// Direction away from the head.
+    fn out(&self, p: Point) -> Point {
+        let mut d = sub(p, self.centre);
+        d[2] = d[2].max(0.);
+        unit(d)
+    }
+
+    /// Height of a point above the skin, in fitted millimetres.
+    fn gap(&self, p: Point) -> f64 {
+        let (turn, ring, r) = self.locate(p);
+        r - self.at(turn, ring)
+    }
+
+    /// Move a point outward until it clears the skin by `clear`.
+    fn lift(&self, p: Point, clear: f64) -> Point {
+        let short = clear - self.gap(p);
+        if short > 0. {
+            add(p, mul(self.out(p), short))
+        } else {
+            p
+        }
+    }
+}
+
+/// A patch of skin as points with outward normals, so that strands can be kept off it.
+/// The shell cannot hold a thin ear or a lid without growing hair over it.
+struct Guard {
+    cells: HashMap<[i64; 3], Vec<(Point, Point)>>,
+    low: Point,
+    high: Point,
+}
+
+/// Edge of a guard cell and the reach of a search, in fitted millimetres.
+const GUARD_CELL: f64 = 4.;
+const GUARD_REACH: f64 = 8.;
+
+impl Guard {
+    fn new(skin: impl Iterator<Item = (Point, Point)>) -> Self {
+        let mut guard = Self {
+            cells: HashMap::new(),
+            low: [f64::INFINITY; 3],
+            high: [f64::NEG_INFINITY; 3],
+        };
+        for (p, n) in skin {
+            guard.cells.entry(Self::cell(p)).or_default().push((p, n));
+            for i in 0..3 {
+                guard.low[i] = guard.low[i].min(p[i]);
+                guard.high[i] = guard.high[i].max(p[i]);
+            }
+        }
+        guard
+    }
+
+    fn cell(p: Point) -> [i64; 3] {
+        p.map(|x| (x / GUARD_CELL).floor() as i64)
+    }
+
+    /// Height over the nearest skin point in reach, along its normal, and that normal.
+    fn over(&self, p: Point) -> Option<(f64, Point)> {
+        if (0..3).any(|i| p[i] < self.low[i] - GUARD_REACH || p[i] > self.high[i] + GUARD_REACH) {
+            return None;
+        }
+        let c = Self::cell(p);
+        let reach = (GUARD_REACH / GUARD_CELL).ceil() as i64;
+        let mut best = (GUARD_REACH * GUARD_REACH, None);
+        for dx in -reach..=reach {
+            for dy in -reach..=reach {
+                for dz in -reach..=reach {
+                    let key = [c[0] + dx, c[1] + dy, c[2] + dz];
+                    for &(q, n) in self.cells.get(&key).into_iter().flatten() {
+                        let d = sub(p, q);
+                        if dot(d, d) < best.0 {
+                            best = (dot(d, d), Some((dot(d, n), n)));
+                        }
+                    }
+                }
+            }
+        }
+        best.1
+    }
+
+    /// Move a point out until it stands `gap` off the skin.
+    fn clear(&self, p: Point, gap: f64) -> Point {
+        match self.over(p) {
+            Some((h, n)) if h < gap => add(p, mul(n, gap - h)),
+            _ => p,
+        }
+    }
+
+    /// Move a point in or out until it stands `gap` off the skin.
+    fn settle(&self, p: Point, gap: f64) -> Point {
+        self.over(p).map_or(p, |(h, n)| add(p, mul(n, gap - h)))
+    }
+}
+
+struct Root {
+    at: Point,
+    rest: Point,
+    normal: Point,
+    bind: usize,
+}
+
+/// Ribbons collected into one primitive.
+#[derive(Default)]
+struct Ribbons {
+    at: Vec<Point>,
+    normal: Vec<Point>,
+    colour: Vec<Point>,
+    joints: Vec<u8>,
+    weights: Vec<[f64; 4]>,
+    faces: Vec<u32>,
+}
+
+/// How one ribbon is drawn along its length.
+struct Look {
+    width: f64,
+    /// Share of the width left at the tip.
+    taper: f64,
+    root: Point,
+    tip: Point,
+    /// Turn of the ribbon about its own length where it hangs free, in radians. Ribbons
+    /// that all faced out from the head would be seen edge on at the outline.
+    twist: f64,
+}
+
+/// How a scalp hair is drawn.
+#[derive(Clone, Copy)]
+struct Lay {
+    width: f64,
+    /// Brightness at the root, where little light reaches.
+    depth: f64,
+    twist: f64,
+    /// Brightness shared by the hairs of one lock.
+    light: f64,
+}
+
+impl Lay {
+    fn flat(width: f64, depth: f64) -> Self {
+        Self {
+            width,
+            depth,
+            twist: 0.,
+            light: 1.,
+        }
+    }
+}
+
+impl Ribbons {
+    fn push(&mut self, path: &[Point], shell: &Shell, look: &Look, bind: (&[u8], [f64; 4])) {
+        let n = path.len();
+        if n < 2 {
+            return;
+        }
+        let first = self.at.len() as u32;
+        for (k, &p) in path.iter().enumerate() {
+            let s = k as f64 / (n - 1) as f64;
+            let along = unit(sub(path[(k + 1).min(n - 1)], path[k.saturating_sub(1)]));
+            let mut out = shell.out(p);
+            out = unit(sub(out, mul(along, dot(out, along))));
+            if length(out) < 0.5 {
+                out = unit(cross(along, [1., 0., 0.]));
+            }
+            let side = unit(cross(along, out));
+            let (sin, cos) = (look.twist * smooth(s, 0.2, 0.55)).sin_cos();
+            let (out, side) = (
+                add(mul(out, cos), mul(side, sin)),
+                sub(mul(side, cos), mul(out, sin)),
+            );
+            let half = 0.5 * look.width * (1. - (1. - look.taper) * s * s);
+            for sign in [-1., 1.] {
+                self.at.push(add(p, mul(side, sign * half)));
+                // Tilt the edges apart so that a flat ribbon shades like a round lock.
+                self.normal.push(unit(add(out, mul(side, sign * 0.75))));
+                self.colour.push(mix(look.root, look.tip, s));
+                self.joints.extend_from_slice(bind.0);
+                self.weights.push(bind.1);
+            }
+            if k > 0 {
+                let i = first + 2 * k as u32;
+                self.faces.extend([i - 2, i - 1, i, i, i - 1, i + 1]);
+            }
+        }
+    }
+}
+
+struct Groomer<'a> {
+    growth: &'a Growth,
+    shell: Shell,
+    ears: Guard,
+    lids: Guard,
+    face: &'a Part,
+    scale: f64,
+    whorl: Point,
+    out: Ribbons,
+}
+
+impl Groomer<'_> {
+    /// Roots spread over the skin with a density per rest square millimetre.
+    fn roots(
+        &self,
+        skin: &[Point],
+        normals: &[Point],
+        seed: u64,
+        density: impl Fn(Point) -> f64,
+    ) -> Vec<(Root, Dice)> {
+        let mut roots = Vec::new();
+        // The triangles of the ears come after those of the skull.
+        let skull = self.face.sections[0].triangles;
+        for (t, f) in self.face.faces[..skull].iter().enumerate() {
+            let [a, b, c] = f.map(|i| i as usize);
+            let rest = [a, b, c].map(|i| self.face.rest_mm[i]);
+            let middle = mul(add(add(rest[0], rest[1]), rest[2]), 1. / 3.);
+            let wanted = density(middle);
+            if wanted <= 0. {
+                continue;
+            }
+            let area = 0.5 * length(cross(sub(rest[1], rest[0]), sub(rest[2], rest[0])));
+            let mut dice = Dice::new(seed ^ (t as u64) << 8);
+            let count = (wanted * area + dice.next()) as usize;
+            for k in 0..count {
+                let mut dice = Dice::new(seed ^ (t as u64) << 8 ^ (k as u64 + 1));
+                let (mut u, mut v) = (dice.next(), dice.next());
+                if u + v > 1. {
+                    (u, v) = (1. - u, 1. - v);
+                }
+                let blend =
+                    |p: [Point; 3]| add(mul(p[0], 1. - u - v), add(mul(p[1], u), mul(p[2], v)));
+                roots.push((
+                    Root {
+                        at: blend([skin[a], skin[b], skin[c]]),
+                        rest: blend(rest),
+                        normal: unit(blend([normals[a], normals[b], normals[c]])),
+                        bind: a,
+                    },
+                    dice,
+                ));
+            }
+        }
+        roots
+    }
+
+    fn bind(&self, i: usize) -> (&[u8], [f64; 4]) {
+        (&self.face.joints[i * 4..i * 4 + 4], self.face.weights[i])
+    }
+
+    /// Direction along the skin away from the whorl.
+    fn flow(&self, r: &Root) -> Point {
+        let away = sub(r.at, self.whorl);
+        unit(sub(away, mul(r.normal, dot(away, r.normal))))
+    }
+
+    fn emit(&mut self, r: &Root, path: &[Point], dice: &mut Dice, lay: Lay) {
+        let colour = mul(self.growth.strand(dice), lay.light);
+        // The first hairs of a hairline are finer than the rest.
+        let fine = 0.5 + 0.5 * self.growth.cover(r.rest);
+        let look = Look {
+            width: lay.width * fine * self.scale,
+            taper: 0.3,
+            // Light seldom reaches the roots.
+            root: mul(colour, lay.depth),
+            tip: mul(colour, 1.18),
+            twist: lay.twist,
+        };
+        let bind = {
+            let (j, w) = self.bind(r.bind);
+            (j.to_vec(), w)
+        };
+        // No hair passes through an ear.
+        let gap = 0.5 * self.scale;
+        let path: Vec<Point> = path
+            .iter()
+            .enumerate()
+            .map(|(k, &p)| if k == 0 { p } else { self.ears.clear(p, gap) })
+            .collect();
+        self.out.push(&path, &self.shell, &look, (&bind.0, bind.1));
+    }
+
+    /// Short hair that lies close at the sides and stands a little on top.
+    fn crop(&mut self, r: &Root, dice: &mut Dice) {
+        const ROWS: usize = 6;
+        let [_, y, z] = r.rest;
+        let top = smooth(z, 1728., 1776.);
+        let front = smooth(y, 4., -66.) * top;
+        let long = (7.5 + 27. * top + 9. * front) * dice.between(0.72, 1.08);
+        let step = long * self.scale / (ROWS - 1) as f64;
+        // Neighbouring hairs share a direction and gather towards their tips.
+        let lock = |k: f64| noise(r.rest[0] / 7. + 31. * k, (y - z) / 7., 2048);
+        let sweep = add(
+            self.flow(r),
+            [
+                0.75 * front + 0.34 * lock(0.),
+                0.22 * lock(1.),
+                0.26 * lock(2.),
+            ],
+        );
+        // Hairs at the whorl turn around it and stand up, so only a little scalp shows there.
+        let crown = smooth(dist(r.at, self.whorl) / self.scale, 26., 3.);
+        let swirl = cross(r.normal, self.flow(r));
+        let stray = [dice.swing(), dice.swing(), 0.];
+        let sweep = add(sweep, mul(add(mul(swirl, 0.9), mul(stray, 0.9)), crown));
+        let comb = unit(sub(sweep, mul(r.normal, dot(sweep, r.normal))));
+        let rise = 0.34 + 0.75 * top + 0.42 * front + 0.5 * crown;
+        let mut v = unit(add(mul(r.normal, rise), comb));
+        let mut p = add(r.at, mul(r.normal, -0.4));
+        let mut path = vec![p];
+        let bend = unit(add(
+            comb,
+            add(mul(DOWN, 0.30), mul(r.normal, 0.10 + 0.10 * front)),
+        ));
+        let jitter = [dice.swing(), dice.swing(), dice.swing()];
+        for k in 1..ROWS {
+            let s = k as f64 / (ROWS - 1) as f64;
+            v = unit(add(mix(v, bend, 0.30 + 0.12 * s), mul(jitter, 0.10)));
+            p = add(p, mul(v, step));
+            p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
+            path.push(p);
+        }
+        self.emit(r, &path, dice, Lay::flat(0.62, 0.42));
+    }
+
+    /// Straight hair, parted on one side, that falls past the ears.
+    fn bob(&mut self, r: &Root, dice: &mut Dice) {
+        let part = PART + 1.6 * noise(r.rest[1] / 8., 3.5, 2048);
+        // Hairs next to the part fall across it, so it shows only a thin line of scalp.
+        let gap = (r.rest[0] - part).abs();
+        let across = dice.next() < 0.45 * smooth(gap, 5., 0.5);
+        let side = if (r.rest[0] > part) != across {
+            1.
+        } else {
+            -1.
+        };
+        // The part ends at the crown. Hair behind it falls straight down the back.
+        let back = smooth(r.rest[1], 30., 78.);
+        // Hairs of one lock share their brightness and their length.
+        let centre = lock_centre(r.rest, 7.5, 0xB0B);
+        let mut own = Dice::new(
+            centre
+                .map(f64::to_bits)
+                .iter()
+                .fold(0xB0B, |a, &b| a ^ b.rotate_left(17)),
+        );
+        let shade = own.between(0.82, 1.18);
+        // Every hair ends near the same level, so hairs from the crown are longer.
+        let level = CENTRE[2] - 122.
+            + 6. * own.swing()
+            + 2.5 * dice.swing()
+            + 6. * noise(r.rest[1] / 9., 0.5, 2048);
+        let along =
+            (r.rest[2] - level).max(20.) * 1.12 + 0.72 * gap * smooth(r.rest[2], 1740., 1795.);
+        // Short hairs need fewer points. All bend alike when their steps are alike.
+        let rows = (along / 16.).clamp(6., 15.).ceil() as usize + 1;
+        let step = along * self.scale / (rows - 1) as f64;
+        let layer = dice.next();
+        // Neighbouring hairs gather into locks that close towards their ends.
+        let mut gather = mul(sub(centre, r.rest), self.scale);
+        gather = mul(
+            sub(gather, mul(r.normal, dot(gather, r.normal))),
+            dice.between(0.45, 0.8),
+        );
+        let mut p = add(r.at, mul(r.normal, -0.4));
+        let mut v = unit(add(
+            mul(r.normal, 0.7),
+            [side * (1. - back), 0.25 + 0.9 * back, 0.],
+        ));
+        let mut path = vec![p];
+        let mut clears = vec![0.];
+        // Distance run over the head so far. Hair rooted higher lies over hair rooted
+        // lower, so a strand stands off the skin by as much as it has crossed.
+        let mut run = 0.;
+        let lock = noise(r.rest[0] / 8., (r.rest[1] + r.rest[2]) / 8., 2048);
+        for k in 1..rows {
+            let s = k as f64 / (rows - 1) as f64;
+            let out = self.shell.out(p);
+            // Away from the part on top, then straight down.
+            let steep = smooth(dot(out, [0., 0., 1.]), 0.05, 0.95);
+            let slide = [
+                side * (0.35 + steep) * (1. - back) + 0.12 * lock * back,
+                0.16 + 0.10 * lock + 1.1 * back,
+                0.,
+            ];
+            let slide = sub(slide, mul(out, dot(slide, out)));
+            let mut pull = add(mul(slide, steep), mul(DOWN, 1.15 - 0.85 * steep));
+            // Keep the face open.
+            let d = sub(p, self.shell.centre);
+            let az = d[0].atan2(-d[1]).to_degrees();
+            let open = smooth(az.abs(), 80., 62.) * smooth(-d[2], -48. * self.scale, 0.);
+            let around = unit([-d[1], d[0], 0.]);
+            let around = mul(around, if az >= 0. { 1. } else { -1. });
+            pull = add(pull, mul(around, 1.6 * open));
+            // The ends turn in under the jaw.
+            pull = add(pull, mul(out, -1.1 * smooth(s, 0.66, 1.)));
+            v = unit(add(mul(v, 0.9), mul(pull, 0.8)));
+            let next = add(p, mul(v, step));
+            run += step;
+            // The ends are thinner than the hair over the skull, so they lie closer in.
+            let stack = (0.09 * run).min(12. * self.scale)
+                * (0.55 + 0.9 * layer)
+                * (1. - 0.55 * smooth(s, 0.7, 1.));
+            let clear = 0.6 * self.scale + stack;
+            let next = self.shell.lift(next, clear);
+            v = unit(sub(next, p));
+            // Clearing an ear moves the hair outward once. It must not keep going.
+            v = unit(sub(v, mul(out, 0.85 * dot(v, out).max(0.))));
+            p = next;
+            path.push(p);
+            clears.push(clear);
+        }
+        for (k, (p, clear)) in path.iter_mut().zip(clears).enumerate().skip(1) {
+            let s = k as f64 / (rows - 1) as f64;
+            *p = self
+                .shell
+                .lift(add(*p, mul(gather, smooth(s, 0.08, 0.9))), clear);
+        }
+        // Hair is finer and denser on top, where it is seen strand by strand.
+        let lay = Lay {
+            width: 0.95 - 0.3 * smooth(r.rest[2], 1735., 1775.),
+            depth: 0.35 + 0.5 * layer,
+            twist: 1.05 * dice.swing(),
+            light: shade,
+        };
+        self.emit(r, &path, dice, lay);
+    }
+
+    /// Hair drawn over the skull to a band at the back.
+    fn pulled(&mut self, r: &Root, dice: &mut Dice, tie: Point) {
+        const ROWS: usize = 10;
+        let layer = dice.next();
+        let start = add(r.at, mul(r.normal, -0.4));
+        let spread = [dice.swing(), 0., dice.swing()];
+        let goal = add(tie, mul(spread, 6.5 * self.scale));
+        let combed = (1..ROWS).map(|k| {
+            let s = k as f64 / (ROWS - 1) as f64;
+            let p = mix(start, goal, s);
+            let clear = 0.5 + (0.6 + 2.6 * layer) * smooth(s, 0., 0.3);
+            self.shell.lift(p, clear * self.scale)
+        });
+        let path: Vec<Point> = std::iter::once(start).chain(combed).collect();
+        self.emit(r, &path, dice, Lay::flat(0.85, 0.45 + 0.45 * layer));
+    }
+
+    fn tail(&mut self, tie: Point, bind: usize) {
+        const ROWS: usize = 20;
+        let len = 225. * self.scale;
+        for i in 0..2600_u64 {
+            let mut dice = Dice::new(0x7A11 ^ i << 4);
+            let (turn, off) = (TAU * dice.next(), dice.next().sqrt());
+            let long = len * dice.between(0.78, 1.04);
+            let mut path = Vec::with_capacity(ROWS);
+            for k in 0..ROWS {
+                let s = k as f64 / (ROWS - 1) as f64 * long / len;
+                let fall = s * len;
+                let away = 34. * self.scale * (1. - (-fall / (26. * self.scale)).exp());
+                let axis = add(
+                    tie,
+                    [
+                        3. * self.scale * (TAU * s * 0.8).sin(),
+                        away - 0.05 * fall,
+                        -(fall - 0.72 * away).max(-2.) + 4. * self.scale * bell(fall, 14., 12.),
+                    ],
+                );
+                // Gathered at the band, fullest a third of the way down, thin at the end.
+                let full = 5.5 + 13. * smooth(s, 0., 0.3) - 11. * smooth(s, 0.45, 1.05);
+                let wave = 0.9 * (TAU * (1.4 * s + 0.2 * turn)).sin();
+                let r = (full * off + wave) * self.scale;
+                let p = add(axis, [r * turn.cos(), 0.8 * r * turn.sin(), 0.]);
+                path.push(self.shell.lift(p, 2. * self.scale));
+            }
+            let at = Root {
+                at: tie,
+                rest: tie,
+                normal: [0., 1., 0.],
+                bind,
+            };
+            let lay = Lay {
+                twist: 1.2 * dice.swing(),
+                ..Lay::flat(0.9, 0.35 + 0.65 * off)
+            };
+            self.emit(&at, &path, &mut dice, lay);
+        }
+        // The band itself.
+        let ring: Vec<Point> = (0..=36)
+            .map(|k| {
+                let a = TAU * f64::from(k) / 36.;
+                add(tie, mul([a.cos(), 0.35, a.sin()], 7.4 * self.scale))
+            })
+            .collect();
+        let dark = [0.012, 0.012, 0.014];
+        let look = Look {
+            width: 4.2 * self.scale,
+            taper: 1.,
+            root: dark,
+            tip: dark,
+            twist: 0.,
+        };
+        let (j, w) = self.bind(bind);
+        let j = j.to_vec();
+        self.out.push(&ring, &self.shell, &look, (&j, w));
+    }
+
+    /// Tight coils that stand out from the scalp and round off to an even outline.
+    fn coil(&mut self, r: &Root, dice: &mut Dice) {
+        const ROWS: usize = 24;
+        const TURN_ROWS: f64 = 6.;
+        let edge = self.growth.cover(r.rest);
+        let long = (15. + 21. * smooth(r.rest[2], 1640., 1760.)) * edge * dice.between(0.62, 1.05);
+        let lean = [
+            0.25 * dice.swing(),
+            0.25 * dice.swing(),
+            0.25 * dice.swing(),
+        ];
+        let axis = unit(add(mix(r.normal, self.shell.out(r.at), 0.5), lean));
+        let x = unit(cross(axis, [0.31, 0.95, 0.12]));
+        let y = cross(axis, x);
+        let (wide, phase) = (dice.between(1.3, 2.4), TAU * dice.next());
+        let hand = if dice.next() < 0.5 { -1. } else { 1. };
+        let path: Vec<Point> = (0..ROWS)
+            .map(|k| {
+                let s = k as f64 / (ROWS - 1) as f64;
+                let a = phase + hand * TAU * k as f64 / TURN_ROWS;
+                let grow = wide * smooth(s, 0., 0.15) * self.scale;
+                let mid = add(r.at, mul(axis, (long * s - 0.4) * self.scale));
+                let p = add(mid, add(mul(x, grow * a.cos()), mul(y, grow * a.sin())));
+                // A wide loop on a leaning axis must not dip back into the skin.
+                let sunk = -dot(sub(p, r.at), r.normal);
+                add(p, mul(r.normal, if k == 0 { 0. } else { sunk.max(0.) }))
+            })
+            .collect();
+        self.emit(r, &path, dice, Lay::flat(0.62, 0.22));
+    }
+
+    /// Short flat hairs along the brow ridge.
+    fn brow(&mut self, r: &Root, dice: &mut Dice) {
+        const ROWS: usize = 5;
+        let side = r.rest[0].signum();
+        let u = brow_position(r.rest).0;
+        // Upright near the nose, then outward, and slightly down at the tail.
+        let aim = [
+            side * (0.32 + 1.1 * smooth(u, 0., 0.35)),
+            0.,
+            1.05 - 1.55 * smooth(u, 0., 0.75) + 0.22 * dice.swing(),
+        ];
+        let aim = unit(sub(aim, mul(r.normal, dot(aim, r.normal))));
+        let long = (6.2 + 2.6 * bell(u, 0.45, 0.4)) * dice.between(0.7, 1.05) * self.scale;
+        let from = add(r.at, mul(r.normal, -0.2));
+        let path: Vec<Point> = (0..ROWS)
+            .map(|k| {
+                let s = k as f64 / (ROWS - 1) as f64;
+                let up = 0.2 + 1.1 * s - 0.75 * s * s;
+                add(
+                    from,
+                    add(mul(aim, long * s), mul(r.normal, up * self.scale)),
+                )
+            })
+            .collect();
+        let colour = mul(self.growth.strand(dice), 0.85);
+        let look = Look {
+            width: 0.2 * self.scale,
+            taper: 0.25,
+            root: colour,
+            tip: colour,
+            twist: 0.,
+        };
+        let (j, w) = self.bind(r.bind);
+        let j = j.to_vec();
+        self.out.push(&path, &self.shell, &look, (&j, w));
+    }
+
+    /// Lashes along one lid, rooted on the tear film that marks its margin.
+    fn lashes(&mut self, film: &Part, at: &[Point], upper: bool) {
+        const ROWS: usize = 6;
+        let side = film.rest_mm[0][0].signum();
+        let count = if upper { 118 } else { 64 };
+        let (inner, outer) = film
+            .rest_mm
+            .iter()
+            .fold((f64::INFINITY, 0_f64), |(a, b), p| {
+                (a.min(p[0].abs()), b.max(p[0].abs()))
+            });
+        for i in 0..count {
+            let mut dice = Dice::new(0x1A5 ^ (i as u64) << 3 ^ u64::from(upper) << 20);
+            let u = (f64::from(i) + 0.5 + 0.35 * dice.swing()) / f64::from(count);
+            let r = inner + (outer - inner) * (0.06 + 0.92 * u);
+            // The most forward film vertex near this station.
+            let Some(k) = (0..at.len())
+                .filter(|&k| (film.rest_mm[k][0].abs() - r).abs() < 0.9)
+                .min_by(|&a, &b| at[a][1].total_cmp(&at[b][1]))
+            else {
+                continue;
+            };
+            let up = if upper { 1. } else { -1. };
+            // The film lies on the globe. The lash grows from the rim of the lid beside it.
+            let beside = mul([side * 0.1 * dice.swing(), -0.5, 0.75 * up], self.scale);
+            let root = self.lids.settle(add(at[k], beside), -0.3 * self.scale);
+            let long = if upper {
+                4.6 + 4.6 * smooth(u, 0., 0.7)
+            } else {
+                2.8 + 1.9 * smooth(u, 0., 0.7)
+            } * dice.between(0.75, 1.05)
+                * self.scale;
+            let fan = side * (1.15 * (u - 0.36)) + 0.16 * dice.swing();
+            let first = unit([fan, -1., if upper { -0.12 } else { -0.34 }]);
+            let path: Vec<Point> = (0..ROWS)
+                .map(|k| {
+                    let s = k as f64 / (ROWS - 1) as f64;
+                    let curl = if upper { 0.62 } else { -0.18 } * s * s * long;
+                    let p = add(root, add(mul(first, long * s), [0., 0., curl]));
+                    if k == 0 {
+                        p
+                    } else {
+                        self.lids.clear(p, 0.15 * self.scale)
+                    }
+                })
+                .collect();
+            let colour = mul(self.growth.colour, 0.35);
+            let look = Look {
+                width: if upper { 0.17 } else { 0.11 } * self.scale,
+                taper: 0.15,
+                root: colour,
+                tip: colour,
+                twist: 0.,
+            };
+            let bind = (film.joints[k * 4..k * 4 + 4].to_vec(), film.weights[k]);
+            self.out.push(&path, &self.shell, &look, (&bind.0, bind.1));
+        }
+    }
+}
+
+/// Position along the brow from 0 at the nose to 1 at the tail, and distance from its line.
+fn brow_position([x, _, z]: Point) -> (f64, f64) {
+    let u = (x.abs() - 12.) / 44.;
+    let line = 1701.5 + 11.5 * u - 14. * (u - 0.35).max(0.).powi(2) * 1.6;
+    (u, z - line)
+}
+
+fn brow_density(p: Point) -> f64 {
+    let (u, off) = brow_position(p);
+    if p[1] > -20. || !(-0.05..1.05).contains(&u) {
+        return 0.;
+    }
+    let half = 4.1 - 2.9 * smooth(u, 0.35, 1.);
+    smooth(u, -0.03, 0.12) * smooth(u, 1.04, 0.86) * smooth(off.abs(), half + 0.8, half - 1.4)
+}
+
+/// Whether a solid is of this kind. Its first section names it.
+fn is(part: &Part, kind: &str) -> bool {
+    part.sections[0].name.starts_with(kind)
+}
+
+/// Build all hair as one mesh primitive that uses `material`.
+pub(super) fn primitive(
+    body: &Body,
+    parts: &[Part],
+    growth: &Growth,
+    material: usize,
+    data: &mut Buffer,
+) -> Option<Value> {
+    grow(body, parts, growth).map(|r| write(&r, material, data))
+}
+
+/// Every strand of scalp hair, brow and lash on the fitted head, in millimetres.
+fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
+    let face = parts.iter().find(|p| is(p, "face"))?;
+    let skin = fitted(body, face);
+    let ns = normals(&skin, &face.faces);
+    let place = |p: Point| mul(body.shape.map(Region::Head, mul(p, 0.001)), 1000.);
+    let centre = place(CENTRE);
+    let scale = dist(place([0., 10., 1790.]), centre) / 78.;
+    // Loose hair falls over the ears. Short and tied hair passes behind them.
+    let loose = matches!(growth.style, Hair::Bob | Hair::Auto);
+    let solid = if loose {
+        &skin[..]
+    } else {
+        &skin[..face.sections[0].vertices]
+    };
+    // Both ears follow the skull in the mesh of the head.
+    let skull = face.sections[0].vertices;
+    let skin_at = |i: usize| (skin[i], ns[i]);
+    let by_eye = |&i: &usize| {
+        let [x, y, z] = face.rest_mm[i];
+        (10. ..60.).contains(&x.abs()) && y < -45. && (1670. ..1708.).contains(&z)
+    };
+    let mut g = Groomer {
+        growth,
+        shell: Shell::new(centre, scale, solid),
+        ears: Guard::new((skull..skin.len()).map(skin_at)),
+        lids: Guard::new((0..skull).filter(by_eye).map(skin_at)),
+        face,
+        scale,
+        whorl: place(WHORL),
+        out: Ribbons::default(),
+    };
+    let dense = |per_mm2: f64| move |p: Point| per_mm2 * growth.cover(p);
+    let thin = 1. - 0.25 * growth.child;
+    match growth.style {
+        Hair::None => {}
+        Hair::Crop => {
+            for (r, mut dice) in g.roots(&skin, &ns, 0xC209, dense(0.52 * thin)) {
+                g.crop(&r, &mut dice);
+            }
+        }
+        Hair::Bob | Hair::Auto => {
+            // Roots crowd on top, and most of all along the part.
+            let parted = |p: Point| {
+                let top = smooth(p[2], 1735., 1775.);
+                let line = bell(p[0], PART, 7.) * smooth(p[1], 70., 30.);
+                0.21 * thin * growth.cover(p) * (1. + 1.1 * top + 1.2 * line)
+            };
+            for (r, mut dice) in g.roots(&skin, &ns, 0xB0B0, parted) {
+                g.bob(&r, &mut dice);
+            }
+        }
+        Hair::Ponytail => {
+            let tie = place([0., 104., 1738.]);
+            let tie = add(g.shell.lift(tie, 5. * scale), [0., 1., 0.]);
+            let mut nearest = (f64::INFINITY, 0);
+            for (r, mut dice) in g.roots(&skin, &ns, 0x9011, dense(0.27 * thin)) {
+                g.pulled(&r, &mut dice, tie);
+                let d = dist(r.at, tie);
+                if d < nearest.0 {
+                    nearest = (d, r.bind);
+                }
+            }
+            g.tail(tie, nearest.1);
+        }
+        Hair::Coils => {
+            for (r, mut dice) in g.roots(&skin, &ns, 0xC011, dense(0.17 * thin)) {
+                g.coil(&r, &mut dice);
+            }
+        }
+    }
+    for (r, mut dice) in g.roots(&skin, &ns, 0xB203, |p| 1.45 * brow_density(p)) {
+        g.brow(&r, &mut dice);
+    }
+    for part in parts {
+        let upper = is(part, "film");
+        if upper || is(part, "tear") {
+            g.lashes(part, &fitted(body, part), upper);
+        }
+    }
+    Some(g.out)
+}
+
+/// Round weights to 16 bits so that they still add up to exactly one.
+fn whole(w: [f64; 4]) -> [f64; 4] {
+    let mut n = w.map(|x| (x * 65535.).round());
+    let largest = (0..4).fold(0, |a, i| if n[i] > n[a] { i } else { a });
+    n[largest] += 65535. - n.iter().sum::<f64>();
+    n.map(|x| x / 65535.)
+}
+
+fn write(r: &Ribbons, material: usize, data: &mut Buffer) -> Value {
+    let faces: Vec<u8> = r.faces.iter().flat_map(|i| i.to_le_bytes()).collect();
+    let attributes = json!({
+        "POSITION":data.floats(r.at.iter().map(|&p| y_up(mul(p, 0.001))),"VEC3",true,true),
+        "NORMAL":data.floats(r.normal.iter().map(|&n| y_up(n)),"VEC3",true,false),
+        "COLOR_0":data.shares(r.colour.iter().map(|&[r, g, b]| [r, g, b, 1.])),
+        "JOINTS_0":data.write(&r.joints,"VEC4",5121,r.at.len(),Some(34962)),
+        "WEIGHTS_0":data.shares(r.weights.iter().map(|&w| whole(w))),
+    });
+    let indices = data.write(&faces, "SCALAR", 5125, r.faces.len(), Some(34963));
+    json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair"}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Appearance, EXAMPLE_ADULT, EXAMPLE_CHILD, Pose, Sample, parse};
+    use std::collections::HashSet;
+
+    const WOMAN: &str = "26y woman 165cm 60kg";
+
+    fn body(text: &str, hair: Hair, tone: Tone) -> Body {
+        Body::fit(&parse(text).unwrap())
+            .unwrap()
+            .with_appearance(Appearance { hair, tone })
+    }
+
+    fn strands(b: &Body) -> Ribbons {
+        let parts = super::super::pack::parts().unwrap();
+        grow(b, parts, &Growth::new(b)).unwrap()
+    }
+
+    #[test]
+    fn hair_grows_on_the_scalp_and_nowhere_else() {
+        for text in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+            let g = Growth::new(&body(text, Hair::Crop, Tone::Warm));
+            for on in [[0., 80., 1780.], [60., 40., 1740.], [-62., 60., 1700.]] {
+                assert!(g.cover(on) > 0.95, "{on:?}");
+            }
+            for off in [
+                [0., -80., 1735.],
+                [40., -75., 1650.],
+                [70., 15., 1670.],
+                [0., 78., 1570.],
+                [150., 20., 1500.],
+            ] {
+                assert_eq!(g.cover(off), 0., "{off:?}");
+            }
+        }
+    }
+
+    /// Skin points with their outward normals, filed by cell. This search is separate from
+    /// the ear guard's, so that a mistake there cannot hide itself here.
+    struct Skin {
+        edge: f64,
+        cells: HashMap<[i64; 3], Vec<(Point, Point)>>,
+    }
+
+    impl Skin {
+        /// Keep one skin point in `every`.
+        fn new(b: &Body, parts: &[Part], edge: f64, every: usize) -> Self {
+            let mut cells: HashMap<[i64; 3], Vec<(Point, Point)>> = HashMap::new();
+            for part in parts.iter().filter(|p| is(p, "face")) {
+                let at = fitted(b, part);
+                for (p, n) in at.iter().zip(normals(&at, &part.faces)).step_by(every) {
+                    let key = p.map(|x| (x / edge).floor() as i64);
+                    cells.entry(key).or_default().push((*p, n));
+                }
+            }
+            Self { edge, cells }
+        }
+        /// Height above the nearest skin point within one cell edge, along its normal.
+        fn above(&self, p: Point) -> Option<f64> {
+            let c = p.map(|x| (x / self.edge).floor() as i64);
+            let mut best = (self.edge * self.edge, None);
+            for i in 0..27 {
+                let key = [c[0] + i % 3 - 1, c[1] + i / 3 % 3 - 1, c[2] + i / 9 - 1];
+                for &(q, n) in self.cells.get(&key).into_iter().flatten() {
+                    let d = sub(p, q);
+                    if dot(d, d) < best.0 {
+                        best = (dot(d, d), Some(dot(d, n)));
+                    }
+                }
+            }
+            best.1
+        }
+    }
+
+    /// The edge points of each strand, two to a row, from root to tip.
+    fn each(r: &Ribbons) -> Vec<&[Point]> {
+        let (mut starts, mut next) = (Vec::new(), u32::MAX);
+        for f in r.faces.chunks(6) {
+            if f[0] != next {
+                starts.push(f[0] as usize);
+            }
+            next = f[2];
+        }
+        starts.push(r.at.len());
+        starts.windows(2).map(|w| &r.at[w[0]..w[1]]).collect()
+    }
+
+    fn middle(row: &[Point]) -> Point {
+        mul(add(row[0], row[1]), 0.5)
+    }
+
+    #[test]
+    fn strands_start_on_the_skin_and_stay_out_of_the_head() {
+        let parts = super::super::pack::parts().unwrap();
+        let check = |text: &str, hair: Hair| {
+            let b = body(text, hair, Tone::Warm);
+            // Most hair lies within 4 mm of the skin. Further off, a thinned skin picks out
+            // suspects quickly and the whole skin judges them. No strand takes a 32 mm step,
+            // so none can cross the skull unseen.
+            let near = Skin::new(&b, parts, 4., 1);
+            let thin = Skin::new(&b, parts, 32., 41);
+            let whole = Skin::new(&b, parts, 32., 1);
+            let above = |p| {
+                near.above(p).or_else(|| match thin.above(p) {
+                    Some(h) if h < 0. => whole.above(p),
+                    clear => clear,
+                })
+            };
+            // A point 20 mm under the crown must read as inside.
+            let skin = near.cells.values().flatten().map(|&(p, _)| p);
+            let crown = skin.fold([0., 0., 0.], |a, p| if p[2] > a[2] { p } else { a });
+            let planted = above(add(crown, mul(DOWN, 20.)));
+            assert!(planted.is_some_and(|h| h < -10.), "{planted:?}");
+            let r = strands(&b);
+            assert!(r.at.len() > 100_000, "{hair:?}");
+            // Roots start 0.4 mm under the skin and a ribbon edge reaches half its width
+            // beside them, so allow 1 mm.
+            let depths = r.at.iter().filter_map(|&p| above(p)).filter(|&h| h < -1.);
+            let (inside, deepest) = depths.fold((0, 0.), |(n, d), h| (n + 1, h.min(d)));
+            let all = each(&r);
+            let loose: Vec<Point> = all
+                .iter()
+                .map(|s| middle(s))
+                .filter(|&p| {
+                    let height = near.above(p).or_else(|| whole.above(p));
+                    height.is_none_or(|h| h.abs() > 1.)
+                })
+                .collect();
+            // Only the tail of a ponytail starts off the skin, and all of it at the band.
+            let sum = loose.iter().fold([0.; 3], |a, &p| add(a, p));
+            let band = mul(sum, 1. / loose.len().max(1) as f64);
+            let tail = hair == Hair::Ponytail;
+            let adrift = loose.iter().filter(|&&p| !tail || dist(p, band) > 12.);
+            let adrift = adrift.count();
+            let thicker = |s: &&&[Point]| {
+                let mut rows = s.chunks(2).map(|row| dist(row[0], row[1]));
+                let mut last = rows.next().unwrap();
+                rows.any(|w| w > std::mem::replace(&mut last, w) + 1e-9)
+            };
+            let thicker = all.iter().filter(thicker).count();
+            let ends =
+                |s: &&[Point]| [middle(s), middle(&s[s.len() - 2..])].map(|p| p.map(f64::to_bits));
+            let twins = all.len() - all.iter().map(ends).collect::<HashSet<_>>().len();
+            (inside + adrift + thicker + twins > 0).then(|| {
+                format!(
+                    "{hair:?}, {} strands: {inside} points inside, deepest {deepest:.2} mm; \
+                     {adrift} roots off the skin; {thicker} thicken; {twins} coincide",
+                    all.len()
+                )
+            })
+        };
+        let check = &check;
+        let faults: Vec<String> = std::thread::scope(|scope| {
+            [
+                (WOMAN, Hair::Bob),
+                (WOMAN, Hair::Ponytail),
+                (WOMAN, Hair::Coils),
+                (EXAMPLE_ADULT, Hair::Crop),
+                (EXAMPLE_CHILD, Hair::Auto),
+            ]
+            .map(|(text, hair)| scope.spawn(move || check(text, hair)))
+            .into_iter()
+            .filter_map(|t| t.join().unwrap())
+            .collect()
+        });
+        assert!(faults.is_empty(), "{faults:#?}");
+    }
+
+    #[test]
+    fn the_same_person_always_gets_the_same_hair() {
+        let adult = strands(&body(EXAMPLE_ADULT, Hair::Crop, Tone::Warm));
+        let again = strands(&body(EXAMPLE_ADULT, Hair::Crop, Tone::Warm));
+        assert!(adult.at == again.at && adult.colour == again.colour);
+        // A man's default is the crop and a woman's is the bob.
+        assert!(adult.at == strands(&body(EXAMPLE_ADULT, Hair::Auto, Tone::Warm)).at);
+        let woman = strands(&body(WOMAN, Hair::Auto, Tone::Warm));
+        assert!(woman.at == strands(&body(WOMAN, Hair::Bob, Tone::Warm)).at);
+        // Tone changes the colour of every strand and moves none of them.
+        let deep = strands(&body(WOMAN, Hair::Auto, Tone::Deep));
+        assert!(woman.at == deep.at && woman.faces == deep.faces);
+        assert!(woman.colour != deep.colour);
+        assert!(adult.at != woman.at);
+    }
+
+    #[test]
+    fn every_style_builds_into_a_portrait() {
+        let build = |hair: Hair| {
+            let b = body(WOMAN, hair, Tone::Warm);
+            let parts = super::super::pack::parts().unwrap();
+            let growth = Growth::new(&b);
+            let mut data = Buffer::default();
+            let part = primitive(&b, parts, &growth, 5, &mut data).unwrap();
+            assert_eq!(part["material"], 5);
+            let frame = b.pose(&Pose::preset("stand").unwrap()).unwrap();
+            let glb = b.portrait_glb(&[Sample { time_s: 0., frame }]).unwrap();
+            assert_eq!(&glb[..4], b"glTF");
+            glb.len()
+        };
+        let build = &build;
+        let sizes = std::thread::scope(|scope| {
+            [
+                Hair::Crop,
+                Hair::Bob,
+                Hair::Ponytail,
+                Hair::Coils,
+                Hair::None,
+            ]
+            .map(|hair| scope.spawn(move || build(hair)))
+            .map(|t| t.join().unwrap())
+        });
+        // Only brows and lashes remain without scalp hair.
+        assert!(sizes[..4].iter().all(|&n| n > sizes[4] + 4_000_000));
+        assert!(sizes.iter().all(|&n| n < 60_000_000), "{sizes:?}");
+    }
+}

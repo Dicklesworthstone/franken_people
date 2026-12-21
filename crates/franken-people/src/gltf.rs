@@ -61,6 +61,18 @@ impl Buffer {
         self.accessors.len() - 1
     }
 
+    /// Shares in 0..1 as normalized 16-bit integers, padded to four components.
+    pub(crate) fn shares(&mut self, values: impl IntoIterator<Item = [f64; 4]>) -> usize {
+        let bytes: Vec<u8> = values
+            .into_iter()
+            .flatten()
+            .flat_map(|x| ((x.clamp(0., 1.) * 65535.).round() as u16).to_le_bytes())
+            .collect();
+        let i = self.write(&bytes, "VEC4", 5123, bytes.len() / 8, Some(34962));
+        self.accessors[i]["normalized"] = json!(true);
+        i
+    }
+
     pub(crate) fn floats<const N: usize>(
         &mut self,
         values: impl IntoIterator<Item = [f64; N]>,

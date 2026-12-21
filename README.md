@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video and
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate [portrait study](docs/portrait.md) has joined ears, procedural skin, brow pigment, eyes and a mouth with movable lower teeth. The skin still looks synthetic. Facial expression and speech remain open work.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A separate [portrait study](docs/portrait.md) has joined ears, procedural skin, eyes, hair, brows, lashes and a mouth with movable lower teeth. The skin still looks synthetic. Facial expression and speech remain open work.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -140,7 +140,7 @@ These flags work with every command:
 | `inspect` | Fit and report | `people inspect --example woman` |
 | `create` | Fit and export `.glb`, `.obj` or `.json` | `people create --example boy -o boy.glb` |
 | `measure` | Tape measurements, joint spans and plane sections, in metres | `people measure --example woman --section 0,0,1.0 --json` |
-| `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown -o head.glb` |
+| `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown --hair coils -o head.glb` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
 | `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
@@ -160,7 +160,7 @@ Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `pia
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
-`--tone` colors the head study only. `--hair` is recorded with a person and in GLB metadata, but no export has hair yet.
+`--tone` colors the head study only. `--hair` grows hair, brows and lashes on the head study. `auto` gives men a crop and everyone else a bob. The other styles are `crop`, `bob`, `ponytail`, `coils` and `none`. Hair greys with age, and men's temples recede. Other exports record the choice in their metadata only.
 
 ### Forces and balance
 
@@ -326,6 +326,7 @@ fn main() -> Result<()> {
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** The skin now folds around the bent knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.
+- **Hair is fixed to the head.** Each strand is an opaque ribbon that follows the head and neck joints. It does not swing, fall with gravity or collide with the shoulders, and it appears in the head study only.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
