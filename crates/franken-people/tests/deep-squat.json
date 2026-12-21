@@ -1,0 +1,81 @@
+{
+  "balance": true,
+  "keys": [
+    {
+      "time_s": 0,
+      "pose": {
+        "angles_deg": {
+          "left.abduct": 10,
+          "left.elbow": 12,
+          "left.index": 10,
+          "left.middle": 14,
+          "left.ring": 18,
+          "left.little": 20,
+          "left.thumb": 10,
+          "right.abduct": 10,
+          "right.elbow": 12,
+          "right.index": 10,
+          "right.middle": 14,
+          "right.ring": 18,
+          "right.little": 20,
+          "right.thumb": 10
+        }
+      }
+    },
+    {
+      "time_s": 1.25,
+      "pose": {
+        "angles_deg": {
+          "pelvis": 22,
+          "spine": 18,
+          "neck": -28,
+          "left.abduct": 6,
+          "left.elbow": 12,
+          "left.index": 10,
+          "left.middle": 14,
+          "left.ring": 18,
+          "left.little": 20,
+          "left.thumb": 10,
+          "left.hip": 111,
+          "left.knee": 116,
+          "left.ankle": 27,
+          "left.shoulder": 118,
+          "left.pronate": 40,
+          "right.abduct": 6,
+          "right.elbow": 12,
+          "right.index": 10,
+          "right.middle": 14,
+          "right.ring": 18,
+          "right.little": 20,
+          "right.thumb": 10,
+          "right.hip": 111,
+          "right.knee": 116,
+          "right.ankle": 27,
+          "right.shoulder": 118,
+          "right.pronate": 40
+        }
+      }
+    },
+    {
+      "time_s": 2.5,
+      "pose": {
+        "angles_deg": {
+          "left.abduct": 10,
+          "left.elbow": 12,
+          "left.index": 10,
+          "left.middle": 14,
+          "left.ring": 18,
+          "left.little": 20,
+          "left.thumb": 10,
+          "right.abduct": 10,
+          "right.elbow": 12,
+          "right.index": 10,
+          "right.middle": 14,
+          "right.ring": 18,
+          "right.little": 20,
+          "right.thumb": 10
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+"""Inspect the four lash rows against the exported neutral lid triangles.
+
+Run with Blender and NumPy. The Sculta tear sweeps identify which margin
+each row should follow. Surface depths come from the actual face draw.
+"""
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from mathutils.bvhtree import BVHTree
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_motion_surface import Export
+
+
+ROWS = (('film_L', 118), ('film_R', 118), ('tear_L', 64), ('tear_R', 64))
+STATIONS = 6
+STRANDS = sum(count for _, count in ROWS)
+VERTICES = 2 * STATIONS * STRANDS
+
+
+def strips(model, primitive):
+    """Require the final ribbons to be independent, tapered strips bound to the head."""
+    attr = primitive['attributes']
+    points = model.read(attr['POSITION'])
+    start = len(points) - VERTICES
+    assert start >= 0
+    indices = model.read(primitive['indices']).reshape(-1)
+    first = start + np.arange(STRANDS)[:, None] * (2 * STATIONS)
+    steps = first + np.arange(STATIONS - 1) * 2
+    pattern = steps[:, :, None] + [0, 1, 2, 2, 1, 3]
+    assert np.array_equal(indices[-pattern.size:], pattern.ravel())
+    assert (indices[:-pattern.size] < start).all()
+    head, = (i for i in model.joints if model.nodes[i]['name'] == 'head')
+    joints = model.read(attr['JOINTS_0'])
+    weights = model.read(attr['WEIGHTS_0'])
+    assert len(joints) == len(weights) == len(points)
+    assert (joints[start:] == [head, 0, 0, 0]).all()
+    assert model.doc['accessors'][attr['WEIGHTS_0']]['normalized']
+    assert weights.dtype == np.uint16 and (weights[start:] == [65535, 0, 0, 0]).all()
+    ribbons = points[start:].reshape(STRANDS, STATIONS, 2, 3)
+    assert np.isfinite(ribbons).all()
+    return ribbons
+
+
+def measure(skin, name, margin, ribbons):
+    # glTF +Y is up and +Z faces the camera. Measure in millimetres near the eye.
+    side = 1 if name.endswith('_L') else -1
+    up = 1 if name.startswith('film_') else -1
+    rim = margin.reshape(60, 10, 3).mean(axis=1)
+    lateral = side * rim[:, 0]
+    assert np.all(np.diff(lateral) > 0)
+    center = ribbons.mean(axis=2)
+    roots = center[:, 0]
+    x = roots[:, 0] * side
+    height = up * (roots[:, 1] - np.interp(x, lateral, rim[:, 1]))
+    # Keep roots in the narrow strip just outside their own margin. Use
+    # the width of that fitted margin so the strip scales with the eye.
+    span = lateral[-1] - lateral[0]
+    missing = ((x <= lateral[0]) | (x >= lateral[-1]) |
+               (height <= 0) | (height > span / 16))
+    edge = ribbons[:, :, 1] - ribbons[:, :, 0]
+    width = np.linalg.norm(edge, axis=2)
+    twist = (edge[:, 1:] * edge[:, :-1]).sum(axis=2) <= 0
+    taper = (np.diff(width, axis=1) < 0).all(axis=1) & (width[:, -1] > 0)
+
+    def clearance(p):
+        point = skin.ray_cast((p[0], p[1], 300.), (0., 0., -1.), 600.)[0]
+        assert point is not None
+        return p[2] - point[2]
+
+    depths = np.array([[clearance(p) for p in strand] for strand in center])
+    # A positive clearance at both ends can hide a crossing between stations.
+    # Trace each segment after emergence on the centreline and on both edges.
+    def hit(a, b):
+        axis = b - a
+        return skin.ray_cast(a, axis, float(np.linalg.norm(axis)))[0]
+
+    def reenters(row):
+        return any(hit(a, b) is not None for a, b in zip(row[1:-1], row[2:], strict=True))
+
+    def emerges_once(strand):
+        # Trace the first segment both ways. First and last hits must
+        # coincide within the float precision of the ray test in mm.
+        a, b = strand[:2]
+        first, last = hit(a, b), hit(b, a)
+        return first is not None and last is not None and (first - last).length < 0.001
+
+    covered = []
+    for strand, (left, right) in zip(center, ribbons.transpose(0, 2, 1, 3), strict=True):
+        paths = (strand, left, right)
+        covered.append(any(clearance(line[1]) <= 0 or reenters(line) for line in paths))
+    counts = dict(wrong_margin=int(missing.sum()), unordered=int((np.diff(x) <= 0).sum()),
+                  reversed=int(twist.any(axis=1).sum()), blunt=int((~taper).sum()),
+                  emergence=sum(not emerges_once(row) for row in center),
+                  detached=int((depths[:, 0] >= 0).sum()),
+                  too_deep=int((-depths[:, 0] > span / 64).sum()),
+                  buried=int((depths[:, -1] <= 0).sum()),
+                  hidden=int((depths[:, 1:] <= 0).any(axis=1).sum()), crossings=sum(covered),
+                  folded=int((np.diff(center[:, :, 2], axis=1) <= 0).any(axis=1).sum()))
+    return dict(lid=name, strands=len(roots), failures=counts,
+                embed_mm=[float(-depths[:, 0].max()), float(-depths[:, 0].min())],
+                min_tip_clearance_mm=float(depths[:, -1].min()), passed=not any(counts.values()))
+
+
+def check(path):
+    model = Export(path, shared_meshes=['face'])
+    meshes = {m['name']: m for m in model.doc['meshes']}
+    hair, = meshes['hair']['primitives']
+    ribbons = strips(model, hair)
+    origin = model.vertices.mean(axis=0)
+    points = (model.vertices - origin) * 1000
+    skin = BVHTree.FromPolygons(points.tolist(), model.faces_list, all_triangles=True)
+    rows, start = [], 0
+    for name, count in ROWS:
+        sweep, = meshes[name]['primitives']
+        rim = model.read(sweep['attributes']['POSITION'])
+        row = ribbons[start:start + count]
+        rows.append(measure(skin, name, (rim - origin) * 1000, (row - origin) * 1000))
+        start += count
+    passed = all(row['passed'] for row in rows)
+    print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(model.blob).hexdigest(),
+                          rows=rows, strands=start, passed=passed), allow_nan=False), flush=True)
+    return passed
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise RuntimeError('enable assertions for GLB checks')
+    files = sys.argv[sys.argv.index('--') + 1:]
+    failures = [name for name in files if not check(Path(name))]
+    if not files or failures:
+        raise ValueError(f'no input or invalid lash geometry: {failures}')
