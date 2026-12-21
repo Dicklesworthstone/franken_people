@@ -34,6 +34,43 @@ def interpolate(a, b, t, prop):
     return (np.sin((1-t)*angle)*a + np.sin(t*angle)*b)/np.sin(angle)
 
 
+def fitted_rig(doc, shared):
+    """Read only the fitted rig. Loose strands can extend it with chains off the head."""
+    nodes, skins = doc["nodes"], doc["skins"]
+    assert len(skins)==1 or (shared and len(skins)==2)
+    skin = skins[0]
+    joints = skin["joints"]
+    assert joints==list(range(len(joints))) and skin["skeleton"]==0
+    # Each draw occurs once. Only the hair is allowed to use another skin.
+    draws = sorted((n["mesh"],n["skin"]) for n in nodes if "mesh" in n)
+    expected = [(i,int(m.get("name")=="hair" and len(skins)==2))
+                for i,m in enumerate(doc["meshes"])]
+    assert draws==expected
+    loose = set()
+    if len(skins)==2:
+        extra = skins[1]
+        assert any(s==1 for _,s in draws) and extra["skeleton"]==0
+        assert extra["joints"][:len(joints)]==joints
+        suffix = extra["joints"][len(joints):]
+        loose = set(suffix)
+        assert loose and len(loose)==len(suffix) and min(loose)>=len(joints)
+        for i in loose:
+            assert nodes[i]["name"].startswith("hair") and "mesh" not in nodes[i]
+    parents = [None]*len(joints)
+    attached = set()
+    for i in joints+sorted(loose):
+        for child in nodes[i].get("children",[]):
+            assert i<child
+            if child in loose:
+                assert child not in attached and (i in loose or nodes[i]["name"]=="head")
+                attached.add(child)
+            else:
+                assert i not in loose and child<len(joints) and parents[child] is None
+                parents[child] = i
+    assert attached==loose and None not in parents[1:]
+    return skin, parents
+
+
 class Export:
     def __init__(self, path, *, shared_meshes=None, blob=None):
         self.blob = path.read_bytes() if blob is None else blob
@@ -53,9 +90,7 @@ class Export:
             meshes = {m["name"]:m for m in doc["meshes"]}
             assert len(meshes) == len(doc["meshes"])
             mesh, *extras = [meshes[name] for name in shared_meshes]
-        # Loose hair on a portrait brings a second skin. Read the one that this mesh uses.
-        index = doc["meshes"].index(mesh)
-        skin = doc["skins"][next(n["skin"] for n in self.nodes if n.get("mesh")==index)]
+        skin, self.parents = fitted_rig(doc, shared_meshes is not None)
         primitive, = mesh["primitives"]
         self.joints = skin["joints"]
         self.binds = self.read(skin["inverseBindMatrices"]).reshape(-1,4,4).transpose(0,2,1)
@@ -81,13 +116,6 @@ class Export:
         assert self.indices.max()<len(self.joints) and self.weights.min()>=0.
         assert np.abs(self.weights.sum(axis=1)-1).max()<1e-6
         assert not np.any(self.indices[self.weights==0])
-        self.parents = [None for _ in self.joints]
-        for i in self.joints:
-            for child in self.nodes[i].get("children",[]):
-                if child>=len(self.joints):
-                    continue  # A hair joint, which carries no skin.
-                assert i<child and self.parents[child] is None
-                self.parents[child] = i
         self.channels = {}
         self.times = None
         for animation in doc.get("animations",[]):

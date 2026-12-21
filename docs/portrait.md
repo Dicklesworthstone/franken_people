@@ -7,6 +7,7 @@ people portrait --example adult --preset stand -o closed.glb
 people portrait --example adult --preset stand --set jaw=15 -o open.glb
 python3 scripts/check_lids.py closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- closed.glb open.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_mouth.py -- closed.glb
 ```
 
 ## Read the shape in several views
@@ -35,6 +36,8 @@ The azimuth and elevation are in degrees. Record the input SHA-256 and keep the 
 
 The [lid check](../scripts/check_lids.py) casts anterior rays through the exported bind triangles. It requires one continuous exposed interval in each of 193 columns per eye. It checks the central aperture and the depth order just beyond both margins. This cannot verify blinks, gaze or appearance in profile.
 
-The [portrait check](../scripts/check_portrait.py) reads the first posed frame, joins matching seam vertices and checks the 21 solids underlying the 23 draws. It checks directed edges, volume, self-intersection, rigid crown attachments and crossings between the mouth and teeth. It also casts rays in head coordinates. No enamel should be visible from the front at zero jaw angle. The upper row must become visible by seven degrees. The ocular pieces intentionally enter the surrounding skin, so their mutual intersections are outside this check.
+The [portrait check](../scripts/check_portrait.py) reads the first posed frame, joins matching seam vertices and checks the 21 solids underlying the 23 closed-surface draws. The separate hair draw uses open ribbons. The reader checks which skin each draw uses and where the hair chains attach, but excludes the ribbons from volume and intersection tests. For the solids it checks directed edges, volume, self-intersection, rigid crown attachments and crossings between the mouth and teeth. It also casts rays in head coordinates. No enamel should be visible from the front at zero jaw angle. The upper row must become visible by seven degrees. The ocular pieces intentionally enter the surrounding skin, so their mutual intersections are outside this check.
+
+The [neutral mouth check](../scripts/check_mouth.py) looks for a slit that the front view can miss. It casts a 225 by 385 grid of rays around the incisors at elevations of 0°, 12°, 15°, 18° and 20°, then repeats the grid from the on-axis `portrait` and `close` cameras at 26° field of view. Each ray must meet skin before enamel. In the central 193 rows, a point more than 5 mm behind **both** adjacent rolls also fails. The search extends 4 mm above and below that point. These dimensions scale with eye separation from the reference spacing of 64.2 mm. The report gives fitted distances in metres. This is a visibility test at the sampled viewpoints. It rejects an open jaw.
 
 The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles per subject. Keep failures even when the still looks plausible. A closed mesh and a moving jaw do not establish a lip seal under load, expression, speech, developmental fidelity or photographic quality.
