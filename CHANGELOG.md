@@ -2,7 +2,7 @@
 
 This file records what FrankenPeople can do, when it landed and where to find the evidence. It is written for people and coding agents who need to get oriented without reading every diff.
 
-Scope window: project inception on 2026-12-20 through commit [`91266b8`](https://github.com/Dicklesworthstone/franken_people/commit/91266b8e8793c38d2748a9fe30febd271f223146) on 2026-12-21. Changes since the first experiment are listed first.
+Scope window: project inception on 2026-12-20 through commit [`afd6ad5`](https://github.com/Dicklesworthstone/franken_people/commit/afd6ad53df21ce5d366df19e1af3d5f86c9d821c) on 2026-12-21. Changes since the first experiment are listed first.
 
 **Read this first.** The first commit holds the whole initial implementation, so Git has no step-by-step history before it. The sections below were rebuilt from the source tree, the checked-in [issue tracker](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/.beads/issues.jsonl) and its closing notes, and the [design plan](https://github.com/Dicklesworthstone/franken_people/blob/2e0b686f361b851826b78417398f79798248dc2d/COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md). Dates are US Eastern. Tracker timestamps are UTC, so some read 2026-12-21.
 
@@ -46,10 +46,12 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Known faults
 
-- The built-in walk is not dynamically consistent. `people loads --motion walk` reports this in `unsupported_samples`, and its joint moments are too high to use.
+- The built-in walk's joint moments are too high to use. For the adult example at the default speed, the hip peaks at about 3.0 N m per kg and the ankle at 2.5, where gait laboratories report roughly 1 to 1.5.
+- Near the top speed, the walk gives back its balance correction to stay inside the joint ranges, and its centre of pressure leaves the feet again. `people loads` reports this in `unsupported_samples`.
 
 ### Fixed
 
+- The walk moved the pelvis along a fixed path, so the ground could not have carried it. In the adult example at the default speed, the centre of pressure fell outside the feet in 43 of 61 samples, by up to 32 cm. The pelvis now shifts within each stride until the feet can carry the motion. The same walk now has 1 sample of 61 outside, by 6 mm. The child example has 1, by 1 cm, and the woman none. The top walking speeds of the adult, child and woman examples did not drop ([`afd6ad5`](https://github.com/Dicklesworthstone/franken_people/commit/afd6ad53df21ce5d366df19e1af3d5f86c9d821c)).
 - `people balance` could report `balanced: true` for a body that was partly below the floor. In [`e4d5097`](https://github.com/Dicklesworthstone/franken_people/commit/e4d509771ce49d8b31868d07b005c8e8a21e4b39) through [`b723004`](https://github.com/Dicklesworthstone/franken_people/commit/b72300445d702f4537072c69b0b85b29801674de), bending the knees to 90° without moving the hips passed with the shins 12.7 cm under. `balanced` is now false when any skin is more than 6 mm below the floor. `pose` and `reach` report the depth as `ground_penetration_m`, and `loads` reports the depth of the soles ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
 - `people loads` marked leg moments as `determinate` while both feet touched the floor, if all the weight fell on one of them. The flag now needs exactly one foot in contact. Clips with more than 1,801 samples are refused. They used to be sampled more coarsely without a message ([`963c74e`](https://github.com/Dicklesworthstone/franken_people/commit/963c74e2121991a237abd364ba69284e3bf5bd10)).
 - The viewer camera followed the pelvis in every clip, so planted feet seemed to slide during a squat. It now moves only along the ground that a clip covers ([`91266b8`](https://github.com/Dicklesworthstone/franken_people/commit/91266b8e8793c38d2748a9fe30febd271f223146)).
