@@ -66,6 +66,29 @@ fn continuous_on_angular_seam_and_at_stations() {
 }
 
 #[test]
+fn facial_growth_preserves_stature_on_the_mesh() {
+    for (age_years, height, mass) in [(3.5, 0.99, 17.), (8., 1.28, 26.), (15., 1.63, 54.)] {
+        for sex in [Sex::Female, Sex::Male] {
+            let body = fit(&Request {
+                age_years,
+                ..request(sex, height, mass)
+            });
+            let crown = body
+                .vertices()
+                .iter()
+                .map(|p| p[2])
+                .fold(f64::MIN, f64::max);
+            let sole = body
+                .vertices()
+                .iter()
+                .map(|p| p[2])
+                .fold(f64::MAX, f64::min);
+            assert!((crown - sole - height).abs() < 1e-10);
+        }
+    }
+}
+
+#[test]
 fn adult_controls_fade_in_continuously() {
     for sex in [Sex::Male, Sex::Female] {
         let at = |age| {

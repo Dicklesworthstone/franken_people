@@ -152,10 +152,14 @@ impl Shape {
                 * (8.14 * chin + 3.21 * angle * side
                     - 13.15 * bump(z, 1689., 49.) * smooth(y, 47., -37.))
             + h * (0.16 * f + 0.29 * j) * (z - 1688.3) * orbital;
+        // A Gaussian offset still moves the highest ring at 1800 mm.
+        // End facial height changes on the vault, preserving the crown
+        // which anchors the requested stature at every age.
+        let vertical = (lift - 4.26 * fullness * angle * side) * smooth(z, 1798., 1744.);
         let face = [
             h * spread,
             h * (y + front),
-            1800. - (1800. - z) * h + lift - 4.26 * fullness * angle * side,
+            1800. - (1800. - z) * h + vertical,
         ];
         // Join in the direction of the jaw. The anterior chin is not
         // part of the neck circumference, even on a heavy build.
