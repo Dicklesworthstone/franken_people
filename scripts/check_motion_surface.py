@@ -1,0 +1,234 @@
+"""Decode the exported skeleton and evaluate the actual skinned triangles in Blender.
+
+blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_motion_surface.py -- *.glb
+Use a Blender build with NumPy. Accept only the packed single-body GLBs from people.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+
+import numpy as np
+
+
+def rotation(q):
+    x, y, z, w = np.asarray(q)/np.linalg.norm(q)
+    return np.array([
+        [1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
+        [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+        [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)],
+    ])
+
+
+def interpolate(a, b, t, prop):
+    if prop in ("translation","weights"):
+        return a+t*(b-a)
+    dot = np.dot(a,b)
+    if dot < 0:
+        b, dot = -b, -dot
+    if dot > 0.9995:
+        return a+t*(b-a)
+    angle = np.arccos(dot)
+    return (np.sin((1-t)*angle)*a + np.sin(t*angle)*b)/np.sin(angle)
+
+
+class Export:
+    def __init__(self, path):
+        self.blob = path.read_bytes()
+        kind, version, length, n, chunk = struct.unpack_from("<4sIII4s", self.blob)
+        assert (kind,version,length,chunk) == (b"glTF",2,len(self.blob),b"JSON")
+        doc = json.loads(self.blob[20:20+n])
+        size, dtype = struct.unpack_from("<I4s", self.blob, 20+n)
+        self.start = 28+n
+        assert dtype==b"BIN\0" and self.start+size==length
+        self.doc = doc
+        self.nodes = doc["nodes"]
+        skin, = doc["skins"]
+        mesh, = doc["meshes"]
+        primitive, = mesh["primitives"]
+        self.joints = skin["joints"]
+        self.binds = self.read(skin["inverseBindMatrices"]).reshape(-1,4,4).transpose(0,2,1)
+        attr = primitive["attributes"]
+        self.vertices = self.read(attr["POSITION"])
+        self.targets = [self.read(entry["POSITION"]) for entry in primitive.get("targets",[])]
+        self.default = np.array(mesh.get("weights",[]),dtype=float)
+        assert len(self.default) == len(self.targets)
+        self.faces = self.read(primitive["indices"]).reshape(-1,3)
+        self.faces_list = self.faces.tolist()
+        self.groups = sum(k.startswith("WEIGHTS_") for k in attr)
+        assert self.groups in (1,3) and self.joints==list(range(len(self.binds)))
+        def join(key):
+            return np.hstack([self.read(attr[key+str(i)]) for i in range(self.groups)])
+        self.weights = join("WEIGHTS_")
+        self.indices = join("JOINTS_")
+        assert self.indices.max()<len(self.joints) and self.weights.min()>=0.
+        assert np.abs(self.weights.sum(axis=1)-1).max()<1e-6
+        assert not np.any(self.indices[self.weights==0])
+        self.parents = [None for _ in self.joints]
+        for i in self.joints:
+            for child in self.nodes[i].get("children",[]):
+                assert i<child and self.parents[child] is None
+                self.parents[child] = i
+        self.channels = {}
+        self.times = None
+        for animation in doc.get("animations",[]):
+            for channel in animation["channels"]:
+                sampler = animation["samplers"][channel["sampler"]]
+                assert sampler.get("interpolation","LINEAR")=="LINEAR"
+                times = self.read(sampler["input"]).flatten()
+                assert np.all(np.diff(times)>0)
+                if self.times is None:
+                    self.times = times
+                assert np.array_equal(self.times,times)
+                key = (channel["target"]["node"],channel["target"]["path"])
+                assert key not in self.channels and key[1] in ("rotation","translation","weights")
+                values = self.read(sampler["output"])
+                if key[1]=="weights":
+                    assert self.nodes[key[0]]["mesh"]==0
+                    values = values.reshape(len(times),len(self.targets))
+                assert len(values)==len(times)
+                self.channels[key] = values
+        if self.times is None:
+            self.times = np.array([0.])
+
+    def read(self, index):
+        a = self.doc["accessors"][index]
+        item = {5121:"u1",5123:"<u2",5125:"<u4",5126:"<f4"}[a["componentType"]]
+        width = {"SCALAR":1,"VEC3":3,"VEC4":4,"MAT4":16}[a["type"]]
+        def read(view,dtype,count):
+            v = self.doc["bufferViews"][view["bufferView"]]
+            assert not v.get("byteStride") and v["buffer"]==0
+            off = view.get("byteOffset",0)
+            assert off+count*np.dtype(dtype).itemsize<=v["byteLength"]
+            return np.frombuffer(self.blob,dtype,count,self.start+v.get("byteOffset",0)+off)
+        if "sparse" in a:
+            assert "bufferView" not in a and item=="<f4" and width==3
+            s = a["sparse"]
+            assert s["indices"]["componentType"]==5123
+            rows = read(s["indices"],"<u2",s["count"])
+            assert len(rows)>0 and np.all(rows[1:]>rows[:-1])
+            raw = np.zeros((a["count"],width),dtype=item)
+            raw[rows] = read(s["values"],item,s["count"]*width).reshape(-1,width)
+        else:
+            raw = read(a,item,a["count"]*width).reshape(-1,width)
+        return raw.astype(np.float64) if item=="<f4" else raw
+
+    def skin(self, index, fraction):
+        world = np.empty_like(self.binds)
+        for i,parent in enumerate(self.parents):
+            def value(name,default):
+                values = self.channels.get((i,name))
+                if values is None:
+                    return self.nodes[i].get(name,default)
+                if fraction==0:
+                    return values[index]
+                return interpolate(values[index],values[index+1],fraction,name)
+            a = np.eye(4)
+            a[:3,:3] = rotation(value("rotation",[0,0,0,1]))
+            a[:3,3] = value("translation",[0,0,0])
+            world[i] = world[parent]@a if parent is not None else a
+        matrices = world@self.binds
+        vertices = self.vertices
+        if self.targets:
+            control = self.default
+            for (_,path),values in self.channels.items():
+                if path=="weights":
+                    control = values[index] if fraction==0 else interpolate(
+                        values[index],values[index+1],fraction,path)
+            vertices = self.vertices.copy()
+            for weight,target in zip(control,self.targets,strict=True):
+                vertices += weight*target
+        points = np.zeros_like(self.vertices)
+        for col,weights in zip(self.indices.T,self.weights.T,strict=True):
+            active = np.nonzero(weights)[0]
+            m = matrices[col[active]]
+            moved = np.einsum("ijk,ik->ij",m[:,:3,:3],vertices[active])
+            points[active] += (moved+m[:,:3,3])*weights[active,None]
+        assert np.isfinite(points).all()
+        return points,world[:,:3,3]
+
+
+def intersections(vertices, faces):
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons(vertices.tolist(), faces, all_triangles=True, epsilon=0)
+    hits = []
+    for i,j in tree.overlap(tree):
+        if i<j:
+            a,b,c = faces[i]
+            other = faces[j]
+            if a not in other and b not in other and c not in other:
+                hits.append((i,j))
+    return hits
+
+
+def volume(points, faces):
+    a,b,c = points[faces].transpose(1,0,2)
+    return float(np.einsum("ij,ij->",a,np.cross(b,c)))/6
+
+
+def verify(path, args):
+    model = Export(path)
+    rest = volume(model.vertices,model.faces)
+    assert rest>0.
+    reference = path.with_suffix(".obj")
+    expected = None
+    if len(model.times)==1 and reference.is_file():
+        with reference.open(encoding="utf-8") as lines:
+            pts = np.array([line.split()[1:4] for line in lines if line.startswith("v ")],dtype=float)
+        expected = pts[:,[0,2,1]]*[1.,1.,-1.]
+        assert expected.shape==model.vertices.shape
+    spans = []
+    pairs = []
+    failures = []
+    ground = []
+    deltas = []
+    missing = 0
+    current = None
+    edges = [(i,j) for i,j in enumerate(model.parents) if j is not None]
+    previous = None
+    saved = {}
+    for k in range(len(model.times)):
+        for t in ([0.,.5] if args.midpoints and k<len(model.times)-1 else [0.]):
+            if k%args.stride and k!=len(model.times)-1:
+                missing += 1
+                continue
+            points,joints = model.skin(k, t)
+            if expected is not None:
+                current = np.linalg.norm(points-expected,axis=1)
+            ground.append(float(points[:,1].min()))
+            spans.append(np.linalg.norm(joints[[i for i,_ in edges]]-joints[[j for _,j in edges]],axis=1))
+            deltas.append(volume(points, model.faces)/rest-1.)
+            if previous is not None and np.array_equal(points,previous):
+                hits = saved["hits"]
+            else:
+                hits = intersections(points,model.faces_list)
+                saved["hits"] = hits
+                previous = points
+            pairs.append(len(hits))
+            if hits:
+                failures.append({"frame":k+t,"pairs":len(hits),"examples":hits[:4]})
+    deviation = np.max(np.abs(np.asarray(spans)-spans[0]))
+    result = dict(file=path.name,sha256=hashlib.sha256(model.blob).hexdigest(),
+                  weight_groups=model.groups,frames=len(pairs),omitted=missing,
+                  max_joint_length_drift_m=float(deviation),ground_m=[min(ground),max(ground)],
+                  volume_delta_fraction=[min(deltas),max(deltas)],failed_frames=len(failures),
+                  max_pairs=max(pairs),failures=failures)
+    if current is not None:
+        result.update(obj_max_m=float(np.max(current)),obj_p95_m=float(np.percentile(current,95)))
+    print(json.dumps(result,allow_nan=False),flush=True)
+    return not failures and deviation<1e-6
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("glb", type=Path, nargs="+")
+    parser.add_argument("--stride", type=int,default=1)
+    parser.add_argument("--midpoints",action="store_true")
+    options = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
+    if options.stride<1:
+        parser.error("Stride must be positive.")
+    errors = [f.name for f in options.glb if not verify(f,options)]
+    if errors:
+        raise ValueError("Surface or joint discrepancy in " + ", ".join(errors))
