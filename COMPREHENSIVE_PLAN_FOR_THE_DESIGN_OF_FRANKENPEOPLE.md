@@ -10,6 +10,47 @@ FrankenPeople owns identity, shape, growth priors, joint frames, anatomy, motion
 
 The previous experiment used external body assets. Its geometry, rig data, renderings and qualification results are retired. The authority for this design is original Sculta construction throughout, including individual internal structures, mechanical contact surfaces, face, hair and eyes. Retain the request parser, SI conventions, tested mathematical operations and interaction libraries where their meaning remains applicable. Verify every dependency on changed geometry again.
 
+<!-- reality:begin -->
+## Where the project really stands
+
+Checked on 2026-12-21 at `b593b9f`, with FrankenThreeD `153caf69` and FrankenSim `7100cf62bc`. Replace this section when it is next measured. Do not append to it.
+
+**In short.** The foundation works: a description becomes a fitted, rigged, posable body with reproducible files and careful reports. The three larger goals do not. The head reads as a video game character and the body as a grey mannequin. The anatomy covers the legs, spine and ribs. FrankenSim drives a fingertip, a chest and a mouth seal, and it has never moved a body.
+
+| Goal | Status | Evidence | Next |
+|---|---|---|---|
+| Fit a described adult to height and mass | Working | Mass and height close to rounding error for the adults tested | A08, A09 |
+| Fit children | Broken here | Two tests and `scripts/accept.py` fail on a stature error of 0.02 mm. A fix was in progress | K01 |
+| Look like the described person | Partial | A fitted woman reads as male. The boy has adult muscles and cut armpits. A heavy adult is a box with lean limbs | K01, K02 |
+| Portable rigged and animated export | Working | Exchange tests pass with an independent reader | E01 |
+| Command line and Wasm | Working | Both suites pass. A debug build of `reach` crashes | L02 |
+| Photographic head | Partial | Waxy uniform skin, painted brows, no lashes or hair, flat eyes, drawn-on creases | G02–G05, H01–H11 |
+| Photographic whole person | Not started | No export joins the head and skin to a body | H06, H14 |
+| Rendering through FrankenThreeD | Partial | Our skin material lands on the path without scattering, studio light or cascades, and the receipt says otherwise | H01–H05 |
+| Footage | Not started | The studio saves stills only | H12 |
+| Facial expression | Not started | Jaw, gaze and head only | K08 |
+| Complete anatomy | Partial | 234 parts. No skull, jaw, hip bones, shoulder girdle, arm or hand bones. Muscles in the legs only. No organs, vessels, nerves, fat or skin | K07, C03–C12 |
+| Surface that follows the anatomy | Wrong approach | Muscle relief is hand-placed bumps unrelated to the muscles beneath | K06 |
+| Human range of movement | Partial | No pelvis rotation, shoulder blade motion or thumb opposition | K03–K05 |
+| Physically possible motion | Partial | Three of four example walks stay within a centimetre of balance. The default squat needs support up to 25 cm outside the feet | J02, J03 |
+| Measured gait | Partial | Hip and ankle moments are two to three times laboratory values | J06 |
+| Body dynamics in FrankenSim | Not started | No code calls its articulated, contact or solid solvers | J01, J04, J05 |
+| Muscle and flesh mechanics | Not started | Skin corrections are artistic and do not conserve volume | J07, J08, C05–C13 |
+| Kitchen, vehicle, dance and instruments | Stub | Authored clips with nothing to touch | F01–F07 |
+| Replacement for other human models | Not started | No consumer has switched | F08–F10 |
+| Photographic acceptance | Not started | No appearance or photographic task has ever been closed | G07, G08, E05 |
+
+**Would finishing the earlier 79 tasks close the gap?** No, for three reasons.
+
+1. *Goals without a task.* Nothing covered the renderer path that hides skin scattering, its wrong length units, portrait shadows, studio light, a whole textured person, video capture, a likeness score, pelvis, shoulder blade and thumb joints, or any use of FrankenSim's body solvers.
+2. *Wrong order.* Photographic acceptance waited for organ and fat layers. Expression was required at priority 0 and built at priority 2. Bounded control waited for every muscle. All ten unblocked tasks were already claimed, so no other agent could begin.
+3. *Wrong method.* Better bumps will not become anatomy, and better correction curves will not become tissue.
+
+**What a renderer fix can and cannot do.** We rendered the same head in an offline path tracer with full skin scattering and large lamps, as a diagnostic only. It looked better and still looked artificial. Shape, fine skin detail, eyes and hair hold most of the remaining error, so both efforts must run together and H08 has to say which one is winning.
+
+**Order of work.** First make evidence trustworthy and remove visible faults: H02, H03, L01, K01, J02. Next build the first complete shot: H01, H04–H08, H12, K02, K03, K08, J09, then H14. In parallel, connect the solver: J01, J03, J04, J05, J06. Then replace drawn anatomy and artistic corrections with solved ones: K07, J07, J08, K06 and the C series. The blind comparison in G08 is still the only way to claim photorealism.
+<!-- reality:end -->
+
 ## Original construction and photographic acceptance
 
 1. Author all section profiles, curves, regional dimensions, constructive operations and attachment frames here. Run the separate native [Sculta](https://github.com/wrong-nebula/sculta) evaluator in strict mode without filesystem imports. Every cached solid must regenerate from source. No base mesh, external topology, learned body, rig, morph library, transferred skin weights, texture, scan mesh or downloaded HDR image is an input. Every appearance function and light is original.
@@ -78,7 +119,7 @@ Build analytic and seeded functions for pigment, capillary colour, surface oils,
 
 ### G06 · Resolve moving hand anatomy and high-frequency contact detail
 
-`fp-ut7` · P0 · Requires A05, G05
+`fp-ut7` · P0 · Requires A05, G05, K05
 
 The point that presses the piano key should also visibly compress.
 
@@ -89,7 +130,7 @@ Construct each digit and web, palmar arch, thenar and hypothenar pads, nail plat
 
 ### G07 · Render real-time motion with the actual FrankenThreeD pipeline
 
-`fp-mdp` · P0 · Requires A05, E03
+`fp-mdp` · P0 · Requires A05, E03, H01, H03, H04, H05, H12
 
 A substitute offline image cannot verify live video realism.
 
@@ -100,7 +141,7 @@ Capture a pinned FrankenThreeD revision. Exercise its supported PBR, environment
 
 ### G08 · Run an independent live-action comparison for appearance and behavior
 
-`fp-2fz` · P0 · Requires G03, G04, G05, G06, G07
+`fp-2fz` · P0 · Requires G03, G04, G05, G06, G07, H07, H08, H09, H10, H11, H14, K08
 
 Readable anatomy alone can still look like an artificial mannequin.
 
@@ -119,6 +160,501 @@ Use only permitted anonymized reference volumes. Read modality, orientation, phy
 
 - **Unit and negative tests**  Test anisotropy, reversed axes, missing slice locations, decoy non-MR input and ambiguity. Keep a held-out measurement independent of the fit.
 - **End-to-end evidence**  Report source terms, image sequence, region, spacing, blinded repeated measurements, agreement and comparison to the original Sculta structure. Carry uncertainty and distinguish single-subject evidence from population or clinical validation.
+
+<!-- bridge:begin -->
+## Photographic rendering through FrankenThreeD
+
+The target is live action. These items make the renderer able to show skin, eyes and hair, give the project one complete person to film, and measure progress between human reviews. Cross-repository work goes through FrankenThreeD's own tracker.
+
+### H01 · Put exported skin on the FrankenThreeD path that scatters light
+
+`fp-d4s` · P0 · Requires H02, H03 · Feeds G07, H14
+
+Light passes through real skin. Today the renderer can do that and no FrankenPeople head can reach it.
+
+FrankenThreeD has two draw paths. Its fixed pipeline has skin scattering, studio image lighting, cascaded shadows, temporal antialiasing and motion vectors for skinned meshes. Its node pipeline has none of them. `visualMotion()` in `tools/ingest/three_node_scene_capture.mjs:554` refuses any `MeshPhysicalMaterial` or transparent material, and one refusal moves the whole scene. Our exporter writes index of refraction and clearcoat, so three.js builds physical materials. `web/studio.mjs:54` then sets thickness only on physical materials. The fixed pipeline needs thickness and refuses physical materials, so scattering is unreachable. Rendering the same head with those extensions removed switched on image lighting, cascades and probe lighting.
+
+Preferred: FrankenThreeD admits index of refraction, clearcoat and anisotropy in its fixed pipeline, and decides per draw instead of per scene. The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here. Interim, on our side: export skin without the extensions in the studio profile, set thickness and attenuation whatever the material class, and keep cornea, tear film and lips from demoting the skin. Fail a studio capture that reports skin on the node pipeline.
+
+- **Unit and negative tests**  A two-mesh scene with one physical and one standard material keeps the standard mesh on the fixed pipeline. Removing thickness turns scattering off and the receipt says so. An anisotropic hair material does not move the skin.
+- **End-to-end evidence**  Capture the adult head front, oblique and close under window, rim and softbox light with scattering on and off. Log path per draw, active passes, thickness and shader identity. Measure the width of the red-to-dark transition across the nose shadow in millimetres. It must widen, with no saturated band.
+- **Keep in mind**  Do not enable this before H02. With the present units it paints a red band along every shadow edge.
+
+### H02 · Correct the length units in FrankenThreeD skin scattering
+
+`fp-oyl` · P0 · Ready to start · Feeds H01, H09
+
+The scattering table expects curvature per millimetre and receives a number about 350 times too large.
+
+`animation_render.mjs:2021` calls `f3d_sss_surface_curvature(normal, input.world, 0.35)`. In a scene measured in metres, any surface with a radius under about 35 cm lands at the end of the table, so a forehead and a nostril scatter alike. Captured result: a red band along the shadow edge on forehead, cheek and scalp. With 0.001 in a scratch copy the band disappeared and the skin softened slightly.
+
+The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here. Replace the constant with a scene length unit that defaults to metres. Document the unit next to the lookup table.
+
+- **Unit and negative tests**  Shade spheres of radius 5, 20, 80 and 300 mm and read back the table coordinate. It must equal the reciprocal radius in millimetres within 5%. Repeat with the scene in centimetres.
+- **End-to-end evidence**  Render the sphere row and the adult head before and after under one key light. Save both images, the measured transition widths and the shader digest. Check that non-skin materials are byte-identical.
+- **Keep in mind**  A one-line fix with a large visual effect. It needs the reproduction and the sphere test more than it needs design.
+
+### H03 · Make capture receipts report the passes that actually ran
+
+`fp-6hq` · P0 · Ready to start · Feeds H01, G07, H08, E03
+
+A receipt that lists shadows and studio lighting when neither ran will certify the wrong image.
+
+`capture.json` listed `pcss` and `studio-softbox` for a head drawn without either, and gave the same list when both were active. `web/studio.mjs:126` copies the requested preset, not the executed passes. AGENTS.md asks for active features to be recorded.
+
+Record, per frame and per draw, the pipeline, the executed passes with GPU timings, the shadow map texel size on the subject, the light count, exposure, and every fallback with its reason. Separate requested, available and executed. Make `scripts/studio.mjs` exit nonzero when a requested feature did not execute, unless a flag accepts it.
+
+- **Unit and negative tests**  Request each feature in a scene that cannot support it and expect a named refusal. Compare the pass list with a GPU timestamp query, so a zero-duration pass counts as absent.
+- **End-to-end evidence**  Capture the head as exported and with physical extensions removed. The two receipts must differ in the ways the images differ. Store both as regression fixtures with a short readable diff.
+- **Keep in mind**  Everything else in this group depends on being able to trust this record. fp-xqj owns the viewer and asks for the route to be recorded. This bead makes that record true. Where the renderer's own telemetry is wrong, report it upstream with the fixture.
+
+### H04 · Give close-ups shadows and occlusion at portrait scale
+
+`fp-u22` · P0 · Requires H03 · Feeds G07, H14
+
+The soft shadow under a nose and inside an ear is most of what makes a face look solid.
+
+On the fixed pipeline the ear casts a stepped shadow and the nose a hard-edged one. By inspection, the first cascade spans roughly 3 m, or about 4 mm per texel, the ambient occlusion radius is 1.8 m and the contact shadow length 0.35 m. Those suit a room. Only one light casts, so the softbox setup's lamps leave no shadows.
+
+Fit the nearest shadow map to the subject's bounds for the current lens, aiming for 0.3 mm per texel on a face. Give every studio lamp a shadow and derive penumbra width from lamp size and distance. Scale occlusion radius and contact length to the subject, near 20 mm and 10 mm on a face. The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here.
+
+- **Unit and negative tests**  A 10 mm post on a plane, lit by a 300 mm disc lamp at 1 m, must give a penumbra within 10% of the geometric width at three heights. Occlusion inside a 10 mm slot must match a cosine-weighted reference within 0.05.
+- **End-to-end evidence**  Capture ear, nostril, eyelid, lips and fingers under each lighting setup, still and with the lamp moving. Log texel size, lamp count, penumbra widths and GPU time. Inspect moving frames for crawling edges.
+- **Keep in mind**  The scale estimates come from reading the code. Measure them first and record the real numbers.
+
+### H05 · Light the studio with sized lamps, a computed surround and a real exposure
+
+`fp-82e` · P0 · Requires H03 · Feeds G07, H14
+
+Photographs are recognisable by their light: large soft sources, a surround reflected in the eyes, and a lens with an exposure.
+
+`web/scene.mjs` uses a hemisphere light with directional and point lights. The studio passes no environment map, exposure, depth of field or motion blur, although the renderer accepts options for focus, blur and image lighting. Catchlights are single pixels and cheeks have no reflected surround. Downloaded skies are forbidden.
+
+Describe each setup as physical lamps with size, distance, colour temperature and luminous output. Compute the surround analytically from the same lamps, bounce cards and walls, and prefilter it for rough and smooth reflection. Set exposure from aperture, shutter and sensitivity, and apply one film-like response. Add a synthetic 24-patch chart and grey card, authored from published reflectances, to every calibration shot.
+
+- **Unit and negative tests**  Furnace test: a white matte sphere in a uniform surround returns its albedo within 1%, and a rough dielectric does not gain energy. Doubling lamp output adds one stop. The grey card reads 18% at the metered exposure.
+- **End-to-end evidence**  Capture head, hand and body under window, overcast, rim and softbox setups at 35, 85 and 135 mm equivalents. Log lamp list, exposure, chart errors and highlight clipping. Compare eye catchlight shape with the lamp's angular size.
+- **Keep in mind**  Author every light source here. Keep the neutral diagnostic light for geometry review.
+
+### H06 · Export one posable person with the detailed head, skin, eyes and hands
+
+`fp-grt` · P0 · Ready to start · Feeds H14
+
+There is no file today that contains a realistic person. There is a painted head and, separately, a grey body.
+
+`people portrait` writes a head study with procedural maps. `people create` and `people animate` write the whole body with one untextured material named `Neutral anatomical inspection`. No export joins them, so photographic acceptance of a moving person cannot even be attempted.
+
+Add an appearance option to `create`, `pose` and `animate` that emits the fitted body with the portrait head, eyes, teeth, brows, hair and regional skin under one skeleton. Share vertices and normals across the neck join. Keep the neutral surface as the default. Provide full, medium and light detail levels with stated triangle, texture and memory budgets, and one naming scheme for skin, eye, mouth, nail and hair materials.
+
+- **Unit and negative tests**  No open boundary or duplicate surface at the neck. Normals and colour are continuous there within one 8-bit level. The bind pose equals the neutral export to 1 µm. The person ID is unchanged by appearance. All nine influences survive, or the reduction error is reported.
+- **End-to-end evidence**  Export four synthetic people, standing, seated, reaching and walking. Read each GLB with an independent parser. Capture neck, wrists and ankles through full head rotation. Log sizes, time, digests and any seam above tolerance.
+- **Keep in mind**  b593b9f joins the portrait geometry to the body, so begin from that join. Coordinate with fp-6b7 and fp-2gl, which own the head and hair. Ship without scalp hair and accept it as an optional layer when fp-2gl lands.
+
+### H07 · Cover the whole body in skin detail that never visibly repeats
+
+`fp-2l0` · P0 · Requires H06 · Feeds H13, H14, G08
+
+Skin on a forehead, a knuckle and a sole differ, and the eye finds a repeated tile at once.
+
+The head uses 512-pixel maps on one repeating 32 mm tile, or 62.5 µm per texel, with the same round pores everywhere. Colour is stored per vertex. The body has no skin detail. A unique map at that resolution over about 1.9 m² would need nearly 490 million texels, so one unique texture cannot be the answer.
+
+Split detail by scale. Store colour, veins, freckles and creases uniquely at about 0.2 mm per texel. Author fine relief as small regional exemplars for forehead, nose, cheek, lip, neck, trunk, back of hand, palm, sole and scalp, each with direction and pore shape. Combine exemplars by random hexagonal patches with histogram-preserving blending, which keeps contrast where patches overlap. Convert normal variation lost to filtering into roughness, so distant skin does not turn to plastic.
+
+- **Unit and negative tests**  Autocorrelation of a rendered 200 mm patch shows no peak at the exemplar period. Mean and variance survive blending within 2%. Averaged roughness at four viewing distances matches a supersampled reference within 5%. Rest-space coordinates do not move with pose.
+- **End-to-end evidence**  Capture ten regions at macro, portrait and full-body distance under a grazing moving lamp. Log map sizes, memory, texel density per region and the autocorrelation plots. Inspect seams between regions.
+- **Keep in mind**  Extends the coordinate system in fp-95k. Every exemplar is an authored function. No photograph supplies a texture.
+
+### H08 · Score every change against measurements of real people
+
+`fp-p7z` · P0 · Requires H03 · Feeds H14, G08
+
+Without a number that moves, each round of face work is judged by whoever looked last.
+
+No visual or photographic bead has ever been closed and no test measures likeness. A diagnostic path trace of the same head, with full skin scattering and large lamps, still reads as computer graphics. Most of the remaining error is therefore in the face itself, and renderer work alone will not close it.
+
+Freeze a shot list with fixed cameras, lamps and exposure. For each skin region, compare statistics with permitted reference photographs held outside Git: contrast at each spatial scale, colour range against published skin reflectance, highlight width and strength, shadow transition colour, and silhouette curvature. Compare distributions of filter responses with a sliced transport distance, which measures how far one texture is from another without matching pixels. Report trends per region. Attribute each error to geometry, material, light or renderer by rendering the same shot in an offline path tracer, strictly as a diagnostic.
+
+- **Unit and negative tests**  Blur, noise, gain and tiling added to a reference each raise the matching score. Two crops of the same reference score lower than two different regions. Identical inputs reproduce the score exactly.
+- **End-to-end evidence**  Run the shot list on two revisions and publish a contact sheet, a table of scores with spread, and the five largest gaps in plain words. Keep reference files private and list source and licence for each.
+- **Keep in mind**  The scoreboard steers work. It can never grant photographic acceptance, and neither can the path trace. Only the blind comparison in fp-2fz does that.
+
+### H09 · Shade skin with two highlights and scattering set by its pigments
+
+`fp-6nu` · P0 · Requires H01, H02 · Feeds G08
+
+Skin has an oily film over a rougher layer, and red light travels several times further through it than blue.
+
+FrankenThreeD has one highlight lobe and a curvature-indexed table. It has no screen-space or volume diffusion and no light through thin parts such as ears and nostrils. We export one thickness, 2.5 mm, for the whole head.
+
+Use two specular lobes with regional oil and roughness. Replace the table with a normalised diffusion profile that conserves energy, evaluated in screen space with depth and normal rejection. Derive its colour and distance from melanin, haemoglobin, oxygenation and layer thickness using published tissue optics, so skin tone is a physical setting and not a tint. Export thickness per region and transmit light through thin parts. The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here.
+
+- **Unit and negative tests**  The profile integrates to the surface albedo within 1%. Total reflectance matches a Monte Carlo slab at five melanin levels within 3%. Scattering does not leak across lips, lids or fingers. Uniform light gives the same mean colour with scattering on or off.
+- **End-to-end evidence**  Capture four skin tones, ears against a lamp, a hand over a light, and a moving rim light. Log parameters, reflectance against published ranges, GPU time and the residual to the diagnostic path trace.
+- **Keep in mind**  Tone presets must span real pigmentation evenly. Report scores for each tone separately.
+
+### H10 · Refract the iris through a wet cornea
+
+`fp-vsw` · P0 · Requires H01 · Feeds G08
+
+People judge life in the eyes first, and a flat painted iris looks painted from any angle but straight ahead.
+
+The globe is one opaque surface with an iris painted at 16 pixels per millimetre. There is no depth between cornea and iris, no lid-edge thickness, no tear line that holds a highlight, and the sclera is an even grey. FrankenThreeD has no eye refraction, and a transparent cornea would push the scene onto the wrong pipeline.
+
+Author a recessed iris disc and a separate cornea shell with the correct bulge, chamber depth and index. Shade refraction analytically in the eye material, so no transparent draw is needed. Add limbal softening, light gathered on the iris opposite the lamp, a tear film with its own smooth highlight and a meniscus along the lid. Vary the sclera with vessels and lid shadow. The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here.
+
+- **Unit and negative tests**  Trace rays through the authored cornea and compare apparent iris displacement with Snell refraction within 0.1 mm at 0, 30 and 60 degrees. The pupil stays round from the front at three diameters. The highlight moves with the lamp and not with the iris.
+- **End-to-end evidence**  Capture an eye macro and a portrait while the camera orbits and gaze shifts 20 degrees. Log parallax, highlight positions and pipeline. Compare with video of a real eye under a recorded lamp.
+- **Keep in mind**  fp-1pl owns eyelids, lashes, blinks and gaze. This bead owns what light does inside the eye. A two-surface study eye is enough to begin.
+
+### H11 · Shade hair as fibres that catch, pass and share light
+
+`fp-fij` · P0 · Requires H01, G04 · Feeds G08
+
+Hair has a white highlight near the root side, a coloured one beyond it, and a glow when lit from behind.
+
+FrankenThreeD has no hair model and no strand shadows. The unmerged hair work in `out/hair.patch` approximates highlights with anisotropy, which currently forces the whole scene onto the node pipeline. Brows are painted colour with no fibres, and there are no lashes.
+
+Implement separate surface-reflection, transmission and internal-reflection terms for a tilted-scale fibre, plus a scattering approximation between neighbouring strands. Draw strands as camera-facing ribbons with coverage-based antialiasing below one pixel. Cast soft shadows from strand density. Set colour from eumelanin and pheomelanin amounts. The change belongs in FrankenThreeD, whose checkout is off limits from this repository. Give its tracker a minimal reproduction, let its own agents land the change with the owner's agreement, then pin the revision here.
+
+- **Unit and negative tests**  A single fibre's lobes sum to no more than one at every angle. A white furnace around light hair loses under 5%. Highlight offsets follow the scale tilt. Coverage is constant as a strand crosses pixel boundaries.
+- **End-to-end evidence**  Turn cropped, straight, curled and tied hair, brows and lashes through key and rim light. Log strand count, GPU time, flicker between frames and memory. Compare highlight positions with reference video.
+- **Keep in mind**  fp-2gl owns growth and geometry. Agree on strand tangents, radius, root coverage and melanin attributes with it before either side fixes the format.
+
+### H12 · Capture motion as full-rate frames with a lens and a shutter
+
+`fp-0tg` · P0 · Requires H03 · Feeds G07, H14
+
+The target is footage of a person, and the studio can only save stills.
+
+`scripts/studio.mjs` captures separate poses. It has no frame sequence, no encoded video, no shutter and no depth of field, although the renderer accepts options for blur and focus. Shimmer, crawling pores and sliding feet are invisible in stills.
+
+Add a sequence mode with a fixed time step independent of render speed, deterministic seeds and enough warm-up frames for temporal filters. Pass focus distance, aperture, shutter angle and camera moves. Save raw frames plus a playable video with its command. Check skinned motion vectors against positions computed on the processor.
+
+- **Unit and negative tests**  The same command gives identical frames twice. A dropped or repeated frame fails the run. Motion vectors for a rotating forearm match analytic displacement within 0.1 pixel. A static shot has frame-to-frame change below one 8-bit level.
+- **End-to-end evidence**  Record 10 s of walk, head turn, hand flexion and a moving camera at 24 and 60 frames per second. Log time per frame, dropped frames, flicker per region and pass list. Review at speed and frame by frame.
+- **Keep in mind**  fp-mdp owns acceptance of the pipeline. This is the instrument it needs.
+
+### H13 · Fold, stretch and flush skin where the body moves
+
+`fp-5kk` · P0 · Requires H07 · Feeds E05
+
+A knuckle wrinkles when straight and whitens when bent. Static maps stay the same.
+
+All relief and colour is fixed in rest space. Nothing responds to joint angle, pressure or stretch.
+
+Compute stretch of each surface patch from rest to posed shape. Where skin is compressed, raise authored crease patterns along the principal direction. Where it is stretched, smooth fine relief and pale the colour. Use contact pressure, once available, to blanch fingertips and lips.
+
+- **Unit and negative tests**  Rigid motion produces zero stretch and no change. Pure compression raises creases across the compressed direction only. Response is continuous in time and symmetrical on both sides.
+- **End-to-end evidence**  Film elbow, knuckles, knee, forehead and neck through their ranges at macro scale. Log stretch extremes, crease depth and flicker, and compare fold direction with reference photographs.
+- **Keep in mind**  Uses the pressure field from D06 when present. Appearance must never feed back into collision or mass.
+
+### H14 · Film one believable person turning, looking and walking
+
+`fp-ggv` · P0 · Requires H01, H04, H05, H06, H07, H08, H12, G03, G04, K02, K08, J09 · Feeds G08
+
+One complete shot exposes faults that a dozen component studies hide.
+
+Photographic acceptance in fp-gnz waits for full fat, organ and tissue layers. That leaves no earlier point at which anyone must look at a whole moving person. The project can therefore finish many parts without learning that the sum looks wrong.
+
+Produce one 10 s take from the public command line: an adult with hair and complete skin turns, meets the camera, blinks, smiles slightly, shifts weight and takes three steps under a window setup. Follow it with a portrait and a hands shot from the same export. List every visible fault with time, region and likely owner, and open a bead for each one that has none.
+
+- **Unit and negative tests**  The take rebuilds from a clean checkout with one command. The receipt shows every required pass executed. No interpenetration, open seam or foot slip above the existing limits. Frame time and memory are reported at 1080p and 4K on the owner's Mac.
+- **End-to-end evidence**  Publish raw frames, video, command, digests, scores from H08 and the fault list. The owner views it at full speed before anyone reads the scores.
+- **Keep in mind**  fp-gnz and fp-2fz keep the full protocol. This is a checkpoint. It makes no claim of photorealism and passing it does not close fp-2fz or fp-gnz.
+
+## Believable form and complete movement
+
+Better light on the wrong shape is a better picture of a mannequin. These items repair what the eye notices first and add the joints that human movement needs.
+
+### K01 · Remove the cut armpits and adult torso from child bodies
+
+`fp-k4s` · P0 · Ready to start · Feeds A09
+
+A child has to look like a child before any pediatric claim is worth making.
+
+The built-in boy, 8 years, 128 cm and 26 kg, shows a notch cut behind each armpit, a hard horizontal line where the trunk meets the thighs, adult abdominal relief and an adult face on a large cranium. The leg gap is boxy. Two tests at b593b9f also fail because facial growth moves the crown and stature misses by 0.02 mm. That fix was in progress in `shape.rs` when this was written.
+
+Give prepubertal bodies their own trunk, shoulder, hip and limb sections in place of a scaled adult. Blend into the adult families through adolescence. Remove muscle relief below the ages at which it appears. Repair the axillary and inguinal transitions at the source sections.
+
+- **Unit and negative tests**  No surface normal turns by more than 60 degrees across an edge at the armpit or groin at any supported age. Shape, volume and joints change continuously from 2 to 21 years. Stature and mass errors stay within the existing limits.
+- **End-to-end evidence**  Render ages 3, 5, 8, 11, 14 and 17 for both sexes from four directions, standing and with arms raised. Compare head height, shoulder, trunk and leg ratios with published growth references and log each residual. Keep the two failing tests in the regular run.
+- **Keep in mind**  Coordinate with fp-irj, whose author is editing these files.
+
+### K02 · Fit body weight with regional fat instead of one widening factor
+
+`fp-rnt` · P0 · Ready to start · Feeds A09, H14, K06
+
+Two people of equal height and weight differ mostly in where they carry it.
+
+The fit reaches the requested mass by one transverse factor. At 260 lb and 38% fat the factor is 1.32: the trunk becomes a box, while forearms, calves and hands look lean. The README already reports light thighs and a heavy trunk. A fitted woman of 32, 5 ft 5 in and 135 lb, reads as male at a glance: broad square shoulders, pectoral relief and little breast volume.
+
+Solve for thickness changes at named sites, including abdomen, flank, hip, buttock, breast, front and back of thigh, calf, upper arm, back and chin. Use sex- and age-dependent priors from published skinfold and circumference surveys. Meet mass and any supplied tapes exactly, and choose the most probable distribution among those that fit. Report the prior, the active limits and the spread.
+
+- **Unit and negative tests**  Mass closes to the existing tolerance. Removing a tape widens the reported spread. Thickness never becomes negative. Adding 1 kg changes every site smoothly. Segment mass fractions move toward published means for adults.
+- **End-to-end evidence**  Fit a grid of height, mass and fat for both sexes. Publish silhouettes, tapes, segment masses and residuals against held-out survey means. Ask viewers to name sex and rough build from an untextured render, and record the answers.
+- **Keep in mind**  Layered tissue in fp-n87 comes later. This changes the outer shape now with data that already exists.
+
+### K03 · Let the pelvis tilt, drop and rotate
+
+`fp-b27` · P0 · Ready to start · Feeds J03, J06, B05
+
+The pelvis drives walking, sitting, lifting and dancing. Ours slides but cannot turn.
+
+The walk's own header says the rig has no pelvic rotation, and the exported clip has no pelvis rotation channel. Because of that the legs take the whole stride, the trunk stays square to the road and the arms swing on a timer.
+
+Add three pelvis angles with stated signs and limits. Compensate in the lumbar joints so the chest can stay level. Share hip and spine contribution with published lumbopelvic ratios in bending. Expose the controls in the command line, schema and clip format, with zero as the default.
+
+- **Unit and negative tests**  Zero reproduces every existing pose exactly. Tilting the pelvis with feet planted moves both hips correctly and leaves the feet within 0.1 mm. Left and right signs are mirror images. Bad limits fail before export. A nonzero angle must change the exported channel.
+- **End-to-end evidence**  Export a forward bend, a side drop, a seated tilt and a walk. Log joint angles, foot drift, trunk orientation and skin folds. Compare the bend's hip and spine shares with published ranges.
+- **Keep in mind**  Old clip files must still load. A version field must say whether pelvis angles are present.
+
+### K04 · Move the collarbone and shoulder blade with the arm
+
+`fp-b3p` · P1 · Ready to start · Feeds B05
+
+About a third of raising an arm comes from the shoulder blade.
+
+The rig has clavicle and glenoid joints. No preset or control moves them, and the clavicle channel is constant in the exported walk. Raised arms therefore pinch at the shoulder, and the reach is shorter than a real one.
+
+Couple clavicle elevation and protraction and scapular rotation to arm elevation by published rhythm curves, with a separate shrug and reach control. Constrain the blade to glide on the ribcage. Rebind the shoulder skin to follow it.
+
+- **Unit and negative tests**  The coupling is smooth through 180 degrees and mirrored. The blade stays within 3 mm of the rib surface. Zero elevation gives the present rest pose. Overhead reach grows and all limits still hold.
+- **End-to-end evidence**  Render flexion, abduction and cross-body reach from front, back and above every 15 degrees. Log rhythm ratio, clearance, skin overlap and reach distance, and compare the ratio with published motion studies.
+- **Keep in mind**  Shoulder shading is still abrupt according to the notes on fp-q25. Test whether correct motion removes part of that before adding more correctives.
+
+### K05 · Give the thumb a saddle joint so it can oppose
+
+`fp-w0r` · P0 · Ready to start · Feeds G06, D08
+
+A hand that cannot touch thumb to finger cannot hold a knife, a bow or a pen.
+
+The pose controls offer one thumb flexion value. Opposition, abduction and rotation at the thumb base are missing, though fp-ut7 and the instrument beads test for them.
+
+Add flexion, abduction and coupled axial rotation at the first carpometacarpal joint, with limits from published ranges. Couple the end joints and the palm arch. Extend finger reach targets to pad-to-pad pinch.
+
+- **Unit and negative tests**  The thumb pad reaches each fingertip on hands of three sizes. Rotation follows from the two free angles. No joint passes its limit and the web of the thumb does not invert.
+- **End-to-end evidence**  Export pinch, key grip, cylinder grip and flat hand for three people. Log pad distance, contact normals, joint angles and skin overlap in the web.
+- **Keep in mind**  Skin around the thumb base will need new correctives. Record where the present ones fail.
+
+### K06 · Shape the skin from the bone, muscle and fat beneath it
+
+`fp-09l` · P1 · Requires K02, C03, C04, C06, C12 · Feeds C15
+
+Surface anatomy is the visible result of what lies under the skin. Ours is drawn on.
+
+Muscle relief comes from hand-tuned Gaussian bumps in `shape.rs` and `form.rs`. The internal anatomy is a separate set of parts that the surface does not consult. Changing a muscle does not change the skin, and nothing makes the two agree.
+
+Solve the resting skin as an elastic membrane wrapped over bones and muscles with a regional fat thickness between them. Penalise bending and thickness error, forbid penetration, and hold measured tapes and total mass. Keep the current surface as the starting guess and as the fallback. Remove each bump once the solved surface explains it.
+
+- **Unit and negative tests**  A sphere inside a layer of known thickness returns the exact offset surface. Enlarging one muscle raises the skin over it and nowhere distant. No structure pierces the skin in any example body. The result is independent of mesh density within 0.5 mm.
+- **End-to-end evidence**  Solve lean, average and heavy adults of both sexes. Compare sections with public MRI distances and landmarks with held-out surface measurements. Log thickness maps, contact, mass closure and every bump that remains.
+- **Keep in mind**  This changes the method and not the target. The current approach cannot reach anatomical realism, because its surface and its interior are unrelated.
+
+### K07 · Author the pelvis so the hip muscles have somewhere to attach
+
+`fp-dij` · P0 · Ready to start · Feeds C03, J08, C06
+
+Every hip muscle in the catalog begins in empty space.
+
+The catalog has 234 parts: 111 bones, 52 muscles, 28 cartilages, 23 discs, 10 ligaments and 10 tendons. It has no skull, jaw, hyoid, hip bones, collarbones, shoulder blades, arm or hand bones. Its muscles are all in the legs. Rendered from the front, the gluteal and thigh muscles float beside an isolated sacrum and the femoral heads sit in no socket.
+
+Author ilium, ischium and pubis for each side with the sacroiliac joints, symphysis, socket, rim and the named attachment areas. Derive the socket centre from the rig's hip joint and check it against the femoral head. Include sex differences in inlet and subpubic angle. Reattach the existing hip muscles to named sites.
+
+- **Unit and negative tests**  The solid is closed and mirrored. The femoral head clears the socket by the cartilage thickness through the full range. Every hip muscle origin lies on bone within 1 mm. Nothing leaves the skin in any example pose.
+- **End-to-end evidence**  Render the pelvis with thighs in six views, standing, seated and in a squat. Compare breadth, socket spacing and angles with published ranges for both sexes. Log clearance, attachment error and containment.
+- **Keep in mind**  A slice of fp-dng pulled forward, because the hip loads and the pelvis motion both depend on it. The rest of the axial skeleton stays there.
+
+### K08 · Move the face with named muscle actions
+
+`fp-n5q` · P0 · Ready to start · Feeds H14, G08, B08
+
+A face that only opens its jaw is a mask, however good its skin.
+
+The pose controls have jaw, gaze and head motion. There is no blink, brow, cheek, nose or lip action. fp-gnz and fp-2fz are priority 0 and both test expression, but its only task, fp-d62, is priority 2 and sits behind motion retargeting and the full oral anatomy.
+
+Author about thirty independent actions named for the muscles that cause them, such as inner brow raise, lid tighten, cheek raise, nose wrinkle, lip corner pull, lip press and lip part. Give each a pull direction, an attachment area and a falloff along the skin. Slide skin over the skull and never through it. Correct the pairs that interact, above all lids with cheeks and lips with jaw. Add gentle asymmetry and different onset and release timing.
+
+- **Unit and negative tests**  Every action at zero gives the rest face. Each moves only its region. Any pair from 0 to 1 has no inverted triangle, and lips and lids close without crossing. Every action moves its region by a stated minimum, so an empty shape fails. Lip volume changes by under 5%. Export through morph targets survives an independent reader.
+- **End-to-end evidence**  Capture every action at half and full strength, then a real smile, a frown, a blink and three speech shapes in motion under a moving lamp. Log penetration, volume, closure gaps and timing. Compare motion directions with reference video.
+- **Keep in mind**  Coordinate with fp-6b7 for the face mesh and fp-1pl for lids. fp-d62 keeps speech, gaze planning and instrument contact, and builds on these actions.
+
+## Physical motion through FrankenSim
+
+FrankenSim already solves articulated bodies, contact and soft solids. These items connect a fitted person to it one testable step at a time: check, balance, correct, fall, track, then compare with measured people.
+
+### J01 · Load a fitted person into the FrankenSim articulated solver
+
+`fp-lkz` · P0 · Ready to start · Feeds D02, J02, J03, J04, J06
+
+FrankenSim can already solve articulated bodies. FrankenPeople has never handed it one.
+
+The only FrankenSim crate in use is `fs-biomech`, for the fingertip pad, chest and mouth seal. Body motion is authored, and `loads.rs` differentiates it with our own code. FrankenSim's `fs-mbd` has tested inverse, forward and free-floating dynamics (`articulated.rs:2452`, `:2624`, `:2843`).
+
+Add an optional crate that maps the fifteen segments, their masses and inertias, joint frames, axes and limits to an `fs-mbd` model with a free root. Keep it out of the default build, since it brings in about fifty local crates. The solver model has fewer joints than the 107 in the rig, so state how spine, neck, fingers and toes are lumped and report the pose error that causes. Convert units and axes once, at that boundary. Then run `loads` and the solver on the same clips and explain every difference.
+
+- **Unit and negative tests**  Total mass, centre and inertia survive the conversion to 1e-9 on an asymmetric person, so a swapped side or axis cannot pass. A static stance on one foot returns body weight and the hand-calculated ankle, knee and hip moments. A pendulum and a falling body match closed forms. Joint signs agree for every control the reduced model keeps, and dropped controls are listed. `loads` and the solver agree within 1% wherever the contact split is not ambiguous.
+- **End-to-end evidence**  Replay squat, walk, wave and carry for four people through both paths. Log moments per joint and time, the largest differences with their cause, solver version and digests.
+- **Keep in mind**  FrankenSim's `fs-la` build script needs `FRANKENSIM_DEPGRAPH_SALT` or its own cargo configuration. Its `fs-biomech` tree had uncommitted edits, so pin a clean revision. This bead gives fp-x3h its solver.
+
+### J02 · Keep the default squat balanced over its feet
+
+`fp-7xj` · P0 · Requires J01
+
+The first motion a new user plays is one that would tip a person over.
+
+`people loads --example adult --motion squat` reports 37 of 61 samples with the centre of pressure outside the feet, by as much as 24.7 cm. The worst moments are halfway down and halfway up, where the centre of mass is about 11 cm behind the ankles and still moving. The held bottom position is itself 4 cm behind the heels. The preset interpolates between two authored poses with nothing to balance it. The walk had the same fault and was corrected in afd6ad5.
+
+Solve pelvis travel, trunk lean, ankle angle and arm position so the centre of pressure stays inside the feet with a margin, at the requested depth and tempo. When a person's limits make the depth impossible, stop at the lowest balanced position and say so. Cover squat and plié. Sitting down needs a declared seat contact, so report it separately and never as balanced on the feet.
+
+- **Unit and negative tests**  At default speed no sample leaves the feet for any example body, with at least 10 mm to spare, including both direction changes. Feet do not move. Joint limits hold. Faster tempo degrades with a report and never silently.
+- **End-to-end evidence**  Run all example bodies at three tempos with and without a carried load. Log margin over time, depth, joint angles, friction and moments. Capture the side view at the bottom.
+- **Keep in mind**  Reuse the walk's pelvis solver. J03 later replaces both with one general method. Add the check to the standard test run, because the fault was visible in our own report.
+
+### J03 · Turn any authored clip into motion a body could perform
+
+`fp-3kt` · P1 · Requires J01, J02, K03 · Feeds J05, B06, B07
+
+Reporting that a motion is impossible is useful. Returning the nearest possible one is what animators and robots need.
+
+Each preset is balanced by its own special case or not at all. `loads` describes a violation and changes nothing.
+
+For a clip and a contact schedule, find the closest motion whose total momentum change is explained by contact forces inside the friction cones and foot outlines. Solve first for the centre of mass path and angular momentum as a convex program, then for joint angles that realise it, and repeat until they agree. Hold hand and foot targets, joint limits and speed limits. Return the changes made and the price of each constraint.
+
+- **Unit and negative tests**  A feasible clip returns unchanged. A shifted squat returns to balance. An impossible leap returns an infeasibility certificate that names the constraint. Results converge as the time step halves.
+- **End-to-end evidence**  Process every preset and three deliberately broken clips. Log distance from the original, contact force history, friction use, solve time and iterations. Capture before and after side by side.
+- **Keep in mind**  This still assumes joint torque is unlimited. J05 adds strength.
+
+### J04 · Let the body stand, slump, fall and land under gravity
+
+`fp-v9p` · P1 · Requires J01 · Feeds D03, J05
+
+The simplest proof that dynamics are real is a body that falls down when nobody holds it up.
+
+Nothing in the project integrates motion forward in time. FrankenSim has free-floating dynamics, joint limits and frictional contact, and its tests include a standing humanoid with 35 degrees of freedom.
+
+Give the feet, hands, knees, pelvis, back and head simple contact shapes fitted to the skin. Integrate with fixed substeps, passive joint stiffness and damping from published values, and hard stops at the joint limits. Offer standing with ankle, hip and knee support, and a passive fall. Export the result as a clip.
+
+- **Unit and negative tests**  Free fall matches the closed form. Total energy never rises without work. Contact force averages to body weight at rest. Halving the step changes the landing time by under 1%. No limb passes its limit or sinks more than 2 mm.
+- **End-to-end evidence**  Drop, slump and stand four body types. Log energy, momentum, contact forces, penetration, limit impulses and step refinement. Film each and check that resting positions look like a person lying down.
+- **Keep in mind**  Impact numbers here are not injury predictions. The qualification text must travel with the exported clip.
+
+### J05 · Follow a clip using only the strength a person has
+
+`fp-2ys` · P1 · Requires J03, J04 · Feeds D05
+
+Weight and effort become visible when the body has to work for each position.
+
+No controller exists. fp-f1j asks for one that is driven by muscles and depends on muscle geometry that will take a long time. FrankenSim has no trajectory optimiser, but it has a quadratic solver (`fs-solver/src/qp.rs:711`).
+
+At each step choose joint accelerations, contact forces and torques together, minimising tracking error under the equations of motion, friction cones and torque limits. Take limits by joint, angle and speed from published strength data, scaled by the person's muscle and age. Add small ankle, hip and step recovery. Report saturation and failure plainly.
+
+- **Unit and negative tests**  With generous limits it reproduces a feasible clip within 2 degrees. With weak limits it fails at the joint predicted by hand calculation. A side push below the threshold recovers and one above it falls. Runs repeat exactly.
+- **End-to-end evidence**  Perform squat, walk, carry and a push at three strength levels. Log torque use, tracking error, contact forces, solve time and failure times. Compare normal and weak runs on film.
+- **Keep in mind**  Remove fp-f1j's need to invent a controller. When muscles exist, they replace the torque limits and nothing else changes.
+
+### J06 · Match the walk to measured human gait
+
+`fp-j1o` · P1 · Requires J01, K03 · Feeds D05
+
+Everyone is an expert on how people walk.
+
+The adult walk peaks at 3.0 N m/kg at the hip and 2.4 to 2.5 at the ankle, where laboratories report about 1 to 1.5. Knee flexion reaches 48 degrees in swing, where about 60 is typical. The arms follow a sine wave and the pelvis never rotates.
+
+Collect published mean and spread curves for joint angles, moments, ground force, pelvis motion and arm swing across speeds, with sources and terms. Fit the gait parameters to them for each person's size with J03's constraints in force. Let arms follow from momentum balance in place of a timer. Keep a held-out speed.
+
+- **Unit and negative tests**  Every curve lies within two standard deviations over at least 90% of the cycle at three speeds. Ground force has two peaks. Speed, step length and cadence stay consistent. Children use child data or are reported as unqualified.
+- **End-to-end evidence**  Generate slow, normal and fast walks for four people. Publish overlay plots, residual tables, foot slip and videos from the side and front. Include the held-out speed.
+- **Keep in mind**  Published averages only. No recorded motion is copied into the product.
+
+### J07 · Bake simulated flesh into shape corrections for the renderer
+
+`fp-3rt` · P1 · Ready to start · Feeds C13
+
+Bent joints need flesh that keeps its volume. The viewer cannot run a tissue solver, and it does not have to.
+
+`flexion.rs` says its corrections are artistic and do not enforce constant volume. FrankenSim has tested near-incompressible solids (`fs-solid/src/hyper3/mixed.rs`) and embedded soft bodies, and no FrankenPeople code uses them.
+
+Embed one thigh and knee in a coarse volume mesh with bone as moving boundary and separate stiffness for muscle and fat. Solve offline across a grid of joint angles with self-contact. Subtract linear skinning and compress the difference to a few shapes with smooth angle-dependent weights. Ship those as ordinary morph targets or in the existing corrective path. Extend to elbow, shoulder and hip once the knee passes.
+
+- **Unit and negative tests**  Compression keeps 95% of the correction's energy and the largest error is under 1 mm. Limb volume changes by under 2% through flexion. No element inverts. The bind pose is untouched. Two mesh sizes agree within 1 mm. A deliberately soft cage must fail the volume check.
+- **End-to-end evidence**  Compare linear skinning, today's correctives and the baked shapes at nine knee angles on three bodies. Log section areas, volume, contact, bone clearance, export size and frame time.
+- **Keep in mind**  Tissue stiffness must come from cited measurements and be reported as uncertain. FrankenSim's tetrahedral mesher handles simple solids, so budget time for a robust cage. This is the first slice of fp-1cr.
+
+### J08 · Collect leg muscle parameters with their sources
+
+`fp-u4m` · P1 · Requires K07 · Feeds C07
+
+Muscle force needs numbers for fibre length, tendon length, area and fibre angle. The project has none.
+
+FrankenSim supplies activation and force curves but no parameter set, no elastic tendon and no fibre angle. fp-dee assumes parameters exist.
+
+Tabulate the leg muscles already in the catalog with architecture values from published dissection and imaging studies. Record source, sample, age, sex, spread and scaling rule for each number. Compute moment arms from the authored paths and compare them with published curves. Mark each missing value as missing.
+
+- **Unit and negative tests**  Every number has a source and unit. Scaling to another body preserves operating fibre range. Moment arms equal the derivative of path length within 1%. Peak joint torque from the table lies within published strength ranges or is flagged.
+- **End-to-end evidence**  Produce a report for hip, knee and ankle across their ranges on three bodies, with overlays, residuals and a coverage table. List parameters to request from FrankenSim, including tendon stretch and fibre angle.
+- **Keep in mind**  Facts and measurements only. Check the terms of every source and copy no model files.
+
+### J09 · Keep a standing person alive with breath, sway and shifting weight
+
+`fp-yhv` · P0 · Requires K03 · Feeds H14
+
+Viewers recognise a statue in under a second. Living people never hold still.
+
+The `stand` pose is constant. Breathing exists as a separate pressure example that never moves the chest of the exported body, and fp-7h6 waits for full thoracic anatomy.
+
+Generate an idle clip of any length. Drive sway with a balance model of an inverted pendulum with delayed ankle and hip correction, tuned to published centre-of-pressure statistics. Expand ribs and belly by a stated tidal volume and rate. Add occasional weight transfer, small head and hand motion and gaze changes. Use a seed, so a clip can be repeated.
+
+- **Unit and negative tests**  Sway area, speed and frequency content fall within published ranges for healthy adults. Lung volume change matches the requested breath within 5%. Feet do not slide. A frozen clip must fail the sway check. The clip loops without a jump and the same seed reproduces it exactly.
+- **End-to-end evidence**  Record 30 s idles for four people. Log centre of pressure, volume, joint speeds and contact margin. Show a frozen frame beside the idle at full speed and note which looks alive.
+- **Keep in mind**  Keep amplitudes small. Overdone idle motion looks worse than stillness.
+
+## Keeping main honest
+
+Small items that stop the record and the program from drifting apart.
+
+### L01 · Check every commit locally before it reaches main
+
+`fp-e0y` · P0 · Ready to start · Feeds E10
+
+Main should never hold a commit that fails its own tests.
+
+b593b9f fails two tests on a clean export: `fit::profiles` and `form::tests::adult_controls_fade_in_continuously`. Both come from a stature error of 0.02 mm in younger bodies. `scripts/accept.py` stops at the same check, so its later steps did not run. There is no continuous integration, and the owner prefers builds on the Mac. `cargo fmt --all` also walks into FrankenSim and fails on someone else's edits.
+
+Add one script that checks a clean export of the commit, so uncommitted files cannot hide or cause a failure. Run formatting for our four crates, clippy, unit, integration, Wasm and Python checks as parallel parts with a time limit each. Print one line per part and keep full logs. Provide a fast subset and the full run. Offer it as a pre-push hook that the owner can choose to install.
+
+- **Unit and negative tests**  A planted test failure, format fault, lint and stale asset digest each stop the run and name the part. A missing tool counts as a failure. An uncommitted edit does not change the result.
+- **End-to-end evidence**  Run it on b593b9f and expect the two known failures, then on the fix and expect success. Log duration per part, revisions of both siblings, test counts and exit codes.
+- **Keep in mind**  Aim for two minutes in the fast run. The measured full set on this Mac was 74 s for the library tests and 43 s for the knee test, run in parallel on a busy machine, once built. Record sibling revisions, since a path dependency compiles whatever is in that folder.
+
+### L02 · Stop debug builds from crashing in the reach command
+
+`fp-rxd` · P1 · Ready to start · Feeds E10
+
+Anyone who runs a debug build of `people reach` gets a panic instead of help.
+
+`people reach --help` in a debug build panics with `Argument group name must be unique: 'Reach' is already in use`. Release builds skip that check. A tested one-line patch and a regression test already exist in `out/reach-startup-crash.patch`.
+
+Review and land the patch, with credit to its author. Keep the test that validates every subcommand definition.
+
+- **Unit and negative tests**  The command definition check passes and fails again when the attribute is removed. Every subcommand prints help in a debug build.
+- **End-to-end evidence**  Run help for all commands in debug and release. Log exit codes and compare the text.
+- **Keep in mind**  PinkCreek wrote the patch and may be about to land it. Ask first.
+
+### L03 · Say plainly in the README what the body still lacks
+
+`fp-f2d` · P1 · Ready to start
+
+A reader should learn the limits before they find them.
+
+The README says anatomy is under construction. It does not say that the skull, pelvis, collarbones, shoulder blades and every arm and hand bone are absent, that muscles exist only in the hips and legs, that no export combines skin with a whole body, or that FrankenSim drives only the finger, breath and seal examples. `~/.cargo/bin/people` on the build machine was also one body version behind main.
+
+Add a short table of what is present, partial and absent for appearance, anatomy, movement and mechanics, each with a command that shows it. Generate the part counts from the catalog. Update it when a bead changes a row.
+
+- **Unit and negative tests**  A test compares the table's counts with `people anatomy --json` and fails when they differ. Every command in the table runs.
+- **End-to-end evidence**  Follow the README from a clean checkout and log each command and result. Ask someone who has not seen the project to list what it cannot do.
+- **Keep in mind**  Keep it factual and brief. The plan holds the reasoning.
+
+<!-- bridge:end -->
 
 ## Contracts and invariants
 
@@ -170,7 +706,7 @@ Each row groups five distinct ideas considered together. The first two in each r
 
 ## Dependency and release policy
 
-The issue codes below correspond to 79 linked work items. The historical reasoning record precedes A01. G01–G09 supersede its source recommendations. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
+The issue codes in this plan correspond to 113 linked work items. The historical reasoning record precedes A01. G01–G09 supersede its source recommendations. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
 
 Before closing an item, run its focused unit, negative and end-to-end checks with actual generated solids and record the exact input, tool revision, exit status, denominator, observed quantities, residuals and failures. For a visual item inspect front, side and oblique views, the extrema and the transitions. Keep references and held-out checks separate. Prefer an independent reader to serializing and deserializing with the same implementation. Do not publish private records or media. Use synthetic profiles in reproducible examples.
 
@@ -266,7 +802,7 @@ Add uncertainty per observation, variable bounds and locked dimensions. Use the 
 
 ### A09 · Qualify age, growth and body composition beyond artist sliders
 
-`fp-84u` · P1 · Requires A08
+`fp-84u` · P1 · Requires A08, K01, K02
 
 A stronger inference needs independent evidence at the requested age and body type.
 
@@ -334,7 +870,7 @@ Add a two-bone seed with pole vector and a bounded damped least squares refineme
 
 ### B05 · Track coupled joint envelopes and velocity limits
 
-`fp-4pn` · P1 · Requires B03, B04
+`fp-4pn` · P1 · Requires B03, B04, K03, K04
 
 A set of individually valid angles can still create an impossible shoulder or folded hip.
 
@@ -345,7 +881,7 @@ Introduce pose-dependent swing and twist bounds, velocity and acceleration limit
 
 ### B06 · Retarget recorded motion without foot skating
 
-`fp-cep` · P1 · Requires B05, D03
+`fp-cep` · P1 · Requires B05, D03, J03
 
 Professional motions require phase, balance and measured contact timing.
 
@@ -356,7 +892,7 @@ Read a documented BVH subset and a landmark track with timestamps and confidence
 
 ### B07 · Learn a library of transitions driven by physical state
 
-`fp-s0w` · P2 · Requires B06, D05
+`fp-s0w` · P2 · Requires B06, D05, J03
 
 Forklift entry, turns and catching balance cannot start with a discontinuous reset.
 
@@ -367,7 +903,7 @@ Build transitions keyed by support phase, center of mass velocity, occupied hand
 
 ### B08 · Animate expression, gaze and speech with independent controls
 
-`fp-d62` · P2 · Requires B06, C08
+`fp-d62` · P2 · Requires B06, C08, K08
 
 An instrument player needs gaze, jaw and lip motion that do not destroy embouchure.
 
@@ -402,7 +938,7 @@ Model distal femur and condyles, tibia, fibula, patella, joint surfaces, menisci
 
 ### C03 · Construct axial anatomy including vertebrae and rib cage in Sculta
 
-`fp-dng` · P1 · Requires C16
+`fp-dng` · P1 · Requires C16, K07
 
 Torso motion depends on joints between individual vertebrae and support from ribs and pelvis.
 
@@ -435,7 +971,7 @@ Represent ligament bundles with attachment regions, slack, stiffness and tension
 
 ### C06 · Route muscle bellies, tendons, aponeuroses and fascia
 
-`fp-hn1` · P1 · Requires C04, C03
+`fp-hn1` · P1 · Requires C04, C03, K07
 
 A muscle must pull through an anatomically credible path across every pose.
 
@@ -446,7 +982,7 @@ Represent origins and insertions, fiber direction, pennation, via points, retina
 
 ### C07 · Advance musculotendon force and activation
 
-`fp-dee` · P1 · Requires C06, D01
+`fp-dee` · P1 · Requires C06, D01, J08
 
 Plausible effort changes under load, speed and fatigue.
 
@@ -512,7 +1048,7 @@ Separate subcutaneous from visceral depots, dermis, epidermis, connective septa 
 
 ### C13 · Couple flesh deformation to contact and muscle bulging
 
-`fp-1cr` · P1 · Requires C12, C06
+`fp-1cr` · P1 · Requires C12, C06, J07
 
 Skinning alone loses volume around deep flexion and misses changing muscle shape.
 
@@ -534,7 +1070,7 @@ Model growth plates, cranial development, dental stages, segment proportions, jo
 
 ### C15 · Complete regional anatomical coverage and cross-layer reconciliation
 
-`fp-6rj` · P2 · Requires C11, C13, C14
+`fp-6rj` · P2 · Requires C11, C13, C14, K06
 
 Users need a truthful answer to what exists in a specific region and how it behaves.
 
@@ -569,7 +1105,7 @@ Integrate rest volume elements or closed slices by anatomical ownership. Resolve
 
 ### D02 · Solve passive articulated dynamics with hard stops
 
-`fp-x3h` · P1 · Requires B02, D01
+`fp-x3h` · P1 · Requires B02, D01, J01
 
 An unsupported arm should fall under gravity and respond to loads independent of playback rate.
 
@@ -580,7 +1116,7 @@ Assemble spatial inertias, generalized coordinates and joint limits. Integrate f
 
 ### D03 · Solve floor and object contact using moving surfaces
 
-`fp-0j5` · P1 · Requires D02, B03
+`fp-0j5` · P1 · Requires D02, B03, J04
 
 Ground reaction and friction determine whether authored motion can execute.
 
@@ -602,7 +1138,7 @@ Differentiate center trajectories and angular momentum, include gravity and carr
 
 ### D05 · Track locomotion with bounded muscles and recovery
 
-`fp-f1j` · P1 · Requires D03, D04, C07
+`fp-f1j` · P1 · Requires D03, D04, C07, J05, J06
 
 The agent needs an honest failure when strength, balance or friction is insufficient.
 
@@ -635,7 +1171,7 @@ Use Chest, Thorax, OralSeal and OpenBreath with an identified example card. Adva
 
 ### D08 · Bind digits to real tool and instrument contacts
 
-`fp-54r` · P1 · Requires B04, D06
+`fp-54r` · P1 · Requires B04, D06, K05
 
 A bow stick can rest on a middle phalanx while the tip curls past it.
 
@@ -725,7 +1261,7 @@ Write triangle OBJ geometry for the posed figure and a separate checked clothing
 
 ### E03 · Provide a local FrankenThreeD motion and layer viewer
 
-`fp-xqj` · P0 · Requires E01
+`fp-xqj` · P0 · Requires E01, H03
 
 Agents need the actual production renderer and consistent cameras across revisions.
 
@@ -747,7 +1283,7 @@ Add part picking, isolate and ghost controls, arbitrary section planes and layer
 
 ### E05 · Qualify photographic human appearance and expression in motion
 
-`fp-gnz` · P0 · Requires C12, E03, G08
+`fp-gnz` · P0 · Requires C12, E03, G08, H13
 
 The requirement is for viewers to perceive footage of living people under practical camera and lighting conditions.
 
@@ -802,7 +1338,7 @@ Expose narrow byte and JSON bindings. Admit model bytes once, cap sizes, avoid t
 
 ### E10 · Run logged CLI and artifact acceptance on a clean checkout
 
-`fp-0r1` · P1 · Requires E07, E01, E02
+`fp-0r1` · P1 · Requires E07, E01, E02, L01, L02
 
 Source checks cannot prove exported geometry, motion or failure recovery.
 
