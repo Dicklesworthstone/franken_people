@@ -1,6 +1,8 @@
 //! Local browser and Node bindings. No filesystem paths, services or host clocks.
 #![forbid(unsafe_code)]
 
+mod mechanics;
+
 use franken_people::{Body, Clip, Document, Error, MAX_INPUT_BYTES, Pose, Result, Weights, parse};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -38,12 +40,12 @@ fn posture(input: &str) -> Result<Pose> {
     }
 }
 
-fn motion(input: &str, duration_s: f64) -> Result<Clip> {
+fn motion(body: &Body, input: &str, duration_s: f64, fps: u32) -> Result<Clip> {
     limit(input)?;
     if input.trim_start().starts_with('{') {
         serde_json::from_str(input).map_err(Error::json)
     } else {
-        Clip::preset(input, duration_s)
+        Ok(Clip::named(body, input, duration_s, fps, None)?.0)
     }
 }
 
@@ -129,13 +131,21 @@ impl Model {
         self.0.posed_glb(&f).map_err(wire)
     }
 
+    /// The detailed head study with procedural skin and eyes, as a GLB.
+    pub fn portrait(&self, pose: &str) -> std::result::Result<Vec<u8>, JsValue> {
+        let frame = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
+        self.0
+            .portrait_glb(&[franken_people::Sample { time_s: 0., frame }])
+            .map_err(wire)
+    }
+
     pub fn animate(
         &self,
         input: &str,
         duration_s: f64,
         fps: u32,
     ) -> std::result::Result<Vec<u8>, JsValue> {
-        let clip = motion(input, duration_s).map_err(wire)?;
+        let clip = motion(&self.0, input, duration_s, fps).map_err(wire)?;
         let (samples, _) = clip.sample(&self.0, fps).map_err(wire)?;
         self.0.glb(&samples, Weights::Four).map_err(wire)
     }
@@ -263,6 +273,7 @@ mod tests {
         assert_eq!(load(&encoded).unwrap().person(), b.person());
         assert!(load(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
         assert!(posture("{\"unknown\":true}").is_err());
-        assert!(motion("{}", 1.).is_err());
+        assert!(motion(&b, "{}", 1., 24).is_err());
+        assert!(motion(&b, "walk", 1., 24).is_ok());
     }
 }

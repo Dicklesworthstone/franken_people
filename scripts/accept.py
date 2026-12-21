@@ -6,6 +6,7 @@ from check_squat import frames
 from check_rig import verify_rig
 from check_tapes import verify_tapes
 from check_limits import verify_limits
+from check_mechanics import verify_mechanics
 import json
 import os
 from pathlib import Path
@@ -70,6 +71,7 @@ def main():
         return json.dumps({"ok": True, "schema": "frankenpeople.cli/1", "data": data}).encode()
 
     verify_limits(invoke, root)
+    verify_mechanics(invoke, root)
 
     for desc in [CHILD, ADULT]:
         saved = invoke("save", desc, "--db", "people.db")

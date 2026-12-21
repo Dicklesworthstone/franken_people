@@ -15,5 +15,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 franken-people.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen.workspace = true

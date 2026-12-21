@@ -33,6 +33,22 @@ impl Side {
             Self::Right => -1.,
         }
     }
+    /// Index of the upper arm. The hand and digits follow at fixed offsets.
+    pub(crate) fn arm(self) -> usize {
+        match self {
+            Self::Left => 50,
+            Self::Right => 76,
+        }
+    }
+}
+
+pub(crate) struct HandAxes {
+    /// Wrist to middle knuckle.
+    pub line: Point,
+    /// Out of the palm.
+    pub palm: Point,
+    /// Toward the thumb side.
+    pub radial: Point,
 }
 
 /// A compact pose, without generating the surface. Use Body::skin_frame to evaluate vertices.
@@ -130,13 +146,36 @@ impl Frame {
     }
 }
 
+/// Vertebral joints that share the spine, lean and twist controls.
+pub(crate) const TRUNK: [(usize, f64); 5] =
+    [(41, 0.26), (42, 0.23), (43, 0.21), (44, 0.18), (47, 0.12)];
+
+/// Clavicle elevation for an arm elevation in degrees, with its slope. The clavicle joins
+/// in gradually around 32 degrees, so the shoulder never changes speed abruptly.
+pub(crate) fn collar(elevation: f64) -> (f64, f64) {
+    const ONSET: f64 = 32.;
+    const EASE: f64 = 12.;
+    const SHARE: f64 = 0.28;
+    let past = elevation - (ONSET - EASE);
+    if past <= 0. {
+        (0., 0.)
+    } else if past < 2. * EASE {
+        (
+            SHARE * past * past / (4. * EASE),
+            SHARE * past / (2. * EASE),
+        )
+    } else {
+        (SHARE * (elevation - ONSET), SHARE)
+    }
+}
+
 /// Ankle and the five toe bases on each side. These are kinematic proxies.
 pub(crate) const FOOT_STATIONS: [[usize; 6]; 2] = [[6, 7, 9, 12, 15, 18], [26, 27, 29, 32, 35, 38]];
 
-fn inverse(mut q: Q) -> Q {
+pub(crate) fn inverse(mut q: Q) -> Q {
     *q.conjugate()
 }
-fn product(qs: &[Q]) -> Q {
+pub(crate) fn product(qs: &[Q]) -> Q {
     qs.iter().copied().fold(Q::identity(), compose)
 }
 
@@ -174,8 +213,13 @@ impl Body {
 
     pub fn pose(&self, p: &Pose) -> Result<Frame> {
         p.validate()?;
+        self.articulate(p)
+    }
+
+    /// Evaluate angles that already satisfy Pose::validate.
+    pub(crate) fn articulate(&self, p: &Pose) -> Result<Frame> {
         let mut local = vec![Q::identity(); JOINTS];
-        for (i, share) in [(41, 0.26), (42, 0.23), (43, 0.21), (44, 0.18), (47, 0.12)] {
+        for (i, share) in TRUNK {
             local[i] = product(&[
                 axis(Z, p.angle("twist") * share),
                 axis(Y, p.angle("lean") * share),
@@ -212,9 +256,21 @@ impl Body {
         Ok(self.forward(local, p.support, p.translation_m))
     }
 
+    /// Unit directions of one hand in the fitted bind posture.
+    pub(crate) fn hand_axes(&self, side: Side) -> HandAxes {
+        let at = |i: usize| self.joints[side.arm() + i].head_m;
+        let line = unit(sub(at(13), at(4)));
+        let across = unit(sub(at(21), at(9)));
+        HandAxes {
+            line,
+            palm: unit(mul(cross(line, across), -side.sign())),
+            radial: mul(across, -1.),
+        }
+    }
+
     fn arm(&self, p: &Pose, side: Side, q: &mut [Q]) {
         let s = side.sign();
-        let base = if side == Side::Left { 50 } else { 76 };
+        let base = side.arm();
         let at = |i: usize| self.joints[base + i].head_m;
         let prefix = side.name();
         let a = |key: &str| p.angle(&format!("{prefix}.{key}"));
@@ -224,25 +280,26 @@ impl Body {
         let lift = a("shoulder");
         let lateral = a("abduct");
         let elevation = lift.max(0.).hypot(lateral.max(0.));
-        let assist = ((elevation - 32.) * 0.28).clamp(0., 39.);
-        let collar = axis(Y, -s * assist);
-        q[base - 2] = collar;
+        let (assist, _) = collar(elevation);
+        let shrug = axis(Y, -s * assist);
+        q[base - 2] = shrug;
         let upper = product(&[
             axis(X, -lift),
             axis(Y, -s * lateral),
             axis(Z, s * a("arm_twist")),
         ]);
-        q[base] = product(&[inverse(collar), upper, lower]);
+        q[base] = product(&[inverse(shrug), upper, lower]);
         let elbow = axis(X, -a("elbow"));
         let pronation = axis(DOWN, s * a("pronate"));
         let half = axis(DOWN, s * a("pronate") * 0.5);
         q[base + 2] = product(&[inverse(lower), elbow, half, straight]);
         q[base + 3] = product(&[inverse(straight), half, straight]);
         // The palm frame comes from the MCPs. The wrist follows the forearm at zero flexion.
-        let palm_line = unit(sub(at(13), at(4)));
-        let across = unit(sub(at(21), at(9)));
-        let palm = unit(mul(cross(palm_line, across), -s));
-        let radial = mul(across, -1.);
+        let HandAxes {
+            line: palm_line,
+            palm,
+            radial,
+        } = self.hand_axes(side);
         let palm_normal = mul(X, -s);
         let forward = arc(palm_line, DOWN);
         let flat = unit([0., 0., 1.]);
@@ -317,6 +374,18 @@ impl Body {
             heads,
             shift,
         }
+    }
+
+    /// One skinned vertex without pose correctives, which never reach the feet.
+    pub(crate) fn skin_point(&self, frame: &Frame, i: usize) -> Point {
+        let (v, row) = (self.vertices[i], &self.skin()[i]);
+        row.joints
+            .iter()
+            .zip(&row.weights)
+            .take_while(|(_, w)| **w > 0.)
+            .fold([0.; 3], |sum, (&j, &w)| {
+                add(sum, mul(frame.transform(self, usize::from(j), v), w))
+            })
     }
 
     pub fn skin_frame(&self, frame: &Frame) -> Result<Vec<Point>> {
@@ -403,6 +472,18 @@ mod tests {
                 }
                 assert_eq!(shared, 71);
             }
+        }
+    }
+    #[test]
+    fn the_clavicle_joins_without_a_jump_in_speed() {
+        let h = 1e-6;
+        for i in 0..1700 {
+            let e = f64::from(i) * 0.1;
+            let (value, slope) = collar(e);
+            let (next, after) = collar(e + h);
+            assert!((next - value - slope * h).abs() < 1e-12 && (after - slope).abs() < 1e-6);
+            // It stays close to a plain share of the elevation past 32 degrees.
+            assert!((value - ((e - 32.) * 0.28).max(0.)).abs() < 0.85);
         }
     }
     #[test]

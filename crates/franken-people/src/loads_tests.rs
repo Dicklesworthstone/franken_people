@@ -1,0 +1,217 @@
+use super::*;
+use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, Key, Pose, Support, parse};
+
+fn fit(text: &str) -> Body {
+    Body::fit(&parse(text).unwrap()).unwrap()
+}
+
+fn between(a: Pose, b: Pose, seconds: f64) -> Clip {
+    Clip {
+        keys: vec![
+            Key {
+                time_s: 0.,
+                pose: a,
+            },
+            Key {
+                time_s: seconds,
+                pose: b,
+            },
+        ],
+        ..Clip::default()
+    }
+}
+
+fn load(b: &Body, c: &Clip, carried: &[Carry]) -> LoadReport {
+    b.loads(c, 30, carried, || Ok(())).unwrap()
+}
+
+fn joint<'a>(r: &'a LoadReport, name: &str) -> &'a JointLoad {
+    r.joints.iter().find(|j| j.joint == name).unwrap()
+}
+
+#[test]
+fn a_still_body_needs_its_weight_under_its_centre() {
+    for text in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+        let b = fit(text);
+        let pose = Pose::preset("stand").unwrap();
+        let r = load(&b, &between(pose.clone(), pose.clone(), 1.), &[]);
+        let weight = b.person().request.mass_kg * GRAVITY_M_S2;
+        for s in &r.history {
+            assert!((s.force_n[2] / weight - 1.).abs() < 1e-9);
+            assert!(s.force_n[0].hypot(s.force_n[1]) < 1e-6 * weight);
+            let p = s.center_of_pressure_m.unwrap();
+            assert!((p[0] - s.com_m[0]).hypot(p[1] - s.com_m[1]) < 1e-9);
+            assert!((s.left_share.unwrap() - 0.5).abs() < 0.01);
+            assert!(s.margin_m.unwrap() > 0.02);
+        }
+        assert_eq!(r.unsupported_samples, 0);
+        assert!(r.required_friction < 1e-9);
+        // A hanging arm matches the sum of weight times lever, worked out separately.
+        let t = Pose::preset("t-pose").unwrap();
+        let r = load(&b, &between(t.clone(), t.clone(), 1.), &[]);
+        let (f, m) = (b.pose(&t).unwrap(), b.mass_model().unwrap());
+        let shoulder = f.heads()[50];
+        let want: f64 = m.segments[3..6]
+            .iter()
+            .map(|s| {
+                let c = s.centre(&b, &f);
+                s.mass_kg * GRAVITY_M_S2 * (c[0] - shoulder[0]).hypot(c[1] - shoulder[1])
+            })
+            .sum();
+        let got = joint(&r, "left.shoulder").peak_moment_nm;
+        assert!((got / want - 1.).abs() < 0.002, "{got} {want}");
+    }
+}
+
+#[test]
+fn a_known_vertical_acceleration_appears_in_the_force() {
+    let b = fit(EXAMPLE_ADULT);
+    let low = Pose {
+        support: Support::Free,
+        ..Pose::preset("stand").unwrap()
+    };
+    let mut high = low.clone();
+    high.translation_m = [0.1, 0., 0.2];
+    let seconds = 1.2;
+    let r = load(&b, &between(low, high, seconds), &[]);
+    // The easing polynomial peaks at 10/√3 of the distance over time squared.
+    let peak = 10. / 3_f64.sqrt() * 0.2 / (seconds * seconds);
+    let (up, down) = (
+        r.peak_vertical_body_weights - 1.,
+        1. - r.least_vertical_body_weights,
+    );
+    assert!((up - peak / GRAVITY_M_S2).abs() < 0.003, "{up}");
+    assert!((down - peak / GRAVITY_M_S2).abs() < 0.003, "{down}");
+    // The body lifts off, so nothing under it can supply that force.
+    assert!(r.unsupported_samples > 0);
+}
+
+#[test]
+fn total_moment_equals_the_rate_of_angular_momentum() {
+    // Rebuild the whole-body balance from momentum alone with a different time step.
+    let b = fit("26y woman 165cm 60kg");
+    let clip = Clip::preset("prep", 2.).unwrap();
+    let r = b.loads(&clip, 20, &[], || Ok(())).unwrap();
+    let model = b.mass_model().unwrap();
+    let momentum = |t: f64| {
+        let h = 0.0005;
+        let at = |t: f64| b.pose(&clip.resolve(&b, t).unwrap()).unwrap();
+        let (a, m, c) = (at(t - h), at(t), at(t + h));
+        model.segments.iter().fold([0.; 3], |sum, s| {
+            let v = mul(sub(s.centre(&b, &c), s.centre(&b, &a)), 0.5 / h);
+            let w = mul(turn(a.world[s.carrier], c.world[s.carrier]), 0.5 / h);
+            let orbit = cross(s.centre(&b, &m), mul(v, s.mass_kg));
+            add(sum, add(orbit, spin(s, m.world[s.carrier], w)))
+        })
+    };
+    let mut largest = 0_f64;
+    for s in &r.history[4..36] {
+        let h = 0.001;
+        let rate = mul(sub(momentum(s.time_s + h), momentum(s.time_s - h)), 0.5 / h);
+        let weight = cross(s.com_m, mul(UP, model.mass_kg * GRAVITY_M_S2));
+        let want = add(rate, weight);
+        let p = s.center_of_pressure_m.unwrap();
+        // About a horizontal axis the ground force at its centre supplies everything.
+        let got = cross([p[0], p[1], 0.], s.force_n);
+        assert!((got[0] - want[0]).abs() < 0.15 && (got[1] - want[1]).abs() < 0.15);
+        largest = largest.max(length(rate));
+    }
+    assert!(largest > 30., "the clip has to exercise the dynamic terms");
+}
+
+#[test]
+fn faster_squats_need_more_force() {
+    let b = fit(EXAMPLE_ADULT);
+    let at = |seconds: f64| load(&b, &Clip::preset("squat", seconds).unwrap(), &[]);
+    let (slow, quick) = (at(6.), at(1.2));
+    assert!(slow.peak_vertical_body_weights < 1.05);
+    assert!(quick.peak_vertical_body_weights > slow.peak_vertical_body_weights + 0.3);
+    assert!(quick.least_vertical_body_weights < 0.75);
+    let knee = |r: &LoadReport| joint(r, "left.knee").peak_moment_nm;
+    assert!(knee(&quick) > knee(&slow));
+    // A deep bodyweight squat loads each knee by roughly one newton metre per kilogram.
+    let per_kg = joint(&slow, "left.knee").peak_per_kg;
+    assert!((0.4..2.2).contains(&per_kg), "{per_kg}");
+    let sides = joint(&slow, "right.knee").peak_moment_nm / knee(&slow);
+    assert!((sides - 1.).abs() < 0.05);
+}
+
+#[test]
+fn a_carried_mass_shifts_and_mirrors() {
+    let b = fit(EXAMPLE_ADULT);
+    let mut pose = Pose::preset("stand").unwrap();
+    pose.edit("elbow=80").unwrap();
+    let still = between(pose.clone(), pose.clone(), 1.);
+    let with = |carried: &[Carry]| load(&b, &still, carried);
+    let one = |side| with(&[Carry { side, mass_kg: 10. }]);
+    let (none, left, right) = (with(&[]), one(Side::Left), one(Side::Right));
+    let x = |r: &LoadReport| r.history[3].center_of_pressure_m.unwrap()[0];
+    let hand = b
+        .hand_m(&b.pose(&pose).unwrap(), Side::Left, Site::Palm)
+        .unwrap();
+    let mass = b.person().request.mass_kg;
+    let want = (x(&none) * mass + hand[0] * 10.) / (mass + 10.);
+    assert!((x(&left) - want).abs() < 1e-9);
+    assert!((x(&left) + x(&right)).abs() < 2e-3);
+    assert!(left.history[3].left_share.unwrap() > 0.55);
+    let elbow = |r: &LoadReport, n: &str| joint(r, n).peak_moment_nm;
+    // Forearm length times ten kilograms dominates the loaded elbow.
+    assert!(elbow(&left, "left.elbow") > elbow(&none, "left.elbow") + 15.);
+    assert!((elbow(&left, "right.elbow") - elbow(&none, "right.elbow")).abs() < 1e-9);
+    assert!((elbow(&left, "waist") / elbow(&right, "waist") - 1.).abs() < 0.03);
+    let twice = [Carry {
+        side: Side::Left,
+        mass_kg: 1.,
+    }; 2];
+    assert!(b.loads(&still, 30, &twice, || Ok(())).is_err());
+    let heavy = [Carry {
+        side: Side::Left,
+        mass_kg: f64::NAN,
+    }];
+    assert!(b.loads(&still, 30, &heavy, || Ok(())).is_err());
+}
+
+#[test]
+fn a_seat_and_a_deep_lean_show_up_as_missing_support() {
+    let b = fit("26y woman 165cm 60kg");
+    let seated = Pose::preset("seated").unwrap();
+    let r = load(&b, &between(seated.clone(), seated, 1.), &[]);
+    assert_eq!(r.unsupported_samples, r.samples);
+    assert!(r.least_margin_m.unwrap() < -0.05);
+}
+
+#[test]
+fn walking_loads_look_like_walking() {
+    for text in [EXAMPLE_ADULT, "26y woman 165cm 60kg"] {
+        let b = fit(text);
+        let (clip, gait) = Clip::walk(&b, None, 2. * 1.05, 60).unwrap();
+        let r = b.loads(&clip, 60, &[], || Ok(())).unwrap();
+        // Force averages to body weight over whole strides, whatever the pattern inside.
+        let n = (gait.stride_s * 60.).round() as usize;
+        let weight = b.person().request.mass_kg * GRAVITY_M_S2;
+        let mean = r.history[6..6 + n]
+            .iter()
+            .map(|s| s.force_n[2])
+            .sum::<f64>()
+            / (n as f64 * weight);
+        assert!((mean - 1.).abs() < 0.05, "{mean}");
+        // Weight passes fully from one foot to the other.
+        let shares: Vec<f64> = r.history.iter().filter_map(|s| s.left_share).collect();
+        assert!(shares.contains(&1.) && shares.contains(&0.));
+    }
+}
+
+#[test]
+fn sparse_linear_keys_have_no_acceleration() {
+    let b = fit(EXAMPLE_CHILD);
+    let mut clip = Clip::preset("squat", 2.).unwrap();
+    clip.easing = Easing::Linear;
+    assert_eq!(
+        b.loads(&clip, 30, &[], || Ok(())).unwrap_err().code,
+        "invalid_clip"
+    );
+    let stopped = b.loads(&Clip::preset("squat", 2.).unwrap(), 30, &[], || {
+        Err(Error::new("cancelled", "stopped", "retry"))
+    });
+    assert_eq!(stopped.unwrap_err().code, "cancelled");
+}

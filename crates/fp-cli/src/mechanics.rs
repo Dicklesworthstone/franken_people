@@ -1,0 +1,225 @@
+//! Hand targets, timed motions, segment mass, balance and inverse loads.
+use crate::{
+    args::{Export, Hand, Hands, Loads, Posture, Reach, Subject, Timeline},
+    artifact::{checkpoint, output},
+};
+use asupersync::Cx;
+use franken_people::*;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn usage(message: impl Into<String>, hint: &str) -> Error {
+    Error::new("usage", message, hint)
+}
+
+fn triple(values: &[f64], flag: &str) -> Result<Point> {
+    values.try_into().map_err(|_| {
+        usage(
+            format!("{flag} takes exactly three coordinates"),
+            "Use metres in body axes, for example --left 0.2,-0.4,1.1.",
+        )
+    })
+}
+
+/// Split `name=number`.
+fn assignment(text: &str, example: &str) -> Result<(String, f64)> {
+    text.split_once('=')
+        .and_then(|(k, v)| Some((k.trim().to_string(), v.trim().parse().ok()?)))
+        .filter(|(k, v): &(String, f64)| !k.is_empty() && v.is_finite())
+        .ok_or_else(|| usage(format!("Cannot read {text:?}"), example))
+}
+
+impl Hands {
+    fn goals(&self) -> Result<Vec<Goal>> {
+        let direction =
+            |v: &[f64], flag: &str| (!v.is_empty()).then(|| triple(v, flag)).transpose();
+        let palm = direction(&self.facing, "--facing")?;
+        let elbow = direction(&self.elbow_toward, "--elbow-toward")?;
+        let mut goals = Vec::new();
+        for (side, target, flag) in [
+            (Side::Left, &self.left, "--left"),
+            (Side::Right, &self.right, "--right"),
+        ] {
+            if target.is_empty() {
+                continue;
+            }
+            goals.push(Goal {
+                site: match self.site {
+                    Some(Hand::Wrist) => Site::Wrist,
+                    Some(Hand::Index) => Site::Index,
+                    Some(Hand::Palm) | None => Site::Palm,
+                },
+                palm,
+                elbow,
+                ..Goal::new(side, triple(target, flag)?)
+            });
+        }
+        if goals.is_empty() && (palm.is_some() || elbow.is_some() || self.site.is_some()) {
+            return Err(usage(
+                "A hand option needs a target",
+                "Add --left X,Y,Z or --right X,Y,Z in metres.",
+            ));
+        }
+        Ok(goals)
+    }
+}
+
+/// A motion ready to sample, with its frame rate.
+pub(crate) struct Motion {
+    pub clip: Clip,
+    pub fps: u32,
+    pub gait: Option<Gait>,
+}
+
+impl Timeline {
+    pub(crate) fn motion(&self, input: &Document, body: &Body) -> Result<Motion> {
+        let named = self.motion.is_some() || self.seconds.is_some() || self.speed.is_some();
+        let (mut clip, saved, gait) = match (&self.clip, &input.clip) {
+            (Some(path), _) => {
+                let (clip, fps) = crate::input::timeline(path)?;
+                (clip, fps, None)
+            }
+            (None, Some(c)) if !named => (c.clone(), input.fps, None),
+            _ => {
+                // A speed on its own can only mean a walk.
+                let fallback = if self.speed.is_some() {
+                    "walk"
+                } else {
+                    "squat"
+                };
+                let (clip, gait) = Clip::named(
+                    body,
+                    self.motion.as_deref().unwrap_or(fallback),
+                    self.seconds.unwrap_or(2.5),
+                    self.fps.unwrap_or(24),
+                    self.speed,
+                )?;
+                (clip, None, gait)
+            }
+        };
+        let goals = self.hands.goals()?;
+        if !goals.is_empty() {
+            clip.holds.push(Hold {
+                goals,
+                from_s: 0.,
+                to_s: None,
+                blend_s: 0.,
+            });
+        }
+        Ok(Motion {
+            clip,
+            fps: self.fps.or(saved).unwrap_or(24),
+            gait,
+        })
+    }
+}
+
+pub(crate) fn animate(cx: &Cx, export: &Export, time: &Timeline, dry: bool) -> Result<Value> {
+    let input = export.document()?;
+    let body = input.body()?;
+    let m = time.motion(&input, &body)?;
+    let (samples, report) = m.clip.sample_with(&body, m.fps, || checkpoint(cx))?;
+    let doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":m.clip,"fps":m.fps,"report":report});
+    let artifact = output(cx, export, &body, &samples, doc, dry)?;
+    let mut data = json!({"person":body.person(),"fit":body.report(),"motion":report,"appearance":body.appearance(),"artifact":artifact});
+    if let Some(gait) = m.gait {
+        data["gait"] = json!(gait);
+    }
+    Ok(data)
+}
+
+pub(crate) fn reach(
+    cx: &Cx,
+    export: &Export,
+    posture: &Posture,
+    r: &Reach,
+    dry: bool,
+) -> Result<Value> {
+    let input = export.document()?;
+    let start = posture.evaluate(&input)?;
+    let goals = r.hands.goals()?;
+    if goals.is_empty() {
+        return Err(usage(
+            "Give at least one hand target",
+            "Try people reach --example adult --left 0.2,-0.4,1.2 --json.",
+        ));
+    }
+    let body = input.body()?;
+    checkpoint(cx)?;
+    let (pose, mut report) = if r.nearest {
+        body.reach(&start, &goals, !r.arms_only)?
+    } else {
+        body.reach_exact(&start, &goals, !r.arms_only)?
+    };
+    let steps = report.trace.len();
+    if !r.trace {
+        report.trace.clear();
+    }
+    let frame = body.pose(&pose)?;
+    let drift = frame.contact_drift_m(&body)?;
+    let doc = json!({"schema":SUBJECT_SCHEMA,"request":body.person().request,"pose":pose,"appearance":body.appearance(),"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256});
+    let artifact = output(cx, export, &body, &[Sample { time_s: 0., frame }], doc, dry)?;
+    let mut reach = json!(report);
+    if !r.trace {
+        reach["trace"] = json!({"steps":steps,"omitted":"Pass --trace to include every step."});
+    }
+    Ok(
+        json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"reach":reach,"tolerance_mm":REACH_TOLERANCE_MM,
+        "axes":"X left, Y posterior, Z up","units":"m","foot_drift_m":drift,"artifact":artifact,
+        "qualification":"The solver keeps joint limits. It does not check the hand or arm against the body or other objects."}),
+    )
+}
+
+pub(crate) fn mass(subject: &Subject, segments: &[String]) -> Result<Value> {
+    let body = subject.body()?;
+    let mut known = BTreeMap::new();
+    for text in segments {
+        let hint = "Use --segment left.thigh=9.2, in kilograms.";
+        let (name, kg) = assignment(text, hint)?;
+        if known.insert(name.clone(), kg).is_some() {
+            return Err(usage(format!("{name} appears twice"), hint));
+        }
+    }
+    let model = body.mass_model_with(&known)?;
+    Ok(
+        json!({"id":body.person().id,"posture":"fitted_bind","units":{"mass":"kg","length":"m","inertia":"kg m2"},
+        "axes":"X left, Y posterior, Z up","supplied_kg":known,"mass":model,
+        "qualification":"Segments follow the skin surface. Density is uniform, apart from supplied masses. Real lungs are lighter and bone is heavier. Compare the published adult fractions, which give the thighs more mass and the trunk less."}),
+    )
+}
+
+pub(crate) fn balance(subject: &Subject, posture: &Posture) -> Result<Value> {
+    let (body, pose) = subject.posed(posture)?;
+    let report = body.balance(&body.pose(&pose)?)?;
+    Ok(json!({"id":body.person().id,"pose":pose,"balance":report,
+        "qualification":"Static balance on a level ground at z = 0. Seats, rails and muscle strength are not included."}))
+}
+
+pub(crate) fn loads(cx: &Cx, l: &Loads) -> Result<Value> {
+    let input = l.subject.document()?;
+    let body = input.body()?;
+    let m = l.timeline.motion(&input, &body)?;
+    let mut carried = Vec::new();
+    for text in &l.carry {
+        let hint = "Use --carry left=5 --carry right=5, in kilograms.";
+        let (name, mass_kg) = assignment(text, hint)?;
+        let sides: &[Side] = match name.as_str() {
+            "left" => &[Side::Left],
+            "right" => &[Side::Right],
+            "both" => &[Side::Left, Side::Right],
+            _ => return Err(usage(format!("{name:?} is not a hand"), hint)),
+        };
+        carried.extend(sides.iter().map(|&side| Carry { side, mass_kg }));
+    }
+    let mut report = body.loads(&m.clip, m.fps, &carried, || checkpoint(cx))?;
+    if !l.history {
+        report.history.clear();
+    }
+    let mut data = json!({"id":body.person().id,"units":{"force":"N","moment":"N m","length":"m","mass":"kg"},
+        "axes":"X left, Y posterior, Z up","fps":m.fps,"loads":report,
+        "qualification":"Loads that this authored motion would need. Not a measurement, a strength check or an injury estimate."});
+    if let Some(gait) = m.gait {
+        data["gait"] = json!(gait);
+    }
+    Ok(data)
+}

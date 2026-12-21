@@ -8,6 +8,9 @@ pub(crate) const DEMOS: &str = r#"Examples
   people portrait --example adult -o head.glb
   people pose --example adult --preset seated --set left.knee=95 -o seated.glb
   people animate --example adult --motion squat --fps 24 --seconds 2.5 -o squat.glb
+  people animate --example woman --motion walk --speed 1.3 -o walk.glb
+  people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb
+  people loads --example adult --motion squat --carry both=10 --json
   people parse "26y woman 165cm 60kg" --json | people create --input - -o person.json
   people limits --json
 
@@ -155,23 +158,58 @@ pub(crate) enum Action {
         posture: Posture,
     },
     /// Sample a motion and optionally export an animated GLB or a motion JSON file.
-    #[command(visible_alias = "motion")]
+    #[command(
+        visible_alias = "motion",
+        after_help = "people animate --example woman --motion walk --speed 1.3 -o walk.glb\npeople animate --example adult --motion squat --left 0.2,-0.36,1.05 --right=-0.2,-0.36,1.05 -o rail.glb"
+    )]
     Animate {
         #[command(flatten)]
         export: Export,
-        /// Motion name. Default is squat. See people presets.
-        #[arg(long, visible_alias = "action", conflicts_with = "clip")]
-        motion: Option<String>,
-        /// JSON timeline with times in seconds and sparse poses in degrees.
-        #[arg(long, value_name = "FILE", conflicts_with = "seconds")]
-        clip: Option<PathBuf>,
-        /// Preset duration in seconds. Default is 2.5.
-        #[arg(long, visible_alias = "duration")]
-        seconds: Option<f64>,
-        /// Each key interval gets ceil(seconds × fps) steps. Includes every key.
-        #[arg(long)]
-        fps: Option<u32>,
+        #[command(flatten)]
+        timeline: Timeline,
     },
+    /// Place hands on targets in metres. Feet stay planted and joint limits hold.
+    #[command(
+        visible_alias = "ik",
+        after_help = "people reach --example adult --left 0.2,-0.4,1.2 --json\npeople reach --example child --right=-0.1,-0.25,0.7 --site index --facing 0,0,-1 -o point.glb"
+    )]
+    Reach {
+        #[command(flatten)]
+        export: Export,
+        #[command(flatten)]
+        posture: Posture,
+        #[command(flatten)]
+        reach: Reach,
+    },
+    /// Report the mass, centre and inertia of fifteen body segments.
+    #[command(
+        visible_alias = "segments",
+        after_help = "people mass --example adult --json\npeople mass --example adult --segment left.shank=2.1 --segment left.foot=0.7 --json"
+    )]
+    Mass {
+        #[command(flatten)]
+        subject: Subject,
+        /// Fix one segment's mass in kg. The others share the rest. Repeatable.
+        #[arg(long, value_name = "NAME=KG")]
+        segment: Vec<String>,
+    },
+    /// Compare the centre of mass with the skin that touches the ground.
+    #[command(
+        visible_alias = "stability",
+        after_help = "people balance --example adult --preset squat --json"
+    )]
+    Balance {
+        #[command(flatten)]
+        subject: Subject,
+        #[command(flatten)]
+        posture: Posture,
+    },
+    /// Work out the ground force and joint moments that a motion needs.
+    #[command(
+        visible_alias = "forces",
+        after_help = "people loads --example adult --motion squat --seconds 1.5 --json\npeople loads --example woman --motion walk --carry left=8 --fps 60 --history --json"
+    )]
+    Loads(Loads),
     /// Evaluate the layered FrankenSim fingertip pressure and contact force.
     #[command(visible_alias = "contact")]
     Finger {
@@ -231,6 +269,12 @@ pub(crate) enum Action {
     Version,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum Hand {
+    Palm,
+    Wrist,
+    Index,
+}
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum Schema {
     Request,
@@ -293,6 +337,97 @@ pub(crate) struct Posture {
     /// Read a complete JSON pose in place of a preset.
     #[arg(long, value_name = "FILE", conflicts_with = "preset")]
     pub pose_file: Option<PathBuf>,
+}
+
+/// Hand targets. Write a negative first coordinate as --right=-0.2,-0.4,1.1.
+#[derive(Args)]
+pub(crate) struct Hands {
+    /// Target for the left hand, in metres.
+    #[arg(
+        long,
+        value_name = "X,Y,Z",
+        value_delimiter = ',',
+        allow_negative_numbers = true
+    )]
+    pub left: Vec<f64>,
+    /// Target for the right hand, in metres.
+    #[arg(
+        long,
+        value_name = "X,Y,Z",
+        value_delimiter = ',',
+        allow_negative_numbers = true
+    )]
+    pub right: Vec<f64>,
+    /// The part of the hand that meets the target. Default is the palm.
+    #[arg(long, value_enum)]
+    pub site: Option<Hand>,
+    /// Direction out of the palm. The position takes priority.
+    #[arg(
+        long,
+        value_name = "X,Y,Z",
+        value_delimiter = ',',
+        allow_negative_numbers = true
+    )]
+    pub facing: Vec<f64>,
+    /// Direction that the elbow should favour, seen from the shoulder.
+    #[arg(
+        long,
+        value_name = "X,Y,Z",
+        value_delimiter = ',',
+        allow_negative_numbers = true
+    )]
+    pub elbow_toward: Vec<f64>,
+}
+
+#[derive(Args)]
+pub(crate) struct Reach {
+    #[command(flatten)]
+    pub hands: Hands,
+    /// Move only the arms. By default the trunk helps when an arm is too short.
+    #[arg(long)]
+    pub arms_only: bool,
+    /// Accept the closest point when a target is out of range.
+    #[arg(long)]
+    pub nearest: bool,
+    /// Include the hand position after every solver step.
+    #[arg(long)]
+    pub trace: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct Timeline {
+    /// Motion name. Default is squat. See people presets.
+    #[arg(long, visible_alias = "action", conflicts_with = "clip")]
+    pub motion: Option<String>,
+    /// JSON timeline with times in seconds and sparse poses in degrees.
+    #[arg(long, value_name = "FILE", conflicts_with = "seconds")]
+    pub clip: Option<PathBuf>,
+    /// Preset duration in seconds. Default is 2.5.
+    #[arg(long, visible_alias = "duration")]
+    pub seconds: Option<f64>,
+    /// Each key interval gets ceil(seconds × fps) steps. Includes every key.
+    #[arg(long)]
+    pub fps: Option<u32>,
+    /// Walking speed in metres per second. Default suits the leg length.
+    #[arg(long, value_name = "M_PER_S", conflicts_with = "clip")]
+    pub speed: Option<f64>,
+    /// A hand target here holds that hand still for the whole motion.
+    #[command(flatten)]
+    pub hands: Hands,
+}
+
+#[derive(Args)]
+pub(crate) struct Loads {
+    #[command(flatten)]
+    pub subject: Subject,
+    #[command(flatten)]
+    pub timeline: Timeline,
+    /// Mass in the left, right or both hands, in kg. Repeatable.
+    #[arg(long, value_name = "HAND=KG")]
+    pub carry: Vec<String>,
+    /// Include the force and centre of pressure at every sample.
+    #[arg(long)]
+    pub history: bool,
 }
 
 #[derive(Args)]

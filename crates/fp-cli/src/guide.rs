@@ -40,6 +40,8 @@ pub(crate) fn guide() -> Value {
         "Generate a new artifact with -o and its extension. Existing files are preserved. Use --dry-run for preflight.",
         "Use --json. Read one object on stdout on success, one error object on stderr on failure. Branch on error.code.",
         "Turnout support plants both feet. Supply symmetric knee and turnout angles. The solver owns the hip and ankle. See peak_left_foot_travel_from_start_m for movement within the clip.",
+        "Use people reach for a hand target in metres. An unreachable error names the closest point. Pass --nearest to accept it.",
+        "Use people loads for forces and joint moments. Read unsupported_samples first. Those samples need a contact the model does not have.",
         "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
         "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."
     ],"trial_failure":"people pose --example adult --set left.knee=-10 --json",
@@ -93,12 +95,24 @@ pub(crate) fn schema(kind: Schema) -> Value {
             "examples":[{"sex":"female","age_years":3.5,"mass_kg":17.009713875},{"sex":"male","age_years":34.,"height_m":1.8034,"mass_kg":83.91458845,"body_fat_percent":12.,"legs":"long"}]
         }),
         Schema::Pose => pose,
-        Schema::Clip => json!({"type":"object","additionalProperties":false,"required":["keys"],
+        Schema::Clip => {
+            let triple =
+                json!({"type":"array","minItems":3,"maxItems":3,"items":number(-1000.,1000.)});
+            let goal = json!({"type":"object","additionalProperties":false,"required":["side","target_m"],
+                "properties":{"side":{"enum":["left","right"]},"target_m":triple,
+                    "site":{"enum":["palm","wrist","index"]},"palm":triple,"elbow":triple}});
+            json!({"type":"object","additionalProperties":false,"required":["keys"],
             "properties":{"keys":{"type":"array","minItems":2,"maxItems":MAX_KEYS,"items":{
                 "type":"object","additionalProperties":false,"required":["time_s","pose"],
                 "properties":{"time_s":number(0.,120.),"pose":pose}
+            }},"easing":{"enum":["smooth","linear"]},
+            "holds":{"type":"array","items":{
+                "type":"object","additionalProperties":false,"required":["goals"],
+                "properties":{"goals":{"type":"array","minItems":1,"maxItems":2,"items":goal},
+                    "from_s":number(0.,120.),"to_s":optional(0.,120.),"blend_s":number(0.,120.)}
             }}},
-            "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose."}),
+            "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose. Smooth easing stops at every key. A hold keeps hands on fixed targets and eases onto them over blend_s."})
+        }
     };
     data["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
     data

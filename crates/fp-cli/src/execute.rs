@@ -3,6 +3,7 @@ use crate::{
     artifact::{checkpoint, output, publish},
     guide,
     input::read,
+    mechanics,
     store::Store,
 };
 use asupersync::Cx;
@@ -10,7 +11,7 @@ use franken_people::{biomechanics::*, pulse::Pulse, *};
 use serde_json::{Value, json};
 
 impl Export {
-    fn document(&self) -> Result<Document> {
+    pub(crate) fn document(&self) -> Result<Document> {
         let mut d = self.subject.document()?;
         let mut style = json!(d.appearance);
         for (k, val) in [("hair", &self.hair), ("tone", &self.tone)] {
@@ -60,6 +61,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             Action::Create(e)
             | Action::Portrait { export: e, .. }
             | Action::Animate { export: e, .. }
+            | Action::Reach { export: e, .. }
             | Action::Pose { export: e, .. } => e.out.is_some(),
             Action::Anatomy(a) => a.out.is_some(),
             Action::Save { .. } => true,
@@ -230,32 +232,17 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         Action::Pose { export, posture } => {
             ("pose", static_figure(cx, export, Some(posture), dry)?)
         }
-        Action::Animate {
-            export,
-            motion,
-            clip,
-            seconds,
-            fps,
-        } => {
-            let input = export.document()?;
-            let body = input.body()?;
-            let (timeline, saved_fps) = match (clip, &input.clip) {
-                (Some(path), _) => crate::input::timeline(path)?,
-                (None, Some(c)) if motion.is_none() && seconds.is_none() => (c.clone(), input.fps),
-                _ => (
-                    Clip::preset(motion.as_deref().unwrap_or("squat"), seconds.unwrap_or(2.5))?,
-                    None,
-                ),
-            };
-            let fps = fps.or(saved_fps).unwrap_or(24);
-            let (samples, report) = timeline.sample_with(&body, fps, || checkpoint(cx))?;
-            let doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":timeline,"fps":fps,"report":report});
-            let artifact = output(cx, export, &body, &samples, doc, dry)?;
-            (
-                "animate",
-                json!({"person":body.person(),"fit":body.report(),"motion":report,"appearance":body.appearance(),"artifact":artifact}),
-            )
+        Action::Animate { export, timeline } => {
+            ("animate", mechanics::animate(cx, export, timeline, dry)?)
         }
+        Action::Reach {
+            export,
+            posture,
+            reach,
+        } => ("reach", mechanics::reach(cx, export, posture, reach, dry)?),
+        Action::Mass { subject, segment } => ("mass", mechanics::mass(subject, segment)?),
+        Action::Balance { subject, posture } => ("balance", mechanics::balance(subject, posture)?),
+        Action::Loads(l) => ("loads", mechanics::loads(cx, l)?),
         Action::Breathe { phrase } => {
             let segments: Vec<BreathSegment> = match phrase {
                 Some(path) => read(path)?,

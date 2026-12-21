@@ -6,6 +6,7 @@ mod artifact;
 mod execute;
 mod guide;
 mod input;
+mod mechanics;
 mod store;
 
 use args::Cli;

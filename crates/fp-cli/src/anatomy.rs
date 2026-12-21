@@ -47,8 +47,9 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
     let mut samples = Vec::new();
     if let (Some(b), Some(doc)) = (&body, &document) {
         if let Some(m) = a.motion.as_deref() {
-            let c = Clip::preset(m, a.seconds.unwrap_or(2.5))?;
-            let (s, r) = c.sample_with(b, a.fps.unwrap_or(24), || checkpoint(cx))?;
+            let fps = a.fps.unwrap_or(24);
+            let (c, _) = Clip::named(b, m, a.seconds.unwrap_or(2.5), fps, None)?;
+            let (s, r) = c.sample_with(b, fps, || checkpoint(cx))?;
             samples = s;
             trace = json!(r);
         } else {

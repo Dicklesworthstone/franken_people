@@ -1,13 +1,14 @@
 //! Deterministic, bounded clips with a continuous time API and explicit endpoints.
 use crate::{
-    Body, Error, Frame, Point, Pose, Result, Support, bounded,
+    Body, Error, Frame, Goal, Point, Pose, Result, Side, Support, bounded,
     math::{dist, mix},
+    reach::validate_goals,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const CLIPS: &[&str] = &[
-    "squat", "reach", "wave", "plie", "prep", "piano", "violin", "drive",
+    "squat", "walk", "reach", "wave", "plie", "prep", "piano", "violin", "drive",
 ];
 pub const MAX_SAMPLES: usize = 1801;
 pub const MAX_KEYS: usize = 256;
@@ -19,10 +20,44 @@ pub struct Key {
     pub pose: Pose,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Keep hands on fixed points while the rest of the body follows its keys.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    pub goals: Vec<Goal>,
+    #[serde(default)]
+    pub from_s: f64,
+    /// The end of the clip when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_s: Option<f64>,
+    /// Time to ease onto the target before the hold and away from it afterwards.
+    #[serde(default)]
+    pub blend_s: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Easing {
+    /// Start and stop at every key.
+    #[default]
+    Smooth,
+    /// Constant rate between keys. Use it with dense keys.
+    Linear,
+}
+impl Easing {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clip {
     pub keys: Vec<Key>,
+    #[serde(default, skip_serializing_if = "Easing::is_default")]
+    pub easing: Easing,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<Hold>,
 }
 
 /// A trace is deliberately small enough to keep velocities and contact statistics together.
@@ -43,6 +78,11 @@ pub struct MotionReport {
     /// Maximum ankle or toe-base displacement from the first exported sample.
     pub peak_left_foot_travel_from_start_m: f64,
     pub peak_right_foot_travel_from_start_m: f64,
+    /// Fastest horizontal motion of sole skin that stays on the ground for 50 ms.
+    pub peak_contact_slip_m_s: f64,
+    /// Largest distance between a held hand and its target. Absent without holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak_hold_error_mm: Option<f64>,
     pub peak_channel_rate_deg_s: BTreeMap<String, f64>,
     pub root_at_midpoint_m: Point,
     pub max_step_s: f64,
@@ -66,6 +106,54 @@ fn pose_between(a: &Pose, b: &Pose, t: f64) -> Pose {
     }
 }
 
+/// Skin inside this band above the ground counts as touching it.
+const TOUCH_M: f64 = 0.0015;
+
+/// Material points on the soles, thinned to a few hundred.
+struct Soles(Vec<usize>);
+
+impl Soles {
+    fn new(b: &Body) -> Self {
+        let all: Vec<usize> = (0..b.vertices.len())
+            .filter(|&i| b.vertices[i][2] < 0.004)
+            .collect();
+        let stride = (all.len() / 240).max(1);
+        Self(all.into_iter().step_by(stride).collect())
+    }
+    fn at(&self, b: &Body, f: &Frame) -> Vec<Point> {
+        self.0.iter().map(|&i| b.skin_point(f, i)).collect()
+    }
+}
+
+/// Contact shorter than this is a foot landing or leaving, not one that carries weight.
+const DWELL_S: f64 = 0.05;
+
+/// Fastest horizontal motion of sole skin that rests on the ground for a while. A foot
+/// that rolls has no such speed at its contact. A foot that slides carries all of it.
+fn contact_slip(samples: &[Sample], soles: &[Vec<Point>]) -> f64 {
+    let mut slip = 0_f64;
+    for (i, here) in soles.iter().enumerate() {
+        let Some(next) = soles.get(i + 1) else {
+            continue;
+        };
+        let start = samples[i].time_s;
+        let dt = samples[i + 1].time_s - start;
+        let until = samples
+            .partition_point(|s| s.time_s < start + DWELL_S - 1e-9)
+            .max(i + 1)
+            + 1;
+        for (k, (p, q)) in here.iter().zip(next).enumerate() {
+            if soles[i..until.min(soles.len())]
+                .iter()
+                .all(|f| f[k][2] <= TOUCH_M)
+            {
+                slip = slip.max((p[0] - q[0]).hypot(p[1] - q[1]) / dt);
+            }
+        }
+    }
+    slip
+}
+
 fn edits(mut pose: Pose, changes: &[&str]) -> Result<Pose> {
     for item in changes {
         pose.edit(item)?;
@@ -75,6 +163,30 @@ fn edits(mut pose: Pose, changes: &[&str]) -> Result<Pose> {
 }
 
 impl Clip {
+    /// Any motion from `CLIPS`. A walk depends on the body and on its speed, and it comes
+    /// with one key per frame. The other motions ignore both.
+    pub fn named(
+        body: &Body,
+        name: &str,
+        duration_s: f64,
+        fps: u32,
+        speed_m_s: Option<f64>,
+    ) -> Result<(Self, Option<crate::Gait>)> {
+        if name == "walk" {
+            let (clip, gait) = Self::walk(body, speed_m_s, duration_s, fps)?;
+            return Ok((clip, Some(gait)));
+        }
+        if speed_m_s.is_some() {
+            return Err(Error::new(
+                "usage",
+                format!("{name} has no walking speed"),
+                "Use the speed with the walk motion.",
+            ));
+        }
+        Ok((Self::preset(name, duration_s)?, None))
+    }
+
+    /// A motion that is the same for every body. Use `named` for a walk.
     pub fn preset(name: &str, duration_s: f64) -> Result<Self> {
         bounded("duration_s", duration_s, 0.1, 120.)?;
         let stand = Pose::preset("stand")?;
@@ -235,6 +347,13 @@ impl Clip {
                 add(0.72, edits(ready.clone(), &["gaze=-55", "twist=-20"])?);
                 add(1., ready);
             }
+            "walk" => {
+                return Err(Error::new(
+                    "usage",
+                    "A walk depends on the body that performs it",
+                    "Use Clip::named or Clip::walk with a fitted body.",
+                ));
+            }
             _ => {
                 return Err(Error::new(
                     "unknown_motion",
@@ -243,7 +362,10 @@ impl Clip {
                 ));
             }
         }
-        let result = Self { keys };
+        let result = Self {
+            keys,
+            ..Self::default()
+        };
         result.validate()?;
         Ok(result)
     }
@@ -288,6 +410,13 @@ impl Clip {
                         "Keep the same turnout and translation on all keys.",
                     ));
                 }
+                if self.easing == Easing::Linear && k.pose.support == Support::Turnout {
+                    return Err(Error::new(
+                        "invalid_clip",
+                        "A planted turnout needs smooth easing",
+                        "Remove easing or choose another support mode.",
+                    ));
+                }
                 if k.pose.support != prev.pose.support {
                     return Err(Error::new(
                         "invalid_clip",
@@ -297,7 +426,85 @@ impl Clip {
                 }
             }
         }
+        self.validate_holds()
+    }
+
+    fn duration(&self) -> f64 {
+        self.keys.last().map_or(0., |k| k.time_s)
+    }
+
+    fn validate_holds(&self) -> Result<()> {
+        let end = self.duration();
+        let mut busy: Vec<(Side, f64, f64)> = Vec::new();
+        for h in &self.holds {
+            validate_goals(&h.goals)?;
+            bounded("blend_s", h.blend_s, 0., 120.)?;
+            bounded("from_s", h.from_s, 0., end)?;
+            let to = h.to_s.unwrap_or(end);
+            bounded("to_s", to, h.from_s, end)?;
+            let window = (h.from_s - h.blend_s, to + h.blend_s);
+            for g in &h.goals {
+                if busy
+                    .iter()
+                    .any(|&(side, a, b)| side == g.side && window.0 < b && a < window.1)
+                {
+                    return Err(Error::new(
+                        "invalid_clip",
+                        format!("Two holds claim the {} hand at once", g.side.name()),
+                        "Separate the holds, including their blend time.",
+                    ));
+                }
+                busy.push((g.side, window.0, window.1));
+            }
+        }
         Ok(())
+    }
+
+    /// Evaluate one time on a body, including held hands.
+    pub fn pose_at(&self, body: &Body, time_s: f64) -> Result<Pose> {
+        self.validate()?;
+        bounded("time_s", time_s, 0., self.duration())?;
+        self.resolve(body, time_s)
+    }
+
+    /// Each time is solved from its own key pose. The result never depends on the
+    /// sampling rate or on earlier frames.
+    pub(crate) fn resolve(&self, body: &Body, t: f64) -> Result<Pose> {
+        let mut pose = self.interpolate(t);
+        for h in &self.holds {
+            let to = h.to_s.unwrap_or_else(|| self.duration());
+            let outside = (h.from_s - t).max(t - to).max(0.);
+            let weight = if outside == 0. {
+                1.
+            } else if outside < h.blend_s {
+                eased(1. - outside / h.blend_s)
+            } else {
+                continue;
+            };
+            // While easing in or out the body may still be too far away. Head for the
+            // closest point then, and insist on the target only during the hold itself.
+            let (solved, _) = if weight < 1. {
+                body.reach(&pose, &h.goals, false)?
+            } else {
+                body.reach_exact(&pose, &h.goals, false).map_err(|mut e| {
+                    e.message = format!("At {t:.3} s. {}", e.message);
+                    if e.code == "unreachable" {
+                        e.hint =
+                            "Move the target, shorten the hold or bring the keyed pose closer."
+                                .into();
+                    }
+                    e
+                })?
+            };
+            for (key, &value) in &solved.angles_deg {
+                let start = pose.angle(key);
+                if value != start {
+                    pose.angles_deg
+                        .insert(key.clone(), start + (value - start) * weight);
+                }
+            }
+        }
+        Ok(pose)
     }
 
     fn interpolate(&self, t: f64) -> Pose {
@@ -306,13 +513,18 @@ impl Clip {
             return self.keys[i].pose.clone();
         }
         let (a, b) = (&self.keys[i - 1], &self.keys[i]);
+        let u = (t - a.time_s) / (b.time_s - a.time_s);
         pose_between(
             &a.pose,
             &b.pose,
-            eased((t - a.time_s) / (b.time_s - a.time_s)),
+            match self.easing {
+                Easing::Smooth => eased(u),
+                Easing::Linear => u,
+            },
         )
     }
 
+    /// Interpolate the keys alone. Use `pose_at` to include held hands.
     pub fn at(&self, time_s: f64) -> Result<Pose> {
         self.validate()?;
         bounded("time_s", time_s, 0., self.keys[self.keys.len() - 1].time_s)?;
@@ -362,7 +574,11 @@ impl Clip {
             times.extend((1..count).map(|i| a.time_s + dt * (i as f64)));
             times.push(b.time_s);
             max_step_s = max_step_s.max(dt);
-            let rate = 1.875 / (b.time_s - a.time_s);
+            let peak = match self.easing {
+                Easing::Smooth => 1.875,
+                Easing::Linear => 1.,
+            };
+            let rate = peak / (b.time_s - a.time_s);
             for key in a.pose.angles_deg.keys().chain(b.pose.angles_deg.keys()) {
                 let v = rate * (a.pose.effective_angle(key) - b.pose.effective_angle(key)).abs();
                 let entry = rates.entry(key.clone()).or_default();
@@ -372,9 +588,14 @@ impl Clip {
         let mut samples: Vec<Sample> = Vec::with_capacity(n + 1);
         let mut travel = [0_f64; 2];
         let mut peak = [0_f64; 2];
+        let soles = Soles::new(b);
+        let mut touch = Vec::with_capacity(n + 1);
+        let mut hold_error = None;
+        let mut last: Option<Pose> = None;
         for (index, time_s) in times.into_iter().enumerate() {
             checkpoint()?;
-            let frame = b.pose(&self.interpolate(time_s)).map_err(|mut e| {
+            let pose = self.resolve(b, time_s)?;
+            let frame = b.pose(&pose).map_err(|mut e| {
                 e.message = format!("Frame {index} at {time_s} s. {}", e.message);
                 e
             })?;
@@ -388,11 +609,32 @@ impl Clip {
                     }
                 }
             }
+            touch.push(soles.at(b, &frame));
+            if let Some(before) = samples.last() {
+                let dt = time_s - before.time_s;
+                if let Some(old) = last.filter(|_| !self.holds.is_empty()) {
+                    // A held arm has no closed-form rate, so measure the solved angles.
+                    for (key, &value) in &pose.angles_deg {
+                        let rate = (value - old.angle(key)).abs() / dt;
+                        let entry = rates.entry(key.clone()).or_default();
+                        *entry = entry.max(rate);
+                    }
+                }
+            }
+            for h in &self.holds {
+                if time_s >= h.from_s && time_s <= h.to_s.unwrap_or(duration) {
+                    for g in &h.goals {
+                        let miss = dist(b.hand_m(&frame, g.side, g.site)?, g.target_m) * 1000.;
+                        hold_error = Some(hold_error.unwrap_or(0_f64).max(miss));
+                    }
+                }
+            }
+            last = Some(pose);
             samples.push(Sample { time_s, frame });
         }
         let mid = 0.5 * duration;
         let root = b
-            .pose(&self.interpolate(mid))
+            .pose(&self.resolve(b, mid)?)
             .map_err(|mut e| {
                 e.message = format!("Midpoint at {mid} s. {}", e.message);
                 e
@@ -406,6 +648,8 @@ impl Clip {
             peak_right_foot_drift_m: peak[1],
             peak_left_foot_travel_from_start_m: travel[0],
             peak_right_foot_travel_from_start_m: travel[1],
+            peak_contact_slip_m_s: contact_slip(&samples, &touch),
+            peak_hold_error_mm: hold_error,
             peak_channel_rate_deg_s: rates,
             root_at_midpoint_m: root,
             max_step_s,
@@ -428,6 +672,8 @@ mod tests {
         b.edit("index.pip=60").unwrap();
         b.edit("index.dip=39").unwrap();
         let mut clip = Clip {
+            easing: Easing::Smooth,
+            holds: vec![],
             keys: vec![
                 Key {
                     time_s: 0.,
@@ -491,7 +737,9 @@ mod tests {
                     .is_err()
             );
             for clip in CLIPS {
-                Clip::preset(clip, 2.).unwrap().sample(&b, 12).unwrap();
+                let (c, gait) = Clip::named(&b, clip, 2., 12, None).unwrap();
+                c.sample(&b, 12).unwrap();
+                assert_eq!(gait.is_some(), Clip::preset(clip, 2.).is_err());
             }
         }
     }
@@ -533,6 +781,90 @@ mod tests {
             p.edit("turnout=30").unwrap();
             assert!(c.validate().is_err());
         }
+    }
+
+    #[test]
+    fn hands_stay_on_a_rail_through_a_squat() {
+        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let scale = b.report().height_m / 1.8;
+            let rail = |side: Side, x: f64| Goal::new(side, [x, -0.36, 1.05].map(|v| v * scale));
+            let mut clip = Clip::preset("squat", 2.).unwrap();
+            clip.holds.push(Hold {
+                goals: vec![rail(Side::Left, 0.2), rail(Side::Right, -0.2)],
+                from_s: 0.4,
+                to_s: Some(1.6),
+                blend_s: 0.3,
+            });
+            let (samples, r) = clip.sample(&b, 60).unwrap();
+            assert!(r.peak_hold_error_mm.unwrap() < crate::REACH_TOLERANCE_MM);
+            assert!(
+                r.peak_contact_slip_m_s < 0.02,
+                "{}",
+                r.peak_contact_slip_m_s
+            );
+            assert!(r.peak_left_foot_drift_m < 0.002);
+            for (side, x) in [(Side::Left, 0.2), (Side::Right, -0.2)] {
+                let at = |t: f64| {
+                    let s = samples
+                        .iter()
+                        .find(|s| (s.time_s - t).abs() < 1e-9)
+                        .unwrap();
+                    dist(
+                        b.hand_m(&s.frame, side, crate::Site::Palm).unwrap(),
+                        rail(side, x).target_m,
+                    )
+                };
+                assert!(at(0.4) < 5e-4 && at(1.) < 5e-4 && at(1.6) < 5e-4);
+                assert!(at(0.) > 0.02);
+            }
+            // No joint may jump when the hold takes over or lets go.
+            let peak = r
+                .peak_channel_rate_deg_s
+                .values()
+                .fold(0_f64, |m, &v| m.max(v));
+            assert!(peak < 700., "{peak}");
+            // The solve at one time never depends on the sampling rate.
+            let whole = clip.pose_at(&b, 1.1).unwrap();
+            assert_ne!(whole, clip.at(1.1).unwrap());
+            let wire = serde_json::to_string(&clip).unwrap();
+            let back: Clip = serde_json::from_str(&wire).unwrap();
+            assert_eq!(back.holds, clip.holds);
+            assert_eq!(back.pose_at(&b, 1.1).unwrap(), whole);
+            clip.holds[0].goals[0].target_m[1] = -3.;
+            let e = clip.sample(&b, 12).unwrap_err();
+            assert_eq!(e.code, "unreachable");
+            assert!(e.message.starts_with("At "), "{}", e.message);
+            clip.holds[0].goals[0].target_m[1] = -0.35;
+            clip.holds.push(clip.holds[0].clone());
+            assert_eq!(clip.validate().unwrap_err().code, "invalid_clip");
+        }
+    }
+
+    #[test]
+    fn slip_sees_a_dragged_foot_and_linear_keys_keep_their_rate() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let mut slide = Pose::preset("stand").unwrap();
+        slide.translation_m = [0., -0.5, 0.];
+        let clip = Clip {
+            keys: vec![
+                Key {
+                    time_s: 0.,
+                    pose: Pose::preset("stand").unwrap(),
+                },
+                Key {
+                    time_s: 1.,
+                    pose: slide,
+                },
+            ],
+            easing: Easing::Linear,
+            holds: vec![],
+        };
+        let (_, r) = clip.sample(&b, 20).unwrap();
+        assert!((r.peak_contact_slip_m_s - 0.5).abs() < 1e-9);
+        assert!((clip.at(0.25).unwrap().translation_m[1] + 0.125).abs() < 1e-15);
+        let (_, still) = Clip::preset("squat", 2.).unwrap().sample(&b, 20).unwrap();
+        assert!(still.peak_contact_slip_m_s < 0.01);
     }
 
     #[test]

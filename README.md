@@ -113,7 +113,9 @@ The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md)
 2. **Save the person.** `people create "26y woman 165cm 60kg" -o woman.json` keeps the request, pose and appearance.
 3. **Pose them.** `people pose -i woman.json --preset seated --set right.elbow=70 -o seated.json`
 4. **Export.** `people create -i seated.json -o seated.glb` opens in Blender or any glTF 2.0 viewer.
-5. **Animate.** `people animate -i woman.json --motion wave --fps 30 -o wave.glb`
+5. **Animate.** `people animate -i woman.json --motion walk --fps 30 -o walk.glb`
+6. **Reach for something.** `people reach -i woman.json --left 0.2,-0.4,1.1 -o reach.glb` puts the left palm on that point, in metres.
+7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments.
 
 Every export needs a fresh path. Add `--dry-run` to compute the result and its SHA-256 without creating the file.
 
@@ -139,6 +141,7 @@ These flags work with every command:
 | `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown -o head.glb` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
+| `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
 | `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
 | `presets` | List poses, motions and examples | `people presets` |
 | `limits` | List all 68 controls with signs and ranges | `people limits --json` |
@@ -149,11 +152,27 @@ Choose one subject source per command: a quoted sentence, `--example`, `--input 
 people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --legs long --json
 ```
 
-Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
+Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
+
+`--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
 `--tone` colors the head study only. `--hair` is recorded with a person and in GLB metadata, but no export has hair yet.
+
+### Forces and balance
+
+| Command | What it does | Example |
+|---|---|---|
+| `mass` | Mass, centre and inertia of 15 body segments | `people mass --example adult --segment left.foot=0.9 --json` |
+| `balance` | Centre of mass against the skin that touches the ground | `people balance --example adult --preset squat --json` |
+| `loads` | Ground force, centre of pressure, friction and joint moments that a clip needs | `people loads --example adult --motion squat --carry left=8 --json` |
+
+Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up. The ground is z = 0. Write a negative first coordinate with an equals sign, as in `--right=-0.2,-0.4,1.1`.
+
+`reach` moves the arms first and brings in the trunk when an arm is too short. A target out of range is an error that names the closest point. `--nearest` accepts that point. The solver does not stop a hand from passing through the body.
+
+`loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
 
 ### Anatomy and contact
 
@@ -216,6 +235,8 @@ A custom clip is a list of timed poses for `people animate --example adult --cli
   {"time_s":1.2,"pose":{"angles_deg":{"left.elbow":10}}}
 ]}
 ```
+
+Add `"easing":"linear"` for dense keys that should not slow down at each one. Add `holds` to keep a hand on a point: `"holds":[{"goals":[{"side":"left","target_m":[0.2,-0.4,1.1]}],"from_s":0.4,"to_s":1.0,"blend_s":0.3}]`.
 
 Each key is a complete pose and unspecified angles are zero. Times start at zero and increase by at least 1 ms. A clip needs 2 to 256 keys and can run for up to 120 seconds and 1,801 samples.
 
@@ -297,8 +318,9 @@ fn main() -> Result<()> {
 
 ## Limitations
 
-- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. There is no inverse kinematics for reaching a target.
-- **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish balance, pressure distribution or friction.
+- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it.
+- **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
+- **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** Regional shapes and attachment sites need validation against independent measurements.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.

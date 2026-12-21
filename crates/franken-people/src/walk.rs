@@ -1,0 +1,448 @@
+//! A level, steady walk solved for one body. Each foot lands on its heel, stays flat, then
+//! rolls over the toe joints, so contact points stay fixed while the pelvis travels forward.
+//! The rig has no pelvic rotation, so steps run slightly shorter than a measured gait.
+use crate::{Body, Clip, Easing, Error, Key, Point, Pose, Result, Side, Support, bounded, math::*};
+use serde::Serialize;
+use std::f64::consts::TAU;
+
+const X: Point = [1., 0., 0.];
+const Y: Point = [0., 1., 0.];
+const G: f64 = 9.80665;
+
+/// Fractions of one stride, measured from heel strike.
+const STANCE: f64 = 0.62;
+const FLAT_FROM: f64 = 0.08;
+const HEEL_OFF: f64 = 0.35;
+const MIDSTANCE: f64 = 0.265;
+const STRIKE_PITCH: f64 = -17.;
+const LIFT_PITCH: f64 = 49.;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Gait {
+    pub speed_m_s: f64,
+    pub step_length_m: f64,
+    pub cadence_steps_min: f64,
+    pub stride_s: f64,
+    /// Speed squared over leg length times gravity. Walking gives way to running near 0.5.
+    pub froude: f64,
+    pub pelvis_rise_m: f64,
+    /// How far the pelvis rides below its standing height at the highest point.
+    pub pelvis_drop_m: f64,
+}
+
+struct Leg {
+    side: Side,
+    hip: Point,
+    /// Hip to knee and knee to ankle at rest.
+    thigh: Point,
+    shank: Point,
+    ankle: Point,
+    heel: Point,
+    toe: Point,
+}
+
+struct Foot {
+    /// Ankle position and pitch in degrees. Positive pitch lifts the heel.
+    ankle: Point,
+    pitch: f64,
+    /// The toes stay flat on the ground while the heel rises.
+    toes: f64,
+}
+
+fn ease(x: f64) -> f64 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+/// Cubic with chosen end values and end slopes over a unit interval.
+fn hermite(x: f64, a: f64, b: f64, da: f64, db: f64) -> f64 {
+    let (x2, x3) = (x * x, x * x * x);
+    a * (2. * x3 - 3. * x2 + 1.)
+        + b * (3. * x2 - 2. * x3)
+        + da * (x3 - 2. * x2 + x)
+        + db * (x3 - x2)
+}
+
+/// Piecewise cubic through (position, value, slope) knots.
+fn curve(x: f64, knots: &[(f64, f64, f64)]) -> f64 {
+    let i = knots
+        .iter()
+        .rposition(|k| k.0 <= x)
+        .unwrap_or(0)
+        .min(knots.len() - 2);
+    let ((x0, a, da), (x1, b, db)) = (knots[i], knots[i + 1]);
+    let w = x1 - x0;
+    hermite((x - x0) / w, a, b, da * w, db * w)
+}
+
+struct Walk {
+    /// Hip to ankle length, used to scale the swing.
+    length: f64,
+    legs: [Leg; 2],
+    speed: f64,
+    stride: f64,
+}
+
+impl Walk {
+    /// Phase of one foot and the index of its current stride.
+    fn phase(&self, side: usize, t: f64) -> (f64, f64) {
+        let cycle = t / self.stride + 0.5 * side as f64;
+        (cycle - cycle.floor(), cycle.floor() - 0.5 * side as f64)
+    }
+
+    fn planted(&self, leg: &Leg, stride: f64, p: f64) -> Foot {
+        // Forward is -Y. The pelvis passes over the flat ankle at midstance.
+        let travel = self.speed * self.stride * (stride + MIDSTANCE);
+        let shift = |v: Point| add(v, [0., -travel, 0.]);
+        let (pitch, pivot) = if p < FLAT_FROM {
+            (STRIKE_PITCH * (1. - ease(p / FLAT_FROM)), leg.heel)
+        } else if p < HEEL_OFF {
+            (0., leg.toe)
+        } else {
+            let x = (p - HEEL_OFF) / (STANCE - HEEL_OFF);
+            (LIFT_PITCH * x * x * (2. - x), leg.toe)
+        };
+        let mut ankle = shift(add(pivot, rot(axis(X, pitch), sub(leg.ankle, pivot))));
+        // The rounded ball and toe pads ride slightly under the joint they turn about.
+        ankle[2] += 0.004 * self.length * pitch.max(0.) / LIFT_PITCH;
+        Foot {
+            ankle,
+            pitch,
+            toes: pitch.max(0.),
+        }
+    }
+
+    fn foot(&self, side: usize, t: f64) -> Foot {
+        let leg = &self.legs[side];
+        let (p, stride) = self.phase(side, t);
+        if p <= STANCE {
+            return self.planted(leg, stride, p);
+        }
+        let h = 1e-4;
+        let (a, before) = (
+            self.planted(leg, stride, STANCE),
+            self.planted(leg, stride, STANCE - h),
+        );
+        let (b, after) = (
+            self.planted(leg, stride + 1., 0.),
+            self.planted(leg, stride + 1., h),
+        );
+        let x = (p - STANCE) / (1. - STANCE);
+        let span = (1. - STANCE) / h;
+        // Match position and velocity with the stance at both ends.
+        let join = |a: f64, before: f64, b: f64, after: f64| {
+            hermite(x, a, b, (a - before) * span, (after - b) * span)
+        };
+        let mut ankle = [0; 3].map(|_| 0.);
+        for (k, v) in ankle.iter_mut().enumerate() {
+            *v = join(a.ankle[k], before.ankle[k], b.ankle[k], after.ankle[k]);
+        }
+        // The heel keeps rising after the toe leaves, then the foot skims forward.
+        let rest = leg.ankle[2];
+        ankle[2] = curve(
+            x,
+            &[
+                (0., a.ankle[2], (a.ankle[2] - before.ankle[2]) * span),
+                (0.22, a.ankle[2] + 0.044 * self.length, 0.),
+                (0.66, rest + 0.036 * self.length, -0.05 * self.length),
+                (1., b.ankle[2], (after.ankle[2] - b.ankle[2]) * span),
+            ],
+        );
+        let pitch = curve(
+            x,
+            &[
+                (0., a.pitch, (a.pitch - before.pitch) * span),
+                (0.27, 0.76 * LIFT_PITCH, -150.),
+                (0.58, 2., -75.),
+                (1., b.pitch, 0.),
+            ],
+        );
+        Foot {
+            ankle,
+            pitch,
+            toes: pitch.clamp(0., 55.) * (1. - ease((x - 0.04) / 0.4)),
+        }
+    }
+
+    /// Highest pelvis position at which both legs still reach their ankles.
+    fn ceiling(&self, t: f64, root: Point) -> f64 {
+        [0, 1]
+            .into_iter()
+            .map(|i| {
+                let leg = &self.legs[i];
+                let ankle = self.foot(i, t).ankle;
+                let hip = add(leg.hip, root);
+                let (dx, dy) = (ankle[0] - hip[0], ankle[1] - hip[1]);
+                // A few degrees of knee flexion remain at full extension.
+                let bent = add(leg.thigh, rot(axis(X, 5.), leg.shank));
+                ankle[2] + (dot(bent, bent) - dx * dx - dy * dy).max(0.).sqrt() - leg.hip[2]
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Solve hip flexion, abduction, knee and ankle for one foot target.
+    fn leg(&self, leg: &Leg, root: Point, foot: &Foot, pose: &mut Pose) -> Result<()> {
+        let target = sub(foot.ankle, add(leg.hip, root));
+        let (a, b) = (leg.thigh, leg.shank);
+        // Knee flexion that sets the hip to ankle distance.
+        let c = 0.5 * (dot(target, target) - dot(a, a) - dot(b, b)) - a[0] * b[0];
+        let (u, v) = (a[1] * b[1] + a[2] * b[2], a[2] * b[1] - a[1] * b[2]);
+        let ratio = c / u.hypot(v);
+        if ratio > 1. {
+            return Err(Error::new(
+                "unreachable",
+                "The leg is too short for this step",
+                "Lower --speed.",
+            ));
+        }
+        let knee = v.atan2(u) + ratio.clamp(-1., 1.).acos();
+        let knee = if knee.to_degrees() < 0. {
+            0.
+        } else {
+            knee.to_degrees()
+        };
+        let w = add(a, rot(axis(X, knee), b));
+        let r = w[0].hypot(w[2]);
+        let base = w[2].atan2(w[0]);
+        let open = (target[0] / r).clamp(-1., 1.).acos();
+        // Two rotations about Y share this sideways offset. Keep the small one.
+        let wrap = |x: f64| x - TAU * (x / TAU).round();
+        let (one, two) = (wrap(base + open), wrap(base - open));
+        let tilt = if one.abs() < two.abs() { one } else { two };
+        let after = rot(axis(Y, tilt.to_degrees()), w);
+        let flex = wrap(after[2].atan2(after[1]) - target[2].atan2(target[1])).to_degrees();
+        let name = leg.side.name();
+        for (key, value) in [
+            ("hip", flex),
+            ("hip_out", -leg.side.sign() * tilt.to_degrees()),
+            ("knee", knee),
+            ("ankle", knee - flex - foot.pitch),
+            ("toes", foot.toes),
+        ] {
+            pose.set(&format!("{name}.{key}"), value).map_err(|mut e| {
+                e.message = format!("At {:.2} m/s. {}", self.speed, e.message);
+                e.hint = "Lower --speed for this build.".into();
+                e
+            })?;
+        }
+        Ok(())
+    }
+
+    fn sway(&self, t: f64) -> f64 {
+        // Lean over the standing foot. Side zero is the left, on +X.
+        let width = 0.5 * (self.legs[0].ankle[0] - self.legs[1].ankle[0]);
+        0.3 * width * (TAU * (t / self.stride - MIDSTANCE)).cos()
+    }
+}
+
+impl Body {
+    /// Lowest skin behind the ankle, where the heel meets the ground.
+    fn heel(&self, side: Side) -> Point {
+        let i = if side == Side::Left { 6 } else { 26 };
+        let ankle = self.joints[i].head_m;
+        let floor = self
+            .vertices
+            .iter()
+            .filter(|v| v[0] * side.sign() > 0. && v[2] < 0.004)
+            .filter(|v| v[1] > ankle[1])
+            .map(|v| v[1])
+            .fold(ankle[1], f64::max);
+        [ankle[0], floor, 0.]
+    }
+}
+
+impl Clip {
+    /// Build a walk for one fitted body. Keys fall on the frame grid, so every exported
+    /// frame is an exact solution. The clip starts and ends in stride.
+    pub fn walk(
+        body: &Body,
+        speed_m_s: Option<f64>,
+        seconds: f64,
+        fps: u32,
+    ) -> Result<(Self, Gait)> {
+        bounded("duration_s", seconds, 0.1, 120.)?;
+        bounded("fps", f64::from(fps), 1., 240.)?;
+        let leg = body.report().leg_length_m;
+        // The comfortable speed for an adult leg is near a Froude number of 0.18.
+        let speed = speed_m_s.unwrap_or_else(|| (0.18 * G * leg).sqrt());
+        bounded("speed_m_s", speed, 0.2, 3.)?;
+        let froude = speed * speed / (G * leg);
+        let step = 1.04 * leg * (speed / (G * leg).sqrt()).powf(0.42);
+        let stride = 2. * step / speed;
+        let count = (seconds * f64::from(fps) - 1e-9).ceil().max(1.) as usize;
+        if count + 1 > crate::MAX_KEYS {
+            return Err(Error::new(
+                "too_many_frames",
+                format!(
+                    "A walk needs one key per frame. {} exceeds {}",
+                    count + 1,
+                    crate::MAX_KEYS
+                ),
+                "Lower --fps or --seconds. For example, 10 s at 24 fps fits.",
+            ));
+        }
+        let legs = [(Side::Left, 2), (Side::Right, 22)].map(|(side, hip)| {
+            let at = |i: usize| body.joints[hip + i].head_m;
+            Leg {
+                side,
+                hip: at(0),
+                thigh: sub(at(2), at(0)),
+                shank: sub(at(4), at(2)),
+                ankle: at(4),
+                heel: body.heel(side),
+                toe: at(5),
+            }
+        });
+        let walk = Walk {
+            length: leg,
+            legs,
+            speed,
+            stride,
+        };
+        // Two smooth rises per stride, kept under the height that both legs can reach.
+        let rise = 0.76 * step * step / (8. * leg);
+        let bob = |t: f64| 0.5 * rise * (2. * TAU * (t / stride - MIDSTANCE)).cos();
+        let root = |t: f64| [walk.sway(t), -speed * t, 0.];
+        let grid = 240;
+        let level = (0..grid)
+            .map(|i| {
+                let t = stride * f64::from(i) / f64::from(grid);
+                walk.ceiling(t, root(t)) - bob(t)
+            })
+            .fold(0., f64::min);
+        let swing = 19. * (froude / 0.18).sqrt().clamp(0.3, 1.5);
+        let mut keys = Vec::with_capacity(count + 1);
+        for i in 0..=count {
+            let t = if i == count {
+                seconds
+            } else {
+                i as f64 / f64::from(fps)
+            };
+            let mut at = root(t);
+            at[2] = level + bob(t);
+            let mut pose = Pose::preset("stand")?;
+            pose.support = Support::Free;
+            pose.translation_m = at;
+            for (side, leg) in walk.legs.iter().enumerate() {
+                walk.leg(leg, at, &walk.foot(side, t), &mut pose)?;
+                // Each arm swings with the opposite leg. The elbow follows a little later.
+                let turn = TAU * (t / stride + 0.5 * side as f64);
+                let name = leg.side.name();
+                for (key, value) in [
+                    ("shoulder", 3. - swing * turn.cos()),
+                    ("elbow", 24. - 0.45 * swing * (turn - 0.35).cos()),
+                    ("abduct", 6.),
+                ] {
+                    pose.set(&format!("{name}.{key}"), value)?;
+                }
+            }
+            pose.set("twist", -0.22 * swing * (TAU * t / stride).cos())?;
+            pose.set("gaze", 0.18 * swing * (TAU * t / stride).cos())?;
+            pose.set("spine", 2. + 2. * froude)?;
+            keys.push(Key { time_s: t, pose });
+        }
+        let clip = Self {
+            keys,
+            easing: Easing::Linear,
+            holds: vec![],
+        };
+        clip.validate()?;
+        Ok((
+            clip,
+            Gait {
+                speed_m_s: speed,
+                step_length_m: step,
+                cadence_steps_min: 120. / stride,
+                stride_s: stride,
+                froude,
+                pelvis_rise_m: rise,
+                pelvis_drop_m: -(level + 0.5 * rise),
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, parse};
+
+    #[test]
+    fn feet_plant_roll_and_clear_the_ground() {
+        for desc in [
+            EXAMPLE_ADULT,
+            EXAMPLE_CHILD,
+            "26y woman 165cm 60kg",
+            "36y man 160cm 100kg",
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let (clip, gait) = Clip::walk(&b, None, 2., 60).unwrap();
+            let (samples, r) = clip.sample(&b, 60).unwrap();
+            assert_eq!(samples.len(), 121);
+            // A sliding step would show the walking speed itself. The remainder is skin that
+            // creases where the toes bend.
+            let slip = r.peak_contact_slip_m_s / gait.speed_m_s;
+            assert!(slip < 0.08, "{desc} {slip}");
+            let travel = samples[120].frame.heads()[0][1] - samples[0].frame.heads()[0][1];
+            assert!((travel + 2. * gait.speed_m_s).abs() < 1e-9);
+            let mut low = f64::INFINITY;
+            let mut airborne = 0;
+            for s in samples.iter().step_by(3) {
+                let skin = b.skin_frame(&s.frame).unwrap();
+                let floor = |side: f64| {
+                    skin.iter()
+                        .filter(|v| (v[0] - s.frame.heads()[0][0]) * side > 0. && v[2] < 0.3)
+                        .map(|v| v[2])
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let (left, right) = (floor(1.), floor(-1.));
+                low = low.min(left).min(right);
+                // Walking always keeps one foot down.
+                airborne += usize::from(left.min(right) > 0.012);
+            }
+            assert_eq!(airborne, 0, "{desc}");
+            assert!(low > -0.012, "{desc} sinks {low}");
+        }
+    }
+
+    #[test]
+    fn strides_repeat_and_alternate() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let (_, gait) = Clip::walk(&b, Some(1.2), 1., 30).unwrap();
+        let (clip, _) = Clip::walk(&b, Some(1.2), 2.5 * gait.stride_s, 40).unwrap();
+        let half = clip.at(0.5 * gait.stride_s).unwrap();
+        let start = clip.at(0.).unwrap();
+        for key in ["hip", "knee", "ankle", "shoulder"] {
+            let gap = half.angle(&format!("left.{key}")) - start.angle(&format!("right.{key}"));
+            assert!(gap.abs() < 2.5, "{key} {gap}");
+        }
+        let knees: Vec<f64> = clip
+            .keys
+            .iter()
+            .map(|k| k.pose.angle("left.knee"))
+            .collect();
+        let peak = knees.iter().fold(0_f64, |m, &v| m.max(v));
+        assert!((40.0..75.).contains(&peak), "{peak}");
+        // The arm on one side moves against the leg on the same side.
+        let together: f64 = clip
+            .keys
+            .iter()
+            .map(|k| (k.pose.angle("left.hip") - 8.) * (k.pose.angle("left.shoulder") - 3.))
+            .sum();
+        assert!(together < 0.);
+    }
+
+    #[test]
+    fn speed_and_length_have_limits() {
+        let b = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
+        assert!(Clip::walk(&b, Some(f64::NAN), 1., 30).is_err());
+        assert!(Clip::walk(&b, Some(9.), 1., 30).is_err());
+        let e = Clip::walk(&b, Some(2.9), 1., 30).unwrap_err();
+        assert!(
+            matches!(e.code.as_str(), "joint_limit" | "unreachable"),
+            "{e:?}"
+        );
+        let long = Clip::walk(&b, None, 20., 60).unwrap_err();
+        assert_eq!(long.code, "too_many_frames");
+    }
+}
