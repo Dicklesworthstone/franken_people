@@ -56,7 +56,7 @@ class Catalog:
         self.side=side
         self.region=region
 
-    def add(self,key,name,layer,expr,joint,groups=(),span=None):
+    def add(self,key,name,layer,expr,joint,groups=(),span=None,origin=None):
         """Key is a concept until qualified by laterality. Spans bind two ends."""
         concept=key.upper()
         uid=concept
@@ -70,6 +70,7 @@ class Catalog:
             span=[end,[[x*.001 for x in p] for p in (a,b)]]
         self.parts[uid]=dict(id=uid,name=name,layer=layer,concept=concept,
                              main_joint=joint,span=span)
+        if origin:self.parts[uid]['origin']=origin
         self.expr[uid]=expr
         self.job.setdefault(self.region,[]).append(uid)
         for g in groups:
@@ -106,6 +107,8 @@ def design():
     lower(atlas)
     from sculpt.axial import axial
     axial(atlas)
+    from sculpt.pelvis import pelvis
+    pelvis(atlas)
     return atlas
 
 

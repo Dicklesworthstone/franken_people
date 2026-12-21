@@ -3,6 +3,7 @@ from math import pi, sin, cos
 from .engine import bell, mix
 from .solids import sections, axis, pipe, oval, SHAFT
 from .skeleton import mirror, DIGITS
+from .pelvis import SITES
 
 # Knee flexion axis is superior to the tibial plateau. The shaft bows
 # forward in the middle third. Distally, medial and lateral condyles have
@@ -51,7 +52,7 @@ def long_bones(cat,s):
     femur=union(sections(place(FEMUR),32,6,femoral),
                 oval((s*76.3,-7.1,513.2),(17.9,26.7,19.8),28,(4.7,0,3*s)),
                 oval((s*115.2,-8.3,514.3),(17.2,25.8,19.7),28,(6,0,-2*s)),
-                oval((s*112,1,919.6),(16.9,17.4,38),28,(0,-48*s,0)),
+                oval((s*112,1,919.6),(15.6,14.4,38),28,(0,-48*s,0)),
                 oval((s*91,4,940),(23.2,23.8,23.8),32))
     a('femur','femur','bone',femur,2+leg,('thigh','knee'))
     a('tibia','tibia','bone',sections(place(TIBIA),32,6,tibial),4+leg,('lower_leg','knee'))
@@ -139,22 +140,23 @@ def leg_soft(cat,s):
     l=u+2
     def p(a):return mirror(a,s)
     # Centreline stations, transverse section, bow in the local shaft frame.
+    # A muscle of the hip starts at a named site on the hip bone.
     for key,j,k,a,b,r,d,c in [
-        ('gluteus_maximus',0,u,(42,65,1006),(144,32,849),55,30,(12,8)),
-        ('gluteus_medius',0,u,(98,26,1051),(138,9,922),36,19,(9,4)),
-        ('tensor_fasciae_latae',0,u,(129,-26,1028),(156,-32,808),17,13,(9,-3)),
-        ('adductor_longus',0,u,(23,-36,906),(85,5,663),24,16,(6,-8)),
-        ('adductor_magnus',0,u,(47,35,877),(78,8,545),28,22,(8,3)),
-        ('gracilis',0,l,(27,-20,896),(67,-30,455),11,7,(4,15)),
-        ('sartorius',0,l,(124,-49,1019),(72,-36,440),8,7,(-29,9)),
-        ('rectus_femoris',0,u,(129,-37,978),(97,-52,566),22,17,(-20,0)),
+        ('gluteus_maximus',0,u,'back of the ilium',(144,32,849),55,30,(12,8)),
+        ('gluteus_medius',0,u,'outer face of the ilium',(138,9,922),36,19,(-2,19)),
+        ('tensor_fasciae_latae',0,u,'front of the iliac crest',(156,-32,808),17,13,(9,-3)),
+        ('adductor_longus',0,u,'body of the pubis',(85,5,663),24,16,(6,-8)),
+        ('adductor_magnus',0,u,'inner side of the sitting bone',(78,8,545),28,22,(8,3)),
+        ('gracilis',0,l,'lower branch of the pubis',(67,-30,455),11,7,(-4,15)),
+        ('sartorius',0,l,'front upper iliac spine',(72,-36,440),8,7,(-29,9)),
+        ('rectus_femoris',0,u,'front lower iliac spine',(97,-52,566),22,17,(-20,0)),
         ('vastus_lateralis',u,u,(145,-4,903),(115,-47,535),33,20,(12,12)),
         ('vastus_medialis',u,u,(117,-13,828),(80,-41,528),22,20,(24,-8)),
         ('vastus_intermedius',u,u,(124,-26,878),(96,-42,554),20,12,(7,-2)),
-        ('biceps_femoris_long_head',0,l,(61,42,882),(130,5,462),20,18,(7,22)),
+        ('biceps_femoris_long_head',0,l,'back of the sitting bone',(130,5,462),20,18,(6,18)),
         ('biceps_femoris_short_head',u,l,(127,8,766),(132,7,465),14,11,(-9,6)),
-        ('semitendinosus',0,l,(55,43,882),(75,-23,447),15,13,(22,14)),
-        ('semimembranosus',0,l,(59,38,880),(74,6,480),17,18,(9,12)),
+        ('semitendinosus',0,l,'back of the sitting bone',(75,-23,447),15,13,(22,14)),
+        ('semimembranosus',0,l,'outer side of the sitting bone',(74,6,480),17,18,(9,12)),
         ('popliteus',u,l,(127,6,521),(79,7,438),10,5,(3,-5)),
         ('gastrocnemius_medial_head',u,l,(77,17,525),(95,49,248),22,19,(8,5)),
         ('gastrocnemius_lateral_head',u,l,(117,16,527),(115,47,279),16,16,(5,-2)),
@@ -167,11 +169,13 @@ def leg_soft(cat,s):
         ('flexor_digitorum_longus',l,l,(88,8,404),(86,20,122),9,8,(7,2)),
         ('flexor_hallucis_longus',l,l,(123,13,355),(105,26,122),12,10,(6,2))]:
         groups=['leg_muscles']
+        site=a if isinstance(a,str) else None
+        a=SITES.get(site,a)
         if key.startswith(('vastus','rectus_f')):groups.append('quadriceps')
         if key.startswith(('semim','semit','biceps')):groups.append('hamstrings')
         if key.startswith(('gastrocnemius','soleus')):groups.append('triceps_surae')
         cat.add(key,key.replace('_',' '),'muscle',axis(p(a),p(b),r,d,offset=(c[0],c[1]*s),n=20),
-                j,groups,None if k==j else (k,p(a),p(b)))
+                j,groups,None if k==j else (k,p(a),p(b)),site)
     for key,points,width,depth,j,k in [
         ('calcaneal_tendon',[(101,53,258),(100,53,192),(101,47,151),(100,44,105),(99,51,45)],6.6,4.2,l,l+2),
         ('tibialis_anterior_tendon',[(115,-20,182),(101,-23,104),(89,-25,78),(72,-48,59)],2.6,2.9,l,l+2),

@@ -55,7 +55,7 @@ fn segment(p: Point, a: Point, b: Point) -> f64 {
     let e = sub(b, a);
     (dot(e, sub(p, a)) / dot(e, e).max(1e-28)).clamp(0., 1.)
 }
-fn closest(p: Point, v: [Point; 3]) -> (Point, Point) {
+pub(crate) fn closest(p: Point, v: [Point; 3]) -> (Point, Point) {
     let [a, b, c] = v;
     let ab = sub(b, a);
     let ac = sub(c, a);

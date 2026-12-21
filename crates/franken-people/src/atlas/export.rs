@@ -69,14 +69,21 @@ fn material(p: &Element) -> (&str, [f64; 4]) {
     };
     (name, [c[0], c[1], c[2], 1.])
 }
+/// Each triangle counts by its angle at the point. Counting by area lets the long slivers
+/// along a cut edge outweigh the faces around them, and the edge then looks torn.
 fn face_normals(points: &[Point], faces: &[[u32; 3]]) -> Vec<Point> {
     let mut normals = vec![[0.; 3]; points.len()];
-    for &triangle in faces {
-        let [a, b, c] = triangle.map(|v| points[v as usize]);
-        let n = cross(sub(b, a), sub(c, a));
-        for v in triangle {
-            let a = &mut normals[v as usize];
-            *a = add(*a, n);
+    for triangle in faces {
+        let p = triangle.map(|v| points[v as usize]);
+        let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+        let area = length(n);
+        if area == 0. {
+            continue;
+        }
+        for (i, &v) in triangle.iter().enumerate() {
+            let (a, b) = (sub(p[(i + 1) % 3], p[i]), sub(p[(i + 2) % 3], p[i]));
+            let sum = &mut normals[v as usize];
+            *sum = add(*sum, mul(n, area.atan2(dot(a, b)) / area));
         }
     }
     for n in &mut normals {
@@ -169,6 +176,7 @@ impl Scene {
             triangles: b.triangles().len(),
             main_joint: 0,
             span: None,
+            origin: None,
             offset: 0,
             length: 0,
         };
@@ -324,5 +332,33 @@ impl Atlas<'_> {
         }
         checkpoint()?;
         scene.data.pack(doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Some corners of this cube touch one triangle of a side and some touch two.
+    #[test]
+    fn normals_do_not_depend_on_how_a_side_is_split() {
+        let points: Vec<Point> = (0..8)
+            .map(|i| [0, 1, 2].map(|k| f64::from(i >> k & 1)))
+            .collect();
+        let sides = [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+        ];
+        let faces: Vec<_> = (sides.iter())
+            .flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]])
+            .collect();
+        for (p, n) in points.iter().zip(face_normals(&points, &faces)) {
+            let out = unit(p.map(|x| 2. * x - 1.));
+            assert!(dist(n, out) < 1e-12, "{p:?} {n:?}");
+        }
     }
 }

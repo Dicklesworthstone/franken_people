@@ -132,8 +132,11 @@ def main():
     failure=invoke("breathe","--phrase","-",input_data=b'[{"duration_ms":5000,"pressure_pa":400,"out_l_s":1}]',exit_code=3,code="outside_model")
     assert "ms failed" in failure["message"]
     atlas=invoke("anatomy","--reference","--id","FEMUR_L","-o","femur.obj")
-    assert atlas["selection"]==dict(vertices=3539,triangles=7074,count=1)
-    if "Original FrankenPeople solids authored with Sculta" not in (root/"femur.obj").read_text():
+    femur=(root/"femur.obj").read_text()
+    written=[line.split(" ",1)[0] for line in femur.splitlines()]
+    assert atlas["selection"]==dict(vertices=written.count("v"),triangles=written.count("f"),count=1)
+    assert written.count("v")>1000
+    if "Original FrankenPeople solids authored with Sculta" not in femur:
         raise AssertionError("Missing Sculta attribution on exported femur")
     anatomy=invoke("anatomy",ADULT,"--search","femur","--layer","bone","--overlay","--detail",
                    "--check-vertices","2000","--motion","squat","-o","femurs.glb")

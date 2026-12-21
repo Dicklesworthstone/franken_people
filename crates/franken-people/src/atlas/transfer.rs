@@ -5,10 +5,10 @@
 //! the limb around it. A tendon starts in muscle, so only its far end is rigid.
 use super::{Element, Mesh};
 use crate::shape::smooth;
-use crate::{Body, Frame, Point, Result, basis::Region, math::*};
+use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*};
 use serde::Serialize;
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/3";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/4";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -17,6 +17,9 @@ const REACH_M: f64 = 0.07;
 /// Averaging radius that keeps weights smooth right under the skin.
 const SOFT_M: f64 = 0.008;
 const SAMPLES: usize = 1500;
+/// Around each hip joint, bone and socket keep their drawn shape out to the first radius
+/// and follow the fitted body beyond the second. Rest coordinates, in metres.
+const HIP_M: [f64; 2] = [0.034, 0.072];
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -196,13 +199,74 @@ impl Sleeve {
     }
 }
 
+/// Fitting stretches a limb by different amounts along and across it. A ball stretched that way
+/// would grind in its socket, so the parts around a hip joint are scaled evenly instead.
+struct Hip {
+    rest: Point,
+    fitted: Point,
+    scale: f64,
+}
+impl Hip {
+    fn new(body: &Body, joint: usize) -> Self {
+        let (rest, fitted) = (body.basis.joints[joint].head_m, body.joints[joint].head_m);
+        let r = HIP_M[0];
+        let scale = (0..6)
+            .map(|i| {
+                let mut p = rest;
+                p[i / 2] += if i % 2 == 0 { r } else { -r };
+                dist(body.shape.map(Region::joint(joint), p), fitted) / (6. * r)
+            })
+            .sum();
+        Self {
+            rest,
+            fitted,
+            scale,
+        }
+    }
+}
+
+/// How far a woman's pelvis lies outside a man's at this point of the reference form. It is wider
+/// below the sockets: between the spines, between the sitting bones and under the pubic arch.
+fn outlet_m(p: Point) -> f64 {
+    let [x, y, z] = p;
+    // The change starts higher at the back, where the spines are. The sacrum keeps its shape,
+    // and muscles are back on their usual path halfway down the thigh.
+    let back = smooth(y, -0.020, 0.030);
+    let low = smooth(z, 0.905 + 0.045 * back, 0.868 + 0.052 * back) * smooth(z, 0.70, 0.85);
+    0.0105 * x.signum() * low * smooth(x.abs(), 0.003, 0.014) * smooth(y, 0.072, 0.055)
+}
+
 pub struct Registration<'b> {
     body: &'b Body,
+    hips: [Hip; 2],
+    female: f64,
 }
 
 impl<'b> Registration<'b> {
     pub fn new(body: &'b Body) -> Self {
-        Self { body }
+        Self {
+            body,
+            hips: [2, 22].map(|j| Hip::new(body, j)),
+            female: f64::from(body.person.request.sex == Sex::Female)
+                * smooth(body.person.request.age_years, 7., 18.),
+        }
+    }
+
+    /// Where a drawn point lies in the fitted body.
+    pub(super) fn place(&self, p: Point, joint: u8) -> Point {
+        let mut wide = p;
+        if joint == 0 {
+            wide[0] += self.female * outlet_m(p);
+        }
+        let mut out = (self.body.shape).map(Region::joint(usize::from(joint)), wide);
+        for hip in &self.hips {
+            let from = sub(p, hip.rest);
+            let near = smooth(length(from), HIP_M[1], HIP_M[0]);
+            if near > 0. {
+                out = mix(out, add(hip.fitted, mul(from, hip.scale)), near);
+            }
+        }
+        out
     }
 
     pub fn report(&self) -> RegistrationReport {
@@ -224,12 +288,7 @@ impl<'b> Registration<'b> {
     }
 
     pub fn bind(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
-        let at = |p, j: u8| {
-            Binding::rigid(
-                self.body.shape.map(Region::joint(usize::from(j)), p),
-                usize::from(j),
-            )
-        };
+        let at = |p, j: u8| Binding::rigid(self.place(p, j), usize::from(j));
         let Some((last, [a, b])) = part.span else {
             return mesh
                 .vertices

@@ -5,14 +5,16 @@ use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit as inflate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 mod export;
+#[cfg(test)]
+mod hip_tests;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "e5120d030a4cd5b2bc51de1457dc9845b8bbeafec91adf422925e60daf39ba18";
+pub const ATLAS_SHA256: &str = "ed776f8383ae636daf0ea87a522f7e25cdb398551cf5820f6a0a1086e5d77e7f";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
-pub const ELEMENT_COUNT: usize = 234;
+pub const ELEMENT_COUNT: usize = 243;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {
@@ -24,6 +26,9 @@ pub struct Element {
     main_joint: u8,
     /// Optional second joint and two rest attachment stations, in metres.
     span: Option<(u8, [Point; 2])>,
+    /// Named place on the pelvis where a hip muscle starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     pub layer: String,
     pub vertices: usize,
     pub triangles: usize,
@@ -89,14 +94,14 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 927349 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        if data.len() != 1176882 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
         let (block, bytes) = data[12..].split_at_checked(n).ok_or_else(bad)?;
         let raw = inflate(block, 4_194_304).map_err(|_| bad())?;
         let index: Index = serde_json::from_slice(&raw).map_err(|_| bad())?;
-        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 21
+        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 22
         {
             return Err(bad());
         }
@@ -390,12 +395,9 @@ mod tests {
                     assert!(deepest[0] < 0.004, "{desc} {deepest:?}");
                     continue;
                 }
-                assert!(deepest[0] < 0.02, "{desc} {name} {deepest:?}");
+                assert!(deepest[0] < 0.015, "{desc} {name} {deepest:?}");
                 assert!(3 * out[0] < 2 * out[1], "{desc} {name} {out:?}");
-                assert!(
-                    desc == EXAMPLE_CHILD || deepest[1] > 0.03,
-                    "{desc} {name} {deepest:?}"
-                );
+                assert!(deepest[1] > 2. * deepest[0], "{desc} {name} {deepest:?}");
             }
         }
     }

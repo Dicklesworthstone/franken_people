@@ -29,7 +29,7 @@ Checked on 2026-12-21 at `b593b9f`, with FrankenThreeD `153caf69` and FrankenSim
 | Rendering through FrankenThreeD | Partial | Our skin material lands on the path without scattering, studio light or cascades, and the receipt says otherwise | H01–H05 |
 | Footage | Not started | The studio saves stills only | H12 |
 | Facial expression | Not started | Jaw, gaze and head only | K08 |
-| Complete anatomy | Partial | 234 parts. No skull, jaw, hip bones, shoulder girdle, arm or hand bones. Muscles in the legs only. No organs, vessels, nerves, fat or skin | K07, C03–C12 |
+| Complete anatomy | Partial | 243 parts. No skull, jaw, shoulder girdle, arm or hand bones. Muscles in the legs only. No organs, vessels, nerves, fat or skin | K07, C03–C12 |
 | Surface that follows the anatomy | Wrong approach | Muscle relief is hand-placed bumps unrelated to the muscles beneath | K06 |
 | Human range of movement | Partial | No pelvis rotation, shoulder blade motion or thumb opposition | K03–K05 |
 | Physically possible motion | Partial | Three of four example walks stay within a centimetre of balance. The default squat needs support up to 25 cm outside the feet | J02, J03 |
@@ -452,11 +452,11 @@ Solve the resting skin as an elastic membrane wrapped over bones and muscles wit
 
 ### K07 · Author the pelvis so the hip muscles have somewhere to attach
 
-`fp-dij` · P0 · Ready to start · Feeds C03, J08, C06
+`fp-dij` · P0 · In progress · Feeds C03, J08, C06
 
-Every hip muscle in the catalog begins in empty space.
+The hip bones, sockets, cartilage and both pelvic joints are in the catalog, and every hip muscle starts on bone. Still open: the front spine of the hip bone comes through the skin in the seated pose and the squat.
 
-The catalog has 234 parts: 111 bones, 52 muscles, 28 cartilages, 23 discs, 10 ligaments and 10 tendons. It has no skull, jaw, hyoid, hip bones, collarbones, shoulder blades, arm or hand bones. Its muscles are all in the legs. Rendered from the front, the gluteal and thigh muscles float beside an isolated sacrum and the femoral heads sit in no socket.
+Before this work the catalog had 234 parts: 111 bones, 52 muscles, 28 cartilages, 23 discs, 10 ligaments and 10 tendons. It had no hip bones, so the gluteal and thigh muscles floated beside an isolated sacrum and the femoral heads sat in no socket. It still has no skull, jaw, hyoid, collarbones, shoulder blades, arm or hand bones, and its muscles are all in the legs.
 
 Author ilium, ischium and pubis for each side with the sacroiliac joints, symphysis, socket, rim and the named attachment areas. Derive the socket centre from the rig's hip joint and check it against the femoral head. Include sex differences in inlet and subpubic angle. Reattach the existing hip muscles to named sites.
 

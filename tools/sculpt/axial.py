@@ -2,6 +2,7 @@
 from math import pi, sin, cos
 from .engine import profile, bell, mix, loft
 from .solids import sections, oval, pipe, triple, axis
+from .pelvis import SACRUM
 
 # The disc below each vertebra shares its inferior vertebral level.
 # Millimetres from the soles, posterior centre of the spinal canal.
@@ -66,9 +67,7 @@ def column(cat):
                     j,('vertebrae',label+'_spine'))
             levels[index]=(j,z,y,r)
             start+=step
-    cat.add('sacrum','sacrum','bone',sections([
-        (912,0,79,10,8),(928,0,76,17,9),(949,0,69,26,12),
-        (978,0,58,40,16),(1006,0,46,52,20),(1024,0,37,47,17)],28,5),0,('pelvic_ring',))
+    cat.add('sacrum','sacrum','bone',sections(SACRUM,28,5),0,('pelvic_ring',))
     cat.add('coccyx','coccyx','bone',sections([
         (880,0,66,2,2),(890,0,72,5,4),(906,0,79,8,5),(911,0,79,9,6)],16,3),0,('pelvic_ring',))
     return levels
