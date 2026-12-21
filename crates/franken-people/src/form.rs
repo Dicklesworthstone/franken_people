@@ -1,6 +1,6 @@
 //! Adult section fields. Metric, periodic, evaluated before the mass solve.
 //! A shape change acts on the common material coordinates of skin, rig and
-//! internal structures. It never resamples an image or fits to a posed mesh.
+//! internal structures in the bind frame.
 use crate::{
     Point, Result,
     basis::{Bytes, Region, asset_error},
@@ -8,11 +8,15 @@ use crate::{
 };
 use std::f64::consts::TAU;
 
+#[cfg(test)]
+#[path = "form_tests.rs"]
+mod tests;
+
 const ANGLES: usize = 64;
 
 #[derive(Clone)]
 struct Station {
-    origin: Point,            // reference x, reference y and sagittal offset, in mm
+    origin: Point,         // reference x, reference y and sagittal offset, in mm
     ring: [Point; ANGLES], // authored radius, target radius and outer band in mm
 }
 
@@ -68,35 +72,37 @@ impl Field {
                 if !(1000..=26000).contains(&r) || !(1000..=26000).contains(&s) || band > 8000 {
                     return Err(asset_error());
                 }
-                *cell = [r, s, band].map(|v|f64::from(v)*0.01);
+                *cell = [r, s, band].map(|v| f64::from(v) * 0.01);
             }
             stations.push(Station { origin, ring });
         }
         // Fit the displacement, not the radius. This keeps the tendons,
         // patellar relief and small muscular borders of the articulated
         // reference. The outer band has a wider support than the silhouette.
-        let original=stations.clone();
+        let original = stations.clone();
         for pass in 0..12 {
-            let prev=stations.clone();
-            let last=prev.len()-1;
-            for (i,station) in stations.iter_mut().enumerate() {
-                for (k,cell) in station.ring.iter_mut().enumerate() {
-                    let a=prev[i.saturating_sub(1)].ring[k];
-                    let b=prev[(i+1).min(last)].ring[k];
-                    let c=prev[i].ring[(k+ANGLES-1)%ANGLES];
-                    let d=prev[i].ring[(k+1)%ANGLES];
-                    if pass<8 {
-                        let delta=|r:Point|r[1]-r[0];
-                        cell[1]=cell[0]+0.5*delta(*cell)+0.18*(delta(a)+delta(b))
-                            +0.07*(delta(c)+delta(d));
+            let prev = stations.clone();
+            let last = prev.len() - 1;
+            for (i, station) in stations.iter_mut().enumerate() {
+                for (k, cell) in station.ring.iter_mut().enumerate() {
+                    let a = prev[i.saturating_sub(1)].ring[k];
+                    let b = prev[(i + 1).min(last)].ring[k];
+                    let c = prev[i].ring[(k + ANGLES - 1) % ANGLES];
+                    let d = prev[i].ring[(k + 1) % ANGLES];
+                    if pass < 8 {
+                        let delta = |r: Point| r[1] - r[0];
+                        cell[1] = cell[0]
+                            + 0.5 * delta(*cell)
+                            + 0.18 * (delta(a) + delta(b))
+                            + 0.07 * (delta(c) + delta(d));
                     }
-                    cell[2]=0.5*cell[2]+0.125*(a[2]+b[2]+c[2]+d[2]);
+                    cell[2] = 0.5 * cell[2] + 0.125 * (a[2] + b[2] + c[2] + d[2]);
                 }
             }
         }
-        for (station,raw) in stations.iter_mut().zip(original) {
-            for (cell,source) in station.ring.iter_mut().zip(raw.ring) {
-                cell[1]+=0.16*(source[1]-cell[1]);
+        for (station, raw) in stations.iter_mut().zip(original) {
+            for (cell, source) in station.ring.iter_mut().zip(raw.ring) {
+                cell[1] += 0.16 * (source[1] - cell[1]);
             }
         }
         Ok(Self {
@@ -165,8 +171,8 @@ impl Form {
         // not get a different radial scale on either side of the polar axis.
         let near_skin = smooth(radius / reference, 0., 0.94);
         let change = (target / reference - 1.) * weight * near_skin;
-        // Opposing thighs can be in contact in a measured section. Keep a
-        // separate medial sheet in the bind stance, including at the web.
+        // Keep a separate medial sheet for each thigh in the bind stance,
+        // including at the web.
         let margin = if region == Region::Leg {
             smooth(x.abs(), 2., 36.)
         } else {

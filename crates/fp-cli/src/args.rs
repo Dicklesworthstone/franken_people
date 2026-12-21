@@ -305,10 +305,10 @@ pub(crate) struct Export {
     /// Include all nine skin influences. Default keeps the four largest for portability.
     #[arg(long)]
     pub full_weights: bool,
-    /// Head style for GLB. Auto selects crop or ponytail.
+    /// Record a hair preference. Current GLBs contain no hair geometry.
     #[arg(long,value_parser=["auto","crop","bob","ponytail","coils","none"])]
     pub hair: Option<String>,
-    /// Skin palette, independent of fit.
+    /// Set the portrait palette. The inspection surface stays neutral.
     #[arg(long,value_parser=["light","warm","brown","deep"])]
     pub tone: Option<String>,
 }

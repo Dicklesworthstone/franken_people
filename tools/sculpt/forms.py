@@ -1,8 +1,8 @@
 """Build editable adult sections on the common Sculta rig. See docs/forms.md.
 
-The authoring controls describe a longitudinally registered, bilateral mean.
-They have no subject origin or image samples. The native compiler constructs
-each solid. The pack uses coordinates from the returned meshes only.
+The authoring controls represent bilateral sections along each limb and
+the trunk. The native compiler constructs each solid. The pack uses
+coordinates from the returned meshes only.
 """
 import json
 from math import cos, sin, hypot, tau, isfinite

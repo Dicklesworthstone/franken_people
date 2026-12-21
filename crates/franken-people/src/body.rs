@@ -52,6 +52,7 @@ pub struct Body {
     pub(crate) report: FitReport,
     pub(crate) shape: Shape,
     pub(crate) basis: &'static Basis,
+    folds: Option<std::sync::Arc<[Influence]>>,
     pub(crate) vertices: Vec<Point>,
     pub(crate) joints: Vec<Joint>,
 }
@@ -175,6 +176,7 @@ impl Body {
             person,
             report,
             basis,
+            folds: shape.fold_weights(basis)?,
             shape,
             vertices: points,
             joints,
@@ -194,7 +196,7 @@ impl Body {
         &self.basis.faces
     }
     pub fn skin(&self) -> &[Influence] {
-        &self.basis.influences
+        self.folds.as_deref().unwrap_or(&self.basis.influences)
     }
     pub fn joints(&self) -> &[Joint] {
         &self.joints
