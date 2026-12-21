@@ -1,0 +1,243 @@
+use crate::{
+    args::{Action, Cli, Export},
+    artifact::{checkpoint, output},
+    guide,
+    input::read,
+    store::Store,
+};
+use asupersync::Cx;
+use franken_people::{biomechanics::*, pulse::Pulse, *};
+use serde_json::{Value, json};
+
+impl Export {
+    fn document(&self) -> Result<Document> {
+        let mut d = self.subject.document()?;
+        let mut style = json!(d.appearance);
+        for (k, val) in [
+            ("hair", &self.hair),
+            ("suit", &self.suit),
+            ("tone", &self.tone),
+        ] {
+            if let Some(v) = val {
+                style[k] = json!(v);
+            }
+        }
+        d.appearance = serde_json::from_value(style).map_err(Error::json)?;
+        Ok(d)
+    }
+}
+
+fn static_figure(
+    cx: &Cx,
+    export: &Export,
+    posture: Option<&crate::args::Posture>,
+    dry: bool,
+) -> Result<Value> {
+    let input = export.document()?;
+    let pose = match posture {
+        Some(p) => p.evaluate(&input)?,
+        None => input.initial_pose()?,
+    };
+    let body = input.body()?;
+    checkpoint(cx)?;
+    let frame = body.pose(&pose)?;
+    let drift = frame.contact_drift_m(&body)?;
+    let doc = json!({"schema":SUBJECT_SCHEMA,"request":body.person().request,"pose":pose,"appearance":body.appearance(),"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256});
+    let artifact = output(cx, export, &body, &[Sample { time_s: 0., frame }], doc, dry)?;
+    Ok(
+        json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"foot_drift_m":drift,"artifact":artifact}),
+    )
+}
+
+pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
+    checkpoint(cx)?;
+    if cli.robot_triage {
+        return Ok(("capabilities", guide::capabilities()));
+    }
+    let dry = cli.dry_run;
+    let Some(command) = &cli.action else {
+        return Ok(("capabilities", guide::capabilities()));
+    };
+    if cli.select.is_some()
+        && !dry
+        && match command {
+            Action::Create(e)
+            | Action::Animate { export: e, .. }
+            | Action::Pose { export: e, .. } => e.out.is_some(),
+            Action::Anatomy(a) => a.out.is_some(),
+            Action::Save { .. } => true,
+            _ => false,
+        }
+    {
+        return Err(Error::new(
+            "usage",
+            "A field selector cannot accompany publication",
+            "Select fields in a read command or pass --dry-run first.",
+        ));
+    }
+    Ok(match command {
+        Action::Version => (
+            "version",
+            json!({"version":guide::VERSION,"schema":guide::WIRE}),
+        ),
+        Action::Capabilities => ("capabilities", guide::capabilities()),
+        Action::Guide => ("robot-docs", guide::guide()),
+        Action::Doctor => ("doctor", guide::doctor()?),
+        Action::Schema { kind } => ("schema", guide::schema(*kind)),
+        Action::Presets => (
+            "presets",
+            json!({"poses":POSES,"motions":CLIPS,"examples":{"adult":EXAMPLE_ADULT,"child":EXAMPLE_CHILD,"woman":"26y woman 165cm 60kg","boy":"8y boy 128cm 26kg"}}),
+        ),
+        Action::Limits => (
+            "limits",
+            json!({"units":"deg","controls":controls(),"policy":"Conservative authoring limits. Combined elevation bounds also apply. No individual medical inference."}),
+        ),
+        Action::Parse(subject) => {
+            let (doc, units) = subject.source()?;
+            let person = doc.request.resolve()?;
+            (
+                "parse",
+                json!({"source_units":units,"request":person.request,"id":person.id,"height_m":person.height_m,"height_source":person.height_source}),
+            )
+        }
+        Action::Inspect(subject) => {
+            let b = subject.body()?;
+            ("inspect", json!({"person":b.person(),"fit":b.report()}))
+        }
+        Action::Anatomy(a) => ("anatomy", crate::anatomy::run(a, cx, dry)?),
+        Action::Probe {
+            subject,
+            posture,
+            point,
+        } => {
+            let (points, tail) = point.as_chunks::<3>();
+            if points.is_empty() || !tail.is_empty() || points.len() > 10000 {
+                return Err(Error::new(
+                    "usage",
+                    "Expected 1 to 10000 complete coordinate triples",
+                    "Try --point 0,-0.35,1.2 in metres.",
+                ));
+            }
+            let (b, p) = subject.posed(posture)?;
+            let collider = b.collider(&b.pose(&p)?)?;
+            let contacts = points
+                .iter()
+                .map(|&x| {
+                    checkpoint(cx)?;
+                    collider.query(x)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            (
+                "probe",
+                json!({"id":b.person().id,"pose":p,"axes":"X left, Y posterior, Z up","units":"m","sign":"negative for nonzero winding, positive outside","bounds_m":collider.bounds_m(),"contacts":contacts}),
+            )
+        }
+        Action::Joints {
+            subject,
+            posture,
+            name,
+        } => {
+            let (body, pose) = subject.posed(posture)?;
+            let frame = body.pose(&pose)?;
+            let landmarks = match name {
+                Some(key) => vec![frame.landmark(&body, key)?],
+                None => body
+                    .joints()
+                    .iter()
+                    .map(|j| frame.landmark(&body, &j.name))
+                    .collect::<Result<Vec<_>>>()?,
+            };
+            (
+                "joints",
+                json!({"id":body.person().id,"axes":"X left, Y posterior, Z up","units":"m","pose":pose,"landmarks":landmarks}),
+            )
+        }
+        Action::Create(export) => ("create", static_figure(cx, export, None, dry)?),
+        Action::Pose { export, posture } => {
+            ("pose", static_figure(cx, export, Some(posture), dry)?)
+        }
+        Action::Animate {
+            export,
+            motion,
+            clip,
+            seconds,
+            fps,
+        } => {
+            let input = export.document()?;
+            let body = input.body()?;
+            let (timeline, saved_fps) = match (clip, &input.clip) {
+                (Some(path), _) => crate::input::timeline(path)?,
+                (None, Some(c)) if motion.is_none() && seconds.is_none() => (c.clone(), input.fps),
+                _ => (
+                    Clip::preset(motion.as_deref().unwrap_or("squat"), seconds.unwrap_or(2.5))?,
+                    None,
+                ),
+            };
+            let fps = fps.or(saved_fps).unwrap_or(24);
+            let (samples, report) = timeline.sample_with(&body, fps, || checkpoint(cx))?;
+            let doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":timeline,"fps":fps,"report":report});
+            let artifact = output(cx, export, &body, &samples, doc, dry)?;
+            (
+                "animate",
+                json!({"person":body.person(),"fit":body.report(),"motion":report,"appearance":body.appearance(),"artifact":artifact}),
+            )
+        }
+        Action::Breathe { phrase } => {
+            let segments: Vec<BreathSegment> = match phrase {
+                Some(path) => read(path)?,
+                None => PHRASE.to_vec(),
+            };
+            ("breathe", json!(breathe(&segments)?))
+        }
+        Action::Finger {
+            depth_mm,
+            speed_m_s,
+        } => ("finger", json!(fingertip(*depth_mm / 1000., *speed_m_s)?)),
+        Action::Pulse {
+            subject,
+            delta_v,
+            pulse_ms,
+            slack_mm,
+            history,
+        } => {
+            let person = subject.request()?.resolve()?;
+            let pulse = Pulse {
+                delta_v_m_s: *delta_v,
+                pulse_s: *pulse_ms / 1000.,
+                slack_m: *slack_mm / 1000.,
+                observe_s: 0.45_f64.max(*pulse_ms / 1000. + 0.2),
+                ..Pulse::default()
+            };
+            let mut data = json!(pulse.simulate(person.request.mass_kg)?);
+            if !history && let Some(o) = data.as_object_mut() {
+                o.remove("history");
+            }
+            data["id"] = json!(person.id);
+            ("pulse", data)
+        }
+        Action::Save { subject, db } => {
+            let person = subject.request()?.resolve()?;
+            checkpoint(cx)?;
+            let created = if dry {
+                None
+            } else {
+                Some(Store::open(db, true)?.save(&person)?)
+            };
+            (
+                "save",
+                json!({"id":person.id,"created":created,"stored":!dry,"backend":"frankensqlite"}),
+            )
+        }
+        Action::Load { db, id } => {
+            let p = Store::open(db, false)?.get(id)?;
+            (
+                "load",
+                json!({"request":p.request,"id":p.id,"height_m":p.height_m,"height_source":p.height_source}),
+            )
+        }
+        Action::List { db, limit } => (
+            "list",
+            json!({"ids":Store::open(db,false)?.list(*limit as usize)?,"limit":limit}),
+        ),
+    })
+}

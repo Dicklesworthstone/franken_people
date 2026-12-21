@@ -1,0 +1,14 @@
+/out/
+/target/
+/models/
+/runs/
+/private/
+/captures/
+/traces/
+*.ftxbody
+*.db*
+*.sqlite*
+.env*
+.beads/
+.git/
+node_modules/

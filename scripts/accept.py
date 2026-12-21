@@ -1,0 +1,169 @@
+"""Run a fresh, logged cross-process CLI check. Only synthetic profiles are used."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import mkdtemp
+from time import perf_counter
+
+ADULT = "34 year old male, height 5'11, weight 185 pounds, 12% body fat, long legs"
+CHILD = "3.5 year old girl weighing 37.5 pounds and normal height"
+
+
+def validate_glb(path):
+    data = path.read_bytes()
+    assert data[:4] == b"glTF" and int.from_bytes(data[4:8], "little") == 2
+    assert len(data) == int.from_bytes(data[8:12], "little")
+    n = int.from_bytes(data[12:16], "little")
+    doc = json.loads(data[20:20+n])
+    assert len(doc["skins"][0]["joints"]) == 163
+    assert doc["asset"]["version"] == "2.0"
+    return doc
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--output", type=Path, default=Path(os.getenv("BIG_SCRATCH", "out")))
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    args.output.mkdir(parents=True, exist_ok=True)
+    root = Path(mkdtemp(dir=args.output, prefix="fp-accept-")).resolve()
+    print(root, flush=True)
+    ledger = root / "events.jsonl"
+    runs = []
+
+    def invoke(*args, input_data=None, exit_code=0, code=None):
+        cmd = [str(binary), *args, "--json"]
+        t = perf_counter()
+        p = subprocess.run(cmd, cwd=root, input=input_data, capture_output=True, timeout=60)
+        record = dict(argv=cmd[1:], exit=p.returncode, time_s=perf_counter()-t,
+                      stdout_bytes=len(p.stdout), stderr_bytes=len(p.stderr),
+                      stdout=p.stdout.decode(), stderr=p.stderr.decode())
+        runs.append(record)
+        with ledger.open("a", encoding="utf8") as stream:
+            stream.write(json.dumps(record) + "\n")
+        print(p.returncode, " ".join(args), f'{record["time_s"]:.3f}s', flush=True)
+        assert p.returncode == exit_code, (cmd, p.stdout[:400], p.stderr[:600])
+        assert not (p.stdout if exit_code else p.stderr), (cmd, "mixed streams", p.stderr[:500])
+        payload = json.loads(p.stderr if exit_code else p.stdout)
+        assert payload["schema"] == "frankenpeople.cli/1"
+        assert payload["ok"] is (exit_code == 0)
+        if exit_code:
+            assert payload["exit"] == exit_code and payload["error"]["hint"]
+            assert payload["error"]["code"] == code, payload["error"]
+            return payload["error"]
+        return payload["data"]
+
+    def pipe(data):
+        return json.dumps({"ok": True, "schema": "frankenpeople.cli/1", "data": data}).encode()
+
+    for desc in [CHILD, ADULT]:
+        saved = invoke("save", desc, "--db", "people.db")
+        assert saved["created"] and saved["stored"]
+        assert not invoke("save", desc, "--db", "people.db")["created"]
+        p = invoke("load", "--id", saved["id"], "--db", "people.db")
+        assert p["id"] == saved["id"]
+        assert invoke("inspect", "-i", "-", input_data=pipe(p))["person"]["id"] == p["id"]
+    assert len(invoke("list", "--db", "people.db")["ids"]) == 2
+    invoke("load", "--db", "people.db", "--id", "fp1_" + "0"*64, exit_code=5, code="not_found")
+    invoke("save", CHILD, "--db", "dry.db", "--dry-run")
+    assert not (root / "dry.db").exists()
+    for verb in ["doctor", "capabilities", "--robot-triage", "robot-docs", "presets", "limits",
+                 "schema", "version", "breathe", "finger"]:
+        invoke(verb)
+    text = invoke("parse", ADULT)
+    flags = invoke("parse", "--sex", "male", "--age", "34", "--height", "5'11",
+                   "--weight", "185lb", "--body-fat", "12", "--legs", "long")
+    assert text["id"] == flags["id"]
+    assert text["source_units"] == {"age":"year","height":"ft_in","mass":"pounds"}
+    assert flags["source_units"] == {"age":"years","height":"ft_in","mass":"lb"}
+    invoke("parse","--sex","male","--age","34","--height","84kg","--weight","180cm",
+           exit_code=2,code="invalid_description")
+    posed = invoke("pose", ADULT, "--preset", "seated", "--set", "left.knee=95",
+                   "--hair", "bob", "--suit", "sienna", "-o", "seated.json")
+    reused = invoke("create", "-i", "seated.json", "-o", "seated-copy.json")
+    assert (root/"seated.json").read_bytes() == (root/"seated-copy.json").read_bytes()
+    assert reused["appearance"] == posed["appearance"] and reused["appearance"]["hair"] == "bob"
+    assert reused["pose"]["angles_deg"]["left.knee"] == 95
+    assert invoke("joints", "-i", "seated.json", "--name", "left.knee")["pose"] == posed["pose"]
+    assert invoke("pose", "-i", "-", "--suit", "cobalt", input_data=pipe(posed))["pose"] == posed["pose"]
+    tampered = dict(text, id="incorrect")
+    invoke("inspect", "-i", "-", input_data=pipe(tampered), exit_code=2, code="identity_mismatch")
+    clip = invoke("animate", "-i", "seated.json", "--motion", "wave", "--fps", "21",
+                  "-o", "wave.json")
+    replay = invoke("animate", "-i", "wave.json", "-o", "replay.json")
+    assert clip["motion"] == replay["motion"] and clip["appearance"] == posed["appearance"]
+    assert (root/"wave.json").read_bytes() == (root/"replay.json").read_bytes()
+    assert invoke("animate", CHILD, "--clip", "wave.json")["motion"]["samples"] == clip["motion"]["samples"]
+    invoke("create", CHILD, "-o", "never.glb", "--select", "/person", exit_code=2, code="usage")
+    assert not (root/"never.glb").exists()
+    assert text["id"] == invoke("parse","34y man 5ft 11 185lb 12% fat long legs")["id"]
+    girl = invoke("parse", "3.5y girl 37.5lb typical height")
+    assert abs(girl["height_m"] - 0.990448) < 1e-12
+    assert girl["height_m"] != invoke("parse","3.5y girl 37.5lb 101cm")["height_m"]
+    invoke("parse","13y girl 40kg normal height",exit_code=2,code="height_required")
+    assert invoke("joints", ADULT, "--name","left.ankle")["landmarks"][0]["name"]=="foot.L"
+    pressures=[]
+    for depth in ["0","0.5","1","2","3","4"]:
+        contact=invoke("finger","--depth-mm",depth,"--speed-m-s","0.02")
+        assert abs(contact["effective_pressure_pa"] * contact["area_m2"] - contact["normal_force_n"]) < 1e-9
+        assert abs(contact["elastic_force_n"] * contact["rate_factor"] - contact["normal_force_n"]) < 1e-9
+        pressures.append(contact["pressure_pa"])
+    assert all(b>a for a,b in zip(pressures,pressures[1:]))
+    assert invoke("finger","--speed-m-s","-2")["normal_force_n"]==0
+    air=invoke("breathe")
+    assert air["elapsed_ms"]==900 and air["inhaled_l"]>0 and abs(air["closure_error_l"])<1e-9
+    failure=invoke("breathe","--phrase","-",input_data=b'[{"duration_ms":5000,"pressure_pa":400,"out_l_s":1}]',exit_code=3,code="outside_model")
+    assert "ms failed" in failure["message"]
+    atlas=invoke("anatomy","--reference","--id","FJ3259","-o","femur.obj")
+    assert atlas["selection"]==dict(vertices=1623,triangles=3204,count=1)
+    assert "BodyParts3D" in (root/"femur.obj").read_text()
+    anatomy=invoke("anatomy",ADULT,"--search","femur","--layer","bone","--overlay","--detail",
+                   "--check-vertices","2000","--motion","squat","-o","femurs.glb")
+    assert anatomy["selection"]["count"]==2 and not anatomy["registration"]["calibrated"]
+    assert all(x["containment"]["outside"] == 0 for x in anatomy["records"])
+    assert len(validate_glb(root/"femurs.glb")["meshes"])==3
+    invoke("anatomy","--search","missing_example_2579",exit_code=5,code="not_found")
+    assert invoke("probe",ADULT,"--point","0,-0.3,1.2")["contacts"][0]["signed_distance_m"]>0
+    invoke("probe",ADULT,"--point","0,0",exit_code=2,code="usage")
+    invoke("parse", "25y man 184", exit_code=2, code="invalid_description")
+    invoke("create", "-i", "-", input_data=b"{", exit_code=2, code="invalid_json")
+    invoke("inspect", "-i", "-", input_data=b" "*1_048_577, exit_code=2, code="too_large")
+    invoke("finger", "--depth-mm", "7", exit_code=3, code="outside_model")
+    invoke("pose", ADULT, "--set", "left.knee=-1", "-o", "bad.glb", exit_code=3, code="joint_limit")
+    assert not (root / "bad.glb").exists()
+    for profile in ["adult", "child", "woman", "boy"]:
+        x = ["--example", profile]
+        fit = invoke("inspect", *x)
+        assert abs(fit["fit"]["mass_error_kg"]) < 1e-6
+        assert abs(fit["fit"]["height_error_m"]) < 1e-10
+        path = profile+".glb"
+        dry = invoke("create", *x, "-o", path, "--dry-run")
+        assert not (root/path).exists() and not dry["artifact"]["published"]
+        model = invoke("create", *x, "-o", path)
+        assert dry["artifact"]["sha256"] == model["artifact"]["sha256"]
+        exported=validate_glb(root/path)
+        assert "animations" not in exported and len(exported["images"])==4
+        invoke("create", *x, "-o", path, exit_code=5, code="already_exists")
+        assert sha256((root/path).read_bytes()).hexdigest() == model["artifact"]["sha256"]
+        invoke("create", *x, "-o", profile+".json")
+        invoke("pose", "-i", profile+".json", "--preset", "seated", "--set", "left.knee=95", "-o", profile+".obj")
+        name = profile+"-squat.glb"
+        motion = invoke("animate", *x, "--motion", "squat", "-o", name)
+        assert motion["motion"]["samples"] == 61
+        assert motion["motion"]["peak_left_foot_drift_m"] < 0.002
+        assert validate_glb(root/name)["animations"][0]["channels"]
+        joint = invoke("joints", *x, "--name", "lowerleg01.L", "--preset", "squat")
+        assert joint["landmarks"][0]["name"] == "lowerleg01.L"
+        pulse = invoke("pulse", *x)
+        assert pulse["fracture"] == pulse["bruise"] == "unknown"
+        assert abs(pulse["energy"]["balance_error_j"]) < 1e-6
+    print(json.dumps(dict(completed=len(runs), binary_sha256=sha256(binary.read_bytes()).hexdigest(),
+                          log=str(ledger), profiles=4)))
+
+
+if __name__ == "__main__":
+    main()

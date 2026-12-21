@@ -1,0 +1,339 @@
+//! A bounded, sparse pose language. Every angle is in degrees, every translation in metres.
+use crate::{Error, Point, Result, bounded};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::OnceLock};
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Support {
+    #[default]
+    Both,
+    Left,
+    Right,
+    Free,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Control {
+    pub name: String,
+    pub min_deg: f64,
+    pub max_deg: f64,
+    pub positive: &'static str,
+}
+
+/// Conservative authoring policy. Population averages do not define personal stops.
+pub fn controls() -> &'static [Control] {
+    static TABLE: OnceLock<Vec<Control>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut items = Vec::new();
+        let mut add = |name: String, min_deg: f64, max_deg: f64, positive: &'static str| {
+            items.push(Control {
+                name,
+                min_deg,
+                max_deg,
+                positive,
+            });
+        };
+        for (name, min, max, direction) in [
+            ("spine", -28., 65., "forward flexion"),
+            ("twist", -50., 50., "turn left"),
+            ("lean", -35., 35., "lean left"),
+            ("neck", -50., 55., "look down"),
+            ("gaze", -75., 75., "turn head left"),
+            ("jaw", 0., 32., "open jaw"),
+            ("eyes", -28., 28., "look left"),
+            ("eyes_up", -25., 25., "look up"),
+        ] {
+            add(name.to_string(), min, max, direction);
+        }
+        for side in ["left", "right"] {
+            for (name, min, max, direction) in [
+                ("hip", -20., 120., "lift thigh forward"),
+                ("hip_out", -15., 45., "abduct thigh"),
+                ("turnout", -25., 50., "external rotation"),
+                ("knee", 0., 130., "bend knee"),
+                ("ankle", -45., 30., "dorsiflex"),
+                ("toes", -15., 55., "extend toes"),
+                ("shoulder", -40., 170., "raise arm forward"),
+                ("abduct", -12., 165., "raise arm laterally"),
+                ("arm_twist", -65., 80., "external rotation"),
+                ("elbow", 0., 145., "bend elbow"),
+                ("pronate", -75., 80., "turn palm down"),
+                ("wrist", -65., 65., "palmar flexion"),
+                ("deviation", -25., 15., "radial deviation"),
+                ("thumb", 0., 65., "flex thumb"),
+                ("index", 0., 90., "curl index"),
+                ("middle", 0., 90., "curl middle"),
+                ("ring", 0., 90., "curl ring"),
+                ("little", 0., 90., "curl little"),
+            ] {
+                add(format!("{side}.{name}"), min, max, direction);
+            }
+            for finger in ["thumb", "index", "middle", "ring", "little"] {
+                for (joint, high) in [("mcp", 85.), ("pip", 95.), ("dip", 65.)] {
+                    if finger == "thumb" {
+                        continue;
+                    }
+                    add(
+                        format!("{side}.{finger}.{joint}"),
+                        0.,
+                        high,
+                        "override individual phalanx flexion",
+                    );
+                }
+            }
+        }
+        items
+    })
+}
+
+/// Unspecified channels are zero. The zero pose has lowered arms and a straight elbow.
+/// The original mesh bind posture is available separately as Body::bind_frame.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pose {
+    pub angles_deg: BTreeMap<String, f64>,
+    pub support: Support,
+    pub translation_m: Point,
+}
+
+impl Pose {
+    pub fn angle(&self, key: &str) -> f64 {
+        self.angles_deg.get(key).copied().unwrap_or(0.)
+    }
+
+    pub fn set(&mut self, key: &str, angle: f64) -> Result<()> {
+        let limit = controls()
+            .iter()
+            .find(|x| x.name == key)
+            .ok_or_else(|| unknown(key))?;
+        validate_angle(limit, angle)?;
+        self.angles_deg.insert(key.to_string(), angle);
+        Ok(())
+    }
+
+    /// Accept a single path, such as left.knee=60, or a bilateral shortcut like knee=60.
+    pub fn edit(&mut self, assignment: &str) -> Result<()> {
+        let (name, n) = assignment.split_once('=').ok_or_else(|| {
+            Error::new(
+                "invalid_control",
+                "Use joint=degrees",
+                "Try --set left.knee=40.",
+            )
+        })?;
+        let degrees = n.trim().parse::<f64>().map_err(|_| {
+            Error::new(
+                "invalid_control",
+                "Angle must be numeric in degrees",
+                "Try --set knee=40.",
+            )
+        })?;
+        let name = name.trim();
+        if controls().iter().any(|c| c.name == format!("left.{name}")) {
+            self.set(&format!("left.{name}"), degrees)?;
+            self.set(&format!("right.{name}"), degrees)?;
+        } else {
+            self.set(name, degrees)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for (key, &angle) in &self.angles_deg {
+            let limit = controls()
+                .iter()
+                .find(|x| &x.name == key)
+                .ok_or_else(|| unknown(key))?;
+            validate_angle(limit, angle)?;
+        }
+        for v in self.translation_m {
+            bounded("translation_m", v, -1000., 1000.)?;
+        }
+        for side in ["left", "right"] {
+            let a = |name: &str| self.angle(&format!("{side}.{name}"));
+            if (a("shoulder").max(0.) / 170.).powi(2) + (a("abduct").max(0.) / 165.).powi(2)
+                > 1.000000001
+            {
+                return Err(Error::new(
+                    "joint_limit",
+                    format!("{side} shoulder exceeds the combined elevation envelope"),
+                    "Reduce shoulder flexion or lateral abduction. See people limits.",
+                ));
+            }
+            if (a("hip").max(0.) / 126.).powi(2) + (a("hip_out") / 54.).powi(2) > 1.000000001 {
+                return Err(Error::new(
+                    "joint_limit",
+                    format!("{side} hip exceeds the combined flexion and abduction envelope"),
+                    "Reduce hip or hip_out.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn preset(name: &str) -> Result<Self> {
+        let mut p = Self::default();
+        let mut both = |key: &str, angle: f64| {
+            for s in ["left", "right"] {
+                p.angles_deg.insert(format!("{s}.{key}"), angle);
+            }
+        };
+        both("abduct", 10.);
+        both("elbow", 12.);
+        both("index", 10.);
+        both("middle", 14.);
+        both("ring", 18.);
+        both("little", 20.);
+        both("thumb", 10.);
+        match name {
+            "stand" | "neutral" => {}
+            "a-pose" => {
+                both("abduct", 40.);
+                both("elbow", 3.);
+            }
+            "t-pose" => {
+                both("abduct", 90.);
+                both("elbow", 0.);
+                both("pronate", 74.);
+            }
+            "seated" | "sit" => {
+                both("hip", 90.);
+                both("knee", 90.);
+                both("shoulder", 26.);
+                both("elbow", 62.);
+            }
+            "drive" | "forklift" => {
+                both("hip", 74.);
+                both("knee", 86.);
+                both("ankle", 12.);
+                both("shoulder", 40.);
+                both("abduct", 7.);
+                both("elbow", 55.);
+                both("pronate", 8.);
+                for f in ["index", "middle", "ring", "little"] {
+                    both(f, 66.);
+                }
+                p.set("spine", -6.)?;
+            }
+            "piano" => {
+                both("hip", 88.);
+                both("knee", 87.);
+                both("ankle", -1.);
+                both("shoulder", 24.);
+                both("abduct", 6.);
+                both("elbow", 78.);
+                both("pronate", 74.);
+                both("wrist", 4.);
+                p.set("spine", 7.)?;
+                p.set("neck", 15.)?;
+            }
+            "violin" => {
+                both("pronate", 25.);
+                p.set("left.shoulder", 56.)?;
+                p.set("left.abduct", 22.)?;
+                p.set("left.elbow", 97.)?;
+                p.set("left.pronate", -58.)?;
+                p.set("right.shoulder", 54.)?;
+                p.set("right.abduct", 43.)?;
+                p.set("right.elbow", 83.)?;
+                p.set("gaze", 27.)?;
+                p.set("neck", 14.)?;
+            }
+            "reach" | "prep" => {
+                both("shoulder", 36.);
+                both("elbow", 48.);
+                both("pronate", 50.);
+                p.set("spine", 9.)?;
+                p.set("neck", 18.)?;
+                p.set("right.shoulder", 54.)?;
+                p.set("right.elbow", 24.)?;
+            }
+            "squat" => {
+                both("hip", 89.);
+                both("knee", 116.);
+                both("ankle", 27.);
+                both("abduct", 13.);
+                both("shoulder", 63.);
+                both("elbow", 120.);
+                both("arm_twist", -26.);
+                for f in ["index", "middle", "ring", "little"] {
+                    both(f, 56.);
+                }
+                both("thumb", 36.);
+                p.set("spine", 28.)?;
+                p.set("neck", -16.)?;
+            }
+            "plie" => {
+                both("hip", 35.);
+                both("knee", 58.);
+                both("ankle", 23.);
+                both("turnout", 45.);
+                both("abduct", 77.);
+                both("elbow", 22.);
+                both("wrist", 10.);
+            }
+            _ => {
+                return Err(Error::new(
+                    "unknown_pose",
+                    format!("Unknown pose {name:?}"),
+                    "Use people presets --json to list supported poses.",
+                ));
+            }
+        }
+        p.validate()?;
+        Ok(p)
+    }
+}
+
+pub const POSES: &[&str] = &[
+    "stand", "a-pose", "t-pose", "seated", "squat", "reach", "drive", "piano", "violin", "plie",
+];
+
+fn validate_angle(c: &Control, value: f64) -> Result<()> {
+    if value.is_finite() && (c.min_deg..=c.max_deg).contains(&value) {
+        return Ok(());
+    }
+    Err(Error::new(
+        "joint_limit",
+        format!(
+            "{} must be within {}..={} degrees",
+            c.name, c.min_deg, c.max_deg
+        ),
+        format!("Try --set {}=0 or inspect people limits --json.", c.name),
+    ))
+}
+
+fn unknown(name: &str) -> Error {
+    Error::new(
+        "unknown_control",
+        format!("Unknown control {name:?}"),
+        "Use people limits --json. For example, left.knee=45.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ranges() {
+        for c in controls() {
+            for x in [c.min_deg, c.max_deg, 0.] {
+                Pose::default().set(&c.name, x).unwrap();
+            }
+            for x in [c.min_deg - 1e-4, c.max_deg + 1e-4, f64::NAN, f64::INFINITY] {
+                assert!(Pose::default().set(&c.name, x).is_err());
+            }
+        }
+        for key in POSES {
+            Pose::preset(key).unwrap();
+        }
+        let mut p = Pose::default();
+        p.edit("knee=70").unwrap();
+        assert_eq!(p.angle("right.knee"), 70.);
+        assert!(p.edit("right.knee=-1").is_err());
+        assert_eq!(p.angle("right.knee"), 70.);
+        p.edit("shoulder=160").unwrap();
+        p.edit("abduct=110").unwrap();
+        assert!(p.validate().is_err());
+    }
+}

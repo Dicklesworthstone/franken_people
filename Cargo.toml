@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/fp-core", "crates/franken-people", "crates/fp-cli", "crates/fp-wasm"]
+default-members = ["crates/fp-cli", "crates/franken-people", "crates/fp-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license-file = "LICENSE"
+authors = ["FrankenPeople Contributors"]
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[workspace.dependencies]
+fp-core = { path = "crates/fp-core" }
+franken-people = { path = "crates/franken-people" }
+f3d-math = { path = "../franken_threed/crates/f3d-math" }
+fs-biomech = { path = "../frankensim/crates/fs-biomech" }
+asupersync = { version = "=0.7.0", default-features = false }
+fsqlite = { version = "=0.6.0", default-features = false, features = ["native"] }
+clap = { version = "4.6", features = ["derive"] }
+base64 = "0.22.1"
+miniz_oxide = "0.9.1"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10.9"
+tempfile = "3.27.0"
+wasm-bindgen = "=0.2.128"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

@@ -1,0 +1,118 @@
+use crate::args::{Cli, DEMOS, Schema};
+use clap::CommandFactory;
+use franken_people::*;
+use serde_json::{Value, json};
+
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const WIRE: &str = "frankenpeople.cli/1";
+
+pub(crate) fn capabilities() -> Value {
+    let args = Cli::command();
+    let commands = args
+        .get_subcommands()
+        .map(|c| {
+            json!({
+                "name":c.get_name(),
+                "about":c.get_about().map(ToString::to_string),
+                "options":c.get_arguments().filter_map(|f|f.get_long()).collect::<Vec<_>>()
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "tool":"people","version":VERSION,"schema":WIRE,"commands":commands,
+        "examples":[EXAMPLE_ADULT,EXAMPLE_CHILD],"poses":POSES,"motions":CLIPS,
+        "exports":["json","obj","glb"],"units":{"length":"m","mass":"kg","time":"s","angle":"deg","force":"N"},
+        "axes":"right handed. +X left, -Y front, +Z up. glTF maps to [X,Z,-Y].",
+        "limits":{"keys":MAX_KEYS,"samples":MAX_SAMPLES,"description_bytes":MAX_DESCRIPTION_BYTES,"json_bytes":MAX_INPUT_BYTES},
+        "exits":{"0":"success","2":"usage or invalid input","3":"infeasible or outside model","4":"file, asset or database failure","5":"missing record or conflict","6":"cancelled","70":"internal failure"},
+        "persistence":"explicit local FrankenSQLite only","network":false,
+        "qualifications":{"pose":"bounded kinematics","mass":"uniform density proxy","body_fat":"requested budget and shape heuristic","injury_prediction":false},
+        "start":["people doctor --json","people inspect --example adult --json","people animate --example adult -o squat.glb --dry-run --json"]
+    })
+}
+
+pub(crate) fn guide() -> Value {
+    json!({"examples":DEMOS,"workflow":[
+        "Use capabilities, schema and limits for machine-readable discovery.",
+        "Pass one description, one example, one set of typed flags or --input. Use --input - for an upstream JSON object.",
+        "Use --select /request with parse or load to get the normalized request. Use --select /person/id with inspect for identity.",
+        "Inspect fit warnings before using a model. A height median or shape prior remains an estimate.",
+        "Generate a new artifact with -o and its extension. Existing files are preserved. Use --dry-run for preflight.",
+        "Use --json. Read one object on stdout on success, one error object on stderr on failure. Branch on error.code.",
+        "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
+        "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."
+    ],"trial_failure":"people pose --example adult --set left.knee=-10 --json",
+    "repair":"people pose --example adult --set left.knee=40 --json",
+    "capabilities":capabilities()})
+}
+
+fn number(min: f64, max: f64) -> Value {
+    json!({"type":"number","minimum":min,"maximum":max})
+}
+fn optional(min: f64, max: f64) -> Value {
+    json!({"anyOf":[number(min,max),{"type":"null"}]})
+}
+
+pub(crate) fn schema(kind: Schema) -> Value {
+    let mut props = serde_json::Map::new();
+    for ctrl in controls() {
+        props.insert(ctrl.name.clone(), number(ctrl.min_deg, ctrl.max_deg));
+    }
+    let pose = json!({"type":"object","additionalProperties":false,"properties":{
+        "support":{"enum":["both","left","right","free"]},
+        "translation_m":{"type":"array","minItems":3,"maxItems":3,"items":number(-1000.,1000.)},
+        "angles_deg":{"type":"object","additionalProperties":false,"properties":props}
+    }});
+    let mut shape = serde_json::Map::new();
+    for field in [
+        "arms",
+        "shoulders",
+        "chest",
+        "waist",
+        "hips",
+        "thigh",
+        "calf",
+        "neck",
+        "torso",
+    ] {
+        shape.insert(field.to_string(), number(-1., 1.));
+    }
+    let mut data = match kind {
+        Schema::Request => json!({"type":"object","additionalProperties":false,
+            "required":["sex","age_years","mass_kg"],
+            "properties":{
+                "sex":{"enum":["male","female"]},
+                "age_years":number(2.,110.),"mass_kg":number(5.,350.),
+                "height_m":optional(0.55,2.65),"body_fat_percent":optional(0.5,75.),
+                "muscularity":optional(0.,1.),"legs":{"enum":["short","average","long"]},
+                "build":{"type":"object","properties":shape,"additionalProperties":false}
+            },
+            "if":{"properties":{"age_years":{"exclusiveMinimum":5}}},
+            "then":{"required":["height_m"],"properties":{"height_m":{"type":"number"}}},
+            "examples":[{"sex":"female","age_years":3.5,"mass_kg":17.009713875},{"sex":"male","age_years":34.,"height_m":1.8034,"mass_kg":83.91458845,"body_fat_percent":12.,"legs":"long"}]
+        }),
+        Schema::Pose => pose,
+        Schema::Clip => json!({"type":"object","additionalProperties":false,"required":["keys"],
+            "properties":{"keys":{"type":"array","minItems":2,"maxItems":MAX_KEYS,"items":{
+                "type":"object","additionalProperties":false,"required":["time_s","pose"],
+                "properties":{"time_s":number(0.,120.),"pose":pose}
+            }}},
+            "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose."}),
+    };
+    data["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
+    data
+}
+
+pub(crate) fn doctor() -> Result<Value> {
+    let mut reports = Vec::new();
+    for text in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+        let b = Body::fit(&parse(text)?)?;
+        let (_, motion) = Clip::preset("squat", 2.5)?.sample(&b, 12)?;
+        reports.push(json!({"id":b.person().id,"fit":b.report(),"max_foot_drift_m":motion.peak_left_foot_drift_m.max(motion.peak_right_foot_drift_m)}));
+    }
+    Ok(
+        json!({"tool":"people","version":VERSION,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,
+        "runtime":"asupersync","store":"fsqlite","math":"f3d-math","contact":"fs-biomech",
+        "verified":"embedded model, subject fitting and squat sampling","reports":reports}),
+    )
+}

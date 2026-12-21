@@ -1,0 +1,137 @@
+#![forbid(unsafe_code)]
+use franken_people::*;
+use gltf::animation::util::ReadOutputs;
+
+// Independent consumer. Read only the serialized hierarchy and channels.
+type Quaternion = [f32; 4];
+type V = [f32; 3];
+fn product([x, y, z, w]: Quaternion, [i, j, k, r]: Quaternion) -> Quaternion {
+    [
+        w * i + x * r + y * k - z * j,
+        w * j + y * r + z * i - x * k,
+        w * k + z * r + x * j - y * i,
+        w * r - x * i - y * j - z * k,
+    ]
+}
+fn vector([x, y, z, w]: Quaternion, [a, b, c]: V) -> V {
+    let [u, v, t, _] = product(product([x, y, z, w], [a, b, c, 0.]), [-x, -y, -z, w]);
+    [u, v, t]
+}
+fn add(a: V, b: V) -> V {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn near(p: Point, q: V) {
+    for (a, b) in [p[0], p[2], -p[1]].into_iter().zip(q) {
+        assert!((a - f64::from(b)).abs() < 2e-6, "{a} vs {b}");
+    }
+}
+fn check_stream(b: &Body, samples: &[Sample], weights: Weights) {
+    let data = b.glb(samples, weights).unwrap();
+    let doc = gltf::Gltf::from_slice(&data).unwrap();
+    let bytes = doc.blob.as_deref().unwrap();
+    let source = |buffer: gltf::Buffer| {
+        assert_eq!(buffer.index(), 0);
+        Some(bytes)
+    };
+    let skin = doc.skins().next().unwrap();
+    assert_eq!(skin.joints().count(), JOINTS);
+    let matrices: Vec<_> = skin
+        .reader(source)
+        .read_inverse_bind_matrices()
+        .unwrap()
+        .collect();
+    let mut parents = vec![None; JOINTS];
+    for (i, node) in skin.joints().enumerate() {
+        assert_eq!(node.name(), Some(b.joints()[i].name.as_str()));
+        let p = matrices[i][3];
+        near(b.joints()[i].head_m, [-p[0], -p[1], -p[2]]);
+        for child in node.children() {
+            assert!(child.index() > i);
+            if child.index() >= JOINTS {
+                assert_eq!(i, 103);
+                assert!(child.mesh().is_some());
+                continue;
+            }
+            parents[child.index()] = Some(i);
+        }
+    }
+    let primitive = doc.meshes().next().unwrap().primitives().next().unwrap();
+    let reader = primitive.reader(source);
+    assert_eq!(reader.read_positions().unwrap().count(), VERTICES);
+    assert_eq!(reader.read_indices().unwrap().into_u32().count(), 3 * FACES);
+    let mut sums = vec![0_f32; VERTICES];
+    for set in 0..if weights == Weights::All { 3 } else { 1 } {
+        let w = reader.read_weights(set).unwrap().into_f32();
+        let joints = reader.read_joints(set).unwrap().into_u16();
+        for (i, (row, j)) in w.zip(joints).enumerate() {
+            for (v, index) in row.into_iter().zip(j) {
+                assert!(v >= 0. && usize::from(index) < JOINTS);
+                sums[i] += v;
+            }
+        }
+    }
+    assert!(sums.into_iter().all(|s| (s - 1.).abs() < 1e-5));
+    for sample in [0, samples.len() / 2, samples.len() - 1] {
+        let mut local: Vec<_> = skin.joints().map(|n| n.transform().decomposed()).collect();
+        for channel in doc.animations().next().unwrap().channels() {
+            let r = channel.reader(source);
+            let times: Vec<_> = r.read_inputs().unwrap().collect();
+            assert!(times.windows(2).all(|t| t[0] < t[1]));
+            assert_eq!(times.len(), samples.len());
+            let j = channel.target().node().index();
+            match r.read_outputs().unwrap() {
+                ReadOutputs::Rotations(v) => {
+                    let values: Vec<_> = v.into_f32().collect();
+                    assert!(values.windows(2).all(|window| {
+                        window[0]
+                            .into_iter()
+                            .zip(window[1])
+                            .map(|(x, y)| x * y)
+                            .sum::<f32>()
+                            >= 0.
+                    }));
+                    local[j].1 = values[sample];
+                }
+                ReadOutputs::Translations(mut v) => local[j].0 = v.nth(sample).unwrap(),
+                _ => panic!("unexpected channel"),
+            }
+        }
+        let mut world = local.clone();
+        for (i, (v, q, _)) in local.into_iter().enumerate() {
+            assert!((q.iter().map(|x| x * x).sum::<f32>() - 1.).abs() < 1e-5);
+            if let Some(parent) = parents[i] {
+                let (t, r, _) = world[parent];
+                world[i].0 = add(t, vector(r, v));
+                world[i].1 = product(r, q);
+            }
+            near(samples[sample].frame.heads()[i], world[i].0);
+        }
+    }
+}
+
+#[test]
+fn independently_reconstruct_fitted_motion() {
+    for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+        let b = Body::fit(&parse(desc).unwrap()).unwrap();
+        let (samples, _) = Clip::preset("squat", 2.).unwrap().sample(&b, 8).unwrap();
+        for w in [Weights::Four, Weights::All] {
+            check_stream(&b, &samples, w);
+        }
+        let pose = b.posed_glb(&samples[0].frame).unwrap();
+        assert_eq!(
+            gltf::Gltf::from_slice(&pose).unwrap().animations().count(),
+            0
+        );
+        assert!(b.glb(&[], Weights::Four).is_err());
+        assert!(b.glb(&samples[1..], Weights::Four).is_err());
+    }
+}
+
+#[test]
+fn identity_checked() {
+    let a = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+    let b = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
+    assert!(b.skin_frame(&a.bind_frame()).is_err());
+    assert!(a.posed_glb(&b.bind_frame()).is_err());
+    assert!(b.obj(&a.bind_frame()).is_err());
+}

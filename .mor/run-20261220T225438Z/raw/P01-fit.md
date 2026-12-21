@@ -1,0 +1,17 @@
+RESULT_STATUS: MATERIAL_INCREMENT
+
+## What I checked
+
+E001 examples against E002 at 0d59d235, paths under `crates/ftx-body/src`. Python 3 rehashed the default E003 file (152,042,752 bytes, matching PIN.md:26–28), decoded the JSON header at byte 24 using the little-endian length at byte 16, and read selected array entries relative to the header end (data.rs:3–7,297–324). All 23 FREE names matched exposed or local labels. Scope throughout is the pinned API and data for release one. No Rust execution, fit residual measurement or anatomical validation.
+
+## Candidate claims
+
+**P01-F1 · deductive · Adult fit.** With age 34, gender 0 and no derived tape targets, `fit_tape` has two measurement rows (1803.4 mm, 83.91459 kg rounded) plus priors on 23 variables. Varying requested fat from 12% to 20% or dropping “long legs” leaves these inputs identical. Mass is rest volume × 980 kg/m³. `TapeFit::mass_comparison` reports mass separately from tape residuals. The model has local fat shapes (e.g. index 153) and leg controls, but neither descriptor supplies a measured constraint. A calibrated composition mapping or explicit leg targets such as knee and crotch heights would change this inference. E001–003, fit.rs:43–52,277–299,355–380,867–965,994–1084,1213–1241, model.rs:600–630. Fit success alone cannot establish either descriptor.
+
+**P01-F2 · deductive · Child height.** 42 months yields 3.5 years and morphological age 0.1875. Neither that parameter nor 17.00971 kg resolves “normal height” in `Wearer::from_measurements`. Missing wearer and fused stature triggers refusal. Direct `fit_tape` also seeds from positive stature. A measured value or labeled numerical prior resolves that dependency. Forward defaults can generate a shape without establishing a population median. E001–002, fit.rs:76–124,217–239,902–913,1010–1022, model.rs:34–44,61–72.
+
+**P01-F3 · observation · Shape-dependent rig.** E002 model.rs:357–360,394–461 applies shared coefficients to vertices and bone endpoints. E003 positive `measure-upperleg-height-incr` row 624+2×173=970 has 3,162 sparse entries. Its `bone_heads_blendshapes[970,4,:]` (lowerleg01.L) and index 6 (foot.L) both contribute (+25.9,≈0,−103.7) mm at +1 with other controls fixed. Root contribution is zero. Reinspect these f64 rows on pin change. A pure vertical leg extension misses lateral displacement.
+
+**P01-F4 · deductive · Pose limits.** E002 drape.rs:157–188 permits both −170° and +170° knee inputs with other leg angles zero. Raw `pose_with_skinning` checks dimensions, hierarchy and finiteness, then applies local affines (model.rs:510–595, kinematics.rs:158–180). Neither check enforces age-specific joint limits. A separate constraint layer could narrow admissibility. This concerns input semantics only.
+
+**P01-F5 · observation · Contact geometry.** E002 drape.rs:1458–1469,1826–1880,1920–1952,1972–1986,2112–2115,2205–2238. `clothing_skin` selects Wrist and Ankle, removes triangles incident on vertices dominated by cut subtrees and marks synthetic cap centers with `usize::MAX`. In E003, the first maximum of nine bone weights per vertex assigns 109 source vertices to `finger2-3.L`, a descendant of `wrist.L`. These cannot supply fingertip geometry in this proxy. `HandCollider::default()` is Convex, but this helper passes Wrist explicitly. Recheck the chosen caller and `source_vertex` mapping. Explicit Full hands skip wrist trimming. Physical contact remains unqualified.
