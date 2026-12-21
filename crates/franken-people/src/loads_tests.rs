@@ -160,9 +160,9 @@ fn a_squat_keeps_its_pressure_on_the_feet() {
         let (samples, report) = clip.sample(&b, 24).unwrap();
         assert!(report.peak_left_foot_drift_m < 1e-4 && report.peak_right_foot_drift_m < 1e-4);
         assert!(report.least_balance_margin_mm.unwrap() > 10., "{text}");
-        // It is still a squat, with the thigh near level at the bottom.
+        // It is still a squat, with the thigh 20 degrees above level at the bottom.
         let hips = |i: usize| samples[i].frame.heads()[2][2];
-        assert!(hips(30) < 0.62 * hips(0), "{text} {}", hips(30) / hips(0));
+        assert!(hips(30) < 0.64 * hips(0), "{text} {}", hips(30) / hips(0));
         // The solver earns the result. Without it the same keys fall over.
         clip.balance = false;
         assert!(load(&b, &clip, &[]).unsupported_samples > 0, "{text}");

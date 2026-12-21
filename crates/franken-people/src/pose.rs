@@ -292,18 +292,19 @@ impl Pose {
                 p.set("right.elbow", 24.)?;
             }
             "squat" => {
-                // The thigh is 89 degrees from vertical. Hinging at the hips carries the trunk
-                // forward, so the back need not round.
-                both("hip", 111.);
-                both("knee", 116.);
-                both("ankle", 27.);
-                // The arms reach ahead as a counterweight, a little below level.
+                // The thigh is 70 degrees from vertical. Any deeper, a trunk that leans far
+                // enough to balance sinks into the thighs, as nothing here compresses yet.
+                both("hip", 88.);
+                both("knee", 96.);
+                both("ankle", 26.);
+                // Hands in front of the chest. The skin of the armpit crosses past 60 degrees.
                 both("abduct", 6.);
-                both("shoulder", 118.);
+                both("shoulder", 55.);
+                both("elbow", 110.);
                 both("pronate", 40.);
-                p.set("pelvis", 22.)?;
-                p.set("spine", 18.)?;
-                p.set("neck", -28.)?;
+                p.set("pelvis", 18.)?;
+                p.set("spine", 14.)?;
+                p.set("neck", -24.)?;
             }
             "plie" => {
                 p.support = Support::Turnout;

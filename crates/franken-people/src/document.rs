@@ -140,14 +140,12 @@ mod tests {
     #[test]
     fn untrusted_envelopes() {
         let request = parse(EXAMPLE_CHILD).unwrap();
-        let mut value = json!({"request":request,"schema":SUBJECT_SCHEMA,"basis_sha256":BASIS_SHA256,"pose":Pose::preset("squat").unwrap()});
-        assert!(
-            Document::decode(value.clone())
-                .unwrap()
-                .initial_pose()
-                .unwrap()
-                .angle("left.knee")
-                > 100.
+        let squat = Pose::preset("squat").unwrap();
+        let mut value = json!({"request":request,"schema":SUBJECT_SCHEMA,"basis_sha256":BASIS_SHA256,"pose":squat});
+        let read = Document::decode(value.clone()).unwrap();
+        assert_eq!(
+            read.initial_pose().unwrap().angle("left.knee"),
+            squat.angle("left.knee")
         );
         value["basis_sha256"] = json!("unexpected");
         assert_eq!(Document::decode(value).unwrap_err().code, "model_mismatch");

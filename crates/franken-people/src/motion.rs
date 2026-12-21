@@ -723,7 +723,9 @@ mod tests {
             assert_eq!(s.len(), 61);
             assert_eq!(s[0].frame.heads(), s[60].frame.heads());
             assert!(r.peak_right_foot_drift_m < 0.002 && r.peak_left_foot_drift_m < 0.002);
-            assert_eq!(c.at(1.25).unwrap().angle("left.knee"), 116.);
+            let bottom = Pose::preset("squat").unwrap().angle("left.knee");
+            assert!(bottom > 90.);
+            assert_eq!(c.at(1.25).unwrap().angle("left.knee"), bottom);
             let mut irregular = c.clone();
             irregular.keys[1].time_s = 0.375;
             irregular.keys[2].time_s = 1.125;
