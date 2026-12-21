@@ -15,7 +15,7 @@ pub enum Weights {
 pub(crate) fn y_up([x, y, z]: Point) -> Point {
     [x, z, -y]
 }
-fn orientation(q: Q) -> [f64; 4] {
+pub(crate) fn orientation(q: Q) -> [f64; 4] {
     [q.x, q.z, -q.y, q.w]
 }
 

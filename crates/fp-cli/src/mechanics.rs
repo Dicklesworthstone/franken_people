@@ -72,6 +72,19 @@ pub(crate) struct Motion {
 }
 
 impl Timeline {
+    /// Whether the command line says anything about a motion.
+    pub(crate) fn given(&self) -> bool {
+        let h = &self.hands;
+        let hands = [&h.left, &h.right, &h.facing, &h.elbow_toward];
+        self.motion.is_some()
+            || self.clip.is_some()
+            || self.seconds.is_some()
+            || self.fps.is_some()
+            || self.speed.is_some()
+            || h.site.is_some()
+            || hands.iter().any(|v| !v.is_empty())
+    }
+
     pub(crate) fn motion(&self, input: &Document, body: &Body) -> Result<Motion> {
         let named = self.motion.is_some() || self.seconds.is_some() || self.speed.is_some();
         let (mut clip, saved, gait) = match (&self.clip, &input.clip) {
@@ -112,6 +125,31 @@ impl Timeline {
             gait,
         })
     }
+}
+
+/// Samples for a moving head study. A pose and a motion exclude each other.
+pub(crate) fn portrait_motion(
+    cx: &Cx,
+    input: &Document,
+    body: &Body,
+    posture: &Posture,
+    time: &Timeline,
+) -> Result<(Vec<Sample>, MotionReport)> {
+    if posture.preset.is_some() || posture.pose_file.is_some() || !posture.edits.is_empty() {
+        return Err(usage(
+            "A portrait takes either a pose or a motion",
+            "Use --set for one pose, or --motion or --clip for a moving head.",
+        ));
+    }
+    let named = time.motion.is_some() || time.clip.is_some() || time.speed.is_some();
+    if !named && input.clip.is_none() {
+        return Err(usage(
+            "This portrait has no motion to play",
+            "Add --motion walk or --clip turn.json.",
+        ));
+    }
+    let m = time.motion(input, body)?;
+    m.clip.sample_with(body, m.fps, || checkpoint(cx))
 }
 
 pub(crate) fn animate(cx: &Cx, export: &Export, time: &Timeline, dry: bool) -> Result<Value> {

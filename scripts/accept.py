@@ -147,6 +147,18 @@ def main():
     invoke("create", "-i", "-", input_data=b"{", exit_code=2, code="invalid_json")
     invoke("inspect", "-i", "-", input_data=b" "*1_048_577, exit_code=2, code="too_large")
     invoke("finger", "--depth-mm", "7", exit_code=3, code="outside_model")
+    # A moving head study plays its clip, and its loose hair has joints of its own that move.
+    head = ("portrait", ADULT, "--hair", "ponytail")
+    invoke(*head, "-o", "still.glb")
+    assert "animations" not in validate_glb(root/"still.glb")
+    invoke(*head, "--motion", "walk", "--fps", "12", "-o", "moving.glb")
+    doc = validate_glb(root/"moving.glb")
+    hair = {i for i, node in enumerate(doc["nodes"]) if node["name"].startswith("hair")}
+    moved = {c["target"]["node"] for c in doc["animations"][0]["channels"]}
+    assert hair and hair <= moved and moved - hair
+    invoke(*head, "--motion", "walk", "--set", "gaze=20", "-o", "both.glb", exit_code=2, code="usage")
+    invoke(*head, "--left", "0.2,-0.4,1.2", "-o", "both.glb", exit_code=2, code="usage")
+    assert not (root/"both.glb").exists()
     invoke("pose", ADULT, "--set", "left.knee=-1", "-o", "bad.glb", exit_code=3, code="joint_limit")
     assert not (root / "bad.glb").exists()
     for profile in ["adult", "child", "woman", "boy"]:

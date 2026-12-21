@@ -202,11 +202,22 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             )
         }
         Action::Create(export) => ("create", static_figure(cx, export, None, dry)?),
-        Action::Portrait { export, posture } => {
+        Action::Portrait {
+            export,
+            posture,
+            timeline,
+        } => {
             let input = export.document()?;
             let pose = posture.evaluate(&input)?;
             let body = input.body()?;
-            let frame = body.pose(&pose)?;
+            let (samples, motion) = if timeline.given() {
+                let (samples, report) =
+                    mechanics::portrait_motion(cx, &input, &body, posture, timeline)?;
+                (samples, json!(report))
+            } else {
+                let frame = body.pose(&pose)?;
+                (vec![Sample { time_s: 0., frame }], Value::Null)
+            };
             let artifact = if let Some(path) = export.out.as_deref() {
                 if !path
                     .extension()
@@ -219,16 +230,19 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
                     ));
                 }
                 checkpoint(cx)?;
-                let data = body.portrait_glb(&[Sample { time_s: 0., frame }])?;
+                let data = body.portrait_glb(&samples)?;
                 publish(cx, path, &data, dry)?
             } else {
                 Value::Null
             };
-            (
-                "portrait",
-                json!({"person":body.person(),"pose":pose,"appearance":body.appearance(),"artifact":artifact,
-                "portrait_sha256":portrait::PORTRAIT_SHA256,"detail":"head_and_neck","qualification":"appearance study"}),
-            )
+            let mut data = json!({"person":body.person(),"appearance":body.appearance(),"artifact":artifact,
+                "portrait_sha256":portrait::PORTRAIT_SHA256,"detail":"head_and_neck","qualification":"appearance study"});
+            if motion.is_null() {
+                data["pose"] = json!(pose);
+            } else {
+                data["motion"] = motion;
+            }
+            ("portrait", data)
         }
         Action::Pose { export, posture } => {
             ("pose", static_figure(cx, export, Some(posture), dry)?)

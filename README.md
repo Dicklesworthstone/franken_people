@@ -160,7 +160,7 @@ Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `pia
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 
-`--tone` colors the head study only. `--hair` grows hair, brows and lashes on the head study. `auto` gives men a crop and everyone else a bob. The other styles are `crop`, `bob`, `ponytail`, `coils` and `none`. Hair greys with age, and men's temples recede. Other exports record the choice in their metadata only.
+`--tone` colors the head study only. `--hair` grows hair, brows and lashes on the head study. `auto` gives men a crop and everyone else a bob. The other styles are `crop`, `bob`, `ponytail`, `coils` and `none`. Hair greys with age, and men's temples recede. Give `portrait` a `--motion` or `--clip` and the head moves. A bob or ponytail then lags behind, swings past and settles. In a fixed pose it hangs by its weight. Try `people portrait --example woman --hair ponytail --motion walk -o moving.glb`. Other exports record the choice in their metadata only.
 
 ### Forces and balance
 
@@ -326,7 +326,7 @@ fn main() -> Result<()> {
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** The skin now folds around the bent knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.
-- **Hair is fixed to the head.** Each strand is an opaque ribbon that follows the head and neck joints. It does not swing, fall with gravity or collide with the shoulders, and it appears in the head study only.
+- **Hair moves in bundles.** A ponytail swings as one chain of six joints and a bob in up to 12 sections. The bundles rest against the head, neck and shoulders, but not against each other or clothing. In eight clips of heads that turned or nodded, about 3 in every 100,000 sampled hair points went more than 1 mm into the skin, the deepest by 4 mm. Stiffness and damping were chosen by eye, not measured on real hair. Crops and coils move rigidly with the head. Hair appears in the head study only.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.

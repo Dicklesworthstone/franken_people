@@ -5,6 +5,7 @@ mod mesh;
 mod micro;
 mod pack;
 mod pigment;
+mod sway;
 
 use crate::{
     Body, JOINTS, Result, Sample,
@@ -45,16 +46,34 @@ impl Body {
         let mut b = Buffer::default();
         let mut nodes = joint_nodes(self, &samples[0].frame);
         let mut meshes = Vec::new();
+        let mut skins = vec![
+            json!({"name":"Fitted rig","inverseBindMatrices":self.inverse_binds(&mut b),
+            "skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}),
+        ];
+        let mut roots = vec![0];
+        let mut clip = (samples.len() > 1).then(|| animation(&mut b, samples));
         for part in parts {
             for (name, primitive) in mesh::primitives(self, part, &skin, &growth, &mut b) {
+                roots.push(nodes.len());
                 nodes.push(
                     json!({"name":format!("Portrait / {name}"),"skin":0,"mesh":meshes.len()}),
                 );
                 meshes.push(json!({"name":name,"primitives":[primitive]}));
             }
         }
-        if let Some(primitive) = hair::primitive(self, parts, &growth, HAIR, &mut b) {
-            nodes.push(json!({"name":"Portrait / hair","skin":0,"mesh":meshes.len()}));
+        if let Some((primitive, sway)) = hair::primitive(self, parts, &growth, HAIR, &mut b) {
+            // Loose hair hangs from joints of its own.
+            if sway.joints() > 0 {
+                let turns = sway.swing(self, samples);
+                let first = sway.attach(self, &turns, &mut nodes);
+                skins.push(sway.skin(self, first, &mut b));
+                if let Some(clip) = &mut clip {
+                    sway.animate(&turns, first, clip, &mut b);
+                }
+            }
+            roots.push(nodes.len());
+            nodes
+                .push(json!({"name":"Portrait / hair","skin":skins.len() - 1,"mesh":meshes.len()}));
             meshes.push(json!({"name":"hair","primitives":[primitive]}));
         }
         let [base, normal, rough] = micro::skin()?;
@@ -70,7 +89,6 @@ impl Body {
             textures.push(json!({"sampler":0,"source":images.len()}));
             images.push(json!({"name":name,"mimeType":"image/png","bufferView":view}));
         }
-        let roots: Vec<_> = std::iter::once(0).chain(JOINTS..nodes.len()).collect();
         let mut doc = json!({
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{"id":self.person().id,
                 "model":self.report().model,"shapeBasis":self.report().basis_sha256,
@@ -78,13 +96,12 @@ impl Body {
                 "source":"Original Sculta construction and procedural materials"}},
             "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat"],
             "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,
-            "skins":[{"name":"Fitted rig","inverseBindMatrices":self.inverse_binds(&mut b),
-                "skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
+            "skins":skins,
             "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
             "materials":materials(growth.roughness())
         });
-        if samples.len() > 1 {
-            doc["animations"] = json!([animation(&mut b, samples)]);
+        if let Some(clip) = clip {
+            doc["animations"] = json!([clip]);
         }
         b.pack(doc)
     }

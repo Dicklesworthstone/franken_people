@@ -6,9 +6,10 @@ use super::{
     micro::{bell, noise},
     pack::Part,
     pigment::linear,
+    sway::{Chain, Sway},
 };
 use crate::{
-    Body, Hair, Point, Sex, Tone,
+    Body, Hair, JOINTS, Point, Sex, Tone,
     basis::Region,
     gltf::{Buffer, y_up},
     math::{add, cross, dist, dot, length, mix, mul, normals, sub, unit},
@@ -27,6 +28,12 @@ const WHORL: Point = [8., 66., 1788.];
 const DOWN: Point = [0., 0., -1.];
 /// Side of a parting, as rest millimetres to the left of the midline.
 const PART: f64 = 20.;
+/// Loose hair starts to swing this far below the centre of the head, in rest millimetres.
+const HINGE: f64 = 30.;
+/// Lowest level that a bob reaches below the centre of the head, in rest millimetres.
+const BOB: f64 = 122.;
+/// Directions around the head in which a bob swings by itself.
+const SECTORS: usize = 12;
 
 /// Lower edge of the scalp hair, as azimuth from the front in degrees and height.
 const HAIRLINE: [(f64, f64); 13] = [
@@ -187,7 +194,7 @@ impl Growth {
 
 /// Outer surface of the head as a radius over azimuth and height. Above the centre the
 /// radius is spherical, and below it the radius is cylindrical. Both agree at the centre.
-struct Shell {
+pub(super) struct Shell {
     centre: Point,
     scale: f64,
     radius: Vec<f64>,
@@ -273,7 +280,7 @@ impl Shell {
     }
 
     /// Move a point outward until it clears the skin by `clear`.
-    fn lift(&self, p: Point, clear: f64) -> Point {
+    pub(super) fn lift(&self, p: Point, clear: f64) -> Point {
         let short = clear - self.gap(p);
         if short > 0. {
             add(p, mul(self.out(p), short))
@@ -369,6 +376,9 @@ struct Ribbons {
     colour: Vec<Point>,
     joints: Vec<u8>,
     weights: Vec<[f64; 4]>,
+    /// How far each point hangs below its hinge in fitted millimetres, and how freely it
+    /// swings there, from 0 to 1.
+    loose: Vec<[f64; 2]>,
     faces: Vec<u32>,
 }
 
@@ -407,7 +417,14 @@ impl Lay {
 }
 
 impl Ribbons {
-    fn push(&mut self, path: &[Point], shell: &Shell, look: &Look, bind: (&[u8], [f64; 4])) {
+    /// `facing` gives the direction that each row turns its flat side to.
+    fn push(
+        &mut self,
+        path: &[Point],
+        facing: impl Fn(usize, Point) -> Point,
+        look: &Look,
+        bind: (&[u8], [f64; 4]),
+    ) {
         let n = path.len();
         if n < 2 {
             return;
@@ -416,7 +433,7 @@ impl Ribbons {
         for (k, &p) in path.iter().enumerate() {
             let s = k as f64 / (n - 1) as f64;
             let along = unit(sub(path[(k + 1).min(n - 1)], path[k.saturating_sub(1)]));
-            let mut out = shell.out(p);
+            let mut out = facing(k, p);
             out = unit(sub(out, mul(along, dot(out, along))));
             if length(out) < 0.5 {
                 out = unit(cross(along, [1., 0., 0.]));
@@ -440,6 +457,15 @@ impl Ribbons {
                 let i = first + 2 * k as u32;
                 self.faces.extend([i - 2, i - 1, i, i, i - 1, i + 1]);
             }
+        }
+        self.loose.resize(self.at.len(), [0.; 2]);
+    }
+
+    /// Record how the last strand hangs, row by row.
+    fn hang(&mut self, rows: usize, row: impl Fn(usize, Point) -> [f64; 2]) {
+        let first = self.at.len() - 2 * rows;
+        for i in first..self.at.len() {
+            self.loose[i] = row((i - first) / 2, self.at[i]);
         }
     }
 }
@@ -511,6 +537,18 @@ impl Groomer<'_> {
     }
 
     fn emit(&mut self, r: &Root, path: &[Point], dice: &mut Dice, lay: Lay) {
+        let facing: Vec<Point> = path.iter().map(|&p| self.shell.out(p)).collect();
+        self.emit_facing(r, path, &facing, dice, lay);
+    }
+
+    fn emit_facing(
+        &mut self,
+        r: &Root,
+        path: &[Point],
+        facing: &[Point],
+        dice: &mut Dice,
+        lay: Lay,
+    ) {
         let colour = mul(self.growth.strand(dice), lay.light);
         // The first hairs of a hairline are finer than the rest.
         let fine = 0.5 + 0.5 * self.growth.cover(r.rest);
@@ -533,7 +571,8 @@ impl Groomer<'_> {
             .enumerate()
             .map(|(k, &p)| if k == 0 { p } else { self.ears.clear(p, gap) })
             .collect();
-        self.out.push(&path, &self.shell, &look, (&bind.0, bind.1));
+        self.out
+            .push(&path, |k, _| facing[k], &look, (&bind.0, bind.1));
     }
 
     /// Short hair that lies close at the sides and stands a little on top.
@@ -602,7 +641,7 @@ impl Groomer<'_> {
         );
         let shade = own.between(0.82, 1.18);
         // Every hair ends near the same level, so hairs from the crown are longer.
-        let level = CENTRE[2] - 122.
+        let level = CENTRE[2] - BOB
             + 6. * own.swing()
             + 2.5 * dice.swing()
             + 6. * noise(r.rest[1] / 9., 0.5, 2048);
@@ -680,6 +719,118 @@ impl Groomer<'_> {
             light: shade,
         };
         self.emit(r, &path, dice, lay);
+        let (hinge, scale) = (self.shell.centre[2] - HINGE * self.scale, self.scale);
+        self.out.hang(rows, |k, p| {
+            let run = k as f64 * step;
+            [hinge - p[2], smooth(run, 4. * scale, 45. * scale)]
+        });
+    }
+
+    /// Chains through the middle of a bob, one for each direction that has enough loose hair.
+    fn curtain(&self) -> Vec<Option<Chain>> {
+        const LINKS: usize = 3;
+        let link = (BOB - HINGE) * self.scale / LINKS as f64;
+        let mut sums = vec![[([0.; 3], 0.); LINKS + 1]; SECTORS];
+        for (&p, &[drop, free]) in self.out.at.iter().zip(&self.out.loose) {
+            let level = (drop / link).round();
+            if free < 0.5
+                || !(0. ..=LINKS as f64).contains(&level)
+                || (drop / link - level).abs() > 0.35
+            {
+                continue;
+            }
+            let sector = (self.shell.locate(p).0 / TURNS as f64 * SECTORS as f64).round();
+            let sum = &mut sums[sector as usize % SECTORS][level as usize];
+            *sum = (add(sum.0, p), sum.1 + 1.);
+        }
+        sums.into_iter()
+            .map(|levels| {
+                levels.iter().all(|s| s.1 >= 60.).then(|| {
+                    let at: Vec<Point> = levels.iter().map(|s| mul(s.0, 1. / s.1)).collect();
+                    // The hair under the middle of the curtain reaches down to the skin.
+                    let clear = at.iter().map(|&p| self.shell.gap(p) - 0.3).collect();
+                    Chain {
+                        at,
+                        step: link,
+                        clear,
+                        stiff: 12.,
+                        damping: 0.32,
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The one or two chains that carry a point, by direction around the head.
+    fn carriers(&self, chains: &[Option<Chain>], p: Point) -> [(usize, f64); 2] {
+        if chains.len() == 1 {
+            return [(0, 1.), (0, 0.)];
+        }
+        let x = self.shell.locate(p).0 / TURNS as f64 * SECTORS as f64;
+        let f = x - x.floor();
+        let (a, b) = (x as usize % SECTORS, (x as usize + 1) % SECTORS);
+        match (&chains[a], &chains[b]) {
+            (Some(_), Some(_)) => [(a, 1. - f), (b, f)],
+            (Some(_), None) => [(a, 1.), (a, 0.)],
+            (None, Some(_)) => [(b, 1.), (b, 0.)],
+            (None, None) => {
+                let away = |i: usize| {
+                    let d = (i as f64 - x).abs();
+                    d.min(SECTORS as f64 - d)
+                };
+                let near = (0..SECTORS)
+                    .filter(|&i| chains[i].is_some())
+                    .min_by(|&i, &j| away(i).total_cmp(&away(j)));
+                [(near.unwrap_or(0), 1.), (0, 0.)]
+            }
+        }
+    }
+
+    /// Hand the loose points over from the head to the chains that carry them.
+    fn bind_loose(&mut self, chains: &[Option<Chain>], head: u8) {
+        let mut first = vec![0; chains.len()];
+        let mut next = JOINTS;
+        for (f, c) in first.iter_mut().zip(chains) {
+            *f = next;
+            next += c.as_ref().map_or(0, Chain::links);
+        }
+        for i in 0..self.out.at.len() {
+            let [drop, free] = self.out.loose[i];
+            if free <= 0. {
+                continue;
+            }
+            let mut held = vec![(head, 1. - free)];
+            for (c, share) in self.carriers(chains, self.out.at[i]) {
+                let Some(chain) = &chains[c] else { continue };
+                // A link carries the points at its middle, and shares those near its ends.
+                let along = (drop / chain.step - 0.5).clamp(-1., chain.links() as f64 - 1.);
+                let f = along - along.floor();
+                for (k, w) in [(along.floor(), 1. - f), (along.floor() + 1., f)] {
+                    let joint = if k < 0. {
+                        head
+                    } else {
+                        (first[c] + k as usize) as u8
+                    };
+                    let w = w * share * free;
+                    match held.iter_mut().find(|h| h.0 == joint) {
+                        Some(h) => h.1 += w,
+                        None if w > 0. => held.push((joint, w)),
+                        None => {}
+                    }
+                }
+            }
+            held.sort_by(|a, b| b.1.total_cmp(&a.1));
+            // Points above the hinges keep the binding of their root.
+            if held.len() == 1 {
+                continue;
+            }
+            held.resize(4, (0, 0.));
+            let total: f64 = held.iter().map(|h| h.1).sum();
+            for (k, (joint, w)) in held.into_iter().enumerate() {
+                self.out.joints[4 * i + k] = joint;
+                self.out.weights[i][k] = w / total;
+            }
+        }
     }
 
     /// Hair drawn over the skull to a band at the back.
@@ -699,31 +850,46 @@ impl Groomer<'_> {
         self.emit(r, &path, dice, Lay::flat(0.85, 0.45 + 0.45 * layer));
     }
 
-    fn tail(&mut self, tie: Point, bind: usize) {
+    fn tail(&mut self, tie: Point, bind: usize) -> Chain {
         const ROWS: usize = 20;
-        let len = 225. * self.scale;
+        const LINKS: usize = 6;
+        /// Longest strand as a share of the usual length.
+        const LONGEST: f64 = 1.04;
+        let scale = self.scale;
+        let len = 225. * scale;
+        let axis = |s: f64| {
+            let fall = s * len;
+            let away = 34. * scale * (1. - (-fall / (26. * scale)).exp());
+            add(
+                tie,
+                [
+                    3. * scale * (TAU * s * 0.8).sin(),
+                    away - 0.05 * fall,
+                    -(fall - 0.72 * away).max(-2.) + 4. * scale * bell(fall, 14., 12.),
+                ],
+            )
+        };
         for i in 0..2600_u64 {
             let mut dice = Dice::new(0x7A11 ^ i << 4);
             let (turn, off) = (TAU * dice.next(), dice.next().sqrt());
-            let long = len * dice.between(0.78, 1.04);
+            let long = len * dice.between(0.78, LONGEST);
             let mut path = Vec::with_capacity(ROWS);
+            let mut facing = Vec::with_capacity(ROWS);
             for k in 0..ROWS {
                 let s = k as f64 / (ROWS - 1) as f64 * long / len;
-                let fall = s * len;
-                let away = 34. * self.scale * (1. - (-fall / (26. * self.scale)).exp());
-                let axis = add(
-                    tie,
-                    [
-                        3. * self.scale * (TAU * s * 0.8).sin(),
-                        away - 0.05 * fall,
-                        -(fall - 0.72 * away).max(-2.) + 4. * self.scale * bell(fall, 14., 12.),
-                    ],
-                );
                 // Gathered at the band, fullest a third of the way down, thin at the end.
                 let full = 5.5 + 13. * smooth(s, 0., 0.3) - 11. * smooth(s, 0.45, 1.05);
                 let wave = 0.9 * (TAU * (1.4 * s + 0.2 * turn)).sin();
                 let r = (full * off + wave) * self.scale;
-                let p = add(axis, [r * turn.cos(), 0.8 * r * turn.sin(), 0.]);
+                // The section stays square to the tail, which leaves the band backwards.
+                let ahead = unit(sub(axis(s + 0.01), axis((s - 0.01).max(0.))));
+                let side = unit(cross(ahead, cross([1., 0., 0.], ahead)));
+                let section = add(
+                    mul(side, r * turn.cos()),
+                    mul(cross(side, ahead), 0.8 * r * turn.sin()),
+                );
+                facing.push(unit(section));
+                let p = add(axis(s), section);
                 path.push(self.shell.lift(p, 2. * self.scale));
             }
             let at = Root {
@@ -736,7 +902,9 @@ impl Groomer<'_> {
                 twist: 1.2 * dice.swing(),
                 ..Lay::flat(0.9, 0.35 + 0.65 * off)
             };
-            self.emit(&at, &path, &mut dice, lay);
+            self.emit_facing(&at, &path, &facing, &mut dice, lay);
+            self.out
+                .hang(ROWS, |k, _| [k as f64 / (ROWS - 1) as f64 * long, 1.]);
         }
         // The band itself.
         let ring: Vec<Point> = (0..=36)
@@ -755,7 +923,22 @@ impl Groomer<'_> {
         };
         let (j, w) = self.bind(bind);
         let j = j.to_vec();
-        self.out.push(&ring, &self.shell, &look, (&j, w));
+        self.out.push(&ring, |_, p| sub(p, tie), &look, (&j, w));
+        let at: Vec<Point> = (0..=LINKS)
+            .map(|k| axis(LONGEST * k as f64 / LINKS as f64))
+            .collect();
+        // The tail is about 18 mm thick on each side of its middle.
+        let clear = at
+            .iter()
+            .map(|&p| (self.shell.gap(p) - 0.3).min(18. * scale))
+            .collect();
+        Chain {
+            at,
+            step: LONGEST * len / LINKS as f64,
+            clear,
+            stiff: 5.,
+            damping: 0.22,
+        }
     }
 
     /// Tight coils that stand out from the scalp and round off to an even outline.
@@ -823,7 +1006,8 @@ impl Groomer<'_> {
         };
         let (j, w) = self.bind(r.bind);
         let j = j.to_vec();
-        self.out.push(&path, &self.shell, &look, (&j, w));
+        let away = |_, p| self.shell.out(p);
+        self.out.push(&path, away, &look, (&j, w));
     }
 
     /// Lashes along one lid, rooted on the tear film that marks its margin.
@@ -881,7 +1065,8 @@ impl Groomer<'_> {
                 twist: 0.,
             };
             let bind = (film.joints[k * 4..k * 4 + 4].to_vec(), film.weights[k]);
-            self.out.push(&path, &self.shell, &look, (&bind.0, bind.1));
+            let away = |_, p| self.shell.out(p);
+            self.out.push(&path, away, &look, (&bind.0, bind.1));
         }
     }
 }
@@ -914,12 +1099,13 @@ pub(super) fn primitive(
     growth: &Growth,
     material: usize,
     data: &mut Buffer,
-) -> Option<Value> {
-    grow(body, parts, growth).map(|r| write(&r, material, data))
+) -> Option<(Value, Sway)> {
+    grow(body, parts, growth).map(|(r, sway)| (write(&r, material, data), sway))
 }
 
-/// Every strand of scalp hair, brow and lash on the fitted head, in millimetres.
-fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
+/// Every strand of scalp hair, brow and lash on the fitted head, in millimetres, and the
+/// chains that carry the loose ones.
+fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)> {
     let face = parts.iter().find(|p| is(p, "face"))?;
     let skin = fitted(body, face);
     let ns = normals(&skin, &face.faces);
@@ -950,6 +1136,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
         whorl: place(WHORL),
         out: Ribbons::default(),
     };
+    let mut chains = Vec::new();
     let dense = |per_mm2: f64| move |p: Point| per_mm2 * growth.cover(p);
     let thin = 1. - 0.25 * growth.child;
     match growth.style {
@@ -969,6 +1156,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
             for (r, mut dice) in g.roots(&skin, &ns, 0xB0B0, parted) {
                 g.bob(&r, &mut dice);
             }
+            chains = g.curtain();
         }
         Hair::Ponytail => {
             let tie = place([0., 104., 1738.]);
@@ -981,13 +1169,16 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
                     nearest = (d, r.bind);
                 }
             }
-            g.tail(tie, nearest.1);
+            chains = vec![Some(g.tail(tie, nearest.1))];
         }
         Hair::Coils => {
             for (r, mut dice) in g.roots(&skin, &ns, 0xC011, dense(0.17 * thin)) {
                 g.coil(&r, &mut dice);
             }
         }
+    }
+    if chains.iter().any(Option::is_some) {
+        g.bind_loose(&chains, body.index("head").ok()? as u8);
     }
     for (r, mut dice) in g.roots(&skin, &ns, 0xB203, |p| 1.45 * brow_density(p)) {
         g.brow(&r, &mut dice);
@@ -998,7 +1189,15 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<Ribbons> {
             g.lashes(part, &fitted(body, part), upper);
         }
     }
-    Some(g.out)
+    let sway = Sway {
+        chains: chains.into_iter().flatten().collect(),
+        shell: g.shell,
+        levels: [
+            body.joints[body.index("neck03").ok()?].head_m[2] * 1000.,
+            body.joints[body.index("neck01").ok()?].head_m[2] * 1000.,
+        ],
+    };
+    Some((g.out, sway))
 }
 
 /// Round weights to 16 bits so that they still add up to exactly one.
@@ -1038,7 +1237,7 @@ mod tests {
 
     fn strands(b: &Body) -> Ribbons {
         let parts = super::super::pack::parts().unwrap();
-        grow(b, parts, &Growth::new(b)).unwrap()
+        grow(b, parts, &Growth::new(b)).unwrap().0
     }
 
     #[test]
@@ -1191,6 +1390,64 @@ mod tests {
         assert!(faults.is_empty(), "{faults:#?}");
     }
 
+    /// Pose the hair by its chains in the frame of the head and look for points under the skin
+    /// of the head. The neck and shoulders move against the head and are left out.
+    #[test]
+    fn swinging_hair_stays_out_of_the_head() {
+        let parts = super::super::pack::parts().unwrap();
+        let key = |t: f64, gaze: f64| json!({"time_s":t,"pose":{"angles_deg":{"gaze":gaze}}});
+        let keys = [
+            key(0., 0.),
+            key(0.5, 60.),
+            key(1., 60.),
+            key(1.8, -60.),
+            key(2.4, -60.),
+        ];
+        let clip: crate::Clip = serde_json::from_value(json!({"keys":keys})).unwrap();
+        for (hair, swing) in [(Hair::Bob, 8.), (Hair::Ponytail, 40.)] {
+            let b = body(WOMAN, hair, Tone::Warm);
+            let samples = clip.sample(&b, 30).unwrap().0;
+            let (r, sway) = grow(&b, parts, &Growth::new(&b)).unwrap();
+            let near = Skin::new(&b, parts, 4., 1);
+            let runs: Vec<_> = sway
+                .chains
+                .iter()
+                .map(|c| sway.run(c, &b, &samples))
+                .collect();
+            let mut furthest = 0_f64;
+            for s in (0..samples.len()).step_by(6) {
+                // Where each hair joint has moved to, and how it has turned.
+                let mut joints = Vec::new();
+                for (chain, run) in sway.chains.iter().zip(&runs) {
+                    let mut p = chain.at[0];
+                    for (k, &q) in run[s].iter().enumerate() {
+                        joints.push((chain.at[k], p, q));
+                        p = add(p, crate::math::rot(q, sub(chain.at[k + 1], chain.at[k])));
+                    }
+                }
+                for i in (0..r.at.len()).step_by(5) {
+                    let mut at = [0.; 3];
+                    for (k, &w) in r.weights[i].iter().enumerate() {
+                        let p = match (r.joints[4 * i + k] as usize).checked_sub(JOINTS) {
+                            Some(j) => {
+                                let (rest, now, q) = joints[j];
+                                add(now, crate::math::rot(q, sub(r.at[i], rest)))
+                            }
+                            None => r.at[i],
+                        };
+                        at = add(at, mul(p, w));
+                    }
+                    furthest = furthest.max(dist(at, r.at[i]));
+                    if at[2] > sway.levels[0] {
+                        let deep = near.above(at).filter(|&h| h < -1.5);
+                        assert!(deep.is_none(), "{hair:?} {deep:?} mm at {at:?}");
+                    }
+                }
+            }
+            assert!(furthest > swing, "{hair:?} only moved {furthest:.1} mm");
+        }
+    }
+
     #[test]
     fn the_same_person_always_gets_the_same_hair() {
         let adult = strands(&body(EXAMPLE_ADULT, Hair::Crop, Tone::Warm));
@@ -1214,7 +1471,7 @@ mod tests {
             let parts = super::super::pack::parts().unwrap();
             let growth = Growth::new(&b);
             let mut data = Buffer::default();
-            let part = primitive(&b, parts, &growth, 5, &mut data).unwrap();
+            let (part, _) = primitive(&b, parts, &growth, 5, &mut data).unwrap();
             assert_eq!(part["material"], 5);
             let frame = b.pose(&Pose::preset("stand").unwrap()).unwrap();
             let glb = b.portrait_glb(&[Sample { time_s: 0., frame }]).unwrap();
