@@ -54,6 +54,7 @@ pub struct Body {
     pub(crate) basis: &'static Basis,
     folds: Option<std::sync::Arc<[Influence]>>,
     pub(crate) knees: std::sync::Arc<std::sync::OnceLock<crate::flexion::Knees>>,
+    pub(crate) stance: std::sync::Arc<std::sync::OnceLock<crate::balance::Stance>>,
     pub(crate) vertices: Vec<Point>,
     pub(crate) joints: Vec<Joint>,
 }
@@ -179,6 +180,7 @@ impl Body {
             basis,
             folds: shape.fold_weights(basis)?,
             knees: Default::default(),
+            stance: Default::default(),
             shape,
             vertices: points,
             joints,

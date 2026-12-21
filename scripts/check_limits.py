@@ -4,7 +4,9 @@ import json
 
 def verify_limits(invoke, root):
     args = ["--example", "adult"]
-    assert len(invoke("limits")["controls"]) == 68
+    names = [c["name"] for c in invoke("limits")["controls"]]
+    assert len(names) == len(set(names)) == 71
+    assert {"pelvis", "pelvis_list", "pelvis_turn"} < set(names)
     joint = "right.knee"
     bad = {"angles_deg": {joint: -1}}
     middle = {"keys": [{"time_s": i, "pose": p} for i,p in enumerate([{},bad,{}])]}

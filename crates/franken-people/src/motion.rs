@@ -58,6 +58,9 @@ pub struct Clip {
     pub easing: Easing,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<Hold>,
+    /// Lean from the ankles and hips to keep the weight over both planted feet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub balance: bool,
 }
 
 /// A trace is deliberately small enough to keep velocities and contact statistics together.
@@ -83,6 +86,10 @@ pub struct MotionReport {
     /// Largest distance between a held hand and its target. Absent without holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub peak_hold_error_mm: Option<f64>,
+    /// Least distance from the resting centre of mass to the nearer end of the feet, for a
+    /// clip that asks for balance. Negative where the joints ran out before it got there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub least_balance_margin_mm: Option<f64>,
     pub peak_channel_rate_deg_s: BTreeMap<String, f64>,
     pub root_at_midpoint_m: Point,
     pub max_step_s: f64,
@@ -198,24 +205,7 @@ impl Clip {
             })
         };
         match name {
-            "squat" => {
-                let down = Pose::preset("squat")?;
-                let up = edits(
-                    down.clone(),
-                    &[
-                        "hip=0",
-                        "knee=0",
-                        "ankle=0",
-                        "spine=0",
-                        "neck=0",
-                        "shoulder=38",
-                    ],
-                )?;
-                add(0., up.clone());
-                add(0.5, down);
-                add(1., up);
-            }
-            "reach" => {
+            "squat" | "reach" => {
                 add(0., stand.clone());
                 add(0.5, Pose::preset(name)?);
                 add(1., stand);
@@ -364,6 +354,7 @@ impl Clip {
         }
         let result = Self {
             keys,
+            balance: name == "squat",
             ..Self::default()
         };
         result.validate()?;
@@ -426,6 +417,13 @@ impl Clip {
                 }
             }
         }
+        if self.balance && self.keys[0].pose.support != Support::Both {
+            return Err(Error::new(
+                "invalid_clip",
+                "Balance needs both feet planted",
+                "Use the both support mode on every key, or remove balance.",
+            ));
+        }
         self.validate_holds()
     }
 
@@ -463,7 +461,7 @@ impl Clip {
         Ok(())
     }
 
-    /// Evaluate one time on a body, including held hands.
+    /// Evaluate one time on a body, including balance and held hands.
     pub fn pose_at(&self, body: &Body, time_s: f64) -> Result<Pose> {
         self.validate()?;
         bounded("time_s", time_s, 0., self.duration())?;
@@ -474,6 +472,9 @@ impl Clip {
     /// sampling rate or on earlier frames.
     pub(crate) fn resolve(&self, body: &Body, t: f64) -> Result<Pose> {
         let mut pose = self.interpolate(t);
+        if self.balance {
+            pose = body.poised(&pose)?;
+        }
         for h in &self.holds {
             let to = h.to_s.unwrap_or_else(|| self.duration());
             let outside = (h.from_s - t).max(t - to).max(0.);
@@ -527,7 +528,7 @@ impl Clip {
         )
     }
 
-    /// Interpolate the keys alone. Use `pose_at` to include held hands.
+    /// Interpolate the keys alone. Use `pose_at` to include balance and held hands.
     pub fn at(&self, time_s: f64) -> Result<Pose> {
         self.validate()?;
         bounded("time_s", time_s, 0., self.keys[self.keys.len() - 1].time_s)?;
@@ -594,6 +595,7 @@ impl Clip {
         let soles = Soles::new(b);
         let mut touch = Vec::with_capacity(n + 1);
         let mut hold_error = None;
+        let mut margin: Option<f64> = None;
         let mut last: Option<Pose> = None;
         for (index, time_s) in times.into_iter().enumerate() {
             checkpoint()?;
@@ -615,8 +617,8 @@ impl Clip {
             touch.push(soles.at(b, &frame));
             if let Some(before) = samples.last() {
                 let dt = time_s - before.time_s;
-                if let Some(old) = last.filter(|_| !self.holds.is_empty()) {
-                    // A held arm has no closed-form rate, so measure the solved angles.
+                if let Some(old) = last.filter(|_| self.balance || !self.holds.is_empty()) {
+                    // A solved pose has no closed-form rate, so measure its angles.
                     for (key, &value) in &pose.angles_deg {
                         let rate = (value - old.angle(key)).abs() / dt;
                         let entry = rates.entry(key.clone()).or_default();
@@ -631,6 +633,10 @@ impl Clip {
                         hold_error = Some(hold_error.unwrap_or(0_f64).max(miss));
                     }
                 }
+            }
+            if self.balance {
+                let here = b.poise_margin_m(&pose)? * 1000.;
+                margin = Some(margin.map_or(here, |m| m.min(here)));
             }
             last = Some(pose);
             samples.push(Sample { time_s, frame });
@@ -653,6 +659,7 @@ impl Clip {
             peak_right_foot_travel_from_start_m: travel[1],
             peak_contact_slip_m_s: contact_slip(&samples, &touch),
             peak_hold_error_mm: hold_error,
+            least_balance_margin_mm: margin,
             peak_channel_rate_deg_s: rates,
             root_at_midpoint_m: root,
             max_step_s,
@@ -677,6 +684,7 @@ mod tests {
         let mut clip = Clip {
             easing: Easing::Smooth,
             holds: vec![],
+            balance: false,
             keys: vec![
                 Key {
                     time_s: 0.,
@@ -872,7 +880,7 @@ mod tests {
                 },
             ],
             easing: Easing::Linear,
-            holds: vec![],
+            ..Clip::default()
         };
         let (_, r) = clip.sample(&b, 20).unwrap();
         assert!((r.peak_contact_slip_m_s - 0.5).abs() < 1e-9);

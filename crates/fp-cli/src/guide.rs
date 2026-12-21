@@ -110,8 +110,8 @@ pub(crate) fn schema(kind: Schema) -> Value {
                 "type":"object","additionalProperties":false,"required":["goals"],
                 "properties":{"goals":{"type":"array","minItems":1,"maxItems":2,"items":goal},
                     "from_s":number(0.,120.),"to_s":optional(0.,120.),"blend_s":number(0.,120.)}
-            }}},
-            "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose. Smooth easing stops at every key. A hold keeps hands on fixed targets and eases onto them over blend_s."})
+            }},"balance":{"type":"boolean"}},
+            "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose. Smooth easing stops at every key. A hold keeps hands on fixed targets and eases onto them over blend_s. Balance leans the ankles, hips and trunk to keep the weight over both planted feet."})
         }
     };
     data["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");

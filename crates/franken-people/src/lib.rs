@@ -1,6 +1,7 @@
 //! Parametric bodies, pose, movement, anatomy, dynamics and exchange.
 #![forbid(unsafe_code)]
 mod appearance;
+mod balance;
 pub mod portrait;
 pub use appearance::{Appearance, Hair, Tone};
 mod basis;

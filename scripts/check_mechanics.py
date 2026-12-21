@@ -128,9 +128,10 @@ def verify_walk(invoke, root):
     rail = ["--left=0.2,-0.34,0.98", "--right=-0.2,-0.34,0.98"]
     held = invoke("animate", *WOMAN, "--motion", "squat", *rail, "-o", "rail.json")["motion"]
     assert held["peak_hold_error_mm"] < 0.5
+    assert held["least_balance_margin_mm"] > 10
     assert invoke("animate", "-i", "rail.json")["motion"] == held
     fields = invoke("schema", "clip")["properties"]
-    assert {"keys", "easing", "holds"} == set(fields)
+    assert {"keys", "easing", "holds", "balance"} == set(fields)
     assert "walk" in invoke("presets")["motions"]
 
 

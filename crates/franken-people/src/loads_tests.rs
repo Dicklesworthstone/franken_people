@@ -123,8 +123,11 @@ fn total_moment_equals_the_rate_of_angular_momentum() {
 fn faster_squats_need_more_force() {
     let b = fit(EXAMPLE_ADULT);
     let at = |seconds: f64| load(&b, &Clip::preset("squat", seconds).unwrap(), &[]);
-    let (slow, quick) = (at(6.), at(1.2));
-    assert!(slow.peak_vertical_body_weights < 1.05);
+    let (slow, medium, quick) = (at(6.), at(3.), at(1.2));
+    // The same path in twice the time needs a quarter of the push beyond body weight.
+    let beyond = |r: &LoadReport| r.peak_vertical_body_weights - 1.;
+    let ratio = beyond(&medium) / beyond(&slow);
+    assert!((ratio - 4.).abs() < 0.1, "{ratio}");
     assert!(quick.peak_vertical_body_weights > slow.peak_vertical_body_weights + 0.3);
     assert!(quick.least_vertical_body_weights < 0.75);
     let knee = |r: &LoadReport| joint(r, "left.knee").peak_moment_nm;
@@ -134,6 +137,48 @@ fn faster_squats_need_more_force() {
     assert!((0.4..2.2).contains(&per_kg), "{per_kg}");
     let sides = joint(&slow, "right.knee").peak_moment_nm / knee(&slow);
     assert!((sides - 1.).abs() < 0.05);
+}
+
+#[test]
+fn a_squat_keeps_its_pressure_on_the_feet() {
+    // Interpolating the two authored poses alone left the adult example unsupported in 37 of
+    // 61 samples, with the centre of pressure up to 25 cm behind the heels.
+    for text in [
+        EXAMPLE_ADULT,
+        EXAMPLE_CHILD,
+        "26y woman 165cm 60kg",
+        "8y boy 128cm 26kg",
+        "36y man 160cm 100kg",
+        "78y woman 158cm 62kg",
+    ] {
+        let b = fit(text);
+        let mut clip = Clip::preset("squat", 2.5).unwrap();
+        let r = load(&b, &clip, &[]);
+        let least = r.least_margin_m.unwrap();
+        assert!(r.unsupported_samples == 0 && least > 0.01, "{text} {least}");
+        assert!(r.sole_penetration_m < 0.002, "{text}");
+        let (samples, report) = clip.sample(&b, 24).unwrap();
+        assert!(report.peak_left_foot_drift_m < 1e-4 && report.peak_right_foot_drift_m < 1e-4);
+        assert!(report.least_balance_margin_mm.unwrap() > 10., "{text}");
+        // It is still a squat, with the thigh near level at the bottom.
+        let hips = |i: usize| samples[i].frame.heads()[2][2];
+        assert!(hips(30) < 0.62 * hips(0), "{text} {}", hips(30) / hips(0));
+        // The solver earns the result. Without it the same keys fall over.
+        clip.balance = false;
+        assert!(load(&b, &clip, &[]).unsupported_samples > 0, "{text}");
+        assert!(
+            clip.sample(&b, 24)
+                .unwrap()
+                .1
+                .least_balance_margin_mm
+                .is_none()
+        );
+    }
+    let mut lifted = Clip::preset("squat", 2.).unwrap();
+    for key in &mut lifted.keys {
+        key.pose.support = Support::Left;
+    }
+    assert_eq!(lifted.validate().unwrap_err().code, "invalid_clip");
 }
 
 #[test]

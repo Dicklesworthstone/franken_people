@@ -219,6 +219,12 @@ impl Body {
     /// Evaluate angles that already satisfy Pose::validate.
     pub(crate) fn articulate(&self, p: &Pose) -> Result<Frame> {
         let mut local = vec![Q::identity(); JOINTS];
+        // The hips and the spine are measured from the pelvis, so both ride on it.
+        local[0] = product(&[
+            axis(Z, p.angle("pelvis_turn")),
+            axis(Y, p.angle("pelvis_list")),
+            axis(X, p.angle("pelvis")),
+        ]);
         for (i, share) in TRUNK {
             local[i] = product(&[
                 axis(Z, p.angle("twist") * share),
@@ -412,6 +418,57 @@ impl Body {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, POSES, parse};
+    #[test]
+    fn the_pelvis_turns_drops_and_tilts_over_still_feet() {
+        for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD, "26y woman 165cm 60kg"] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let at = |edits: &[&str]| {
+                let mut p = Pose::preset("stand").unwrap();
+                for e in edits {
+                    p.edit(e).unwrap();
+                }
+                b.pose(&p).unwrap()
+            };
+            let stand = at(&[]);
+            let gap = |f: &Frame, k: usize| f.heads()[2][k] - f.heads()[22][k];
+            let width = gap(&stand, 0);
+            let sin = 10_f64.to_radians().sin();
+            // Turning left takes the left hip back. Listing takes it down.
+            let turned = gap(&at(&["pelvis_turn=10"]), 1) - gap(&stand, 1);
+            let listed = gap(&at(&["pelvis_list=10"]), 2) - gap(&stand, 2);
+            assert!((turned - width * sin).abs() < 1e-3, "{desc} {turned}");
+            assert!((listed + width * sin).abs() < 1e-3, "{desc} {listed}");
+            // Opposite angles are mirror images.
+            for key in ["pelvis_turn", "pelvis_list"] {
+                let [a, b] = ["12", "-12"].map(|v| at(&[&format!("{key}={v}")]));
+                for (i, j) in [(2, 22), (4, 24), (6, 26)] {
+                    let (p, q) = (
+                        sub(a.heads()[i], a.heads()[0]),
+                        sub(b.heads()[j], b.heads()[0]),
+                    );
+                    assert!(
+                        length(sub(p, [-q[0], q[1], q[2]])) < 1e-3,
+                        "{desc} {key} {i}"
+                    );
+                }
+            }
+            // The hips are measured from the pelvis. Flexing them with it keeps the legs still.
+            let bowed = at(&["pelvis=20", "hip=20"]);
+            for i in [2, 4, 6, 22, 24, 26] {
+                let (now, was) = (bowed.heads()[i], stand.heads()[i]);
+                let ankle = if i < 20 { 6 } else { 26 };
+                let moved = sub(
+                    sub(now, bowed.heads()[ankle]),
+                    sub(was, stand.heads()[ankle]),
+                );
+                assert!(length(moved) < 1e-4, "{desc} {i} {moved:?}");
+            }
+            assert!(bowed.heads()[100][1] < stand.heads()[100][1] - 0.05);
+        }
+        let mut p = Pose::default();
+        assert_eq!(p.set("pelvis_turn", 31.).unwrap_err().code, "joint_limit");
+    }
+
     #[test]
     fn shared_stations_stay_connected_across_regional_warps() {
         for desc in [

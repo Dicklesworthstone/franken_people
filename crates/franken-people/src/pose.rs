@@ -37,6 +37,9 @@ pub fn controls() -> &'static [Control] {
             });
         };
         for (name, min, max, direction) in [
+            ("pelvis", -20., 35., "tilt the pelvis forward"),
+            ("pelvis_list", -20., 20., "lower the left hip"),
+            ("pelvis_turn", -30., 30., "turn the pelvis left"),
             ("spine", -28., 65., "forward flexion"),
             ("twist", -50., 50., "turn left"),
             ("lean", -35., 35., "lean left"),
@@ -169,15 +172,16 @@ impl Pose {
             && (self.angle("left.turnout") != self.angle("right.turnout")
                 || self.angle("left.knee") != self.angle("right.knee")
                 || self.angles_deg.keys().any(|key| {
-                    key.split_once('.').is_some_and(|(_, name)| {
-                        matches!(name, "hip" | "hip_out" | "ankle" | "toes")
-                    })
+                    key.starts_with("pelvis")
+                        || key.split_once('.').is_some_and(|(_, name)| {
+                            matches!(name, "hip" | "hip_out" | "ankle" | "toes")
+                        })
                 }))
         {
             return Err(Error::new(
                 "invalid_support",
-                "Planted turnout requires symmetric knees and turnout with the other leg channels free",
-                "Use knee and turnout. Omit hip, hip_out, ankle and toes, or choose a different support mode.",
+                "Planted turnout requires symmetric knees and turnout with the pelvis and other leg channels free",
+                "Use knee and turnout. Omit pelvis channels, hip, hip_out, ankle and toes, or choose a different support mode.",
             ));
         }
         for side in ["left", "right"] {
@@ -288,19 +292,18 @@ impl Pose {
                 p.set("right.elbow", 24.)?;
             }
             "squat" => {
-                both("hip", 89.);
+                // The thigh is 89 degrees from vertical. Hinging at the hips carries the trunk
+                // forward, so the back need not round.
+                both("hip", 111.);
                 both("knee", 116.);
                 both("ankle", 27.);
-                both("abduct", 13.);
-                both("shoulder", 63.);
-                both("elbow", 120.);
-                both("arm_twist", -26.);
-                for f in ["index", "middle", "ring", "little"] {
-                    both(f, 56.);
-                }
-                both("thumb", 36.);
-                p.set("spine", 28.)?;
-                p.set("neck", -16.)?;
+                // The arms reach ahead as a counterweight, a little below level.
+                both("abduct", 6.);
+                both("shoulder", 118.);
+                both("pronate", 40.);
+                p.set("pelvis", 22.)?;
+                p.set("spine", 18.)?;
+                p.set("neck", -28.)?;
             }
             "plie" => {
                 p.support = Support::Turnout;

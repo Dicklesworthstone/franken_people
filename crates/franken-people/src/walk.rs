@@ -1,12 +1,18 @@
 //! A level, steady walk solved for one body. Each foot lands on its heel, stays flat, then
 //! rolls over the toe joints, so contact points stay fixed while the pelvis travels forward.
-//! The rig has no pelvic rotation, so steps run slightly shorter than a measured gait.
-use crate::{Body, Clip, Easing, Error, Key, Point, Pose, Result, Side, Support, bounded, math::*};
+//! The pelvis turns with the leading leg and drops on the swinging side. The chest turns
+//! against it and stays level.
+use crate::{
+    Body, Clip, Easing, Error, Key, Point, Pose, Result, Side, Support, bounded,
+    math::*,
+    rig::{inverse, product},
+};
 use serde::Serialize;
 use std::f64::consts::TAU;
 
 const X: Point = [1., 0., 0.];
 const Y: Point = [0., 1., 0.];
+const Z: Point = [0., 0., 1.];
 const G: f64 = 9.80665;
 
 /// Fractions of one stride, measured from heel strike.
@@ -16,6 +22,13 @@ const HEEL_OFF: f64 = 0.35;
 const MIDSTANCE: f64 = 0.265;
 const STRIKE_PITCH: f64 = -17.;
 const LIFT_PITCH: f64 = 49.;
+
+/// Turn and drop of the pelvis and turn of the chest to either side at a comfortable speed.
+const PELVIS_TURN: f64 = 5.;
+const PELVIS_DROP: f64 = 4.;
+const CHEST_TURN: f64 = 3.5;
+/// The pelvis drops furthest just after the other foot leaves the ground.
+const DROP_PHASE: f64 = 0.16;
 
 /// Harmonics of the stride in the pelvis shift, and rounds of correction.
 const HARMONICS: usize = 13;
@@ -82,6 +95,10 @@ fn curve(x: f64, knots: &[(f64, f64, f64)]) -> f64 {
 struct Walk {
     /// Hip to ankle length, used to scale the swing.
     length: f64,
+    /// Size of the swinging motions. One at a comfortable speed.
+    vigour: f64,
+    /// Point that the pelvis turns about.
+    pivot: Point,
     legs: [Leg; 2],
     speed: f64,
     stride: f64,
@@ -173,6 +190,26 @@ impl Walk {
         }
     }
 
+    /// Turn to the left and drop of the left hip, in degrees. Side zero is the left, and its
+    /// heel lands at time zero with that hip forward.
+    fn pelvis(&self, t: f64) -> [f64; 2] {
+        let at = t / self.stride;
+        [
+            -PELVIS_TURN * self.vigour * (TAU * at).cos(),
+            -PELVIS_DROP * self.vigour * (TAU * (at - DROP_PHASE)).cos(),
+        ]
+    }
+
+    fn tilt(&self, t: f64) -> Q {
+        let [turn, drop] = self.pelvis(t);
+        product(&[axis(Z, turn), axis(Y, drop)])
+    }
+
+    fn hip(&self, leg: &Leg, t: f64, root: Point) -> Point {
+        let arm = rot(self.tilt(t), sub(leg.hip, self.pivot));
+        add(add(self.pivot, root), arm)
+    }
+
     /// Highest pelvis position at which both legs still reach their ankles.
     fn ceiling(&self, t: f64, root: Point) -> f64 {
         [0, 1]
@@ -180,21 +217,21 @@ impl Walk {
             .map(|i| {
                 let leg = &self.legs[i];
                 let ankle = self.foot(i, t).ankle;
-                let hip = add(leg.hip, root);
+                let hip = self.hip(leg, t, root);
                 let (dx, dy) = (ankle[0] - hip[0], ankle[1] - hip[1]);
                 // A few degrees of knee flexion remain at full extension.
                 let bent = add(leg.thigh, rot(axis(X, 5.), leg.shank));
-                ankle[2] + (dot(bent, bent) - dx * dx - dy * dy).max(0.).sqrt() - leg.hip[2]
+                ankle[2] + (dot(bent, bent) - dx * dx - dy * dy).max(0.).sqrt() - hip[2]
             })
             .fold(f64::INFINITY, f64::min)
     }
 
     /// Solve hip flexion, abduction, knee and ankle for one foot target.
-    fn leg(&self, leg: &Leg, root: Point, foot: &Foot, pose: &mut Pose) -> Result<()> {
-        let name = leg.side.name();
-        for (key, value) in ["hip", "hip_out", "knee", "ankle", "toes"]
+    fn leg(&self, side: usize, t: f64, root: Point, pose: &mut Pose) -> Result<()> {
+        let name = self.legs[side].side.name();
+        for (key, value) in ["hip", "hip_out", "knee", "ankle", "toes", "turnout"]
             .into_iter()
-            .zip(self.angles(leg, root, foot)?)
+            .zip(self.angles(side, t, root)?)
         {
             pose.set(&format!("{name}.{key}"), value).map_err(|mut e| {
                 e.message = format!("At {:.2} m/s. {}", self.speed, e.message);
@@ -205,9 +242,39 @@ impl Walk {
         Ok(())
     }
 
-    /// Hip flexion, hip abduction, knee, ankle and toe angles in degrees.
-    fn angles(&self, leg: &Leg, root: Point, foot: &Foot) -> Result<[f64; 5]> {
-        let target = sub(foot.ankle, add(leg.hip, root));
+    /// Hip flexion, abduction, knee, ankle, toe and turnout angles in degrees. The hip turns
+    /// against the pelvis so that the foot keeps pointing ahead.
+    fn angles(&self, side: usize, t: f64, root: Point) -> Result<[f64; 6]> {
+        let leg = &self.legs[side];
+        let foot = self.foot(side, t);
+        let pelvis = self.tilt(t);
+        let reach = rot(inverse(pelvis), sub(foot.ankle, self.hip(leg, t, root)));
+        let s = leg.side.sign();
+        let (mut turnout, mut lift) = (0., 0.);
+        let mut out = [0.; 6];
+        // The heading and the slope of the foot barely affect each other, so this settles fast.
+        for _ in 0..6 {
+            let [flex, open, knee] = Self::reach(leg, rot(axis(Z, -s * turnout), reach))?;
+            let ankle = knee - flex - foot.pitch + lift;
+            out = [flex, open, knee, ankle, foot.toes, turnout];
+            let ahead = rot(
+                product(&[
+                    pelvis,
+                    axis(Z, s * turnout),
+                    axis(X, -flex),
+                    axis(Y, -s * open),
+                    axis(X, knee - ankle),
+                ]),
+                [0., -1., 0.],
+            );
+            turnout -= s * ahead[0].atan2(-ahead[1]).to_degrees();
+            lift += (-ahead[2]).clamp(-1., 1.).asin().to_degrees() - foot.pitch;
+        }
+        Ok(out)
+    }
+
+    /// Hip flexion, abduction and knee flexion that put the ankle at a point seen from the hip.
+    fn reach(leg: &Leg, target: Point) -> Result<[f64; 3]> {
         let (a, b) = (leg.thigh, leg.shank);
         // Knee flexion that sets the hip to ankle distance.
         let c = 0.5 * (dot(target, target) - dot(a, a) - dot(b, b)) - a[0] * b[0];
@@ -236,13 +303,7 @@ impl Walk {
         let tilt = if one.abs() < two.abs() { one } else { two };
         let after = rot(axis(Y, tilt.to_degrees()), w);
         let flex = wrap(after[2].atan2(after[1]) - target[2].atan2(target[1])).to_degrees();
-        Ok([
-            flex,
-            -leg.side.sign() * tilt.to_degrees(),
-            knee,
-            knee - flex - foot.pitch,
-            foot.toes,
-        ])
+        Ok([flex, -leg.side.sign() * tilt.to_degrees(), knee])
     }
 
     /// Least hip flexion over one stride, which is the most extension.
@@ -253,15 +314,15 @@ impl Walk {
             let t = self.stride * f64::from(i) / f64::from(grid);
             let mut at = self.root(t);
             at[2] = self.level + self.bob(t);
-            for (side, leg) in self.legs.iter().enumerate() {
-                least = least.min(self.angles(leg, at, &self.foot(side, t))?[0]);
+            for side in [0, 1] {
+                least = least.min(self.angles(side, t, at)?[0]);
             }
         }
         Ok(least)
     }
 
-    /// The rig has no pelvic rotation, so a pelvis carried forward soon runs the trailing
-    /// hip out of extension. Move it back far enough to keep a degree in hand.
+    /// A pelvis carried forward soon runs the trailing hip out of extension. Move it back far
+    /// enough to keep a degree in hand.
     fn keep_hips_in_range(&mut self) -> Result<()> {
         let floor = crate::pose::controls()
             .iter()
@@ -313,14 +374,14 @@ impl Walk {
     }
 
     fn pose(&self, t: f64, froude: f64) -> Result<Pose> {
-        let swing = 19. * (froude / 0.18).sqrt().clamp(0.3, 1.5);
+        let swing = 19. * self.vigour;
         let mut at = self.root(t);
         at[2] = self.level + self.bob(t);
         let mut pose = Pose::preset("stand")?;
         pose.support = Support::Free;
         pose.translation_m = at;
         for (side, leg) in self.legs.iter().enumerate() {
-            self.leg(leg, at, &self.foot(side, t), &mut pose)?;
+            self.leg(side, t, at, &mut pose)?;
             // Each arm swings with the opposite leg. The elbow follows a little later.
             let turn = TAU * (t / self.stride + 0.5 * side as f64);
             let name = leg.side.name();
@@ -332,8 +393,17 @@ impl Walk {
                 pose.set(&format!("{name}.{key}"), value)?;
             }
         }
-        pose.set("twist", -0.22 * swing * (TAU * t / self.stride).cos())?;
-        pose.set("gaze", 0.18 * swing * (TAU * t / self.stride).cos())?;
+        let [turn, drop] = self.pelvis(t);
+        let chest = CHEST_TURN * self.vigour * (TAU * t / self.stride).cos();
+        for (key, value) in [
+            ("pelvis_turn", turn),
+            ("pelvis_list", drop),
+            ("twist", chest - turn),
+            ("gaze", -chest),
+            ("lean", -drop),
+        ] {
+            pose.set(key, value)?;
+        }
         pose.set("spine", 2. + 2. * froude)?;
         Ok(pose)
     }
@@ -349,7 +419,7 @@ impl Walk {
                 })
                 .collect::<Result<_>>()?,
             easing: Easing::Linear,
-            holds: vec![],
+            ..Clip::default()
         };
         clip.validate()?;
         Ok(clip)
@@ -466,9 +536,11 @@ impl Clip {
             }
         });
         // Two smooth rises per stride.
-        let rise = 0.76 * step * step / (8. * leg);
+        let rise = 0.62 * step * step / (8. * leg);
         let mut walk = Walk {
             length: leg,
+            vigour: (froude / 0.18).sqrt().clamp(0.3, 1.5),
+            pivot: body.joints[0].head_m,
             legs,
             speed,
             stride,
@@ -524,7 +596,7 @@ impl Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, parse};
+    use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, Frame, parse};
 
     #[test]
     fn feet_plant_roll_and_clear_the_ground() {
@@ -593,6 +665,41 @@ mod tests {
             .map(|k| (k.pose.angle("left.hip") - 8.) * (k.pose.angle("left.shoulder") - 3.))
             .sum();
         assert!(together < 0.);
+    }
+
+    #[test]
+    fn the_pelvis_leads_the_step_and_the_chest_answers() {
+        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let (_, gait) = Clip::walk(&b, None, 1., 30).unwrap();
+            let (clip, _) = Clip::walk(&b, None, 2. * gait.stride_s, 60).unwrap();
+            let at = |phase: f64| b.pose(&clip.at(phase * gait.stride_s).unwrap()).unwrap();
+            let lead = |f: &Frame, i: usize, j: usize, k: usize| f.heads()[i][k] - f.heads()[j][k];
+            let [left, right] = [Side::Left, Side::Right].map(Side::arm);
+            // Forward is -Y. The left heel lands at phase one, the right at one and a half.
+            for (phase, sign) in [(1., 1.), (1.5, -1.)] {
+                let f = at(phase);
+                assert!(sign * lead(&f, 2, 22, 1) < -0.005, "{desc} hips");
+                assert!(sign * lead(&f, left, right, 1) > 0.005, "{desc} shoulders");
+                // The other side of the pelvis drops once its foot has left the ground.
+                let g = at(phase + 0.16);
+                assert!(sign * lead(&g, 2, 22, 2) > 0.004, "{desc} drop");
+            }
+            // The leg turns against the pelvis, so each planted foot points ahead.
+            for (ankle, start) in [(6, 1.), (26, 1.5)] {
+                for step in 0..=12 {
+                    let f = at(start + 0.05 + 0.025 * f64::from(step));
+                    let now = sub(f.heads()[ankle + 6], f.heads()[ankle]);
+                    let rest = b.bind_frame();
+                    let was = sub(rest.heads()[ankle + 6], rest.heads()[ankle]);
+                    let turn = now[0].atan2(-now[1]) - was[0].atan2(-was[1]);
+                    assert!(
+                        turn.to_degrees().abs() < 1.5,
+                        "{desc} {ankle} {step} {turn}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
