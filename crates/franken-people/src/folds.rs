@@ -83,7 +83,14 @@ impl Shape {
             let support =
                 1. - smooth(x.abs(), 124., 4.) * smooth(y, -50., 94.) * smooth(z, 745., 891.);
             let hip = (smooth(z, 940. + b, 940. - b) - smooth(z, 940. + a, 940. - a)) * support;
-            if knee == 0. && hip == 0. {
+            // Transfer part of the posterior saddle to the root. Otherwise
+            // turning out the thighs reverses the order of adjacent rings.
+            let seat = 0.32
+                * self.adult
+                * smooth(y, 16., 85.)
+                * smooth(z, 710., 858.)
+                * smooth(z, 1010., 945.);
+            if knee == 0. && hip == 0. && seat == 0. {
                 continue;
             }
             row.clear();
@@ -115,6 +122,16 @@ impl Shape {
                 );
             } else if hip < 0. {
                 transfer(&mut row, |j| matches!(j, 2 | 3 | 22 | 23), -hip, &[(0, 1.)]);
+            }
+            if seat > 0. {
+                let leg = |j| matches!(j, 2 | 22);
+                let amount = row
+                    .iter()
+                    .filter(|(j, _)| leg(*j))
+                    .map(|(_, w)| w)
+                    .sum::<f64>()
+                    * seat;
+                transfer(&mut row, leg, amount, &[(0, 1.)]);
             }
             row.retain(|&(_, w)| w > 0.);
             *binding = Influence::from_row(&mut row)?;

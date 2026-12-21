@@ -50,6 +50,7 @@ impl Region {
 }
 pub(crate) struct Basis {
     pub(crate) junctions: crate::fair::Junctions,
+    pub(crate) flexion: crate::flexion::Flexion,
     pub(crate) forms: [crate::form::Form; 2],
     pub(crate) joints: Vec<crate::Joint>,
     pub(crate) waist: Vec<usize>,
@@ -191,6 +192,7 @@ impl Basis {
         }
         Ok(Self {
             junctions: crate::fair::Junctions::new(&points, &regions, &faces),
+            flexion: crate::flexion::Flexion::new(&points, &regions),
             forms,
             joints,
             waist: h.waist,

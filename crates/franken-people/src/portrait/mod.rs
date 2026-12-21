@@ -53,7 +53,7 @@ impl Body {
             ("Oil", rough),
             ("Iris and sclera", micro::iris()?),
         ] {
-            let view = b.png(&map);
+            let view = b.blob(&map);
             textures.push(json!({"sampler":0,"source":images.len()}));
             images.push(json!({"name":name,"mimeType":"image/png","bufferView":view}));
         }

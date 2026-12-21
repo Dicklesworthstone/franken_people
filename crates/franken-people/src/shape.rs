@@ -10,7 +10,7 @@ use crate::{
 pub(crate) struct Shape {
     form: &'static crate::form::Form,
     pub(crate) adult: f64,
-    stocky: f64,
+    pub(crate) stocky: f64,
     slender: f64,
     height: f64,
     build: Build,
@@ -29,7 +29,7 @@ pub(crate) fn smooth(x: f64, a: f64, b: f64) -> f64 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
-fn bump(x: f64, c: f64, w: f64) -> f64 {
+pub(crate) fn bump(x: f64, c: f64, w: f64) -> f64 {
     let v = (x - c) / w;
     (-v * v).exp()
 }

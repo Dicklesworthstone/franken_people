@@ -1,6 +1,7 @@
 //! Self-contained glTF 2.0 binary with a real joint hierarchy and inverse binds.
 use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math::Q};
 use serde_json::{Value, json};
+mod flexion;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Weights {
@@ -32,7 +33,7 @@ fn pad(bytes: &mut Vec<u8>, byte: u8) {
 }
 
 impl Buffer {
-    pub(crate) fn png(&mut self, bytes: &[u8]) -> usize {
+    pub(crate) fn blob(&mut self, bytes: &[u8]) -> usize {
         pad(&mut self.bin, 0);
         let index = self.views.len();
         self.views
@@ -198,6 +199,7 @@ impl Body {
         if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);
         }
+        self.write_flexion(&mut data, &mut doc, samples);
         data.pack(doc)
     }
 }

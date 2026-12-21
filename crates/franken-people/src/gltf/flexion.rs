@@ -1,0 +1,175 @@
+//! Serialize the fitted pose correction before skinning, using standard
+//! glTF sparse morph targets. Each side has its own hip and knee channel.
+use super::{Buffer, y_up};
+use crate::{
+    Body, JOINTS, Point, Sample,
+    flexion::NAMES,
+    math::{normals, sub},
+};
+use serde_json::{Value, json};
+
+impl Buffer {
+    fn sparse_delta(
+        &mut self,
+        deltas: impl Iterator<Item = Point>,
+        count: usize,
+        bounds: bool,
+    ) -> usize {
+        let mut indices = Vec::new();
+        let mut values = Vec::new();
+        // The implicit rows are zero.
+        let mut low = [0_f32; 3];
+        let mut high = [0_f32; 3];
+        for (i, d) in deltas.enumerate() {
+            if d == [0.; 3] {
+                continue;
+            }
+            indices.extend_from_slice(&(i as u16).to_le_bytes());
+            for (k, t) in y_up(d).into_iter().enumerate() {
+                let t = t as f32;
+                values.extend_from_slice(&t.to_le_bytes());
+                low[k] = low[k].min(t);
+                high[k] = high[k].max(t);
+            }
+        }
+        let ids = self.blob(&indices);
+        let data = self.blob(&values);
+        let mut accessor = json!({"componentType":5126,"count":count,"type":"VEC3",
+          "sparse":{"count":indices.len()/2,"indices":{"bufferView":ids,"componentType":5123},
+          "values":{"bufferView":data}}});
+        if bounds {
+            accessor["min"] = json!(low);
+            accessor["max"] = json!(high);
+        }
+        self.accessors.push(accessor);
+        self.accessors.len() - 1
+    }
+}
+
+impl Body {
+    /// The fitted body and the optional atlas overlay both use mesh zero
+    /// on the node immediately after the joints. Omit channels that never
+    /// engage, including the entire neutral bind pose.
+    pub(crate) fn write_flexion(&self, data: &mut Buffer, doc: &mut Value, samples: &[Sample]) {
+        let frames: Vec<_> = samples
+            .iter()
+            .map(|s| self.flexion_weights(&s.frame))
+            .collect();
+        let active: Vec<_> = (0..4)
+            .filter(|&i| frames.iter().any(|f| f[i] > 0.))
+            .collect();
+        if active.is_empty() {
+            return;
+        }
+        let base = self.rest_normals();
+        let mut targets = Vec::new();
+        let mut names = Vec::new();
+        for &i in &active {
+            let mut basis = [0.; 4];
+            basis[i] = 1.;
+            let bent = self.flexed_bind(basis);
+            let shading = normals(&bent, self.triangles());
+            let positions = data.sparse_delta(
+                bent.iter().zip(&self.vertices).map(|(&a, &b)| sub(a, b)),
+                bent.len(),
+                true,
+            );
+            let directions = data.sparse_delta(
+                shading.iter().zip(&base).map(|(&a, &b)| sub(a, b)),
+                base.len(),
+                false,
+            );
+            targets.push(json!({"POSITION":positions,"NORMAL":directions}));
+            names.push(NAMES[i]);
+        }
+        let mesh = &mut doc["meshes"][0];
+        mesh["primitives"][0]["targets"] = json!(targets);
+        mesh["extras"]["targetNames"] = json!(names);
+        mesh["weights"] = json!(active.iter().map(|&i| frames[0][i]).collect::<Vec<_>>());
+        if frames.len() > 1 && frames.windows(2).any(|w| w[0] != w[1]) {
+            let output = data.floats(
+                frames
+                    .iter()
+                    .flat_map(|f| active.iter().map(move |&i| [f[i]])),
+                "SCALAR",
+                false,
+                false,
+            );
+            // The joint and displacement channels share a single time grid.
+            let motion = &mut doc["animations"][0];
+            let time = motion["samplers"][0]["input"].clone();
+            let samplers = motion["samplers"].as_array_mut().expect("joint samplers");
+            let index = samplers.len();
+            samplers.push(json!({"input":time,"output":output,"interpolation":"LINEAR"}));
+            motion["channels"]
+                .as_array_mut()
+                .expect("joint channels")
+                .push(json!({"sampler":index,"target":{"node":JOINTS,"path":"weights"}}));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EXAMPLE_ADULT, Pose, Weights, parse};
+
+    fn document(glb: &[u8]) -> Value {
+        let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&glb[20..20 + length]).unwrap()
+    }
+
+    #[test]
+    fn export_omits_inactive_channels_and_tracks_the_correct_side() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let rest = b.bind_frame();
+        let neutral = document(&b.posed_glb(&rest).unwrap());
+        assert!(
+            neutral["meshes"][0]["primitives"][0]
+                .get("targets")
+                .is_none()
+        );
+        let mut p = Pose::default();
+        p.set("right.knee", 60.).unwrap();
+        let bent = b.pose(&p).unwrap();
+        let single = document(&b.posed_glb(&bent).unwrap());
+        assert!(single.get("animations").is_none());
+        assert!((single["meshes"][0]["weights"][0].as_f64().unwrap() - 0.5).abs() < 1e-12);
+        let keys = [
+            Sample {
+                time_s: 0.,
+                frame: rest,
+            },
+            Sample {
+                time_s: 1.,
+                frame: bent,
+            },
+        ];
+        let moving = document(&b.glb(&keys, Weights::All).unwrap());
+        let mesh = &moving["meshes"][0];
+        assert_eq!(mesh["extras"]["targetNames"], json!(["Knee.R"]));
+        assert_eq!(mesh["weights"], json!([0.]));
+        let target = &mesh["primitives"][0]["targets"][0];
+        for kind in ["POSITION", "NORMAL"] {
+            let a = &moving["accessors"][target[kind].as_u64().unwrap() as usize];
+            let count = a["sparse"]["count"].as_u64().unwrap() as usize;
+            assert!((1..b.vertices().len()).contains(&count));
+            assert_eq!(a["count"], b.vertices().len());
+        }
+        let animation = &moving["animations"][0];
+        let channels: Vec<_> = animation["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["target"]["path"] == "weights")
+            .collect();
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0]["target"]["node"], JOINTS);
+        let sampler = &animation["samplers"][channels[0]["sampler"].as_u64().unwrap() as usize];
+        assert_eq!(sampler["input"], animation["samplers"][0]["input"]);
+        assert_eq!(
+            moving["accessors"][sampler["output"].as_u64().unwrap() as usize]["count"],
+            keys.len()
+        );
+    }
+}

@@ -43,9 +43,21 @@ function decode(buffer) {
     }
     visit(skin.skeleton,null);
     function posed(node) {
-        const p=doc.meshes[node.mesh].primitives[0];
+        const mesh=doc.meshes[node.mesh], p=mesh.primitives[0];
         const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes;
-        const points=view(POSITION), joints=view(JOINTS_0), weights=view(WEIGHTS_0);
+        const points=new Float64Array(view(POSITION)), joints=view(JOINTS_0), weights=view(WEIGHTS_0);
+        for(const [i,target] of (p.targets??[]).entries()){
+            const a=doc.accessors[target.POSITION],s=a.sparse;
+            assert(s && !('bufferView' in a) && s.indices.componentType===5123);
+            const offset=entry=>bytes.byteOffset+(doc.bufferViews[entry.bufferView].byteOffset??0)+(entry.byteOffset??0);
+            const rows=new Uint16Array(bytes.buffer,offset(s.indices),s.count);
+            const delta=new Float32Array(bytes.buffer,offset(s.values),3*s.count);
+            const amount=(node.weights??mesh.weights)[i];
+            for(const [j,index] of rows.entries()){
+                assert(index<a.count && (!j || rows[j-1]<index));
+                for(let k=0;k<3;k++)points[3*index+k]+=delta[3*j+k]*amount;
+            }
+        }
         const v=new Float64Array(points.length);
         for(let i=0,j=0;i<points.length;i+=3,j+=4){
             let total=0;

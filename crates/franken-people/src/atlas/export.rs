@@ -319,6 +319,9 @@ impl Atlas<'_> {
         doc["nodes"] = Value::Array(scene.nodes);
         doc["meshes"] = Value::Array(scene.meshes);
         doc["materials"] = Value::Array(scene.materials);
+        if overlay && let Some((b, samples)) = fitted {
+            b.write_flexion(&mut scene.data, &mut doc, samples);
+        }
         checkpoint()?;
         scene.data.pack(doc)
     }

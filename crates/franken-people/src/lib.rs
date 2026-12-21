@@ -7,6 +7,7 @@ mod basis;
 mod body;
 mod document;
 mod fair;
+mod flexion;
 mod folds;
 mod form;
 mod shape;
