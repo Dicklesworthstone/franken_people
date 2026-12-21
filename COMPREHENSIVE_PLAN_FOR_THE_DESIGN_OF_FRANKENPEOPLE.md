@@ -8,12 +8,122 @@ The [README](README.md) describes the running implementation. This plan includes
 
 FrankenPeople owns identity, shape, growth priors, joint frames, anatomy, motion, mass distribution, contact sites, surface and evidence for a human. A garment, instrument or vehicle contributes the world geometry, material and controls it owns. A downstream solver can supply richer dynamics, but it must identify the person and return its loads, times and frames. Disallow parallel mutable copies of the body that independently change limb lengths or invert axes.
 
-[An early decision study](.mor/run-20261220T225438Z/STATE.md) compared existing representations and investigated failure cases. Its suggestion to depend on a garment system was superseded. The current model and its asset pipeline run independently. Consumer migration is a later, reversible change in each project. Keep existing consumers operational while running a shadow comparison. Neither this plan nor a working export retires their existing body logic.
+The previous experiment used external body assets. Its geometry, rig data, renderings and qualification results are retired. The authority for this design is original Sculta construction throughout, including individual internal structures, mechanical contact surfaces, face, hair and eyes. Retain the request parser, SI conventions, tested mathematical operations and interaction libraries where their meaning remains applicable. Verify every dependency on changed geometry again.
+
+## Original construction and photographic acceptance
+
+1. Author all section profiles, curves, regional dimensions, constructive operations and attachment frames here. Run the separate native [Sculta](https://github.com/wrong-nebula/sculta) evaluator in strict mode without filesystem imports. Every cached solid must regenerate from source. No base mesh, external topology, learned body, rig, morph library, transferred skin weights, texture, scan mesh or downloaded HDR image is an input. Every appearance function and light is original.
+2. Use published anthropometry, medical text, photographs, videos and permitted public MR slices to measure and challenge the results. Keep observations, uncertainty and held-out studies separate. Do not trace photographs onto skin, sample appearance, extract an isosurface from a scan or introduce private records into a repository, renderer or build. Exclude private data even from issue comments.
+3. Derive numerical rest dimensions, skeleton, sockets, tendon routes and skin together. For each joint, record centre, axes, parent, limits, coupled motions, and whether each number is measured, authored or unresolved. Compare sectional contours, containment, tendon length, joint clearances, swept volume and external landmarks. Reject inverted cells, missing laterality and merged digits. Keep pressure, muscle activation and thermal state distinct from display shading.
+4. Make the default inspection an untextured anatomical surface without a garment, clothing masks or painted shoes. Optional clothing comes exclusively from FrankenTextiles. A consumer binds its own garment to a versioned body. Never round-trip the body through another project's character system. Compare the garment-free fit before and after dressing.
+5. **The visual target is live-action appearance in motion in FrankenThreeD.** Qualify calibrated portraits, eyes, expressive hands and dressed whole-body actions, in addition to geometry-only diagnostics. Inspect facial planes, catchlights, gaze coordination, lid closure, skin translucency, microstructure, hair silhouettes, fine shadows, contact flattening, breathing, weight transfer and acceleration. Compare front, oblique, profile and rear under moving lights, motion reversals, occlusions and static holds. Verify active renderer features. Record missing features instead of asserting that all were used.
+6. Render a held-out set at playback speed and inspect transitions frame by frame. Maintain a fixed camera and exposure pair across revisions. Randomize comparisons to real footage with consent, report reviewer count, per-condition confusion, confidence and visible artifacts. Capture full failed clips. A visible mannequin impression in any required condition vetoes photographic acceptance. A technical pass, a single hero frame, a reference photo in the README or hand retouching cannot earn the claim. Publish only genuine reproducible runtime output with its recipe and limitations.
+
+The [consumer ledger](docs/consumers.md) defines provider checks, downstream trials and reversible switch-over. Existing consumer paths continue until evidence supports adoption.
+
+### G01 · Enforce source-only Sculta construction across all deliverables
+
+`fp-67w` · P0 · Requires A01
+
+A change to the README does not change what a binary loads.
+
+Inventory runtime, authoring tools, docs and fixtures. Exclude historic meshes, weights, rig arrays, masks, textures, converter scripts and derivatives from active production paths. Require native Sculta with strict manifold and no filesystem input, source digests, and repeatable regeneration. Author materials and lights procedurally.
+
+- **Unit and negative tests**  Reject path loads, unknown includes, unapproved file formats, cached fallbacks, nonzero exits and non-manifold parts. Check that removing any expected construction fails before publication.
+- **End-to-end evidence**  Rebuild in an empty scratch directory with a narrow input list. Record Sculta revision, recipe hashes, part inventory, ordered geometry, output digests, reproducibility and failure receipts. Test Rust and Wasm isolation.
+
+### G02 · Sculpt the cranium, jaw, ears, mouth and facial planes in Sculta
+
+`fp-6b7` · P0 · Requires G01
+
+A generic oval and painted features fail in profile and under moving light.
+
+Use cranial sections, orbital rims, zygoma, infraorbital troughs, philtrum, vermilion roll, chin, jaw, nasal bridge, alae, nares and ear folds. Fit age-dependent craniofacial ratios, bilateral variation, soft-tissue pads and jaw articulation. Preserve lip seal and oral aperture.
+
+- **Unit and negative tests**  Check silhouette curvature in at least three views, positive volume, nasal and lip landmark ordering, mandibular excursion and number of open boundaries. Test two sizes and both sides.
+- **End-to-end evidence**  Compare original solid sections and rendered portraits against held-out face landmarks and profile silhouettes. Record camera calibration and errors for neutral, speech and smile. Reject fused lips, hollow cheeks, symmetric stamp features or clay-like shading.
+
+### G03 · Build articulated eyes, lids, lashes and wet boundaries
+
+`fp-1pl` · P0 · Requires G02
+
+People notice fixed highlights, gaze errors and lifeless blinks immediately.
+
+Author sclera, iris, pupil, corneal bulge, canthi, eyelid margin, crease, tear meniscus and lash curves in Sculta. Compute original iris fibre and vascular detail. Couple binocular target, vergence, lid follow, saccades and blink phases. Keep reflected lights live.
+
+- **Unit and negative tests**  Check gaze rays, both medial canthi, iris diameter, lid penetration during rotation, closed-lid coverage and light position dependence. Verify each eye moves continuously across frames.
+- **End-to-end evidence**  Render an approach, look aside, blink and return at portrait scale under two moving lights. Inspect every frame at closure. Compare highlight, coverage, convergence and timing against real video with acquisition uncertainty.
+
+### G04 · Grow original hair from scalp and brow curves
+
+`fp-2gl` · P0 · Requires G02
+
+Hair needs volume, irregular roots and fine directional highlights at the silhouette.
+
+Use Sculta guide curves and swept cross sections with root and tip radii. Generate seeded clumps, partings, flyaways, brows, short facial hair and age-dependent hairlines. Bind roots to the scalp and integrate damped motion and occlusion.
+
+- **Unit and negative tests**  Reject floating roots, inverted taper, coincident fibres and random changes after an unrelated control edit. Check density, curl and scalp coverage in frontal and oblique sections.
+- **End-to-end evidence**  Turn the head through a rim light, stop and reverse. Save close-ups, shadow and specular response, root distances, memory use, response to acceleration and live hair counts across detail levels.
+
+### G05 · Author appearance functions from physical surface coordinates
+
+`fp-95k` · P0 · Requires G01
+
+Static colour and copied maps cannot respond consistently to shape, light and age.
+
+Build analytic and seeded functions for pigment, capillary colour, surface oils, pore normals, wrinkles, pressure response, scattering and thickness. Use original procedural lighting. Keep material coordinates in rest space. Provide feature telemetry and no texture-library fallbacks.
+
+- **Unit and negative tests**  Test deterministic seeds, color space, derivative filtering and seam continuity. Check energy bounds, rigid invariance under camera motion and deformation tracking. Ensure skin appearance never changes collision or inertial mass.
+- **End-to-end evidence**  Run a controlled exposure sweep and a moving light on a hand and portrait. Compare diffuse and highlight widths, hue, multiscale variation, shadow falloff and temporal drift to independent photographs and clips.
+
+### G06 · Resolve moving hand anatomy and high-frequency contact detail
+
+`fp-ut7` · P0 · Requires A05, G05
+
+The point that presses the piano key should also visibly compress.
+
+Construct each digit and web, palmar arch, thenar and hypothenar pads, nail plate, lunula, eponychium, skin creases, knuckles, extensor routes and veins with original Sculta geometry. Bind detail to named phalanges and pressure fields.
+
+- **Unit and negative tests**  Test thumb opposition, contact patch location, crease movement and volume through flexion. Reject duplicate tips, welded fingers, intersecting nails and discontinuous hand frames.
+- **End-to-end evidence**  Compare multi-angle macro frames and normal-force traces for a key press, a cylindrical grip and a bow hold. Publish per-digit geometric and temporal residuals against reference footage.
+
+### G07 · Render real-time motion with the actual FrankenThreeD pipeline
+
+`fp-mdp` · P0 · Requires A05, E03
+
+A substitute offline image cannot verify live video realism.
+
+Capture a pinned FrankenThreeD revision. Exercise its supported PBR, environment, shadows, temporal resolve, tone mapping and lens features under measured lighting and framing. Test skinned and rigid draws separately. Expose renderer identity, enabled features and any fallback. All modeled geometry comes from original Sculta sources.
+
+- **Unit and negative tests**  Fail a qualification run on absent WebGPU, retained source fallback, dropped skinning or stale camera. Test frame identity, motion history, resize, timestamp sequencing and reproducible fixed steps.
+- **End-to-end evidence**  Replay a moving subject and moving camera under two lighting setups. Save full-rate raw frames, a local playable video, command, camera, timing, GPU errors and actual pass records. Compare stationary and animated skin separately.
+
+### G08 · Run an independent live-action comparison for appearance and behavior
+
+`fp-2fz` · P0 · Requires G03, G04, G05, G06, G07
+
+Readable anatomy alone can still look like an artificial mannequin.
+
+Freeze a protocol before scoring. Hold out references and unedited outputs across skin tones, age, stature, hair, facial movement, hands, and dressed action. Include unprompted perception of realism and time-localized artifact reports. Keep quantitative, technical and human evidence separate.
+
+- **Unit and negative tests**  Randomize consented comparisons and log attempted, missing and unusable observations. Verify crops, compression and shot length match and that no evaluation photograph or frame enters the appearance generator.
+- **End-to-end evidence**  Review synchronized temporal strips, real-time clips and camera changes. Report every condition separately. Any obvious mannequin impression, swimming detail, dead gaze, impossible gesture, clipped digit or absent human panel keeps the photographic claim open.
+
+### G09 · Use public MRI as an independent anatomical measurement check
+
+`fp-dy0` · P1 · Requires A01
+
+Surface photographs cannot reveal internal compartment distances.
+
+Use only permitted anonymized reference volumes. Read modality, orientation, physical spacing and acquisition limits. Establish orthogonal landmark distances on independent slices with documented error. No scan, segmented mesh, sampled appearance or private metadata enters the model. Author shape changes manually in Sculta.
+
+- **Unit and negative tests**  Test anisotropy, reversed axes, missing slice locations, decoy non-MR input and ambiguity. Keep a held-out measurement independent of the fit. Restrict private inputs to explicit local use.
+- **End-to-end evidence**  Report source terms, image sequence, region, spacing, blinded repeated measurements, agreement and comparison to the original Sculta structure. Carry uncertainty and distinguish single-subject evidence from population or clinical validation.
 
 ## Contracts and invariants
 
 1. **Request and resolution.** Normalize explicit quantities in one library. Give an inferred height a named source. Preserve measurements, priors, uncertainty and locked parameters. A stable subject ID represents normalized input and reference provenance. Skin detail, pose, seed, clip, world geometry, software revision and asset checksum belong in separate reproducibility metadata. Reject ambiguous mixtures and out-of-domain extrapolation. Store personal data only on request.
-2. **Fitted rest state.** Evaluate an admitted full basis, solve continuous measurements, then recompute the rig and bind matrices. Compare the actual surface with the brief. Keep a single index space for poses of the same topology. A controller, a wearable, a muscle insertion and a skin contact can reference it in different ways. Rebinding after a shape change is mandatory. Budget fits by measured cold and warm latency, memory, and bounds on error.
+2. **Fitted rest state.** Evaluate the original Sculta construction, solve continuous measurements, then recompute the rig and bind matrices. Compare the actual surface with the brief. Keep a single index space for poses of the same topology. A controller, a wearable, a muscle insertion and a skin contact can reference it in different ways. Rebinding after a shape change is mandatory. Budget fits by measured cold and warm latency, memory, and bounds on error.
 3. **Anatomical correspondence.** Retain source element ID, concept ID, side, original frame, transform, source uncertainty, fit residuals and attachment type. Distinguish a rigid element, a curve with moving via points, a pressure compartment and a deformable solid. Every stage reports missing parts and unsupported transfers. Age-dependent ossification, sutures, growth plates and geometries require independent developmental data. Uniform scaling of an adult is only a visual study.
 4. **Motion and frame conventions.** Use metres, seconds, kilograms and a right-handed space, +X anatomical left, −Y forward, +Z up. User angle controls use degrees, integrators use radians. Explicitly transform both rotations and points on export. Resolve requests through validated controls, anchor constraints and an IK residual. Feed a feasible motion goal into a separate tracking controller with finite actuation. Do not silently clip or teleport.
 5. **Mechanics.** Separate contact geometry from rendering detail. A contact carries time, frame, normal, two material points, relative velocity, force or impulse, surface coordinates and contact history. Use equal and opposite reactions. Integrate using a bounded step and check momentum, energy, constraint drift and refinement. A solved pose alone cannot establish balance. Retain a contact's actual phalanx, pad or tool surface in the Jacobian.
@@ -36,8 +146,8 @@ FrankenPeople owns identity, shape, growth priors, joint frames, anatomy, motion
 
 | Decision | Plausible alternative | Cheapest informative test | Reconsider when |
 |---|---|---|---|
-| Fit surfaces and register internals | Unified volumetric body as the first deliverable | Compare socket centers, containment and material paths for two builds in a knee bend | A registration cannot meet held-out landmark or contact error bounds |
-| Bounded interpolation | Learned generator from a short prompt | Refit fixed measurements in imperial and metric units, change one proportion at a time, inspect derivatives | Extreme measurements cause discontinuities or controlled variation collapses |
+| Build surfaces and internals from shared stations | Unified volumetric body as the first deliverable | Compare socket centers, containment and material paths for two builds in a knee bend | A registration cannot meet held-out landmark or contact error bounds |
+| Bounded interpolation | Branching analytic section families | Refit fixed measurements in imperial and metric units, change one proportion at a time, inspect derivatives | Extreme measurements cause discontinuities or controlled variation collapses |
 | Indexed body surface with optional contact detail | One simplified hull for everything | Place the same probe on finger pad, middle phalanx and forearm | A reduced proxy changes contact identity, timing or load beyond its error budget |
 | Deterministic kinematic clip then dynamics | Pure tracking policy | Measure planted foot drift, support, energy and achievable torques in the same squat | Feet stay fixed through unachievable impulses or the commanded pose is unreachable |
 | Explicit unknown injury outcomes | Single load threshold | Change duration and area at fixed impulse and test predictions against independent records | Only adopt a validated regional endpoint in its documented domain |
@@ -52,7 +162,7 @@ Each row groups five distinct ideas considered together. The first two in each r
 | Area | First pair | Subsequent experiments |
 |---|---|---|
 | Shape | Unit-safe descriptions, measured tape inversion | Conditional crews, bilateral asymmetry, uncertainty sampled fits |
-| Anatomy | Addressable atlas, sectional knee study | Attachment optimization, routed tendon pulleys, developing skeletal stages |
+| Anatomy | Addressable Sculta solids, sectional knee study | Attachment optimization, routed tendon pulleys, developing skeletal stages |
 | Motion | Bounded pose edits, contact-point IK | Support transitions, recorded gesture retargeting, facial and respiratory coordination |
 | Dynamics | Integrated mass properties, passive hard stops | Muscular tracking, soft-tissue contact, regional injury calibration |
 | Inspection | Standalone interactive scene, independent export reader | Cross-section timeline, load-field comparison, multi-camera reference alignment |
@@ -60,9 +170,9 @@ Each row groups five distinct ideas considered together. The first two in each r
 
 ## Dependency and release policy
 
-The issue codes below correspond to 70 linked work items. The preliminary reasoning issue precedes A01. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
+The issue codes below correspond to 79 linked work items. The historical reasoning record precedes A01. G01–G09 supersede its source recommendations. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
 
-Before closing an item, run its focused unit, negative and end-to-end checks with real assets and record the exact input, tool revision, exit status, denominator, observed quantities, residuals and failures. For a visual item inspect front, side and oblique views, the extrema and the transitions. Keep references and held-out checks separate. Prefer an independent reader to serializing and deserializing with the same implementation. Do not publish private records or media. Use synthetic profiles in reproducible examples.
+Before closing an item, run its focused unit, negative and end-to-end checks with actual generated solids and record the exact input, tool revision, exit status, denominator, observed quantities, residuals and failures. For a visual item inspect front, side and oblique views, the extrema and the transitions. Keep references and held-out checks separate. Prefer an independent reader to serializing and deserializing with the same implementation. Do not publish private records or media. Use synthetic profiles in reproducible examples.
 
 ## Foundations and the first person
 
@@ -99,27 +209,27 @@ Transcribe the WHO standing height M columns for months 24 through 60 for both s
 - **Unit and negative tests**  Assert 42-month female 990.448 mm, male 998.515 mm, both endpoints and a fractional month. Refuse outside coverage when a prior is requested.
 - **End-to-end evidence**  Generate the child example. Log the table and resolved height. Compare a measured override. Confirm a teenager without a numeric height receives actionable guidance.
 
-### A04 · Load the admitted Anny asset with an independent full-file check
+### A04 · Construct all body surfaces and rig landmarks from original Sculta source
 
-`fp-tvu` · P0 · Requires A01
+`fp-tvu` · P0 · Requires A01, G01
 
-Rare triangle differences break skin and contact provenance even when sample vertices agree.
+Every vertex needs an editable construction independent of existing human models.
 
-Generate an offline basis directly from the default Anny 0.6.1 CC0 assets. Embed the shape and rig data, controlled by a versioned digest. Check the whole digest on the buffer actually parsed and validate internal arrays. Expose the same reader to Wasm. Never trust a header-supplied digest alone.
+Author original cross sections, joint axes, digits, soles, hands, neck and skull in metres or explicit millimetres. Compile only from local recipes with a pinned, separate native Sculta process in strict mode with filesystem loading disabled. Preserve full-file hashes, surface indices and labels through welding and binding. Keep the Rust decoder equally strict in Wasm. Exclude all imports, external mesh or texture samples, inherited rigs, pretrained shape bases and conversion of scans into meshes.
 
-- **Unit and negative tests**  Reject wrong size, wrong content at correct length and hostile header before allocation based on any untrusted count. Diagnose missing input without leaking private path data.
-- **End-to-end evidence**  Rebuild independently from the pinned upstream release, report topology and labels. Exercise a missing model and a corrupted copy in memory. Record model digest, loader and failure code.
+- **Unit and negative tests**  Detect extra vertices, open boundaries, inconsistent winding, flipped sides, corrupted lengths and substituted data. Recompute the digest on bytes actually parsed. Reject unsupported model revisions and any external geometry loads.
+- **End-to-end evidence**  Run the native authoring process twice in clean directories with no model cache, network or private files. Independently compare all output positions, faces, part lineage, index limits, topology and digests. Check malformed and absent inputs before allocation.
 
-### A05 · Fit body shape and rig together and expose residuals
+### A05 · Fit the Sculta surface and rest skeleton together and expose residuals
 
 `fp-xuh` · P0 · Requires A03, A04
 
 The same stature and mass can occur with different leg ratios and body composition.
 
-Drive the age and sex anchors, explicit bounded muscle prior and paired leg morphs. Solve for height and weight with a bounded search. Evaluate rest geometry and volume on the final coefficients. Return requested and achieved height, mass proxy, measured limb ratio and any unsatisfied fit.
+Drive original section and skeletal controls with age, sex, muscle prior and limb proportions. Preserve age-dependent cranial and trunk ratios. Solve height and mass on the final surface, expose volume assumptions, measured leg ratio, achieved dimensions, corrections and infeasibility. Share this exact fit with the contact, anatomy and visual paths.
 
-- **Unit and negative tests**  Hold mass and height targets fixed while changing fat and leg settings. Check monotonic direction, finite shape and joints and a deliberately unreachable target. Label the distinction between artist controls and composition.
-- **End-to-end evidence**  Run all four demographics including both owner cases on the real asset. Log parameters, fit residuals, achieved leg length, solver limits and time. Verify a mean-sized child is not a scaled adult.
+- **Unit and negative tests**  Hold mass and height fixed while changing fat and leg settings. Check monotonic direction, finite shape and joints, continuous transitions with age and a deliberately unreachable target. Distinguish authored controls from measured composition.
+- **End-to-end evidence**  Run all four examples on the original Sculta build. Log parameters, fit residuals, achieved leg length, limits, time and identity. Show the preschool child has age-specific proportions and the long-leg request alters the rig.
 
 ### A06 · Define wearer measurements and validate them on the fitted surface
 
@@ -268,16 +378,16 @@ Map facial rigid groups and local expression controls. Resolve gaze targets, bli
 
 ## Anatomical structures
 
-### C01 · Register a sourced atlas and map elements to the moving rig
+### C01 · Author the anatomical catalog and map its Sculta solids to the moving rig
 
 `fp-laj` · P1 · Requires A07
 
 An animation transform cannot stand in for a bone, tendon or organ.
 
-Import attributed BodyParts3D elements with original identifiers and a component hierarchy. Resolve landmarks, laterality, fit method and attachment bounds. Separate raw atlas, inferred geometry, illustration and unsupported anatomy.
+Construct structures from sections, sweeps, offsets and booleans in Sculta. Use stable original identifiers and searchable anatomy names with laterality, parent system, attachment frame, reference citations and uncertainty. Exclude prebuilt anatomy, meshes and imported segmentations. Distinguish schematic, constructed, observed and qualified properties.
 
-- **Unit and negative tests**  Check unique atomic mesh ownership, hierarchy membership, units, orientation, nonempty triangles, valid indices, unassigned elements, unresolved laterality and missing data. Preserve source attribution in exports.
-- **End-to-end evidence**  Inspect a named knee, rib, muscle, vessel, tendon and lung on the adult. Log registration errors, unsupported regions, topology and provenance. Report pediatric transfers as unvalidated visual proxies.
+- **Unit and negative tests**  Check atomic ownership, membership, orientation, units, nonempty triangles, valid indices, unresolved laterality, missing anatomy and source reproducibility. Reject external loads and unknown identifiers explicitly.
+- **End-to-end evidence**  Inspect a named knee, rib, muscle, vessel, tendon and lung on two builds. Log wrong-compartment and surface errors with denominators, provenance and unsupported regions. Keep developmental anatomy unqualified until independently verified.
 
 ### C02 · Build a Sculta knee study with attachments and opposing muscle paths
 
@@ -290,16 +400,16 @@ Model distal femur and condyles, tibia, fibula, patella, joint surfaces, menisci
 - **Unit and negative tests**  Check left and right mirror orientation, nonzero areas, front of patella, lateral fibula and positive path lengths. Do not interpret watertightness as anatomical fidelity.
 - **End-to-end evidence**  Evaluate with native Sculta in strict scene mode. Inspect front, side and oblique images against anatomy references. Save geometry diagnostics and describe remaining simplifications.
 
-### C03 · Register axial anatomy including vertebrae and rib cage
+### C03 · Construct axial anatomy including vertebrae and rib cage in Sculta
 
 `fp-dng` · P1 · Requires C16
 
 Torso motion depends on joints between individual vertebrae and support from ribs and pelvis.
 
-Ingest a licensed atlas with provenance and scale. Map skull, mandible, cervical through lumbar vertebrae, sacrum, coccyx, bilateral ribs, sternum and pelvis to landmarks. Preserve paired variants and disc gaps.
+Author the skull, mandible, cervical through lumbar vertebrae, sacrum, coccyx, individual paired ribs, costal cartilage, sternum and pelvic girdle from original sections and sweeps. Give each a local frame. Respect costal attachments, disc gaps, foramina, individual curvature and development.
 
-- **Unit and negative tests**  Check vertebral ordering, rib counts by class, non-inverted landmarks, joint spacing and reference-frame orientation.
-- **End-to-end evidence**  Fit adult atlas and measure withheld landmark distances with per-level heatmaps. Log any unavailable developmental anatomy instead of scaling an adult atlas to a child.
+- **Unit and negative tests**  Check ordering, rib counts by class, non-inverted landmarks, clearances, orientation and source hashes. Verify the first rib and floating ribs differ in their attachments.
+- **End-to-end evidence**  Measure withheld landmark distances by level in orthogonal views. Record study population, image orientation, uncertainty, mismatched anatomy and missing developmental coverage.
 
 ### C04 · Register detailed limb bones and cartilage
 
@@ -310,7 +420,7 @@ Render rig segments split long bones for deformation and cannot substitute for c
 Fit clavicles, scapulae, humeri, radii, ulnae, carpals, metacarpals, phalanges, femora, tibiae, fibulae, patellae, tarsals and metatarsals. Store cortical and trabecular regions and cartilage interfaces.
 
 - **Unit and negative tests**  Check digit counts, thumb and hallux exceptions, lateral bones, surface orientation, opposing facet separation and cortical thickness positivity.
-- **End-to-end evidence**  Inspect neutral, flexed and loaded atlas fits. Log side-specific attachment error, thickness, collision volume and invalid elements.
+- **End-to-end evidence**  Inspect neutral, flexed and loaded Sculta assemblies. Log side-specific attachment error, thickness, collision volume and invalid elements.
 
 ### C05 · Constrain joints with ligaments, capsules and moving contact
 
@@ -387,7 +497,7 @@ Regional function and pressure depend on routes that pass between structures.
 Store arterial, venous, lymphatic and nerve paths, fascial planes, major plexuses and named compartments with evidence and spatial bounds. Distinguish visibility from simulated transport.
 
 - **Unit and negative tests**  Check continuity, branching and direction, laterality, crossing free spaces and attachment tracking through flexion.
-- **End-to-end evidence**  Trace representative limb and torso branches through moving sections. Log gaps, implausible stretch, occlusion and independent atlas coverage.
+- **End-to-end evidence**  Trace representative limb and torso branches through moving sections. Log gaps, implausible stretch, occlusion and coverage against independent reference measurements.
 
 ### C12 · Build deformable fat and skin layers from measurements
 
@@ -428,14 +538,14 @@ Model growth plates, cranial development, dental stages, segment proportions, jo
 
 Users need a truthful answer to what exists in a specific region and how it behaves.
 
-Reconcile named atlas structures, variants, non-rigid interfaces, fluids, appendages, eyes, ears and connective tissues against a versioned taxonomy. Record planned, illustrated, registered, simulated and qualified separately.
+Reconcile named Sculta structures, variants, non-rigid interfaces, fluids, appendages, eyes, ears and connective tissues against a versioned taxonomy. Record planned, illustrated, registered, simulated and qualified separately.
 
 - **Unit and negative tests**  Check dangling IDs, duplicate synonyms, contradictory sides, units, coverage denominators and mass assigned twice to nested tissues.
 - **End-to-end evidence**  Traverse every region in both directions from image to mesh and from load to tissue. Record omissions, sample provenance, unresolved topology and practical limits of resolution.
 
-### C16 · Verify fitted atlas correspondence on independent landmarks
+### C16 · Verify Sculta anatomy correspondence on independent landmarks
 
-`fp-gwp` · P1 · Requires C01
+`fp-gwp` · P1 · Requires C01, G09
 
 Shape transfer can move a bone through the skin or move an organ across compartments even when body height matches.
 
@@ -613,16 +723,16 @@ Write triangle OBJ geometry for the posed figure and a separate checked clothing
 - **Unit and negative tests**  Test invalid indices, flipped winding detection, wrist and ankle cap policies and consistency with the source point map.
 - **End-to-end evidence**  Render the surface using Sculta and check front and side views. Report counts, bounding dimensions, shell status and contact limitations independently.
 
-### E03 · Provide a local motion and layer viewer
+### E03 · Provide a local FrankenThreeD motion and layer viewer
 
-`fp-xqj` · P1 · Requires E01
+`fp-xqj` · P0 · Requires E01
 
-Agents need fast visual checks with the same frame and camera across revisions.
+Agents need the actual production renderer and consistent cameras across revisions.
 
-Offer offline orbit, fitted framing, pause and scrub, phase labels and rig overlay. Draw the exported skinned geometry and selected landmarks with explicit ground. Keep children and adults covered with non-photorealistic study materials.
+Use the FrankenThreeD WebGPU renderer and verified active features for orbit, pause, scrub, calibrated framing, phase labels and layer inspection. Offer neutral diagnostic geometry, separate portrait and hand studies, and optional dressed performance. Keep all clothes outside the human form.
 
-- **Unit and negative tests**  Test empty input, last frame, changed size, clipping, near and far, missing browser capabilities, keyboard navigation and reduced motion.
-- **End-to-end evidence**  Review front, side and three-quarter views for proportion, shading, penetrations, foot drift, joint direction and hand placement. Save representative output and record unresolved defects.
+- **Unit and negative tests**  Test empty input, last frame, changed size, clipping, near and far, missing browser capabilities, keyboard navigation, reduced motion and explicit reports of renderer fallback.
+- **End-to-end evidence**  Save multi-view frames and playback evidence from a local build. Record the exact active route, device, shaders, exposure and effects. Review proportion, shading, penetrations, foot drift, joint direction and hand placement.
 
 ### E04 · Inspect registered structures in section with contact fields
 
@@ -635,16 +745,16 @@ Add part picking, isolate and ghost controls, arbitrary section planes and layer
 - **Unit and negative tests**  Check handedness, depth ordering, cut plane arithmetic, color scale and matrix mapping. Withhold an unavailable field without substituting zeros.
 - **End-to-end evidence**  Inspect the knee through flexion. Compare selected landmarks in cutaway and rest mesh, load sign and occluded structures. Log source IDs and unresolved occlusions.
 
-### E05 · Refine covered surface appearance and expression across people
+### E05 · Qualify photographic human appearance and expression in motion
 
-`fp-gnz` · P2 · Requires C12, E03
+`fp-gnz` · P0 · Requires C12, E03, G08
 
-Visual plausibility depends on eyes, hair, posture and soft-tissue transitions.
+The requirement is for viewers to perceive footage of living people under practical camera and lighting conditions.
 
-Develop configurable hair, brow, lashes, nails, iris, fabric, diffuse and roughness materials. Preserve fit boundaries and surface correspondence at changing detail. Use controlled lighting and color references.
+Drive original Sculta face, scalp, ocular, hand and body detail with anatomy and expression. Evaluate subject-space pigmentation, pores, oil, scatter, anisotropic fibres and nails from original functions. Exclude pre-existing material maps, lighting images and models. Allow optional garment payloads produced by FrankenTextiles only.
 
-- **Unit and negative tests**  Check material bounds, mirrored tangents, stable hair attachment, lighting invariance of measurements, seam normals and collision envelopes.
-- **End-to-end evidence**  Compare anonymized, clothed studies across age and shape at multiple viewpoints and distances. Record human review separately from automated silhouette agreement.
+- **Unit and negative tests**  Check stable material coordinates, seam continuity, scleral occlusion, moving highlights, nonintersecting lids and fibres, deformation at every expression extreme, temporal aliasing and geometry invariance across lighting and wardrobe changes.
+- **End-to-end evidence**  Review held-out unedited FrankenThreeD footage of four synthetic subjects in portrait and clothed actions with close face and hand views, lateral travel, motion reversals and relighting. Record genuine blind human judgments, artifact timestamps, renderer telemetry and regressions. A single frame or renderer success is insufficient.
 
 ### E06 · Give agents discovery, correction and a stable JSON interface
 
