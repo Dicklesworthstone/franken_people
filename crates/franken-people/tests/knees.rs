@@ -1,9 +1,9 @@
-//! Check both ends of the bones that reach the knee. A bend of the ankle
+//! Check the posterior thigh and both ends of each bone reaching the knee. A bend of the ankle
 //! can uncover the distal fibula even when the head is inside the skin.
 //! This does not assert bone separation or resolve joint contact.
 #![forbid(unsafe_code)]
 use franken_people::{
-    Body, EXAMPLE_ADULT, EXAMPLE_CHILD, EXAMPLE_MUSCULAR, Pose,
+    Body, Clip, EXAMPLE_ADULT, EXAMPLE_CHILD, EXAMPLE_MUSCULAR, Pose,
     atlas::{Atlas, Registration},
     parse,
 };
@@ -16,6 +16,15 @@ fn articulated_knees_keep_the_registered_surfaces_inside() {
     ))
     .unwrap();
     let atlas = Atlas::open(&bytes).unwrap();
+    // Keep the high counterbalancing reach and deep bend independent of
+    // any changes to the everyday squat preset.
+    let clip: Clip = serde_json::from_str(include_str!("deep-squat.json")).unwrap();
+    let bottom = clip.at(1.25).unwrap();
+    for side in ["left", "right"] {
+        for (joint, degrees) in [("hip", 111.), ("knee", 116.), ("shoulder", 118.)] {
+            assert_eq!(bottom.angle(&format!("{side}.{joint}")), degrees);
+        }
+    }
     for desc in [
         EXAMPLE_ADULT,
         EXAMPLE_MUSCULAR,
@@ -29,8 +38,16 @@ fn articulated_knees_keep_the_registered_surfaces_inside() {
         let registration = Registration::new(&body);
         let mut parts = Vec::new();
         for side in ["L", "R"] {
-            for bone in ["FEMUR", "TIBIA", "FIBULA", "PATELLA"] {
-                let id = format!("{bone}_{side}");
+            for part in [
+                "FEMUR",
+                "TIBIA",
+                "FIBULA",
+                "PATELLA",
+                "ADDUCTOR_MAGNUS",
+                "BICEPS_FEMORIS_LONG_HEAD",
+                "BICEPS_FEMORIS_SHORT_HEAD",
+            ] {
+                let id = format!("{part}_{side}");
                 let element = atlas.element(&id).unwrap();
                 let mesh = atlas.mesh(&id).unwrap();
                 let rows = registration.bind(element, &mesh);
@@ -43,8 +60,11 @@ fn articulated_knees_keep_the_registered_surfaces_inside() {
         asymmetric.set("left.knee", 130.).unwrap();
         asymmetric.set("right.knee", 60.).unwrap();
         for (name, pose) in [
+            ("stand", Pose::preset("stand").unwrap()),
             ("seated", Pose::preset("seated").unwrap()),
             ("squat", Pose::preset("squat").unwrap()),
+            ("deep", bottom.clone()),
+            ("balanced", clip.pose_at(&body, 1.25).unwrap()),
             ("asymmetric", asymmetric),
         ] {
             let frame = body.pose(&pose).unwrap();

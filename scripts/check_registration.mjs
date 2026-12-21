@@ -140,16 +140,27 @@ function inspect(file) {
         recessed:sum("recessed"),exposed:sum("exposed"),
         records:records.sort((a,b)=>b.outside-a.outside)};
 }
-const knees=process.argv[2]==="--knees";
-const files=process.argv.slice(knees?3:2);
+const mode=process.argv[2];
+const knees=mode==="--knees"||mode==="--asymmetric";
+const thighs=mode==="--thighs"||mode==="--asymmetric";
+const files=process.argv.slice(knees||thighs?3:2);
 if(!files.length) throw Error("Supply a GLB with a fitted envelope");
-const expected=["FEMUR","FIBULA","PATELLA","TIBIA"].flatMap(b=>[b+"_L",b+"_R"]).sort();
+const expected=new Map();
+function requirePair(layer,...names) {
+    for(const name of names) for(const side of ["L","R"]) expected.set(name+"_"+side,layer);
+}
+if(knees) requirePair("bone","FEMUR","FIBULA","PATELLA","TIBIA");
+if(thighs) requirePair("muscle","ADDUCTOR_MAGNUS","BICEPS_FEMORIS_LONG_HEAD","BICEPS_FEMORIS_SHORT_HEAD");
 for(const file of files) {
     const report=inspect(file);
     console.log(JSON.stringify(report));
-    if(knees) {
-        const ids=report.records.map(r=>r.name.split(" ")[0]).sort();
-        if (ids.join(",")!==expected.join(",") || report.records.some(r=>r.layer!=="bone"||!r.tested)
-            || report.outside || report.ambiguous) process.exitCode=1;
+    if(knees||thighs) {
+        const missing=new Map(expected);
+        for(const r of report.records) {
+            const id=r.name.split(" ")[0];
+            if(!missing.has(id) || missing.get(id)!==r.layer || !r.tested) process.exitCode=1;
+            missing.delete(id);
+        }
+        if(missing.size || report.outside || report.ambiguous) process.exitCode=1;
     }
 }

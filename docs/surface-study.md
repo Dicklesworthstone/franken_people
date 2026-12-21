@@ -36,16 +36,32 @@ The run writes seven paired OBJ and GLB poses per fit, plus squat, wave and walk
 ```bash
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/joints
 node scripts/check_registration.mjs --knees out/joints/knee-*.glb
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/thighs --thighs
+node scripts/check_registration.mjs --thighs out/thighs/thigh-*.glb
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/bends --asymmetric
+node scripts/check_registration.mjs --asymmetric out/bends/bend-*.glb
 python3 scripts/check_lids.py out/joints/portrait-*-0.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_portrait.py -- out/joints/portrait-*.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_mouth.py -- out/joints/portrait-*-0.glb
 ```
 
 The [exporter](../scripts/export_studies.cjs) adds the two younger examples. The [portrait study](portrait.md) uses 0, 7, 15, 24 and 32 degrees of jaw opening. The knee study uses stand, seated, squat and nine bilateral flexion angles from 30 to 130 degrees. The isolated bends hold arm abduction at 15 degrees. They test skin coverage around the registered bones and do not attempt balance.
 
 An earlier adult squat exposed the proximal fibula through the back of the knee. The [fold correction](../crates/franken-people/src/flexion/knee.rs) works in the plane halfway between the thigh and shank. At 60, 116 and 130 degrees it solves for a material displacement before skinning. Each side has a primary knee channel and two residuals named `Fold` and `Deep`. The adult hip and thigh volume correction has a separate age factor. The GLB contains only active channels and uses 32-bit sparse indices for position and normal changes.
 
-The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each bone vertex. With `--knees` it requires the paired femur, tibia, fibula and patella and fails on ambiguous or outside vertices. Check the entire fibula, including its end at the ankle. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend. These samples cannot exclude a crossing between vertices, establish separation between bones, or validate the tendons, pressure or forces.
+The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each registered vertex. Each mode requires one nonempty mesh per named structure on each side and fails on ambiguous or outside vertices.
+
+| Mode | GLBs for seven fits | Required on each side |
+|---|---:|---|
+| `--knees` | 84 | Femur, tibia, fibula and patella, including the ends at the ankle |
+| `--thighs` | 84 | Adductor magnus and both heads of biceps femoris |
+| `--asymmetric` | 224 | All seven structures, with the two knees moving in opposite directions |
+
+In deep flexion a skin that covers the tibia can cut through adductor magnus. Moving the whole crease towards the calf can uncover the fibula. The correction keeps more of the posterior thigh with the femur and maintains depth across the proximal shin. Check the two regions together, including just below and above 60° and 116°. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend.
+
+The isolated bends can move the feet below the ground plane. Use them only to inspect the joint and its covering. These samples cannot exclude a crossing between vertices, establish separation between bones, or validate the tendons, pressure or forces.
 
 ## Moving skin
 
