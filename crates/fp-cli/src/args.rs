@@ -58,6 +58,38 @@ pub(crate) enum Action {
     /// Evaluate constraints, surface mass proxy, leg length and fit warnings.
     #[command(visible_alias = "fit")]
     Inspect(Subject),
+    /// Measure the fitted surface or take a plane section. Units are metres.
+    #[command(
+        visible_alias = "tapes",
+        after_help = "people measure --example adult --select /values/waist_m\npeople measure --example woman --section 0,0,1.0 --paths --json"
+    )]
+    Measure {
+        #[command(flatten)]
+        subject: Subject,
+        /// Include ordered contour and taut tape paths in the report.
+        #[arg(long)]
+        paths: bool,
+        /// Slice the reference surface through x,y,z. Returns every closed loop.
+        #[arg(
+            long,
+            value_name = "X,Y,Z",
+            value_delimiter = ',',
+            allow_negative_numbers = true
+        )]
+        section: Vec<f64>,
+        /// Plane normal. Defaults to 0,0,1.
+        #[arg(
+            long,
+            requires = "section",
+            value_name = "X,Y,Z",
+            value_delimiter = ',',
+            allow_negative_numbers = true
+        )]
+        normal: Vec<f64>,
+        /// Apply an authored pose before sectioning. Default is the fitted bind posture.
+        #[arg(long, requires = "section")]
+        preset: Option<String>,
+    },
     /// Find anatomical parts or export a reference, posed or animated anatomy GLB.
     #[command(
         visible_alias = "atlas",

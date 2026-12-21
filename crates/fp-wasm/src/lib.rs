@@ -63,6 +63,9 @@ impl Model {
             .to_string()
     }
 
+    pub fn measure(&self, paths: bool) -> std::result::Result<String, JsValue> {
+        Ok(json!(self.0.measure(paths).map_err(wire)?).to_string())
+    }
     pub fn style(&mut self, input: &str) -> std::result::Result<(), JsValue> {
         limit(input).map_err(wire)?;
         let style = serde_json::from_str(input)

@@ -104,6 +104,44 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             let b = subject.body()?;
             ("inspect", json!({"person":b.person(),"fit":b.report()}))
         }
+        Action::Measure {
+            subject,
+            paths,
+            section,
+            normal,
+            preset,
+        } => {
+            let doc = subject.document()?;
+            let b = doc.body()?;
+            let data = if section.is_empty() {
+                json!(b.measure(*paths)?)
+            } else {
+                let xyz = |v: &[f64]| -> Result<Point> {
+                    v.try_into().map_err(|_| {
+                        Error::new(
+                            "usage",
+                            "Expected exactly three coordinates",
+                            "Use --section 0,0,1 --normal 0,0,1.",
+                        )
+                    })
+                };
+                let plane = Plane::new(
+                    xyz(section)?,
+                    if normal.is_empty() {
+                        [0., 0., 1.]
+                    } else {
+                        xyz(normal)?
+                    },
+                )?;
+                let frame = match preset.as_deref() {
+                    Some("saved") => b.pose(&doc.initial_pose()?)?,
+                    Some(p) => b.pose(&Pose::preset(p)?)?,
+                    None => b.bind_frame(),
+                };
+                json!({"id":b.person().id,"posture":preset.as_deref().unwrap_or("fitted_bind"),"section":b.section(&frame,&plane,*paths)?})
+            };
+            ("measure", data)
+        }
         Action::Anatomy(a) => ("anatomy", crate::anatomy::run(a, cx, dry)?),
         Action::Probe {
             subject,
