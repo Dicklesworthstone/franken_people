@@ -115,9 +115,9 @@ Freeze a protocol before scoring. Hold out references and unedited outputs acros
 
 Surface photographs cannot reveal internal compartment distances.
 
-Use only permitted anonymized reference volumes. Read modality, orientation, physical spacing and acquisition limits. Establish orthogonal landmark distances on independent slices with documented error. No scan, segmented mesh, sampled appearance or private metadata enters the model. Author shape changes manually in Sculta.
+Use only permitted anonymized reference volumes. Read modality, orientation, physical spacing and acquisition limits. Establish orthogonal landmark distances on independent slices with documented error. Author shape changes in Sculta.
 
-- **Unit and negative tests**  Test anisotropy, reversed axes, missing slice locations, decoy non-MR input and ambiguity. Keep a held-out measurement independent of the fit. Restrict private inputs to explicit local use.
+- **Unit and negative tests**  Test anisotropy, reversed axes, missing slice locations, decoy non-MR input and ambiguity. Keep a held-out measurement independent of the fit.
 - **End-to-end evidence**  Report source terms, image sequence, region, spacing, blinded repeated measurements, agreement and comparison to the original Sculta structure. Carry uncertainty and distinguish single-subject evidence from population or clinical validation.
 
 ## Contracts and invariants

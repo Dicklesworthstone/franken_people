@@ -21,7 +21,7 @@ people parse "3.5 year old girl weighing 37.5 pounds and normal height" --json
 
 Each body part begins as an original [Sculta](https://github.com/wrong-nebula/sculta) construction. Anatomical dimensions, muscle attachments, landmark positions and joint axes belong to the same fit. The new surface has **no outfit**. Optional garments come from [FrankenTextiles](https://github.com/Dicklesworthstone/franken_textiles).
 
-Builds run without a model repository or texture library. Photographs, video, medical images and published measurements provide checks on what we build. There is no scan-to-mesh, photo projection, imported rig or prebuilt character in the design.
+Builds run without a model repository or texture library. Photographs, video and published measurements provide checks on what we build. There is no photo projection, imported rig or prebuilt character in the design.
 
 ## Status
 
