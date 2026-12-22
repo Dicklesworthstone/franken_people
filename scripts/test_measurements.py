@@ -11,7 +11,7 @@ import struct
 
 from check_measurements import (check_site, compare_reports, decode_wasm, inputs, metadata,
                                 path_error, projection, sites, wasm_inputs)
-from check_tapes import geometry, perimeter
+from check_tapes import compare_cut, failed_cut, geometry, perimeter, section
 
 
 def reject(reason, function, *args):
@@ -24,13 +24,63 @@ def reject(reason, function, *args):
     raise AssertionError("accepted damage: "+reason)
 
 
+def challenge_chest(vertices, faces, heads, measurements):
+    """A one-loop result can be unusable with or without a reported length."""
+    waist = measurements["waist_vertex_indices"]
+    chest = measurements["sections"][1]
+    assert chest["name"] == "chest_m"
+    plane = chest["plane"]
+    paths = section(vertices, faces, plane)
+    length = measurements["values"]["chest_m"]
+    original = compare_cut(vertices, waist, heads, chest, length, paths)
+    assert not failed_cut(original)
+    moved = deepcopy(chest)
+    moved["ring"]["area_m2"] *= 2
+    assert failed_cut(compare_cut(vertices, waist, heads, moved, length, paths))
+    yield "compact contour area"
+
+    # Keep the station and actual exported skin. Move only the elbow so
+    # the upper-arm axis crosses the tape, then so it misses the plane.
+    center = plane["origin_m"]
+    joined = heads[:]
+    for side, other, i in [("left", "right", 50), ("right", "left", 76)]:
+        shoulder, elbow = heads[i], heads[i+2]
+        fraction = (center[2]-shoulder[2])/(elbow[2]-shoulder[2])
+        inside = [a+(b-a)/fraction for a,b in zip(shoulder, center, strict=True)]
+        joined[i+2] = inside
+        for point, reason, error in [
+            (inside, "chest_includes_arm", "chest tape includes "+side+" arm"),
+            (shoulder, "upper_arm_axis_unavailable", side+" upper arm misses chest level"),
+        ]:
+            altered = heads[:]
+            altered[i+2] = point
+            for report, value in [(chest, length), (dict(chest, ring=None, reason=reason), None)]:
+                result = compare_cut(vertices, waist, altered, report, value, paths)
+                assert failed_cut(result) and result["arm_error"] == error
+                assert result["arm_errors"] == {side:error}
+                assert result["missing"] == report["reason"] and result["candidates"] == 1
+                assert ("tape_m" in result) == (value is not None)
+                gaps = result["arm_axis_gaps_m"]
+                assert gaps[other] == original["arm_axis_gaps_m"][other]
+                if reason == "chest_includes_arm":
+                    assert gaps[side] < 0
+                else:
+                    assert side not in gaps
+                yield side+" "+reason + (" withheld" if value is None else " reported")
+    missing = dict(chest, ring=None, reason="chest_includes_arm")
+    both = compare_cut(vertices, waist, joined, missing, None, paths)
+    assert failed_cut(both) and set(both["arm_errors"]) == {"left", "right"}
+    assert all(both["arm_axis_gaps_m"][side] < 0 for side in ("left", "right"))
+    yield "both arms inside the tape"
+
+
 def challenge(file, fit, measurements, bind, pack):
     with file.open("rb") as stream:
         stream.seek(12)
         size, = struct.unpack("<I", stream.read(4))
         stream.seek(20)
         model = json.loads(stream.read(size))
-    vertices, _, heads = geometry(file, model, with_heads=True)
+    vertices, faces, heads = geometry(file, model, with_heads=True)
     waist = measurements["waist_vertex_indices"]
     center = [sum(vertices[i][j] for i in waist)/len(waist) for j in range(3)]
     table = list(sites(heads, center))
@@ -60,6 +110,13 @@ def challenge(file, fit, measurements, bind, pack):
     check_site(absent, site, None)
     yield reject("missing measurement", check_site, absent, site, 0)
     yield reject("missing measurement", check_site, dict(absent, reason=None), site, None)
+    yield reject("candidate count", check_site, dict(absent, candidates=False), site, None)
+    yield reject("missing reason", check_site, dict(absent, candidates=1), site, None)
+    yield reject("missing reason", check_site, dict(absent, reason="unknown"), site, None)
+    yield reject("missing reason", check_site, dict(absent, candidates=1, reason="chest_includes_arm"), site, None)
+    wrong = deepcopy(item)
+    wrong["ring"]["area_m2"] *= 2
+    yield reject("contour area", check_site, wrong, site, value)
     moved = deepcopy(item)
     moved["plane"]["origin_m"][2] += .02
     yield reject("station", check_site, moved, site, value)
@@ -83,6 +140,7 @@ def challenge(file, fit, measurements, bind, pack):
     assert abs(perimeter(real)-perimeter(shifted)) < 1e-10
     assert path_error(real, shifted) > 1e-5
     yield "same perimeter in the wrong place"
+    yield from challenge_chest(vertices, faces, heads, measurements)
 
 
 def challenge_wasm(root, profile, m, bind):
@@ -144,10 +202,10 @@ def main(root, wasm):
     reader = wasm_inputs if wasm else inputs
     for profile, fit, m, bind in reader(root):
         errors = list(challenge(root / (profile+".glb"), fit, m, bind, pack))
-        assert len(errors) == 14
+        assert len(errors) == 29
         if wasm:
             errors.extend(challenge_wasm(root, profile, m, bind))
-            assert len(errors) == 37
+            assert len(errors) == 52
         print(json.dumps(dict(profile=profile, rejected=len(errors), errors=errors)), flush=True)
 
 

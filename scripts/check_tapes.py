@@ -5,7 +5,7 @@ weights are applied to the raw POSITION attribute. Called by accept.py.
 """
 from hashlib import sha256
 import json
-from math import atan2, dist, hypot
+from math import atan2, dist, fsum, hypot
 from pathlib import Path
 import struct
 
@@ -44,6 +44,11 @@ def geometry(path, doc, *, with_heads=False):
 
 def perimeter(points):
     return sum(dist(p, q) for p,q in zip(points, points[1:] + points[:1]))
+
+
+def area(path):
+    """Area of the closed skin contour in its orthonormal plane, in m²."""
+    return abs(fsum(a*d-b*c for (a,b),(c,d) in zip(path, path[1:]+path[:1]))) / 2
 
 
 def hull(points):
@@ -99,7 +104,7 @@ def section(vertices, faces, plane):
     return inside
 
 
-def chest_clearance(vertices, waist, heads, plane, path):
+def chest_axes(vertices, waist, heads, plane, path):
     """Check the station and both upper-arm axes on a reconstructed section.
 
     The tape is the convex hull, so a line through an arm axis cuts a
@@ -114,11 +119,12 @@ def chest_clearance(vertices, waist, heads, plane, path):
     if not dist(expected, (x, y, z)) < 1e-6:
         raise ValueError("chest station moved")
     tape = hull(path)
-    gaps = {}
+    gaps, errors = {}, {}
     for side, i in [("left", 50), ("right", 76)]:
         a, b = heads[i], heads[i+2]
         if not a[2] > z > b[2]:
-            raise ValueError(side+" upper arm misses chest level")
+            errors[side] = side+" upper arm misses chest level"
+            continue
         f = (z-a[2]) / (b[2]-a[2])
         u = a[0] + f*(b[0]-a[0]) - x
         v = a[1] + f*(b[1]-a[1]) - y
@@ -126,20 +132,80 @@ def chest_clearance(vertices, waist, heads, plane, path):
                 for (p,q), (r,s) in zip(tape, tape[1:]+tape[:1])
                 if (q > v) != (s > v)]
         if len(hits) != 2:
-            raise ValueError(side+" arm outside chest depth")
+            errors[side] = side+" arm outside chest depth"
+            continue
         gap = u-max(hits) if side == "left" else min(hits)-u
         if not gap > 0:
-            raise ValueError("chest tape includes "+side+" arm")
+            errors[side] = "chest tape includes "+side+" arm"
         gaps[side] = gap
+    return gaps, errors
+
+
+def chest_clearance(vertices, waist, heads, plane, path):
+    """Require both clearances for callers that need an isolated chest."""
+    gaps, errors = chest_axes(vertices, waist, heads, plane, path)
+    if errors:
+        raise ValueError(next(iter(errors.values())))
     return gaps
+
+
+def check_availability(item, value):
+    ring, reason, n = item["ring"], item["reason"], item["candidates"]
+    assert isinstance(n, int) and not isinstance(n, bool) and n >= 0, "candidate count"
+    if ring is None:
+        assert value is None and reason, "missing measurement"
+        assert (reason == "open_contour" or
+                reason == "no_enclosing_contour" and n == 0 or
+                reason == "multiple_enclosing_contours" and n > 1 or
+                reason in ("chest_includes_arm", "upper_arm_axis_unavailable")
+                and item["name"] == "chest_m" and n == 1), "missing reason"
+    else:
+        assert reason is None and n == 1 and ring["contains_origin"] is True, "ambiguous measurement"
+        assert value == ring["tape_m"] and 0 < value <= ring["contour_m"]+1e-10
+
+
+def compare_cut(vertices, waist, heads, item, value, paths):
+    """Log why a tape failed, even when a single closed loop was withheld."""
+    check_availability(item, value)
+    name = item["name"]
+    assert item["candidates"] == len(paths), "candidate count"
+    row = dict(name=name, side=item["side"], candidates=len(paths), missing=item["reason"])
+    if len(paths) != 1:
+        return row
+    path, = paths
+    if name == "chest_m":
+        gaps, errors = chest_axes(vertices, waist, heads, item["plane"], path)
+        row["arm_axis_gaps_m"] = gaps
+        if errors:
+            row.update(arm_errors=errors, arm_error=next(iter(errors.values())))
+    ring = item["ring"]
+    if ring is None:
+        return row
+    tape, trace, surface = perimeter(hull(path)), perimeter(path), area(path)
+    row.update(tape_m=tape, contour_m=trace, area_m2=surface, tape_error_m=tape-value,
+               contour_error_m=trace-ring["contour_m"], area_error_m2=surface-ring["area_m2"])
+    return row
+
+
+def failed_cut(row):
+    # Apply the same file-rounding distance budget to the area difference
+    # divided by the length of the reconstructed skin contour.
+    return bool(row["missing"] or "arm_error" in row or not (
+        abs(row["tape_error_m"]) < 1e-5 and abs(row["contour_error_m"]) < 1e-5
+        and abs(row["area_error_m2"]) < 1e-5 * row["contour_m"]))
 
 
 def verify_tapes(invoke, root, profile, model, bind):
     measurements = invoke("measure", "--example", profile)
     assert measurements["posture"] == bind["frame"] == "fitted_bind"
-    assert measurements["id"] == bind["id"]
+    extras = model["asset"]["extras"]
+    assert measurements["id"] == bind["id"] == extras["id"]
+    assert measurements["model"] == bind["model"] == extras["model"]
+    assert measurements["basis_sha256"] == extras["shapeBasis"]
     values = measurements["values"]
-    vertices, faces = geometry(root / (profile + ".glb"), model)
+    vertices, faces, heads = geometry(root / (profile + ".glb"), model, with_heads=True)
+    assert all(dist(p, joint["head_m"]) < 1e-6
+               for p, joint in zip(heads, bind["landmarks"], strict=True)), "bind pivots"
     waist = measurements["waist_vertex_indices"]
     # Verify the entire ordered material loop in the independently decoded
     # SCLBODY4 pack. It has one sample per meridian of the 160-column trunk.
@@ -158,26 +224,11 @@ def verify_tapes(invoke, root, profile, model, bind):
     assert delta < 1e-5
     results = []
     for item in measurements["sections"]:
-        name = item["name"]
         paths = section(vertices, faces, item["plane"])
-        assert item["candidates"] == len(paths)
-        if len(paths) != 1:
-            assert item["ring"] is None and values[name] is None and item["reason"]
-            results.append(dict(name=name, missing=item["reason"]))
-            continue
-        path, = paths
-        ring = item["ring"]
-        assert values[name] == ring["tape_m"]
-        tape, contour = perimeter(hull(path)), perimeter(path)
-        results.append(dict(name=name, tape_m=tape, contour_m=contour,
-                            tape_error_m=tape-values[name], contour_error_m=contour-ring["contour_m"]))
-        if name == "chest_m":
-            heads = [p["head_m"] for p in bind["landmarks"]]
-            results[-1]["arm_axis_gaps_m"] = chest_clearance(
-                vertices, waist, heads, item["plane"], path)
+        results.append(compare_cut(vertices, waist, heads, item, values[item["name"]], paths))
     with (root / (profile+"-tapes.json")).open("x") as stream:
-        json.dump(dict(profile=profile, basis=bind["basis_sha256"], indexed_waist_m=loop,
-                       loop_error_m=delta, sections=results), stream, indent=2)
+        json.dump(dict(profile=profile, id=bind["id"], model=measurements["model"],
+                       basis=bind["basis_sha256"], posture=bind["frame"], indexed_waist_m=loop,
+                       loop_error_m=delta, sections=results), stream, indent=2, allow_nan=False)
     assert len(results) == len({t["name"] for t in results}) == 16
-    assert all("missing" not in r and max(abs(r["tape_error_m"]),abs(r["contour_error_m"])) < 1e-5
-               for r in results), results
+    assert not any(map(failed_cut, results)), results

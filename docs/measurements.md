@@ -75,9 +75,13 @@ python3 scripts/check_measurements.py out/tapes
 python3 scripts/test_measurements.py out/tapes
 ```
 
-The seven synthetic fits are adult, woman, muscular, child, boy, short and tall. Each supplies a GLB, a compact report, a report with paths and a bind skeleton. The audit checks all 107 pivots, the ordered waist indices, the length fields and 16 sections per fit. It reconstructs cuts from raw GLB positions and triangles, then compares both perimeters and both paths. Missing sites fail this example set and remain visible in the JSON output.
+The seven synthetic fits are adult, woman, muscular, child, boy, short and tall. Each supplies a GLB, a compact report, a report with paths and a bind skeleton. The audit checks all 107 pivots, the ordered waist indices, the length fields and 16 sections per fit. It reconstructs cuts from raw GLB positions and triangles, then compares both perimeters, both paths and the area enclosed by the skin contour.
 
-The allowed differences for this file round trip are below 0.01 mm for paths, perimeters and the waist chain, 0.001 mm for other lengths and joint centres, and 0.001 kg for the volume-derived mass. These limits describe numerical agreement with exported coordinates. They say nothing about how closely the model fits a person.
+Missing sites fail this example set and remain visible in the JSON output. Read `missing` for the model's reason and `arm_errors` for the independent chest check by side. A joined chest can have one closed loop and excellent numerical agreement with an earlier model's reported length. It still fails. When the model withholds the tape, the audit keeps the candidate count and the independent arm check without supplying a length. The compact CLI acceptance check also writes all 16 sections to the profile's `-tapes.json` file before rejecting a missing tape.
+
+At the depth of each upper-arm axis, `arm_axis_gaps_m` gives the horizontal distance from the tape edge to the axis on that side. Positive is outside. A nonpositive distance fails the check. An arm that misses the plane or falls outside the tape's depth range gets an error and no gap. The other side retains its own result.
+
+The allowed differences for this file round trip are below 0.01 mm for paths, perimeters and the waist chain, 0.001 mm for other lengths and joint centres, and 0.001 kg for the volume-derived mass. The audit divides the absolute area difference in square metres by the reconstructed skin perimeter in metres and applies the 0.01 mm distance limit. These limits describe numerical agreement with exported coordinates. They say nothing about how closely the model fits a person.
 
 ### Compare Wasm with the CLI
 

@@ -16,7 +16,7 @@ import struct
 import subprocess
 
 from check_forms import PROFILES, check
-from check_tapes import chest_clearance, geometry, hull, perimeter, section
+from check_tapes import area, check_availability, compare_cut, failed_cut, geometry, hull, perimeter, section
 
 
 def capture(root, binary):
@@ -180,6 +180,7 @@ def check_path(ring, plane):
     assert len(trace) == ring["intersections"] >= 3 and 3 <= len(taut) <= len(trace)
     assert abs(perimeter(trace)-ring["contour_m"]) < 1e-10, "contour order"
     assert abs(perimeter(taut)-ring["tape_m"]) < 1e-10, "taut order"
+    assert abs(area(projection(trace, plane))-ring["area_m2"]) < 1e-12, "contour area"
     points = set(map(tuple, trace))
     assert set(map(tuple, taut)) <= points, "tape support"
     assert ring["bounds_m"] == [[op(axis) for axis in zip(*trace)] for op in (min, max)]
@@ -256,12 +257,10 @@ def check_site(item, site, value):
     plane = item["plane"]
     assert dist(point, plane["origin_m"]) < 1e-6, "station"
     assert dist(normal, plane["normal"]) < 1e-6, "axis"
+    check_availability(item, value)
     ring = item["ring"]
     if ring is None:
-        assert value is None and item["reason"], "missing measurement"
         return
-    assert item["reason"] is None and ring["contains_origin"] and item["candidates"] == 1
-    assert value == ring["tape_m"] and 0 < value <= ring["contour_m"]+1e-10
     assert isfinite(value) and ring["area_m2"] > 0
     check_path(ring, plane)
 
@@ -297,35 +296,18 @@ def audit(file, fit, m, bind, pack):
     assert set(values) == {*expected, "mass_proxy_kg", *(s[0] for s in table)}
     observed = []
     for site, item in zip(table, m["sections"], strict=True):
-        name, side = site[:2]
+        name = site[0]
         check_site(item, site, values[name])
         # Reconstruct at the specified plane, checked above against the
         # f32 file. Do not use the reported contour to derive either length.
         candidates = section(v, faces, item["plane"])
-        row = dict(name=name, side=side, candidates=len(candidates), missing=item["reason"])
+        row = compare_cut(v, waist, h, item, values[name], candidates)
         observed.append(row)
-        assert item["candidates"] == len(candidates)
-        if len(candidates) != 1:
-            assert item["ring"] is None
+        if row["missing"]:
             continue
         path, = candidates
-        if name == "chest_m":
-            try:
-                row["arm_axis_gaps_m"] = chest_clearance(v, waist, h, item["plane"], path)
-            except ValueError as exc:
-                if not str(exc).startswith("chest tape includes "):
-                    raise
-                row["arm_error"] = str(exc)
-                if item["reason"] == "chest_includes_arm":
-                    continue
-        if item["ring"] is None:
-            raise ValueError("unexpected unavailable tape: "+name)
-        taut = hull(path)
-        tape, trace = perimeter(taut), perimeter(path)
-        row.update(tape_m=tape, contour_m=trace, tape_error_m=tape-values[name],
-                   contour_error_m=trace-item["ring"]["contour_m"],
-                   path_error_m=path_error(projection(item["ring"]["path_m"], item["plane"]), path),
-                   taut_error_m=path_error(projection(item["ring"]["taut_m"], item["plane"]), taut))
+        row.update(path_error_m=path_error(projection(item["ring"]["path_m"], item["plane"]), path),
+                   taut_error_m=path_error(projection(item["ring"]["taut_m"], item["plane"]), hull(path)))
     return dict(file=file.name, sha256=digest, id=m["id"], model=m["model"],
                 basis=m["basis_sha256"], posture=m["posture"], head_error_m=max(gaps),
                 mass_error_kg=mass-values["mass_proxy_kg"], scalar_error_m=scalar,
@@ -374,8 +356,7 @@ def compare_reports(web, native):
 
 def failures_for(result):
     for row in result["sections"]:
-        if row["missing"] or "arm_error" in row or not all(
-                abs(row[k]) < 1e-5 for k in ("tape_error_m", "contour_error_m", "path_error_m", "taut_error_m")):
+        if failed_cut(row) or not all(abs(row[k]) < 1e-5 for k in ("path_error_m", "taut_error_m")):
             yield row["name"]
 
 
