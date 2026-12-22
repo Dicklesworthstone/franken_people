@@ -44,6 +44,7 @@ try {
                 const differences=all('.vals span');
                 const angles=all('.foot:not(.tape) strong');
                 const tapes=all('.tape');
+                const contacts=all('.contact');
                 const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
                 const views=pair.map(r=>r.views[p.pose]);
                 const widths=images.map(img=>img.getBoundingClientRect().width);
@@ -56,6 +57,15 @@ try {
                     width:document.documentElement.scrollWidth<=window.innerWidth,
                     ratio:margin<.006, floor:Math.abs(floors[0]-floors[1])<1,
                     screen:document.getElementById('failure').hidden,
+                    contacts:contacts.length===2 && contacts.every((v,i)=>{
+                        const r=pair[i];
+                        const names={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
+                        const poses=Object.keys(names).filter(key=>Object.values(r.arm_axis_faces[key])
+                            .some(group=>group.length>0));
+                        return v.hidden===r.pass_arm_axes && (v.hidden?
+                            !poses.length && !v.textContent:
+                            poses.length>0 && v.textContent==='Arm axis meets skin · '+poses.map(k=>names[k]).join(', '));
+                    }),
                     tapes:tapes.length===2 && tapes.every((v,i)=>{
                         const r=pair[i],length=r.upper_arm_tape_m[p.pose].right;
                         const diff=1000*(length-r.arm_by_pose_m.stand.arm_circumference);
@@ -132,6 +142,12 @@ try {
             return fits;
         }));
         for(const fit of saved){
+            assert.deepEqual(Object.keys(fit.arm_axis_faces).sort(),['bind','calipers','raised','stand']);
+            for(const contact of Object.values(fit.arm_axis_faces)){
+                assert.deepEqual(Object.keys(contact).sort(),['left','right']);
+                for(const group of Object.values(contact))
+                    assert(group.every(face=>Number.isSafeInteger(face) && face>=0 && face<fit.fit.triangles));
+            }
             assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
             for(const pair of Object.values(fit.upper_arm_tape_m))assert(pair.right>0 && pair.left>0);
             assert.equal(fit.upper_arm_tape_m.calipers.right,fit.measured_m.arm_circumference);

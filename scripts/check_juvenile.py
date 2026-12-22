@@ -70,6 +70,48 @@ def identity(key, sex, person):
     return "fp1_" + sha256(data).hexdigest()
 
 
+def arm_endpoints(nodes, joints, side):
+    suffix = ".R" if side == "right" else ".L"
+    names = {node["name"]: i for i, node in enumerate(nodes)}
+    return tuple(joints[names[key+suffix]] for key in ("upperarm01", "lowerarm01"))
+
+
+def segment_faces(points, faces, start, end):
+    """Return indices of every triangle touched by the closed segment.
+
+    The middle ring can contain its own centre even when the shaft has
+    already crossed the medial wall twice. Include the trunk and all
+    faces spanning the seam. Count faces, not distinct entry points.
+    """
+    delta = end - start
+    assert np.isfinite([start, end]).all() and np.any(delta), "invalid arm segment"
+    # Reject disjoint boxes before projecting. Most triangles miss the
+    # narrow width or depth of the arm in these three postures.
+    ids = np.arange(len(faces))
+    for axis in np.argsort(np.abs(delta)):
+        lo, hi = sorted((start[axis], end[axis]))
+        coordinates = points[faces[ids], axis]
+        ids = ids[(coordinates.min(axis=1) <= hi) & (coordinates.max(axis=1) >= lo)]
+        if not ids.size:
+            return []
+    a, b, c = (points[faces[ids]] - start).transpose(1, 0, 2)
+    edges = (b-a, c-b, a-c)
+    normal = np.cross(b-a, c-a)
+
+    def overlaps(direction):
+        projected = np.array([np.einsum("ij,ij->i", d, direction) for d in (a, b, c)])
+        tip = direction @ delta
+        return ((projected.min(axis=0) <= np.maximum(0., tip))
+                & (projected.max(axis=0) >= np.minimum(0., tip)))
+
+    # Separating axes for the triangle and the segment, including the
+    # in-plane normals needed when both lie in the same plane.
+    touch = overlaps(normal) & overlaps(np.cross(normal, delta))
+    for edge in edges:
+        touch &= overlaps(np.cross(delta, edge)) & overlaps(np.cross(normal, edge))
+    return ids[touch].tolist()
+
+
 class Chart:
     def __init__(self, path):
         raw = path.read_bytes()
@@ -147,9 +189,7 @@ class Chart:
 
     def arm(self, surface, nodes, joints, side="right", *, lowered=True):
         indices, faces = self.arms[side]
-        suffix = ".R" if side == "right" else ".L"
-        names = {node["name"]: i for i, node in enumerate(nodes)}
-        shoulder, elbow = (joints[names[name+suffix]] for name in ("upperarm01", "lowerarm01"))
+        shoulder, elbow = arm_endpoints(nodes, joints, side)
         axis = shoulder - elbow
         length = np.linalg.norm(axis)
         assert length > 0. and (not lowered or axis[1] > 0.), f"invalid {side} upper arm axis"
@@ -157,7 +197,12 @@ class Chart:
         points = surface[indices].tolist()
 
         def cut(normal):
-            rings = section(points, faces, dict(origin_m=origin, normal=normal))
+            try:
+                rings = section(points, faces, dict(origin_m=origin, normal=normal))
+            except KeyError as error:
+                # An edge can leave the arm-only patch at the seam. The
+                # missing successor invalidates this cut, not the other side.
+                raise AssertionError(f"open {side} upper arm section") from error
             assert len(rings) == 1, f"missing or ambiguous {side} upper arm section"
             return rings[0]
 
@@ -235,14 +280,17 @@ def measure(root, chart, key, sex, reference):
             raise ValueError(f"{error['code']}: {error['message']}")
     shared = bind = None
     points, files, checks = {}, {}, {}
-    arms, gaps, tapes = {}, {}, {}
+    arms, gaps, tapes, contacts = {}, {}, {}, {}
     failures = []
 
     def inspect_arms(name, surface, nodes, heads):
         lowered = name in ("stand", "calipers")
         gaps[name] = {}
         tapes[name] = {}
+        contacts[name] = {}
         for side in ("right", "left"):
+            start, end = arm_endpoints(nodes, heads, side)
+            contacts[name][side] = segment_faces(surface, chart.faces, start, end)
             try:
                 dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered)
             except AssertionError as error:
@@ -273,17 +321,19 @@ def measure(root, chart, key, sex, reference):
     proxy = volume(bind, chart.faces) * fit["density_assumption_kg_m3"]
     assert abs(proxy-person["request"]["mass_kg"]) < .001, "bind mass mismatch"
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
+    row = dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
+               arm_axis_faces=contacts, arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
+               pass_arm_axes=not failures and not any(
+                   hits for pairs in contacts.values() for hits in pairs.values()),
+               pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
+               marks=chart.marks, reference=reference, decoded_mass_kg=proxy)
     if failures:
-        raise ValueError(", ".join(failures))
+        return dict(row, error=", ".join(failures), basis=chart.digest)
     dimensions = chart.measurements(points["stand"], points["calipers"])
     dimensions.update(arms["calipers"])
     observed = ratios(dimensions)
     residual = None if reference is None else {k: observed[k]-reference["ratio"][k] for k in observed}
-    return dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
-                arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
-                pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
-                marks=chart.marks, measured_m=dimensions, ratio=observed, reference=reference,
-                residual=residual, arm_by_pose_m=arms, decoded_mass_kg=proxy)
+    return dict(row, measured_m=dimensions, ratio=observed, residual=residual, arm_by_pose_m=arms)
 
 
 def main(pack):
@@ -316,10 +366,10 @@ def main(pack):
                                       error=str(error) or type(error).__name__)), flush=True)
                 continue
             print(report, flush=True)
-            if not row["pass_angles"]:
+            if "error" in row or not row["pass_angles"] or not row["pass_arm_axes"]:
                 failed.append((key, group))
     if failed:
-        raise SystemExit(f"invalid exports or edge angles over 60 degrees: {failed}")
+        raise SystemExit(f"invalid exports, edge turns over 60 degrees or arm axis contact: {failed}")
 
 
 if __name__ == "__main__":

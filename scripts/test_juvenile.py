@@ -2,7 +2,7 @@
 
 python3 scripts/test_juvenile.py out/growth out/measurements
 """
-from copy import deepcopy
+from copy import copy, deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from check_juvenile import Chart, decode, identity, measure, verify_pose
+from check_juvenile import Chart, decode, identity, measure, segment_faces, verify_pose
 from measure_growth import check_bytes, read
 
 
@@ -24,7 +24,29 @@ def reject(label, expected, check):
     raise AssertionError("accepted " + label)
 
 
+def check_segment():
+    # Include coplanar paths whose boxes overlap but whose geometry does
+    # not. A test of just the signed distance to the plane would miss it.
+    triangle = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+    for name, a, b, hit in [
+        ("crossing", [.25, .25, -1.], [.25, .25, 1.], True),
+        ("miss", [.75, .75, -1.], [.75, .75, 1.], False),
+        ("edge", [.5, .5, -1.], [.5, .5, 1.], True),
+        ("vertex", [0., 0., 1.], [0., 0., 0.], True),
+        ("stops short", [.25, .25, -1.], [.25, .25, -.1], False),
+        ("coplanar across", [-1., .25, 0.], [2., .25, 0.], True),
+        ("coplanar inside", [.25, .25, 0.], [.375, .25, 0.], True),
+        ("coplanar clear", [.5, .75, 0.], [.75, .5, 0.], False),
+    ]:
+        for points in (triangle, triangle[::-1]):
+            for start, end in ((a, b), (b, a)):
+                result = segment_faces(points, np.array([[0, 1, 2]]), np.array(start), np.array(end))
+                assert result == ([0] if hit else []), (name, result)
+        print(json.dumps(dict(segment=name, contact=hit, orientations=4)))
+
+
 def check(models, tables, pack):
+    check_segment()
     refs = read(tables)
     raw = (tables / "67m.csv").read_bytes()
     reject("short table", "aggregate table", lambda: check_bytes("67m", raw[:-1]))
@@ -112,6 +134,22 @@ def check(models, tables, pack):
         other[chart.arms[side][0], 0] *= -1.
         reject(f"reflected {side} arm", f"missing or ambiguous {side} upper arm section",
                lambda: chart.arm(other, valid.nodes, joints, side))
+    # Drive one triangle through the proximal shaft, clear of the tape
+    # halfway down. The midpoint test alone must still pass unchanged.
+    p, q = joints[shoulder], joints[elbow]
+    assert not segment_faces(points, chart.faces, p, q)
+    before = chart.arm(points, valid.nodes, joints)
+    centre = p + .32*(q-p)
+    vertices = chart.arms["right"][0]
+    nearest = vertices[np.argmin(np.linalg.norm(points[vertices]-centre, axis=1))]
+    index = np.flatnonzero((chart.faces == nearest).any(axis=1))[0]
+    face = chart.faces[index]
+    damaged = points.copy()
+    damaged[face] += centre - points[face].mean(axis=0)
+    assert chart.arm(damaged, valid.nodes, joints) == before
+    hits = segment_faces(damaged, chart.faces, p, q)
+    assert index in hits
+    print(json.dumps(dict(damage="crossing above mid-arm", rejected=True, faces=hits)))
     collapsed = points.copy()
     a, b, _ = chart.faces[0]
     collapsed[b] = points[a]
@@ -129,7 +167,9 @@ def check(models, tables, pack):
             assert result[window]["over_60"] > 0 and result[window]["max_deg"] > 179.
             print(json.dumps(dict(damage=window, side=side, rejected=True)))
     row = measure(models, chart, 5, "female", refs[5, "female"])
-    assert row["pass_angles"]
+    assert row["pass_angles"] and row["pass_arm_axes"]
+    assert set(row["arm_axis_faces"]) == {"bind", "stand", "raised", "calipers"}
+    assert all(pair == {"left": [], "right": []} for pair in row["arm_axis_faces"].values())
     assert set(row["arm_axis_clearance_m"]) == {"bind", "stand", "raised", "calipers"}
     for pair in row["arm_axis_clearance_m"].values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
@@ -138,6 +178,21 @@ def check(models, tables, pack):
     for pair in tapes.values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
     assert tapes["calipers"]["right"] == row["measured_m"]["arm_circumference"]
+    # Break the right arm patch at the measured plane. The complete
+    # surface (and thus the shaft test) is unchanged. The other arm must
+    # still be measured and the incomplete result must fail.
+    broken = copy(chart)
+    broken.arms = chart.arms.copy()
+    indices, faces = chart.arms["right"]
+    h = (points[indices] - .5*(p+q)) @ (p-q)
+    crossing = np.ptp((h[np.asarray(faces)] < 0.).astype(int), axis=1)
+    index = int(np.flatnonzero(crossing)[0])
+    broken.arms["right"] = indices, faces[:index] + faces[index+1:]
+    partial = measure(models, broken, 5, "female", refs[5, "female"])
+    assert "stand: open right upper arm section" in partial["error"]
+    assert not partial["pass_arm_axes"] and partial["arm_axis_faces"] == row["arm_axis_faces"]
+    assert partial["upper_arm_tape_m"]["stand"] == {"left": tapes["stand"]["left"]}
+    print(json.dumps(dict(damage="open right section", rejected=True, reason=partial["error"])))
     # Widen only one raised arm about the joint midpoint. Its section
     # must scale with the mesh, even with the same unmodified transforms.
     path = models / "girl-5-raised.glb"

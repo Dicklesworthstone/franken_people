@@ -60,6 +60,8 @@ def build(root, tables, captures, output, *, render=False, ages=AGES,
     for age in ages:
         for sex, label in (("female", "girl"), ("male", "boy")):
             row = measure(root, chart, age, sex, refs[age, sex])
+            if "error" in row:
+                raise ValueError(f"{age} {sex}: {row['error']}")
             assert row["pass_angles"], (age, sex, "edge over 60 degrees")
             records = {}
             for pose in ("stand", "raised"):
