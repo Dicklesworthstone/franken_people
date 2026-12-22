@@ -56,6 +56,7 @@ For these 14 cases, require the full skin and all lossless rows of the portable 
 ```bash
 node scripts/check_physiques.cjs out/js/fp_wasm.js out/fits/muscular.json out/builds \
   out/qa/node_modules/gltf-validator
+python3 scripts/test_tapes.py out/builds
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_motion_surface.py -- --midpoints out/builds/*.glb
 node scripts/studio.mjs out/builds/muscular-188-stand.glb --capture out/taper \
@@ -67,7 +68,9 @@ The [build check](../scripts/check_physiques.cjs) uses the 1.88 m, 107 kg exampl
 
 The run writes seven paired OBJ and GLB poses per fit, plus squat, wave and walk GLBs for each of the three developed fits. Read the motion report for all 51 GLBs, including the maximum and 95th percentile OBJ discrepancies on the 42 static poses. Compare the two builds at the same camera distance. Check the deltoid transition, the lumbar and shoulder contours in rear view and the thigh from the side. These are synthetic controls. Their section changes do not estimate an individual's muscle mass.
 
-Read the final scale check separately from the within-pair changes. It compares each girth divided by stature against the 1.88 m fit, with a strict limit of `1e-6`. Each new request refits the face, the usual-weight skeleton and the skin to a new height and mass. Keep any failed comparison and the `scale_error_by_site` values. A uniformly scaled copy of a single mesh tests a different property. Run `python3 scripts/test_tapes.py out/builds` on the saved exports to check those copies, trace the chest cuts from triangles and detect a tape that encloses an arm.
+Run the three checks independently and keep the exit status of each. The last comparison in the Node script divides each girth by stature and compares it against the 1.88 m fit, with a strict limit of `1e-6`. Each new request refits the face, the usual-weight skeleton and the skin to a new height and mass. Keep any failed comparison and its `scale_error_by_site` values.
+
+The [tape replay](../scripts/test_tapes.py) checks uniform copies of each reference mesh, traces the chest cuts from triangles and detects a tape that encloses an arm. For each new fit it cuts the surface twice. First it scales the reference plane's origin with stature, keeping the direction fixed. Then it moves and turns the plane to match the new landmarks. In `change_per_stature`, `surface` gives the change from the reference at the first cut and `station` gives the additional change at the second. Both are signed fractions of stature. Their sum should recover the reported difference. The split depends on this order. The log also gives the origin displacement in metres and the angle between plane normals in radians. A successful replay can reproduce a failed similarity check. Look at `scale_limit_passed` for each refit.
 
 ## Joint studies
 
