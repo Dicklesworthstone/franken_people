@@ -345,18 +345,12 @@ impl Weld {
         unit(self.value(i, &|k| self.body_normals[k], &|k| self.normals[k]))
     }
 
-    /// The four strongest joints of a point and their shares.
+    /// Portable shares, using the same projection as the fitted envelope.
     fn rig(&self, body: &Body, face: &Part, i: usize) -> ([u8; 4], [f64; 4]) {
         const FOUR: [usize; 4] = [0, 1, 2, 3];
         let base = self.body_normals.len();
         if i < base {
-            let row = &body.skin()[i];
-            let sum: f64 = row.weights[..4].iter().sum();
-            let four = FOUR.map(|k| row.weights[k] / sum);
-            return (
-                FOUR.map(|k| if four[k] > 0. { row.joints[k] } else { 0 }),
-                four,
-            );
+            return body.skin()[i].compact();
         }
         let k = i - base;
         if k < self.points.len() {

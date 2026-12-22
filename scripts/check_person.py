@@ -125,14 +125,18 @@ def seams(meshes):
 
 
 def same_body(meshes,plain):
-    """Every point of the inspection surface below the neck is in the person, to a micrometre."""
-    have=np.concatenate([meshes[n]["POSITION"] for n in ("body","nails") if n in meshes]).astype(float)
+    """Match both position and four-lane rig below the neck, including the nails."""
+    parts=[meshes[n] for n in ("body","nails") if n in meshes]
+    have=np.concatenate([part["POSITION"] for part in parts]).astype(float)
     want=plain["POSITION"].astype(float)
     # The body is drawn up to the lowest ring that the head shares with it.
     face={k for k in keys(meshes["face"]["POSITION"])}
     ring=[p for p,k in zip(meshes["body"]["POSITION"],keys(meshes["body"]["POSITION"])) if k in face]
-    want=want[want[:,1]<min(p[1] for p in ring)-.012]
+    below=want[:,1]<min(p[1] for p in ring)-.012
+    want=want[below]
+    rig=[(np.concatenate([part[k] for part in parts]),plain[k][below]) for k in ("JOINTS_0","WEIGHTS_0")]
     left=np.ones(len(want),bool)
+    unrigged=left.copy()
     # Two points this close share a cell in at least one of eight shifted grids.
     for shift in np.ndindex(2,2,2):
         cell=lambda p:np.floor(p/(4*TOLERANCE_M)+np.array(shift)/2).astype(np.int64)
@@ -140,7 +144,14 @@ def same_body(meshes,plain):
         near=np.array([table.get(tuple(c),-1) for c in cell(want)])
         gap=np.where(near>=0,np.linalg.norm(want-have[near],axis=1),np.inf)
         left&=gap>TOLERANCE_M
+        match=gap<=TOLERANCE_M
+        for actual,expected in rig:
+            match&=np.all(actual[near]==expected,axis=1)
+        unrigged&=~match
+        if not unrigged.any():
+            break
     need(not left.any(),f"{left.sum()} of {len(want)} points of the body moved")
+    need(not unrigged.any(),f"{unrigged.sum()} of {len(want)} points changed their skinning")
     return len(want)
 
 
@@ -166,6 +177,14 @@ def faults(meshes,plain,adult):
     pushed[np.argmin(pushed[:,1])]+=3e-6
     yield "a head 2 um too high",broken(face={**face,"POSITION":lifted})
     yield "one point of the sole 3 um off",broken(body={**body,"POSITION":pushed})
+    sole=np.argmin(body["POSITION"][:,1])
+    joints=body["JOINTS_0"].copy()
+    joints[sole,0]=(int(joints[sole,0])+1)%107
+    yield "a different foot joint",broken(body={**body,"JOINTS_0":joints})
+    shares=body["WEIGHTS_0"].copy()
+    shares[sole,0]-=.0625
+    shares[sole,1]+=.0625
+    yield "different foot weights",broken(body={**body,"WEIGHTS_0":shares})
     yield "a missing triangle",broken(body={**body,"faces":body["faces"][1:]})
     if adult:
         yield "no nails",{k:v for k,v in meshes.items() if k!="nails"}

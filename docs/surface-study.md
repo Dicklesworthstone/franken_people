@@ -36,6 +36,21 @@ done
 
 Inspect all 42 front and side views with their capture records. Compare the shoulder seam, the shape of the seated fold and the support of both feet. `fitted_bind` tests identity. `stand` includes the rotations of the standing pose.
 
+## Check the four-weight export
+
+```bash
+python3 scripts/check_weights.py out/weights --export target/release/people
+python3 scripts/check_weights.py out/weights
+python3 scripts/test_weights.py out/weights
+python3 scripts/check_person.py target/release/people out/person-check
+```
+
+The CLI writes a posed OBJ, a default GLB and a GLB with `--full-weights` for each fit in the squat and the deeper bend. The [decoder](../scripts/check_weights.py) checks the logged file digests and reconstructs both skins from the files. It also reports the error from retaining the first four source weights on the same poses. The [damage tests](../scripts/test_weights.py) include repeated joint IDs and a new rotation on a supposedly fixed link.
+
+The native solver retains up to nine influences. When a point exceeds four, the [portable export](../crates/franken-people/src/gltf/weights.rs) first adds the shares of consecutive links with the same skinning transform. A fixed child cancels out of the world transform times the inverse bind. Two toes turning through the same angle around different pivots must stay separate. The largest four remaining shares are normalized. Articulating a previously fixed link requires revisiting this mapping.
+
+For these 14 cases, require the full skin and all lossless rows of the portable skin to agree with the OBJ within 2 µm per coordinate. Check the Euclidean error on **every** portable point against 0.5 mm, including rows with discarded weight. This is a sampled file comparison. The [detailed person check](../scripts/check_person.py) separately verifies matching joint IDs and shares below the neck, including the nail plates.
+
 ## Changing the build at fixed mass
 
 ```bash
