@@ -38,19 +38,23 @@ const BOB: f64 = 122.;
 const SECTORS: usize = 12;
 
 /// Lower edge of the scalp hair, as azimuth from the front in degrees and height.
-const HAIRLINE: [(f64, f64); 13] = [
+const HAIRLINE: [(f64, f64); 17] = [
     (0., 1757.),
     (22., 1758.),
-    (38., 1751.),
-    (50., 1733.),
-    (58., 1712.),
-    (63., 1694.),
-    (68., 1670.),
-    (77., 1666.),
-    (82., 1706.),
-    (107., 1706.),
-    (114., 1656.),
-    (134., 1609.),
+    (36., 1753.),
+    (46., 1742.),
+    (52., 1724.),
+    (57., 1706.),
+    (63., 1692.),
+    (68., 1672.),
+    (72., 1660.),
+    (77., 1664.),
+    (81., 1684.),
+    (86., 1698.),
+    (100., 1701.),
+    (108., 1690.),
+    (116., 1656.),
+    (134., 1611.),
     (180., 1597.),
 ];
 
@@ -117,6 +121,8 @@ pub(super) struct Growth {
     pub(super) colour: Point,
     pub(super) grey: f64,
     recession: f64,
+    /// How far sideburns have grown.
+    burns: f64,
     arch: f64,
     child: f64,
 }
@@ -148,22 +154,36 @@ impl Growth {
             } else {
                 0.
             },
+            burns: if male {
+                smooth(r.age_years, 15., 21.)
+            } else {
+                0.
+            },
             child,
         }
     }
 
     /// Share of full root density at a point of the rest head, 0 to 1.
     pub(super) fn cover(&self, p: Point) -> f64 {
+        smooth(self.inside(p), -1., 7.)
+    }
+
+    /// The same for hair cut short, which thins out over a wider band.
+    fn faded(&self, p: Point) -> f64 {
+        smooth(self.inside(p), -5., 17.)
+    }
+
+    /// Height of a point above the hairline, in rest millimetres.
+    fn inside(&self, p: Point) -> f64 {
         if self.style == Hair::None || p[2] < 1585. {
-            return 0.;
+            return -100.;
         }
         let az = around(p);
         // The temples recede first. Sideburns are a grown man's.
         let temple = 13. * self.recession * bell(az, 36., 15.) + 5. * self.recession;
-        let burn = (1. - 0.75 * self.recession.max(0.25)) * 26. * bell(az, 72., 7.);
+        let burn = (1. - self.burns) * 26. * bell(az, 72., 7.);
         let wander = 2.6 * noise(p[0] / 5.2, (p[2] + p[1]) / 6.1, 2048);
-        let line = table(&HAIRLINE, az) + temple + burn + wander;
-        smooth(p[2], line - 1., line + 7.)
+        p[2] - (table(&HAIRLINE, az) + temple + burn + wander)
     }
 
     /// Tight coils scatter light, while straight locks keep a soft streak.
@@ -358,6 +378,10 @@ impl Guard {
             _ => p,
         }
     }
+}
+
+fn mix_1(a: f64, b: f64, t: f64) -> f64 {
+    a + t * (b - a)
 }
 
 struct Root {
@@ -576,12 +600,15 @@ impl Groomer<'_> {
 
     /// Short hair that lies close at the sides and stands a little on top.
     fn crop(&mut self, r: &Root, dice: &mut Dice) {
-        const ROWS: usize = 6;
         let [_, y, z] = r.rest;
-        let top = smooth(z, 1728., 1776.);
+        let top = smooth(z, 1694., 1782.);
         let front = smooth(y, 4., -66.) * top;
-        let long = (7.5 + 27. * top + 9. * front) * dice.between(0.72, 1.08);
-        let step = long * self.scale / (ROWS - 1) as f64;
+        // Barbers taper the sides and the nape. The hair over the forehead keeps its length.
+        let faded = self.growth.faded(r.rest);
+        let taper = mix_1(0.3 + 0.7 * faded, 1., top);
+        let long = (7.5 + 27. * top + 9. * front) * taper * dice.between(0.72, 1.08);
+        let rows = if long < 11. { 4 } else { 5 };
+        let step = long * self.scale / (rows - 1) as f64;
         // Neighbouring hairs share a direction and gather towards their tips.
         let lock = |k: f64| noise(r.rest[0] / 7. + 31. * k, (y - z) / 7., 2048);
         let sweep = add(
@@ -607,14 +634,19 @@ impl Groomer<'_> {
             add(mul(DOWN, 0.30), mul(r.normal, 0.10 + 0.10 * front)),
         ));
         let jitter = [dice.swing(), dice.swing(), dice.swing()];
-        for k in 1..ROWS {
-            let s = k as f64 / (ROWS - 1) as f64;
-            v = unit(add(mix(v, bend, 0.30 + 0.12 * s), mul(jitter, 0.10)));
+        // Fewer rows turn more at each.
+        let turn = 5. / (rows - 1) as f64;
+        for k in 1..rows {
+            let s = k as f64 / (rows - 1) as f64;
+            v = unit(add(
+                mix(v, bend, turn * (0.30 + 0.12 * s)),
+                mul(jitter, 0.10),
+            ));
             p = add(p, mul(v, step));
             p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
             path.push(p);
         }
-        self.emit(r, &path, dice, Lay::flat(0.62, 0.42));
+        self.emit(r, &path, dice, Lay::flat(0.3 + 0.06 * top, 0.5));
     }
 
     /// Straight hair, parted on one side, that falls past the ears.
@@ -1082,7 +1114,8 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
     match growth.style {
         Hair::None => {}
         Hair::Crop => {
-            for (r, mut dice) in g.roots(&skin, &ns, 0xC209, dense(0.52 * thin)) {
+            let wanted = |p: Point| 1.05 * thin * growth.faded(p);
+            for (r, mut dice) in g.roots(&skin, &ns, 0xC209, wanted) {
                 g.crop(&r, &mut dice);
             }
         }
