@@ -20,7 +20,8 @@ BROW_STATIONS = 5
 
 
 def brows(model, primitive):
-    # The count varies with the surface area of this particular fit.
+    # The count varies with the surface area of this particular fit, and the file states it.
+    # Short scalp hair can have as many stations, so the stations alone do not tell them apart.
     # Each quad advances two vertices. The next strip skips its tip.
     strips(model, primitive)
     indices = model.read(primitive['indices']).reshape(-1, 6)
@@ -28,7 +29,7 @@ def brows(model, primitive):
     lengths = np.diff(first) + 1
     assert (lengths[-STRANDS:] == STATIONS).all()
     before = lengths[:-STRANDS]
-    count = int((before == BROW_STATIONS).sum())
+    count = primitive['extras']['brows']
     assert count > 0 and (before[-count:] == BROW_STATIONS).all()
     return rigid_strips(model, primitive, count, BROW_STATIONS,
                         following=(VERTICES, STRANDS * (STATIONS - 1) * 6))

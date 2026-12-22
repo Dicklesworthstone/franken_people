@@ -119,12 +119,14 @@ impl Groomer<'_> {
             // its ribbon. Use a stable direction across the lid instead.
             let facing = [0.64 * dice.swing(), -0.28, -up];
             let width = if upper { 0.147 } else { 0.099 };
-            let colour = mul(self.growth.colour, dice.between(0.43, 0.77));
+            // Lashes look darker than the hair on the head and turn grey much later. How much
+            // darker is an estimate.
+            let colour = mul(self.growth.colour, dice.between(0.26, 0.46));
             let look = Look {
                 width: width * dice.between(0.85, 1.11) * self.scale,
                 taper: 0.19,
                 root: colour,
-                tip: mul(colour, 1.32),
+                tip: mul(colour, 1.2),
                 twist: 0.,
             };
             let k = t.round() as usize * RING;

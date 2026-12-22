@@ -201,19 +201,43 @@ impl Growth {
         mix(skin, under, 0.9 * self.cover(p))
     }
 
-    /// Colour of one strand. Greying turns whole hairs, not the average colour.
-    fn strand(&self, dice: &mut Dice) -> Point {
-        if dice.next() < self.grey {
-            return linear(mul([186., 182., 175.], dice.between(0.86, 1.05)));
-        }
+    /// Colour of one drawn strand of a width in millimetres. Greying turns whole hairs. A strand
+    /// on the scalp stands for about ten of them side by side, so it holds some of each kind.
+    fn strand(&self, dice: &mut Dice, width: f64) -> Point {
+        let hairs = (width / HAIR_MM).round().max(1.) as i32;
+        let share = f64::from(count_of(hairs, self.grey, dice.next())) / f64::from(hairs);
         let warm = 1. + 0.10 * dice.swing();
         let light = dice.between(0.72, 1.32);
-        [
+        let own = [
             self.colour[0] * light * warm,
             self.colour[1] * light,
             self.colour[2] * light / warm,
-        ]
+        ];
+        mix(
+            own,
+            linear(mul([178., 174., 167.], 0.9 + 0.1 * light)),
+            share,
+        )
     }
+}
+
+/// Usual thickness of a hair on the head.
+const HAIR_MM: f64 = 0.075;
+
+/// How many of `n` hairs are grey if each is with chance `p`, for a number `u` from 0 to 1.
+fn count_of(n: i32, p: f64, u: f64) -> i32 {
+    if p >= 1. {
+        return n;
+    }
+    let mut chance = (1. - p).powi(n);
+    let mut below = chance;
+    let mut k = 0;
+    while u > below && k < n {
+        chance *= f64::from(n - k) / f64::from(k + 1) * p / (1. - p);
+        below += chance;
+        k += 1;
+    }
+    k
 }
 
 /// Outer surface of the head as a radius over azimuth and height. Above the centre the
@@ -403,6 +427,8 @@ struct Ribbons {
     /// swings there, from 0 to 1.
     loose: Vec<[f64; 2]>,
     faces: Vec<u32>,
+    /// Strands of the brows. They come after the scalp and before the lashes.
+    brows: usize,
 }
 
 /// How one ribbon is drawn along its length.
@@ -572,11 +598,11 @@ impl Groomer<'_> {
         dice: &mut Dice,
         lay: Lay,
     ) {
-        let colour = mul(self.growth.strand(dice), lay.light);
         // The first hairs of a hairline are finer than the rest.
-        let fine = 0.5 + 0.5 * self.growth.cover(r.rest);
+        let width = lay.width * (0.5 + 0.5 * self.growth.cover(r.rest));
+        let colour = mul(self.growth.strand(dice, width), lay.light);
         let look = Look {
-            width: lay.width * fine * self.scale,
+            width: width * self.scale,
             taper: 0.3,
             // Light seldom reaches the roots.
             root: mul(colour, lay.depth),
@@ -1031,7 +1057,7 @@ impl Groomer<'_> {
             };
             point[1] = front - (0.31 * self.scale + lift * s * (2.6 - 2.4 * s));
         }
-        let colour = mul(self.growth.strand(dice), dice.between(0.56, 1.12));
+        let colour = mul(self.growth.strand(dice, HAIR_MM), dice.between(0.56, 1.12));
         let look = Look {
             width: dice.between(0.096, 0.15) * self.scale,
             taper: 0.21,
@@ -1042,6 +1068,7 @@ impl Groomer<'_> {
         let (j, w) = self.bind(r.bind);
         let j = j.to_vec();
         self.out.push(&path, |_, _| [0., -1., 0.], &look, (&j, w));
+        self.out.brows += 1;
     }
 }
 
@@ -1204,7 +1231,7 @@ fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
         "WEIGHTS_0":data.shares(r.weights),
     });
     let indices = data.write(&faces, "SCALAR", 5125, r.faces.len(), Some(34963));
-    json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair"}})
+    json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair","brows":r.brows}})
 }
 
 #[cfg(test)]
@@ -1456,6 +1483,39 @@ mod tests {
         assert!(woman.at == deep.at && woman.faces == deep.faces);
         assert!(woman.colour != deep.colour);
         assert!(adult.at != woman.at);
+    }
+
+    #[test]
+    fn grey_hairs_mix_within_a_strand() {
+        let n = 20_000;
+        for (age, spread) in [("38y", 0.03), ("55y", 0.18), ("70y", 0.18)] {
+            let g = Growth::new(&body(
+                &format!("{age} man 178cm 78kg"),
+                Hair::Crop,
+                Tone::Light,
+            ));
+            let mut dice = Dice::new(7);
+            let shares: Vec<f64> = (0..n)
+                .map(|_| f64::from(count_of(9, g.grey, dice.next())) / 9.)
+                .collect();
+            let mean = shares.iter().sum::<f64>() / f64::from(n);
+            let wide =
+                (shares.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / f64::from(n)).sqrt();
+            assert!((mean - g.grey).abs() < 0.005, "{age}: {mean} of {}", g.grey);
+            assert!(wide < spread, "{age}: strands differ by {wide}");
+            // Drawn as single hairs they would differ far more.
+            assert!((g.grey * (1. - g.grey)).sqrt() > 2.5 * wide);
+        }
+        // No strand of a man of 38 stands out in white among light brown ones.
+        let g = Growth::new(&body("38y man 178cm 78kg", Hair::Crop, Tone::Light));
+        let mut dice = Dice::new(11);
+        let brightest = (0..n)
+            .map(|_| g.strand(&mut dice, 0.7)[2])
+            .fold(0., f64::max);
+        let white = linear([178., 174., 167.])[2];
+        assert!(brightest < 0.45 * white, "{brightest} of {white}");
+        // Hair is grey in the end, and never before its time.
+        assert_eq!((count_of(9, 0., 0.999), count_of(9, 1., 0.001)), (0, 9));
     }
 
     #[test]
