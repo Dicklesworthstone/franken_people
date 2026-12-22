@@ -17,6 +17,32 @@ const poses = ['stand', 'seated', 'reach', 'squat', 'a-pose', 't-pose', 'drive',
 const motions = ['squat', 'reach', 'wave', 'plie', 'prep', 'piano', 'violin', 'drive', 'walk'];
 const save = (file, buf) => fs.writeFileSync(path.join(dir, file), buf, {flag: 'wx'});
 
+// Reuse the exact decimals supplied to a web client. A tape on the arm
+// can be much smaller than the largest ring in the same plane.
+function replayTapes(model, measurements) {
+    let replayed = 0;
+    for (const site of measurements.sections) {
+        const cut = JSON.parse(model.section('fitted_bind', JSON.stringify(site.plane), true));
+        assert.equal(cut.schema, 'frankenpeople.section/1');
+        for (const key of ['id', 'model', 'basis_sha256', 'posture']) {
+            assert.equal(cut[key], measurements[key], site.name+' '+key);
+        }
+        assert.equal(cut.frame, 'fitted_bind');
+        assert.equal(cut.pose, null);
+        assert.equal(cut.units, 'm');
+        assert.equal(cut.axes, 'X left, Y posterior, Z up');
+        assert.deepEqual(cut.section.plane, site.plane, site.name);
+        if (site.ring === null) {
+            assert(site.reason, site.name);
+            continue;
+        }
+        assert.equal(cut.section.open_components, 0, site.name);
+        assert.deepEqual(cut.section.rings.filter(r => r.contains_origin), [site.ring], site.name);
+        replayed++;
+    }
+    return {planes: measurements.sections.length, replayed};
+}
+
 async function verify(file, bytes, request, failed) {
     save(file, bytes);
     const report = await validator.validateBytes(bytes, {maxIssues: 100});
@@ -62,6 +88,7 @@ async function run() {
                     compact:JSON.parse(model.measure(false)), detailed:JSON.parse(model.measure(true))
                 };
                 save(name+'.json', JSON.stringify(capture));
+                console.log(JSON.stringify({name, ...replayTapes(model, capture.detailed)}));
                 continue;
             }
             save(name+'.json', JSON.stringify(info));

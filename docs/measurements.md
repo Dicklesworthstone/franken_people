@@ -13,6 +13,10 @@ The first two commands return `frankenpeople.measurements/1` inside the CLI's `d
 
 Coordinates are metres in right-handed body space. Positive X points to the subject's left, negative Y forward and positive Z up. Areas are square metres and mass is in kilograms. Convert a glTF position `[x,y,z]` back to body space as `[x,-z,y]`.
 
+An arbitrary cut returns `frankenpeople.section/1`. The CLI and Wasm both keep the subject ID, model, basis digest, axes and units beside the section. With `frame: "fitted_bind"`, the cut uses the exact fitted vertices and `pose` is null. With `frame: "posed"`, `posture` keeps the requested label and `pose` gives the resolved controls. Keep both when comparing two documents labelled `saved`. A cut returns every ring, including rings that a named measurement would withhold.
+
+To repeat a named cut, copy its full `plane.origin_m` and `plane.normal` without rounding. Give each triple as one comma-separated argument. A negative first coordinate works in either form, `--section -1.5e-18,0,1` or `--section=-1.5e-18,0,1`. In the same fit and runtime the enclosing ring of a measured site should reproduce both ordered paths exactly. Select the ring with `contains_origin`. The largest ring on a limb's plane can belong to the torso.
+
 ## Three ways to measure a waist
 
 | Field | What it follows |
@@ -95,6 +99,6 @@ python3 scripts/test_measurements.py out/web-tapes --wasm
 python3 scripts/check_measurements.py out/web-tapes --wasm --compare-cli out/tapes
 ```
 
-The first command refits each request, validates its bind GLB and saves the module digest, GLB digest, inspection, compact and detailed measurements, and joint response. Wasm returns only units and landmarks for a joint query. The capture records the frame argument separately and takes the subject and model identity from the same live model's inspection.
+The first command refits each request, validates its bind GLB and saves the module digest, GLB digest, inspection, compact and detailed measurements, and joint response. It also replays every reported plane through `Model.section` and checks both ordered paths of every available tape. The counts distinguish planes from recovered rings. Wasm returns only units and landmarks for a joint query. The capture records the frame argument separately and takes the subject and model identity from the same live model's inspection.
 
 The next two commands reconstruct the Wasm measurements and challenge the checks with damaged copies. Only the final command reads both sets of results. It audits each GLB independently, then compares requests, identities, qualifications, values, heads, tails, section planes, missing reasons and complete paths. A CLI export can have a different default pose. Both audits read the bind vertices and inverse bind matrices. A comparison of file hashes alone cannot establish agreement.
