@@ -2,6 +2,8 @@
 
 python3 scripts/check_measurements.py out/tapes --export target/release/people
 python3 scripts/check_measurements.py out/tapes
+python3 scripts/check_measurements.py out/web-tapes --wasm
+python3 scripts/check_measurements.py out/web-tapes --wasm --compare-cli out/tapes
 
 Only synthetic examples from check_forms are used. Keep the raw CLI events.
 """
@@ -72,6 +74,40 @@ def compact(measurements):
         for t in measurements["sections"]])
 
 
+def decode_wasm(record, profile, module):
+    assert record["source"] == "fp-wasm" and record["name"] == profile, "wrong Wasm profile"
+    assert record["wasm_sha256"] == module, "mixed Wasm modules"
+    assert len(module) == 64 and bytes.fromhex(module).hex() == module, "invalid module digest"
+    info, artifact = record["info"], record["artifact"]
+    assert info["schema"] == "frankenpeople.inspect/1"
+    assert info["person"]["request"] == artifact["request"], "wrong exported request"
+    assert artifact["file"] == profile+".glb", "wrong exported file"
+    assert artifact["numErrors"] == artifact["numWarnings"] == 0, "GLB validation"
+    assert record["frame"] == "fitted_bind", "wrong Wasm frame"
+    m = record["detailed"]
+    assert compact(m) == record["compact"], "paths changed a measurement"
+    # Model.joints returns only units and landmarks. Use the recorded
+    # call argument and inspect result as context. The independent
+    # pivot comparison below checks that the points really do match.
+    joints = record["joints"]
+    assert set(joints) == {"units", "landmarks"}
+    bind = dict(joints, frame=record["frame"], pose=None, id=info["person"]["id"],
+                model=info["fit"]["model"], basis_sha256=info["fit"]["basis_sha256"])
+    return dict(info, artifact=artifact, wasm_sha256=module), m, bind
+
+
+def wasm_inputs(root):
+    """Read check_form_exports.cjs --tapes-only without inventing CLI events."""
+    for suffix in (".glb", ".json"):
+        assert {p.stem for p in root.glob("*"+suffix)} == set(PROFILES), "wrong set of Wasm fits"
+    module = None
+    for profile in PROFILES:
+        record = json.loads((root / (profile+".json")).read_bytes())
+        if module is None:
+            module = record["wasm_sha256"]
+        yield profile, *decode_wasm(record, profile, module)
+
+
 def mix(a, b, t=.5):
     return [x+(y-x)*t for x,y in zip(a, b, strict=True)]
 
@@ -124,7 +160,7 @@ def metadata(fit, m, bind, model, pack):
     assert bind["units"] == "m", "joint units"
     extras = model["asset"]["extras"]
     assert m["id"] == bind["id"] == fit["person"]["id"] == extras["id"], "wrong wearer"
-    assert m["model"] == fit["fit"]["model"] == extras["model"], "model revision"
+    assert m["model"] == bind["model"] == fit["fit"]["model"] == extras["model"], "model revision"
     digest = sha256(pack).hexdigest()
     assert digest == m["basis_sha256"] == bind["basis_sha256"] == extras["shapeBasis"]
     assert digest == fit["fit"]["basis_sha256"] and pack[:8] == b"SCLBODY4"
@@ -241,7 +277,7 @@ def audit(file, fit, m, bind, pack):
     v, faces, h = geometry(file, model, with_heads=True)
     assert (len(v),len(faces)) == (fit["fit"]["vertices"],fit["fit"]["triangles"])
     gaps = [dist(p, q["head_m"]) for p,q in zip(h, bind["landmarks"], strict=True)]
-    assert max(gaps) < 1e-6, "bind pivot"
+    assert all(gap < 1e-6 for gap in gaps), "bind pivot"
     waist = m["waist_vertex_indices"]
     loop = [v[i] for i in waist]
     center = [fsum(axis)/len(loop) for axis in zip(*loop)]
@@ -296,25 +332,85 @@ def audit(file, fit, m, bind, pack):
                 hand_tip_source="bind_landmark_tail", sections=observed)
 
 
+def compare_reports(web, native):
+    """Compare two audited bind reports, even if the GLBs store different default poses."""
+    m, bind = web
+    other, joints = native
+    for key in ("id", "model", "basis_sha256", "posture", "waist_vertex_indices", "qualification"):
+        assert m[key] == other[key], "runtime mismatch: "+key
+    assert m["values"].keys() == other["values"].keys()
+    differences = {}
+    for name, value in m["values"].items():
+        reference = other["values"][name]
+        if value is None or reference is None:
+            assert value is reference, "availability: "+name
+            differences[name] = None
+            continue
+        differences[name] = value - reference
+        assert abs(differences[name]) < 1e-6, "runtime value: "+name
+    pivots = [dist(a[k], b[k]) for a, b in zip(bind["landmarks"], joints["landmarks"], strict=True)
+              for k in ("head_m", "tail_m")]
+    assert all(gap < 1e-6 for gap in pivots), "runtime landmark"
+    curves = {}
+    for a,b in zip(m["sections"], other["sections"], strict=True):
+        name = a["name"]
+        for key in ("name", "side", "method", "reason", "candidates"):
+            assert a[key] == b[key], "runtime section: "+key
+        plane = a["plane"]
+        for key in ("normal", "origin_m"):
+            assert dist(plane[key], b["plane"][key]) < 1e-6, "runtime station: "+name
+        if a["ring"] is None or b["ring"] is None:
+            assert a["ring"] is b["ring"], "runtime ring: "+name
+            continue
+        # Project both into one coordinate system. Separate origins could
+        # hide a translated curve with the correct circumference.
+        errors = {k:path_error(projection(a["ring"][k], plane), projection(b["ring"][k], plane))
+                  for k in ("path_m", "taut_m")}
+        errors["contour_m"] = abs(a["ring"]["contour_m"] - b["ring"]["contour_m"])
+        assert all(gap < 1e-5 for gap in errors.values()), "runtime paths: "+name
+        curves[name] = errors
+    return dict(wasm_minus_cli=differences, max_landmark_error_m=max(pivots), curve_error_m=curves)
+
+
+def failures_for(result):
+    for row in result["sections"]:
+        if row["missing"] or "arm_error" in row or not all(
+                abs(row[k]) < 1e-5 for k in ("tape_error_m", "contour_error_m", "path_error_m", "taut_error_m")):
+            yield row["name"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--export", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--export", type=Path)
+    mode.add_argument("--wasm", action="store_true", help="read Wasm --tapes-only captures")
+    parser.add_argument("--compare-cli", type=Path, help="also verify and compare the CLI ledger")
     args = parser.parse_args()
+    if args.compare_cli and not args.wasm:
+        parser.error("--compare-cli requires --wasm")
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     if args.export:
         capture(args.root, args.export)
     pack = (Path(__file__).resolve().parents[1] / "assets/body.fpsolid").read_bytes()
     failures = []
-    for profile, fit, m, bind in inputs(args.root):
+    reader = wasm_inputs if args.wasm else inputs
+    if args.compare_cli:
+        native = {name:(fit, m, bind) for name, fit, m, bind in inputs(args.compare_cli)}
+    for profile, fit, m, bind in reader(args.root):
         result = audit(args.root / (profile+".glb"), fit, m, bind, pack)
+        if args.wasm:
+            result.update(source="fp-wasm", wasm_sha256=fit["wasm_sha256"])
+        if args.compare_cli:
+            original, detailed, joints = native[profile]
+            assert fit["person"]["request"] == original["person"]["request"], "runtime request"
+            cli = audit(args.compare_cli / (profile+".glb"), original, detailed, joints, pack)
+            failures.extend(("cli", profile, name) for name in failures_for(cli))
+            result["cli_sha256"] = cli["sha256"]
+            result["comparison"] = compare_reports((m, bind), (detailed, joints))
         print(json.dumps(result, allow_nan=False), flush=True)
-        for row in result["sections"]:
-            if row["missing"] or "arm_error" in row or not max(
-                    abs(row["tape_error_m"]),abs(row["contour_error_m"]),
-                    row["path_error_m"],row["taut_error_m"]) < 1e-5:
-                failures.append((profile, row["name"]))
+        failures.extend((profile, name) for name in failures_for(result))
     if failures:
         raise ValueError(f"Unavailable or disagreeing example measurements: {failures}")
 

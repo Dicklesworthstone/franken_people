@@ -1,15 +1,27 @@
 """Damage real tape reports after decoding the source GLB and bind report.
 
 python3 scripts/test_measurements.py out/tapes
+python3 scripts/test_measurements.py out/web-tapes --wasm
 """
+import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
 import struct
-import sys
 
-from check_measurements import check_site, inputs, metadata, path_error, projection, sites
+from check_measurements import (check_site, compare_reports, decode_wasm, inputs, metadata,
+                                path_error, projection, sites, wasm_inputs)
 from check_tapes import geometry, perimeter
+
+
+def reject(reason, function, *args):
+    try:
+        function(*args)
+    except AssertionError as error:
+        if str(error) != reason:
+            raise
+        return reason
+    raise AssertionError("accepted damage: "+reason)
 
 
 def challenge(file, fit, measurements, bind, pack):
@@ -25,15 +37,6 @@ def challenge(file, fit, measurements, bind, pack):
     metadata(fit, measurements, bind, model, pack)
     for site, item in zip(table, measurements["sections"], strict=True):
         check_site(item, site, measurements["values"][item["name"]])
-
-    def reject(reason, function, *args):
-        try:
-            function(*args)
-        except AssertionError as error:
-            if str(error) != reason:
-                raise
-            return reason
-        raise AssertionError("accepted damage: "+reason)
 
     bad_waist = waist[:]
     bad_waist[1:3] = reversed(bad_waist[1:3])
@@ -82,15 +85,75 @@ def challenge(file, fit, measurements, bind, pack):
     yield "same perimeter in the wrong place"
 
 
-def main(root):
+def challenge_wasm(root, profile, m, bind):
+    record = json.loads((root / (profile+".json")).read_bytes())
+    module = record["wasm_sha256"]
+    artifact = record["artifact"]
+    for reason, damage in [
+        ("wrong Wasm profile", dict(name="other")),
+        ("mixed Wasm modules", dict(wasm_sha256="0"*64)),
+        ("wrong Wasm frame", dict(frame="stand")),
+        ("wrong exported file", dict(artifact=dict(artifact, file="other.glb"))),
+        ("wrong exported request", dict(artifact=dict(artifact, request={}))),
+        ("GLB validation", dict(artifact=dict(artifact, numWarnings=1))),
+        ("paths changed a measurement", dict(compact=dict(record["compact"], values={}))),
+    ]:
+        yield reject(reason, decode_wasm, dict(record, **damage), profile, module)
+
+    # This exercises the comparator with one source. Cross-runtime evidence
+    # requires an independent CLI capture in check_measurements.py.
+    original = m, bind
+    same = compare_reports(original, original)
+    assert len(same["curve_error_m"]) == 16 and same["max_landmark_error_m"] == 0
+    for key in ("id", "model", "basis_sha256", "qualification"):
+        yield reject("runtime mismatch: "+key, compare_reports, original, (dict(m, **{key:"other"}), bind))
+    for value, reason in [(None, "availability"), (m["values"]["chest_m"]+.001, "runtime value")]:
+        changed = dict(m, values=dict(m["values"], chest_m=value))
+        yield reject(reason+": chest_m", compare_reports, original, (changed, bind))
+    for field, delta in [("head_m", .001), ("tail_m", .001), ("head_m", float("nan"))]:
+        moved = deepcopy(bind)
+        moved["landmarks"][50][field][0] += delta
+        yield reject("runtime landmark", compare_reports, original, (m, moved))
+
+    def compare_chest(reason, chest):
+        sections = m["sections"][:]
+        sections[1] = chest
+        return reject(reason, compare_reports, original, (dict(m, sections=sections), bind))
+
+    chest = m["sections"][1]
+    assert chest["name"] == "chest_m"
+    yield compare_chest("runtime section: candidates", dict(chest, candidates=2))
+    yield compare_chest("runtime section: reason", dict(chest, reason="chest_includes_arm"))
+    yield compare_chest("runtime ring: chest_m", dict(chest, ring=None))
+    for key in ("normal", "origin_m"):
+        moved = deepcopy(chest)
+        moved["plane"][key][0] += .001
+        yield compare_chest("runtime station: chest_m", moved)
+    for key in ("path_m", "taut_m"):
+        moved = deepcopy(chest)
+        for point in moved["ring"][key]:
+            point[0] += .003
+        assert abs(perimeter(moved["ring"][key])-perimeter(chest["ring"][key])) < 1e-10
+        yield compare_chest("runtime paths: chest_m", moved)
+
+
+def main(root, wasm):
     if not __debug__:
         raise RuntimeError("Run with assertions enabled")
     pack = (Path(__file__).resolve().parents[1] / "assets/body.fpsolid").read_bytes()
-    for profile, fit, m, bind in inputs(root):
+    reader = wasm_inputs if wasm else inputs
+    for profile, fit, m, bind in reader(root):
         errors = list(challenge(root / (profile+".glb"), fit, m, bind, pack))
         assert len(errors) == 14
+        if wasm:
+            errors.extend(challenge_wasm(root, profile, m, bind))
+            assert len(errors) == 37
         print(json.dumps(dict(profile=profile, rejected=len(errors), errors=errors)), flush=True)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--wasm", action="store_true")
+    args = parser.parse_args()
+    main(args.root, args.wasm)

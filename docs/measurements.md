@@ -78,3 +78,19 @@ python3 scripts/test_measurements.py out/tapes
 The seven synthetic fits are adult, woman, muscular, child, boy, short and tall. Each supplies a GLB, a compact report, a report with paths and a bind skeleton. The audit checks all 107 pivots, the ordered waist indices, the length fields and 16 sections per fit. It reconstructs cuts from raw GLB positions and triangles, then compares both perimeters and both paths. Missing sites fail this example set and remain visible in the JSON output.
 
 The allowed differences for this file round trip are below 0.01 mm for paths, perimeters and the waist chain, 0.001 mm for other lengths and joint centres, and 0.001 kg for the volume-derived mass. These limits describe numerical agreement with exported coordinates. They say nothing about how closely the model fits a person.
+
+### Compare Wasm with the CLI
+
+Build the [Node.js bindings](build.md) from the same revision and install the [glTF validator](surface-study.md). Use the seven requests in `out/tapes` from the CLI run above. Choose a fresh directory for the Wasm capture.
+
+```sh
+node scripts/check_form_exports.cjs out/js/fp_wasm.js out/tapes out/web-tapes \
+  out/qa/node_modules/gltf-validator --tapes-only
+python3 scripts/check_measurements.py out/web-tapes --wasm
+python3 scripts/test_measurements.py out/web-tapes --wasm
+python3 scripts/check_measurements.py out/web-tapes --wasm --compare-cli out/tapes
+```
+
+The first command refits each request, validates its bind GLB and saves the module digest, GLB digest, inspection, compact and detailed measurements, and joint response. Wasm returns only units and landmarks for a joint query. The capture records the frame argument separately and takes the subject and model identity from the same live model's inspection.
+
+The next two commands reconstruct the Wasm measurements and challenge the checks with damaged copies. Only the final command reads both sets of results. It audits each GLB independently, then compares requests, identities, qualifications, values, heads, tails, section planes, missing reasons and complete paths. A CLI export can have a different default pose. Both audits read the bind vertices and inverse bind matrices. A comparison of file hashes alone cannot establish agreement.
