@@ -47,14 +47,20 @@ def mouth(x,z):
     bow=2.18+.53*bell(r,7.4,4.5)-.41*bell(x,0,2)
     upper=(3.23+1.08*bell(x,0,4.4))*bell(d,(bow+.53)*w,2.31+1.73*w)
     lower=(5.91+.64*bell(r,7.1,6.1))*bell(d,-4.29*w,4.26+1.06*w)
-    fissure=(3.21+1.57*between(r,10,23))*bell(d,.12,.93)
+    # The line between the lips ends where they do.
+    fissure=(3.21+1.57*between(r,10,23))*bell(d,.12,.93)*between(r,27.3,22.6)
     groove=1.56*bell(d,-12.03+.0052*r*r,4.68)
     philtrum=bell(z,1630.75,7.59)*(.63*bell(r,4.47+.06*(1626-z),2.96)-.78*bell(x,0,3.))
-    corner=1.28*bell(r,26.6,4.88)*bell(d,-.2,1.68)
+    # A shallow round dimple takes over from the line at each corner.
+    corner=.62*bell(r,25.7,3.1)*bell(d,-.5,3.1)
+    # The skin of the upper lip leans forward from the base of the nose to the red margin.
+    slope=2.1*bell(d,8.4,3.9)*between(r,28.,12.)
+    # The lower lip rolls in towards the line, swells below it and eases into the fold of the chin.
+    roll=(.95*bell(d,-4.6,2.4)-bell(d,-1.,1.6)+.95*bell(d,-10.6,2.7))*between(r,24.,9.)
     lower_arch=1.4*bell(d,-4.-.22*(r-25),4.87)*bell(r,25.8,6.96)
     fold=.74*bell(d,1.19,1.32)*bell(r,1.1,4.27)
     muzzle=2.09*bell(d,7.6,12.47)*bell(r,20.25,13.18)
-    return (upper+lower-fissure-groove+fold)*w+philtrum-corner+lower_arch+muzzle
+    return (upper+lower-fissure-groove+fold)*w+philtrum-corner+lower_arch+muzzle+slope+roll
 
 
 @lru_cache(maxsize=2048)
@@ -111,7 +117,7 @@ def face(x,z,y,inspection=False):
               -1.68*bell(r,27.9,8.7)*bell(z,1599,11.2)
               +3.11*bell(r,42.,13.2)*bell(z,1604.,17.3))
     fold=21.35+.64*(1647.-z)-.0108*(1638.-z)**2+.020*x
-    smile=(1.09*bell(r,fold,2.61)-3.09*bell(r,fold+6.11,10.41))*bell(z,1631.,17.96)
+    smile=(.55*bell(r,fold,3.7)-2.6*bell(r,fold+6.11,10.41))*bell(z,1631.,17.96)
     smile+=.49*bell(r,34.9+.16*(z-1618),3.5)*bell(z,1610,12.91)
     smile+=.19*bell(r,32.24+.22*(z-1618),2.02)*bell(z,1614,8.37)
     y-=cheek+brow-orbit_depth+mandible+nose(x,z)+mouth(x,z)-smile

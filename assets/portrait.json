@@ -68,7 +68,7 @@
       "source": "fbcd6ffd8389e2a6bd65f8d7bd74114f26523e4632d4a07d6e32f9cba3f64dd1"
     },
     "base_of_nose": {
-      "obj": "c18e19aa4ad6c630f0ab8cd959bfcb90c7fa0ee4ec17b4d8976857da2ef02499",
+      "obj": "be6ccfaa3d186a235bea518cd830d70b342e2c00c901e9f1b72fb73608828294",
       "parts": {
         "alar": [
           9164,
@@ -76,10 +76,10 @@
           1
         ]
       },
-      "source": "e774b1c03bd3e499b393af4eeec476b1a1618b5fb57cb60982793cc04840f977"
+      "source": "0a1579e19ff3b7028ad387e117b3fd22a1152a01b47f33c381c0070e9b77c9c7"
     },
     "oral_folds": {
-      "obj": "afaaf8767f06cd55a876871be6e638c698a296ed81254704b6457e598e2f8c86",
+      "obj": "d6cc2898a3a53a125487ca3d4d8755d44d2f51d1d745d62ac51ded90583feb02",
       "parts": {
         "vestibule": [
           17222,
@@ -87,10 +87,10 @@
           1
         ]
       },
-      "source": "27d499a5550a473585ba4ca223b710d0c91bf0d4c64d70f95bc8fcb4be222307"
+      "source": "0365112c1bbf8ce6cff3abf38c4c86c0163260c0fe2ce755a2647dc82952e535"
     },
     "portrait_parts": {
-      "obj": "1959f50ece279d96b1c034877986a1c85c293fa7df354385ef0ce07541c2ae05",
+      "obj": "30aa2839a6090de0b83a127504dada63288da01fedad5adf17af8ee58126f0b6",
       "parts": {
         "corner_L": [
           926,
@@ -148,13 +148,13 @@
           1
         ]
       },
-      "source": "ea3d6c34b4eb1e9f83473fcab6c2a22ba5eefc48015c3bab3e358340cb8b3f02"
+      "source": "40681e846fc1e2fffb72e43daec8c4398cb43ed03616720cfa8d1e2559cb2fe7"
     }
   },
   "length_unit": "micrometre",
   "rows": 359,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "1fb5dac645003d5a631a424f2f11f20dce1996b24ac262830abcadde86c4fc02",
+  "sha256": "1ee3a164e8c7d31bcf895b85a70f5904b9c3e0939644407bf80d94d787eeaea9",
   "triangulated": [
     [
       [

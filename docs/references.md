@@ -125,3 +125,9 @@ For four Sculta body/2 GLBs at 24 fps and 2.5 s, the independent reader measured
 - The [frontal portrait](https://commons.wikimedia.org/wiki/File:Human_male_face.jpg) is useful for the relative scale of the eyes, ears, nose and lips. Check the [corneal surfaces](https://pmc.ncbi.nlm.nih.gov/articles/PMC12528774/), [nasal profile](https://pmc.ncbi.nlm.nih.gov/articles/PMC2526105/) and [external ear](https://www.ncbi.nlm.nih.gov/books/NBK470359/) from oblique and side views as well. No part of a reference image becomes surface data.
 
 Run [check_registration.mjs](../scripts/check_registration.mjs) on a fitted GLB with `--overlay`. It reads the exported skin and joint matrices, then compares winding numbers from three oblique directions for every internal vertex in the first frame. Disagreement is ambiguous. A point that all three classify outside needs investigation. Agreement cannot prove the placement of a structure within the envelope. The check is discrete and can miss a triangle crossing the surface between vertices.
+
+## Lips
+
+[Menéndez López-Mateos and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC6714104) measured the faces of 50 healthy men and 50 healthy women from Granada in three-dimensional photographs. Their table 2 gives the width between the mouth corners as 51.1 ± 4.8 mm for men and 47.3 ± 3.7 mm for women, and the height of the red of both lips as 13.1 ± 3.8 and 11.8 ± 2.5 mm. They were 20 to 30 years old and from one region, so this range says little about old age or other ancestries.
+
+Farkas, Katic, Hreczko, Deutsch and Munro (Anthropometric proportions in the upper lip-lower lip-chin area of the lower face in young white adults, American Journal of Orthodontics 86, 1984, 52–60) give the height of the red of the upper lip as a share of the lower: 0.857 ± 0.201 for 50 men and 0.904 ± 0.148 for 39 women. These four numbers come from an indexed extract of their table. The full article was not read.

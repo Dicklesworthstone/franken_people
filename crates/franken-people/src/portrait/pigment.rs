@@ -150,14 +150,14 @@ pub(super) fn brow_lift(body: &Body) -> f64 {
 /// Share of the red of the lips at a point, `d` above the line between them.
 pub(super) fn lip([x, y, _]: Point, d: f64) -> f64 {
     let r = x.abs();
-    let h = smooth(r, 29.6, 10.).powf(0.66);
+    let h = smooth(r, 30.4, 10.).powf(0.6);
     let feather = if d >= 0. {
-        3.51 + 0.64 * bell(r, 8., 6.)
+        5.7 + 0.8 * bell(r, 8., 6.)
     } else {
-        7.64 - 0.33 * bell(x, 0., 3.)
+        7.0 - 0.33 * bell(x, 0., 3.)
     };
     smooth(d.abs(), feather * h + 1.28, (feather * h - 0.84).max(0.))
-        * smooth(r, 27., 20.)
+        * smooth(r, 28.6, 22.4)
         * smooth(y, -26., -72.)
 }
 
