@@ -2,7 +2,8 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
-import { createStudio, illuminate, journey, stage } from '/scene.mjs';
+import { createExposure } from '/exposure.mjs';
+import { createStudio, illuminate, journey, rig, stage } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -35,11 +36,11 @@ function readConstruction(src) {
 }
 
 /** What the last frame drew, from the renderer's own allocations. The preset only says what was asked for. */
-function executed(renderer,scene,preset,staging) {
+function executed(renderer,scene,preset,staging,photo) {
   // A frame drawn wholly by the plain Three.js path has no enhanced record at all.
   const d=renderer._dispatcher?.entry(scene)?.lastDiagnostics
     ??{drawCalls:0,deformedMeshCount:0,shadowBytes:0,environmentBytes:0};
-  let skinned=0, sun=false, scatters=false;
+  let skinned=0, sun=photo, scatters=false;
   scene.traverseVisible(node=>{
     skinned+=node.isSkinnedMesh?1:0;
     sun||=node.isDirectionalLight===true;
@@ -49,8 +50,8 @@ function executed(renderer,scene,preset,staging) {
   // Skin scattering and motion vectors exist only on the pipeline that owns the deformed vertices.
   const enhanced=skinned?d.deformedMeshCount===skinned:null;
   const features={
-    shadows:{requested:asked&&sun&&['full','shadows'].includes(staging),ran:d.shadowBytes>0},
-    environment:{requested:asked&&Boolean(renderer.info.f3d.visualPreset?.autoIbl),ran:d.environmentBytes>0},
+    shadows:{requested:asked&&sun&&(photo||['full','shadows'].includes(staging)),ran:d.shadowBytes>0},
+    environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:d.environmentBytes>0},
     scattering:{requested:asked&&scatters,ran:scatters&&enhanced!==false}
   };
   return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
@@ -90,7 +91,10 @@ async function boot() {
   const height=box.max.y-box.min.y;
   const focus=box.getCenter(new T.Vector3());
   const level=height<.6?focus.y+.04:box.max.y-.15;
-  const lights=illuminate(scene,setup,level);
+  const photo=q('photo',0);
+  const exposing=photo?await createExposure(renderer,canvas):null;
+  exposing?.resize(innerWidth,innerHeight);
+  let lights=photo?null:illuminate(scene,setup,level);
   const views={
     body:[0,.50,0,1.13], face:[0,.934,.013,.194], eye:[.0177,.935,.05,.053],
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],
@@ -128,8 +132,15 @@ async function boot() {
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
   const whole=height>=.6&&options.get('stage')!=='off';
-  let backdrop;
-  if(whole){
+  let backdrop,bounds,still;
+  if(photo){
+    model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
+    if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
+    exposing.bare(scene);
+    bounds=box.getBoundingSphere(new T.Sphere());
+    still={...rig(setup,whole?1.5*height:1),count:photo,reach:whole?3*height+path.length():undefined};
+    lights=still.lamps;
+  }else if(whole){
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.
     const sun=scene.getObjectByProperty('isDirectionalLight',true);
     if(sun){
@@ -170,16 +181,19 @@ async function boot() {
       camera.far=1.02*far;
       camera.updateProjectionMatrix();
     }
-    for(let i=0;i<settle;i++){
+    // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
+    const taken=photo?await exposing.photograph({...still,scene,camera,lens:.0035,distance:d,exposure:1,
+      aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
+    for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
       await new Promise(requestAnimationFrame);
     }
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
-    return {view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
+    return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
       optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov,roll},
-      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full'),
+      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',photo>0),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }

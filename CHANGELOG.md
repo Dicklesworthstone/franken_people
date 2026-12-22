@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- `scripts/studio.mjs --photo 512` takes a still with lamps of real size, soft shadows, lens blur and clean hair. It adds up that many FrankenThreeD frames in linear light. [`check_exposure.mjs`](scripts/check_exposure.mjs) compares the result with geometry ([details](docs/build.md#photographs)).
 - `people loads` now counts the twist that the ground gives a standing foot. Leaving it out put the peak hip moments of a walking man off by 11 to 23 percent and those of his ankles by 3 to 10. `--history` lists the push on each foot with its point and twist.
 - FrankenSim's inverse dynamics finds the same joint moments as `people loads`, within 0.41 percent at 14 joints, for four people who squat, wave, walk and walk with a load. [Repeat the comparison](docs/build.md#frankensim-solver-bridge) with `fp-mbd`.
 - An optional crate, [`fp-mbd`](crates/fp-mbd), hands a fitted person to FrankenSim's articulated solver as 15 links with a free pelvis. Mass, centre of mass and inertia survive to 1e-9 in a person with different weights on each side. The solver has no collarbones, so raised arms are up to 71 mm off ([details](docs/build.md#frankensim-solver-bridge)). Nothing in `people` uses it yet.

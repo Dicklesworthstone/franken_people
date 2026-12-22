@@ -10,14 +10,15 @@ async function loadRustCore() {
 export async function createStudio(canvas,options,onError) {
   if (!navigator.gpu || T.REVISION !== '186') throw Error('Requires WebGPU and the pinned Three.js r186.');
   const preset = options.get('preset') || 'studio';
+  const photo = options.has('photo');
   const Renderer = createWebGPURendererClass(T, {
-    visualPreset:preset, forwardStudio:options.has('forward'),
+    visualPreset:preset, forwardStudio:photo||options.has('forward'),
     visualStaging:options.get('staging')??undefined,
     loadRustCore, requireRustWasm:true,
     // Long hair and a deep pose with several shape corrections pass the default 128 MiB.
     scene:{maxDeformationBytes:512*1024*1024},
   });
-  const renderer = new Renderer({canvas, antialias:true, alpha:false});
+  const renderer = new Renderer({canvas, antialias:true, alpha:false, ...(photo?{outputType:T.HalfFloatType}:{})});
   await renderer.init();
   const device=renderer._device;
   if (!device || !renderer.info.f3d) throw Error('FrankenThreeD WebGPU unavailable.');
@@ -32,6 +33,27 @@ export function journey(clip) {
   const p = clip?.tracks.find(track => track.name === 'pelvis.position')?.values;
   const end = p ? p.length-3 : 0;
   return p ? new T.Vector3(p[end]-p[0],0,p[end+2]-p[2]) : new T.Vector3();
+}
+
+/** The same setups for a photograph, with lamps of real size. `at` and `half` are in metres for a head
+ * and grow with `scale` for a whole person. See exposure.mjs. */
+export function rig(setup,scale) {
+  const panel=(color,lux,at,half)=>({color,lux,at:at.map(v=>v*scale),half:half.map(v=>v*scale)});
+  // The sun is half a degree wide.
+  const sun=(color,lux,...at)=>{
+    const away=new T.Vector3(...at).setLength(12);
+    return {color,lux,at:away.toArray(),half:[.056,.056],round:true};
+  };
+  const sky=(lux,above,below)=>({lux,above,below});
+  return {
+    daylight:{lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
+    window:{lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
+    softbox:{lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
+      panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6ecff,0xd5b99e)},
+    rim:{lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
+      panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6ecff,0xd5b99e)},
+    overcast:{lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
+  }[setup];
 }
 
 export function illuminate(scene,setup,level) {
@@ -55,7 +77,7 @@ export function illuminate(scene,setup,level) {
 
 /** A floor that curves up into a wall on every side, so that people stand on something and darken it.
  * It faces inwards only: the camera looks through the near side. It follows the whole path of a walk. */
-export function stage(scene,{x,z},floor,height,path) {
+export function stage(scene,{x,z},floor,height,path,glow=0x1d2123) {
   const reach=1.12*height,bend=.42*height,sides=48;
   const profile=[[0,0],[.25,0],[.5,0]].map(([r])=>[r*reach,0,0,1]);
   for(let i=0;i<=10;i++){
@@ -85,7 +107,7 @@ export function stage(scene,{x,z},floor,height,path) {
   shape.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
   shape.setIndex(index);
   const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({name:'Backdrop',color:0x6f777b,roughness:.93,
-    emissive:0x1d2123}));
+    emissive:glow}));
   mesh.receiveShadow=true;
   scene.add(mesh);
   return mesh;

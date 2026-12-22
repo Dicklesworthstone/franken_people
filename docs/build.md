@@ -96,6 +96,18 @@ Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, 
 
 A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use.
 
+### Photographs
+
+`--photo 512` takes a still by adding light. The studio draws that many ordinary FrankenThreeD frames, each with one lamp and its shadow map at a different point of a softbox, a window, the sun or the sky, and averages them before the tone curve. Shadows soften with distance as they do under a lamp of that size, light fades in folds and under the chin, hair comes out clean and the lens blurs what is out of focus.
+
+```bash
+node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --capture out/stills --shots body:20,face:15,hand:15
+```
+
+Expect about 3 seconds for 512 frames of 640 by 900 pixels on an Apple M5 Ultra. Take 4096 for a close view of an eye, where fewer frames leave the sky as a ring of dots in the pupil. `--photo` works with `--light daylight`, `window`, `softbox`, `rim` or `overcast` and needs the studio preset. Light that bounces from skin to skin is missing, so deep folds are a little too dark. A dim glow from below stands in for light off the floor.
+
+`node scripts/check_exposure.mjs` compares the light in such pictures with geometry on the real GPU: open ground under a lamp and under the sky, the width of a shadow's edge at three heights, and the bottom of a slot.
+
 ## WebAssembly
 
 ```bash

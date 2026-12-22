@@ -335,7 +335,7 @@ fn main() -> Result<()> {
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
 - **Platforms.** The command line tool has been run on macOS (Apple silicon) and built and tested on x86-64 Linux. Windows is untested. There is no hosted CI yet.
-- **The viewer is a developer tool.** It needs Chrome with WebGPU and a full, built FrankenThreeD checkout. See the [build notes](docs/build.md#viewer). Exported GLBs also open in Blender.
+- **The viewer is a developer tool.** It needs Chrome with WebGPU and a full, built FrankenThreeD checkout. See the [build notes](docs/build.md#viewer). Its [photographs](docs/build.md#photographs) are stills that take seconds each. The live view has harder shadows and rougher hair. Exported GLBs also open in Blender.
 
 ## Privacy
 

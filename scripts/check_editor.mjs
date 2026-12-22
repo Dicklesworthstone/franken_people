@@ -22,6 +22,8 @@ const receipt = {errors:[],warnings:[],captures:[],downloads:[],
 await mkdir(out);
 const server = spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),'--forms',bindings],
   {stdio:['ignore','pipe','inherit']});
+/** The shape corrections of a squat with the arms held forward, in the order of the export. */
+const bends=['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R','Groin.L','Groin.R','Reach.L','Reach.R'];
 let browser;
 
 async function check(url) {
@@ -118,7 +120,7 @@ async function check(url) {
   assert.equal(mid.scene.position,1.25);
   assert.equal(mid.scene.weights.length,2);
   for (const row of mid.scene.weights) {
-    assert.equal(row.length,6);
+    assert.equal(row.length,bends.length);
     assert(row.slice(0,4).every(x=>x>0));
     assert(row.slice(4).every(x=>x>0 && x<=1));
   }
@@ -128,8 +130,7 @@ async function check(url) {
   assert.equal(glb.readUInt32LE(8),glb.length);
   const model = JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   assert.equal(model.asset.extras.id,mid.models[1].info.person.id);
-  assert.deepEqual(model.meshes[0].extras.targetNames,
-    ['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R']);
+  assert.deepEqual(model.meshes[0].extras.targetNames,bends);
   assert(model.animations[0].channels.some(c=>c.target.path==='weights'));
   const saved = JSON.parse(await download('save','tall.json'));
   assert.deepEqual(saved,mid.models[1].info.person.request);

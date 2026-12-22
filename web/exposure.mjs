@@ -1,0 +1,206 @@
+// A photograph is a sum of light. Every frame here is an ordinary FrankenThreeD frame with one small
+// lamp and its shadow map. Their average has lamps of real size, a lens of real width and clean hair.
+import * as T from 'three/webgpu';
+import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
+
+/** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
+const HEADROOM = 256;
+/** Distance of the sun and of the sky from the subject, in metres. */
+const FAR = 12;
+
+/** Points that fill a cube of any dimension evenly, however many are taken (Roberts, 2018). */
+export function spread(dimensions) {
+  let g = 2;
+  for (let i = 0; i < 60; i++) g = (1 + g) ** (1 / (dimensions + 1));
+  return n => Array.from({length: dimensions}, (_, d) => (0.5 + (n + 1) * g ** -(d + 1)) % 1);
+}
+
+/** Evenly spread points on a disc of radius one. */
+export function disc(u, v) {
+  const r = Math.sqrt(u), a = 2 * Math.PI * v;
+  return [r * Math.cos(a), r * Math.sin(a)];
+}
+
+/** Give each lamp frames in proportion to its light, and a dim one still enough for a smooth shadow. */
+export function share(powers, count) {
+  const total = powers.reduce((a, b) => a + b, 0);
+  return powers.map(p => p > 0 ? Math.max(8, Math.round(count * p / total)) : 0);
+}
+
+export async function createExposure(renderer, canvas) {
+  const device = renderer._device, format = navigator.gpu.getPreferredCanvasFormat();
+  const screen = document.createElement('canvas'), context = screen.getContext('webgpu');
+  screen.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  canvas.after(screen);
+  context.configure({device, format, alphaMode: 'opaque'});
+  const output = await createGpuAnimationOutput(device,
+    {format, toneMapping: 'agx', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
+
+  // The canvas only carries linear light to the sum. `output` applies the tone curve to the average.
+  renderer.toneMapping = T.LinearToneMapping;
+  renderer.toneMappingExposure = 1 / HEADROOM;
+  renderer.outputColorSpace = T.LinearSRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+
+  const module = device.createShaderModule({code: /* wgsl */`
+    struct Info { weight: f32, width: u32 }
+    @group(0) @binding(0) var frame: texture_2d<f32>;
+    @group(0) @binding(1) var<storage, read_write> sum: array<vec4f>;
+    @group(0) @binding(2) var<uniform> info: Info;
+    @group(0) @binding(3) var image: texture_storage_2d<rgba16float, write>;
+    @compute @workgroup_size(8, 8) fn add(@builtin(global_invocation_id) p: vec3u) {
+      if (any(p.xy >= textureDimensions(frame))) { return; }
+      sum[p.y * info.width + p.x] += vec4f(textureLoad(frame, p.xy, 0).rgb * info.weight, 0.0);
+    }
+    @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
+      if (any(p.xy >= textureDimensions(image))) { return; }
+      textureStore(image, p.xy, vec4f(sum[p.y * info.width + p.x].rgb, 1.0));
+    }`});
+  const entry = (binding, kind) => ({binding, visibility: GPUShaderStage.COMPUTE, ...kind});
+  const layout = device.createBindGroupLayout({entries: [entry(0, {texture: {sampleType: 'unfilterable-float'}}),
+    entry(1, {buffer: {type: 'storage'}}), entry(2, {buffer: {type: 'uniform'}}),
+    entry(3, {storageTexture: {format: 'rgba16float'}})]});
+  const pipelineLayout = device.createPipelineLayout({bindGroupLayouts: [layout]});
+  const [add, show] = ['add', 'show'].map(entryPoint =>
+    device.createComputePipeline({layout: pipelineLayout, compute: {module, entryPoint}}));
+  const info = device.createBuffer({size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+
+  const spot = new T.SpotLight();
+  spot.castShadow = true;
+  spot.shadow.mapSize.set(2048, 2048);
+  spot.shadow.bias = -1e-4;
+  let frame, sum, image, group;
+
+  function clear(width, height) {
+    if (frame?.width !== width || frame.height !== height) {
+      for (const old of [frame, sum, image]) old?.destroy();
+      [screen.width, screen.height] = [width, height];
+      const texture = usage => device.createTexture({size: [width, height], format: 'rgba16float',
+        usage: usage | GPUTextureUsage.TEXTURE_BINDING});
+      frame = texture(GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
+      image = texture(GPUTextureUsage.STORAGE_BINDING);
+      sum = device.createBuffer({size: 16 * width * height,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
+      group = device.createBindGroup({layout, entries: [frame.createView(), {buffer: sum}, {buffer: info},
+        image.createView()].map((resource, binding) => ({binding, resource}))});
+    }
+    const encoder = device.createCommandEncoder();
+    encoder.clearBuffer(sum);
+    device.queue.submit([encoder.finish()]);
+  }
+
+  function run(pipeline, weight) {
+    const data = new DataView(new ArrayBuffer(8));
+    data.setFloat32(0, weight, true);
+    data.setUint32(4, frame.width, true);
+    device.queue.writeBuffer(info, 0, data);
+    const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  }
+
+  /**
+   * Expose one photograph and show it over the canvas.
+   * `aim` and `radius` bound everything that casts a shadow, `reach` everything that is lit.
+   * Lamps are {at, half, lux, color, round}: centre from `aim` and half extents in metres, facing `aim`,
+   * and the light they give there. The sky is {lux, above, below}: the light on level ground and
+   * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
+   */
+  async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
+    exposure = 1}) {
+    const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
+    const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
+    const background = scene.background, home = camera.position.clone(), black = new T.Color(0);
+    const across = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
+    const eye = spread(4), lamp = spread(2);
+    scene.add(spot, spot.target);
+    spot.target.position.copy(aim);
+    // A frame cut short skips the renderer's screen-space contact shadows. Their noise never averages out,
+    // and every shadow here is real.
+    renderer.setScissor(0, 0, width + 1, height + 1);
+    renderer.setScissorTest(true);
+    clear(width, height);
+    let n = 0;
+    for (const [k, mine] of frames.entries()) for (let j = 0; j < mine; j++, n++) {
+      const [s, t] = lamp(j), source = lamps[k];
+      if (source) {
+        const centre = new T.Vector3(...source.at), back = centre.clone().normalize();
+        const side = new T.Vector3(0, 1, 0).cross(back).normalize(), top = back.clone().cross(side);
+        const [x, y] = source.round ? disc(s, t) : [2 * s - 1, 2 * t - 1];
+        spot.position.copy(aim).add(centre).addScaledVector(side, x * source.half[0]).addScaledVector(top, y * source.half[1]);
+        spot.color.set(source.color);
+        // A flat lamp shines less to the side.
+        const slant = centre.length() / spot.position.distanceTo(aim);
+        spot.intensity = source.lux * centre.lengthSq() * slant;
+      } else {
+        const y = 1 - 2 * (j + .5) / mine, r = Math.sqrt(1 - y * y), turn = 2 * Math.PI * s;
+        spot.position.set(r * Math.cos(turn), y, r * Math.sin(turn)).multiplyScalar(FAR).add(aim);
+        spot.color.set(y > 0 ? sky.above : sky.below);
+        spot.intensity = 4 * sky.lux * FAR * FAR;
+      }
+      // The room itself is seen once, with the sky.
+      scene.background = source ? black : background;
+      // The cone lights everything. The shadow map covers only what can throw a shadow.
+      const d = spot.position.distanceTo(aim), half = size => Math.asin(Math.min(.99, size / d));
+      spot.angle = Math.min(1.5, half(reach) * 1.02);
+      spot.shadow.focus = Math.min(1, half(radius) * 1.02 / spot.angle);
+      spot.shadow.camera.near = Math.max(.01, d - radius);
+      spot.shadow.camera.far = d + reach;
+      const [a, b, e, f] = eye(n), [u, v] = disc(e, f);
+      camera.position.copy(home).addScaledVector(across, u * lens).addScaledVector(up, v * lens);
+      // Shift the picture so that whatever is in focus stays put, then by part of a pixel. The GPU shades hair
+      // in blocks of two by two pixels, which would show as a pattern of dots, so move the blocks as well.
+      const right = n & 1, down = n >> 1 & 1;
+      camera.setViewOffset(width, height, a - .5 - u * lens * pixels - right, b - .5 + v * lens * pixels - down,
+        canvas.width, canvas.height);
+      camera.updateMatrixWorld();
+      await renderer.renderAsync(scene, camera);
+      device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
+        [width, height]);
+      run(add, HEADROOM / mine);
+      if (n % 8 === 7) await renderer.waitForGPU();
+    }
+    renderer.setScissorTest(false);
+    scene.remove(spot, spot.target);
+    scene.background = background;
+    camera.position.copy(home);
+    camera.clearViewOffset();
+    camera.updateMatrixWorld();
+    run(show, 1);
+    output.render({source: image, target: context.getCurrentTexture(), exposure});
+    await renderer.waitForGPU();
+    return {frames, seconds: (performance.now() - began) / 1000};
+  }
+
+  /** The light in the last photograph before the tone curve: red, green, blue and a zero for each pixel. */
+  async function read() {
+    const copy = device.createBuffer({size: sum.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(sum, 0, copy, 0, sum.size);
+    device.queue.submit([encoder.finish()]);
+    await copy.mapAsync(GPUMapMode.READ);
+    const light = new Float32Array(copy.getMappedRange().slice(0));
+    copy.destroy();
+    return light;
+  }
+
+  /** Set the size of the picture in pixels. The canvas has a column and two rows to spare. */
+  function resize(width, height) { renderer.setSize(width + 1, height + 2, false); }
+
+  /** FrankenThreeD draws a grain of its own on materials without maps or vertex colours. White ones keep them plain. */
+  function bare(root) {
+    root.traverse(({geometry, material}) => {
+      if (!material?.isMeshStandardMaterial || material.map || material.vertexColors) return;
+      geometry.setAttribute('color', new T.BufferAttribute(new Float32Array(3 * geometry.attributes.position.count).fill(1), 3));
+      material.vertexColors = true;
+      material.needsUpdate = true;
+    });
+  }
+
+  return {photograph, read, resize, bare};
+}
