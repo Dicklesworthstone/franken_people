@@ -81,7 +81,8 @@ def run(path, *, brows=False):
     geometry('buried', move((-5, -1), [0., 0., -0.012]))
     geometry('crossings', move((145, 3), [0., 0., -0.01]))
     if brows:
-        geometry('wrong_margin', move((-26, 0), [0., -0.015, 0.]))
+        # Far enough to end below the eye from the highest brow.
+        geometry('wrong_margin', move((-26, 0), [0., -0.03, 0.]))
     else:
         geometry('wrong_margin', move((-26, 0), [0., 0.003, 0.]))
     geometry('reversed', reverse)

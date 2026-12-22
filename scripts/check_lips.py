@@ -1,4 +1,4 @@
-"""Measure the resting lips of eight adults on their exported heads.
+"""Measure the resting lips and the height of the brows of eight adults on their exported heads.
 
 python3 scripts/check_lips.py target/release/people out/lips
 Requires NumPy and Pillow. The folder must be new. Prints one JSON line per head and a summary, and writes
@@ -8,6 +8,10 @@ The face is seen straight from the front at 0.1 mm. The red is what is redder th
 and the skin around them. The line between the lips is a groove in the skin. It ends at the outermost
 place where the skin lies more than 0.5 mm behind its neighbours 2.5 mm above and below. A line that runs on
 past the red looks like a cut in the cheek, so both must end within 1 mm of each other.
+
+The height of a brow is taken straight above the pupil, from the edge of the upper lid to the lowest hairs, as on a
+photograph from the front. Brows that sit too low look angry. People differ a lot in this, so single heads are not
+judged. The average of four or more heads of one sex must lie within half a standard deviation of the published mean.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +40,11 @@ LINE_MM = .5
 # Height of the red of the upper lip as a share of the lower: Farkas et al. 1984, 50 men and 39 women.
 NORMS = {"male": dict(width=(51.11, 4.77), red=(13.07, 3.75), share=(.857, .201)),
          "female": dict(width=(47.34, 3.65), red=(11.83, 2.45), share=(.904, .148))}
+# Mean and standard deviation in mm of 160 men and 160 women of 10 to 89, on photographs from the front.
+# Van den Bosch et al. 1999, UL-BR: upper lid to lower margin of the brow, over the middle of the pupil.
+BROWS = {"male": (9.4, 4.1), "female": (11.8, 3.9)}
+# The hair ends with the lashes of all four lids. The file states how many strands of the brows come before them.
+LASHES = 364
 
 
 def front(face, image):
@@ -127,6 +136,30 @@ def measure(y, depth, colour):
                 upper_red_mm=up * STEP, lower_red_mm=down * STEP)
 
 
+def lids(meshes):
+    """Height in mm of the lower edge of each brow above the edge of the upper lid."""
+    hair = meshes["hair"]
+    p = hair["POSITION"].astype(float) * 1000
+    # Each quad advances two vertices. The next strand skips its tip.
+    quads = hair["faces"].reshape(-1, 6)
+    first = np.r_[0, np.flatnonzero(np.diff(quads[:, 0]) != 2) + 1, len(quads)]
+    count = hair["extras"]["brows"]
+    need(count > 0 and len(set(np.diff(first)[-LASHES:])) == 1, "the hair does not end with brows and lashes")
+    brow = p[np.unique(quads[first[-1 - LASHES - count]:first[-1 - LASHES]])]
+    # A strand starts with the two vertices of its root.
+    root = p[quads[first[-1 - LASHES:-1], :2]].mean(1)
+    heights = {}
+    for side, name in (("left", "globe_L"), ("right", "globe_R")):
+        eye = meshes[name]["POSITION"].astype(float) * 1000
+        eye = (eye.min(0) + eye.max(0)) / 2
+        lid = root[(np.abs(root[:, 0] - eye[0]) < 2) & (root[:, 1] > eye[1]), 1]
+        edge = brow[np.abs(brow[:, 0] - eye[0]) < 1.5, 1]
+        need(len(lid) and len(edge), "no brow or no lashes above the pupil")
+        # Single stray hairs do not make the edge.
+        heights[side] = np.percentile(edge, 3) - np.median(lid)
+    return heights
+
+
 def judge(found, sex):
     for side in ("left", "right"):
         ahead = found["line_mm"][side] - found["red_mm"][side]
@@ -147,6 +180,7 @@ def inspect(path, sex):
     extras, meshes, digest = read(path)
     y, depth, colour = front(meshes["face"], images(path)["face"])
     found = measure(y, depth, colour)
+    found["brow_mm"] = lids(meshes)
     row = dict(head=path.stem, sex=sex, model=extras["model"], **rounded(found), sha256=digest)
     try:
         judge(found, sex)
@@ -176,10 +210,11 @@ def main():
 
     def one(name):
         path = args.folder / f"{name}.glb"
+        sex = "female" if name.startswith("woman") else "male"
         run = subprocess.run([args.people.resolve(), "portrait", PEOPLE[name], "-o", path], capture_output=True, text=True)
         if run.returncode:
-            return dict(head=name, ok=False, fault=f"export failed: {run.stderr.strip()}")
-        return inspect(path, "female" if name.startswith("woman") else "male")
+            return dict(head=name, sex=sex, ok=False, fault=f"export failed: {run.stderr.strip()}")
+        return inspect(path, sex)
 
     if args.folder:
         args.folder.mkdir(parents=True)
@@ -190,12 +225,20 @@ def main():
             rows = list(pool.map(one, PEOPLE))
     for row in rows:
         print(json.dumps(row), flush=True)
-    summary = dict(ok=all(row["ok"] for row in rows), heads=len(rows), step_mm=STEP, line_to_red_mm=AHEAD_MM, line_deeper_than_mm=LINE_MM, norms=NORMS)
+    means, faults = {}, [f"{r['head']}: {r['fault']}" for r in rows if not r["ok"]]
+    for sex, (mean, spread) in BROWS.items():
+        found = [sum(r["brow_mm"].values()) / 2 for r in rows if r["sex"] == sex and "brow_mm" in r]
+        if len(found) >= 4:
+            means[sex] = round(float(np.mean(found)), 3)
+            if abs(means[sex] - mean) > spread / 2:
+                faults.append(f"{sex} brows {means[sex]:.1f} mm above the lid on average, against {mean} +- {spread / 2}")
+    summary = dict(ok=not faults, heads=len(rows), step_mm=STEP, line_to_red_mm=AHEAD_MM, line_deeper_than_mm=LINE_MM,
+                   norms=NORMS, brow_mm=means, brow_norms=BROWS)
     print(json.dumps(summary))
     if args.folder:
         (args.folder / "lips.json").write_text(json.dumps(dict(summary, rows=rows), indent=1) + "\n")
     if not summary["ok"]:
-        raise SystemExit("failed: " + "; ".join(f"{r['head']}: {r['fault']}" for r in rows if not r["ok"]))
+        raise SystemExit("failed: " + "; ".join(faults))
 
 
 if __name__ == "__main__":

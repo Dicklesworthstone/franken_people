@@ -63,6 +63,7 @@ def read(path):
             "faces":table(primitive["indices"]).reshape(-1,3).astype(np.int64),
             "targets":[table(t["POSITION"]) for t in primitive.get("targets",[])],
             "material":doc["materials"][primitive["material"]]["name"],
+            "extras":primitive.get("extras",{}),
         }
     return doc["asset"]["extras"],meshes,hashlib.sha256(data).hexdigest()
 

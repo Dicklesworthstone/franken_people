@@ -134,17 +134,25 @@ const DRAWN: Point = [248., 197., 166.];
 
 /// Rest height in mm above the eye pivot. Use the same arch to place
 /// follicles and the roots of the projecting brow hairs.
-pub(super) fn brow_line(x: f64, arch: f64) -> f64 {
+///
+/// Over the pupil the lower edge of the brow clears the upper lid by about 9 mm in men and 11 in
+/// women, and by 0.03 mm more each year (van den Bosch et al. 1999). The ends are drawn by eye.
+pub(super) fn brow_line(x: f64, arch: f64, rise: f64) -> f64 {
     let r = x.abs();
     let side = x.signum();
-    8.45 + 3.74 * bell(r, 34.9 + side, 19.8) - 0.21 * (r - 43.).max(0.)
+    12.6 + rise + 3.74 * bell(r, 34.9 + side, 19.8) - 0.21 * (r - 44.).max(0.)
         + 0.61 * side
-        + arch * (1.87 * bell(r, 41., 11.) + 1.47)
+        + arch * (1.87 * bell(r, 43., 11.) + 1.6)
 }
 
 pub(super) fn brow_lift(body: &Body) -> f64 {
     let r = &body.person().request;
     f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.)
+}
+
+/// Rise of the brows with age in mm. The fitted head itself loses a little of it.
+pub(super) fn brow_rise(body: &Body) -> f64 {
+    0.042 * (body.person().request.age_years.clamp(18., 85.) - 45.)
 }
 
 /// Share of the red of the lips at a point, `d` above the line between them.
@@ -180,6 +188,7 @@ pub(super) struct Skin {
     age: f64,
     young: f64,
     arch: f64,
+    rise: f64,
 }
 
 impl Skin {
@@ -209,6 +218,7 @@ impl Skin {
             age: smooth(r.age_years, 20., 78.),
             young: smooth(r.age_years, 20., 4.),
             arch: brow_lift(b),
+            rise: brow_rise(b),
         }
     }
     /// Follicle pigment in the two supraorbital ridges, in material
@@ -216,11 +226,11 @@ impl Skin {
     /// fibres or silhouette and is independent of any hair attachment.
     fn brow(&self, x: f64, v: f64) -> f64 {
         let r = x.abs();
-        if !(9.0..58.).contains(&r) || !(1.0..24.).contains(&v) {
+        if !(9.0..58.).contains(&r) || !(4.0..30.).contains(&v) {
             return 0.;
         }
         let scatter = noise(x * 0.53, v * 0.84, 2048);
-        let d = v - brow_line(x, self.arch) - scatter * 0.59;
+        let d = v - brow_line(x, self.arch, self.rise) - scatter * 0.59;
         let radius = 1.77 + 2.05 * bell(r, 23., 16.) + 1.62 * bell(r, 39., 13.);
         // At the inner end fibres rise steeply. Their slope decreases
         // continuously across the arch, then falls towards the temple.

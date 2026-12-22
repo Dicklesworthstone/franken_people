@@ -5,7 +5,7 @@ use super::{
     mesh::fitted,
     micro::{bell, noise},
     pack::Part,
-    pigment::{brow_lift, brow_line, linear},
+    pigment::{brow_lift, brow_line, brow_rise, linear},
     sway::{Chain, Sway},
 };
 use crate::{
@@ -124,6 +124,7 @@ pub(super) struct Growth {
     /// How far sideburns have grown.
     burns: f64,
     arch: f64,
+    rise: f64,
     child: f64,
 }
 
@@ -149,6 +150,7 @@ impl Growth {
             colour: linear(mul(shade, 1. + 0.16 * child)),
             grey: smooth(r.age_years, 36., 82.),
             arch: brow_lift(b),
+            rise: brow_rise(b),
             recession: if male {
                 smooth(r.age_years, 22., 75.)
             } else {
@@ -1075,7 +1077,10 @@ impl Groomer<'_> {
 impl Growth {
     /// Fraction along the brow and offset in mm from its rest line.
     fn brow_position(&self, [x, _, z]: Point) -> (f64, f64) {
-        ((x.abs() - 11.) / 43., z - 1688.3 - brow_line(x, self.arch))
+        (
+            (x.abs() - 11.) / 43.,
+            z - 1688.3 - brow_line(x, self.arch, self.rise),
+        )
     }
 
     fn brow_density(&self, p: Point) -> f64 {
