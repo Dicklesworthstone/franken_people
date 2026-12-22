@@ -1,6 +1,5 @@
-// Export discrete jaw and knee studies on exactly the fits used by check_forms.py,
-// plus the two synthetic younger subjects. Keep every GLB for independent checks.
-// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats]
+// Export discrete jaw, knee and hip studies. Keep every GLB for independent checks.
+// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis]
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,9 +8,9 @@ const {createHash} = require('node:crypto');
 
 const [modulePath, requests, dir, ...options] = process.argv.slice(2);
 const thighs = options[0] === '--thighs', asymmetric = options[0] === '--asymmetric';
-const squats = options[0] === '--squats';
-assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats)),
-    'Expected --thighs, --asymmetric or --squats after the output directory');
+const squats = options[0] === '--squats', pelvis = options[0] === '--pelvis';
+assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis)),
+    'Expected --thighs, --asymmetric, --squats or --pelvis after the output directory');
 const fp = require(path.resolve(modulePath));
 const atlas = squats ? null : fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid'));
 const deep = require('../crates/franken-people/tests/deep-squat.json');
@@ -20,6 +19,14 @@ const bones = ['FEMUR', 'FIBULA', 'TIBIA', 'PATELLA'].flatMap(b => [b+'_L', b+'_
 const muscles = ['ADDUCTOR_MAGNUS', 'BICEPS_FEMORIS_LONG_HEAD', 'BICEPS_FEMORIS_SHORT_HEAD']
     .flatMap(m => [m+'_L', m+'_R']);
 const examples = {child:'3.5y girl 37.5lb normal height', boy:'8y boy 128cm 26kg'};
+// Match the additional synthetic fits in the native hip tests.
+if (pelvis) Object.assign(examples, {
+    average:'28y man 178cm 78kg', heavy:'40y man 178cm 130kg', lean:'25y woman 175cm 48kg'
+});
+const ring = ['HIP_BONE', 'ACETABULAR_CARTILAGE', 'ACETABULAR_LABRUM', 'SACROILIAC_CARTILAGE']
+    .flatMap(id => [id+'_L', id+'_R']).concat('PUBIC_SYMPHYSIS');
+const postures = ['fitted_bind', 'stand', 'seated', 'squat', 'deep', 'reach', 'drive',
+    'a-pose', 't-pose', 'piano', 'plie', 'violin'];
 const bilateral = ['stand', 'seated', 'squat', 'deep', 30, 45, 60, 75, 90, 105, 116, 123, 130];
 // Reverse the same sweep on the opposite side. Bracket each corrective
 // onset and sample the deepest bends more closely.
@@ -35,16 +42,27 @@ function save(file, bytes, subject, pose) {
 }
 
 fs.mkdirSync(dir);
-for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', 'child', 'boy']) {
+const subjects = new Set();
+for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', ...Object.keys(examples)]) {
     const original = examples[name] ? null :
         JSON.parse(fs.readFileSync(path.join(requests, name+'.json')));
     const model = new fp.Model(examples[name] ?? JSON.stringify(original.person.request));
     try {
         const {person, fit} = JSON.parse(model.inspect());
+        assert(!subjects.has(person.id), 'Duplicate fit: '+name);
+        subjects.add(person.id);
         if (original) {
             assert.equal(person.id, original.person.id);
             assert.equal(fit.model, original.fit.model);
             assert.equal(fit.basis_sha256, original.fit.basis_sha256);
+        }
+        if (pelvis) {
+            for (const key of postures) {
+                const pose = key === 'deep' ? bottom : key;
+                const query = JSON.stringify({overlay:true, search:ring, pose});
+                save('pelvis-'+name+'-'+key+'.glb', model.anatomy(atlas, query), person.id, pose);
+            }
+            continue;
         }
         if (squats) {
             for (const [label, pose, clip] of [

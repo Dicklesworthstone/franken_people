@@ -143,7 +143,8 @@ function inspect(file) {
 const mode=process.argv[2];
 const knees=mode==="--knees"||mode==="--asymmetric";
 const thighs=mode==="--thighs"||mode==="--asymmetric";
-const files=process.argv.slice(knees||thighs?3:2);
+const pelvis=mode==="--pelvis";
+const files=process.argv.slice(knees||thighs||pelvis?3:2);
 if(!files.length) throw Error("Supply a GLB with a fitted envelope");
 const expected=new Map();
 function requirePair(layer,...names) {
@@ -151,10 +152,15 @@ function requirePair(layer,...names) {
 }
 if(knees) requirePair("bone","FEMUR","FIBULA","PATELLA","TIBIA");
 if(thighs) requirePair("muscle","ADDUCTOR_MAGNUS","BICEPS_FEMORIS_LONG_HEAD","BICEPS_FEMORIS_SHORT_HEAD");
+if(pelvis) {
+    requirePair("bone","HIP_BONE");
+    requirePair("cartilage","ACETABULAR_CARTILAGE","ACETABULAR_LABRUM","SACROILIAC_CARTILAGE");
+    expected.set("PUBIC_SYMPHYSIS","cartilage");
+}
 for(const file of files) {
     const report=inspect(file);
     console.log(JSON.stringify(report));
-    if(knees||thighs) {
+    if(expected.size) {
         const missing=new Map(expected);
         for(const r of report.records) {
             const id=r.name.split(" ")[0];

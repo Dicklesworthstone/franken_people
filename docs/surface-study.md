@@ -61,6 +61,8 @@ node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/thighs --thighs
 node scripts/check_registration.mjs --thighs out/thighs/thigh-*.glb
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/bends --asymmetric
 node scripts/check_registration.mjs --asymmetric out/bends/bend-*.glb
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/pelvis --pelvis
+node scripts/check_registration.mjs --pelvis out/pelvis/pelvis-*.glb
 python3 scripts/check_lids.py out/joints/portrait-*-0.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_portrait.py -- out/joints/portrait-*.glb
@@ -68,17 +70,20 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_mouth.py -- out/joints/portrait-*-0.glb
 ```
 
-The [exporter](../scripts/export_studies.cjs) adds the two younger examples. The [portrait study](portrait.md) uses 0, 7, 15, 24 and 32 degrees of jaw opening. The knee study uses stand, seated, squat and nine bilateral flexion angles from 30 to 130 degrees. The isolated bends hold arm abduction at 15 degrees. They test skin coverage around the registered bones and do not attempt balance.
+The [exporter](../scripts/export_studies.cjs) uses seven distinct fits, including the two younger examples. The [portrait study](portrait.md) uses 0, 7, 15, 24 and 32 degrees of jaw opening. The knee study uses standing, sitting, two squats and nine bilateral flexion angles from 30 to 130 degrees. The isolated bends hold arm abduction at 15 degrees. They test skin coverage around the registered bones and do not attempt balance.
 
 An earlier adult squat exposed the proximal fibula through the back of the knee. The [fold correction](../crates/franken-people/src/flexion/knee.rs) works in the plane halfway between the thigh and shank. At 60, 116 and 130 degrees it solves for a material displacement before skinning. Each side has a primary knee channel and two residuals named `Fold` and `Deep`. The adult hip and thigh volume correction has a separate age factor. The GLB contains only active channels and uses 32-bit sparse indices for position and normal changes.
 
-The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each registered vertex. Each mode requires one nonempty mesh per named structure on each side and fails on ambiguous or outside vertices.
+The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each registered vertex. Each named mode requires one nonempty mesh of the correct layer per structure and fails on ambiguous or outside vertices. A point in the gap between thigh and calf counts as outside even if the surrounding skin hides it. With no mode the script reports measurements only.
 
-| Mode | GLBs for seven fits | Required on each side |
+| Mode | GLBs | Required structures |
 |---|---:|---|
-| `--knees` | 84 | Femur, tibia, fibula and patella, including the ends at the ankle |
-| `--thighs` | 84 | Adductor magnus and both heads of biceps femoris |
-| `--asymmetric` | 224 | All seven structures, with the two knees moving in opposite directions |
+| `--knees` | 91 | Both femurs, tibias, fibulas and patellas, including the ends at the ankle |
+| `--thighs` | 91 | Adductor magnus and both heads of biceps femoris on each side |
+| `--asymmetric` | 224 | All seven structures per side, with the two knees moving in opposite directions |
+| `--pelvis` | 120 | Two hip bones, both sets of acetabular cartilage, acetabular labrum and sacroiliac cartilage, and the shared pubic symphysis |
+
+For the pelvis, the exporter adds three adult builds to make ten. Each gets twelve poses including the fitted bind, a seated bend and both squats. The [hip correction](../crates/franken-people/src/flexion/hip.rs) measures the angle relative to the pelvis. It fills the front of the fold around the rim and preserves tissue under the seat. Check the femoral neck as well as the pelvis when adjusting the fold. Sliding the skin along the thigh alone can cover the pelvis and leave the femur outside.
 
 In deep flexion a skin that covers the tibia can cut through adductor magnus. Moving the whole crease towards the calf can uncover the fibula. The correction keeps more of the posterior thigh with the femur and maintains depth across the proximal shin. Check the two regions together, including just below and above 60° and 116°. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend.
 
@@ -91,7 +96,12 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/mesh_overlap.py -- out/fits/*.obj
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_motion_surface.py -- --midpoints out/exports/*.glb
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/squats --squats
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_motion_surface.py -- --midpoints out/squats/*.glb
 ```
+
+Keep the squat preset and the [deep squat](../crates/franken-people/tests/deep-squat.json) as separate cases. At 1.25 s the deep clip flexes the hips 111°, knees 116° and shoulders 118°. Each fit has two static OBJ and GLB pairs and two 2.5 s clips sampled at 24 Hz. With midpoints that gives 1,708 frames in 28 GLBs. Inspect the shoulder as well as the seat. A clear pelvic mesh does not imply a clear raised arm.
 
 The [motion reader](../scripts/check_motion_surface.py) uses Blender's NumPy and bounding volume tree. It reads the actual exported triangles, morphs and joint transforms. It checks each key and, with `--midpoints`, one sample halfway to the next key. It records joint length drift, signed volume change, ground height and nonadjacent intersections. For a static GLB with an OBJ of the same stem it reports the vertex discrepancy after the axis conversion. Inspect the values even when the command succeeds. Use `--stride` only for diagnosis and retain the omitted count. Passing sampled frames does not cover the interval between them. Arbitrary angle sets can produce crossings. In particular, a pose with all joint angles at zero is different from `stand` and can drive a hand into the thigh.
 
