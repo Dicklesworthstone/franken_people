@@ -25,10 +25,11 @@ export function disc(u, v) {
   return [r * Math.cos(a), r * Math.sin(a)];
 }
 
-/** Give each lamp frames in proportion to its light, and a dim one still enough for a smooth shadow. */
+/** Give a lamp with four times the light twice the frames. Where a dim lamp throws a shadow it can be most of the
+ * light there is. In proportion to its light it would get so few frames that every one shows as an outline. */
 export function share(powers, count) {
-  const total = powers.reduce((a, b) => a + b, 0);
-  return powers.map(p => p > 0 ? Math.max(8, Math.round(count * p / total)) : 0);
+  const total = powers.reduce((sum, p) => sum + Math.sqrt(p), 0);
+  return powers.map(p => p > 0 ? Math.max(8, Math.round(count * Math.sqrt(p) / total)) : 0);
 }
 
 /** Roughness of a surface whose highlight also covers a piece of lamp with this angular radius. */

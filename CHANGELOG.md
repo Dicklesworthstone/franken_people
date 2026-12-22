@@ -25,6 +25,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 ### Delivered capability
 
 - Photographs hold light that skin, floor and wall reflect onto each other. Armpits, inner arms, the neck and the space between the legs are no longer black. [`check_exposure.mjs`](scripts/check_exposure.mjs) finds this light within 1 percent of geometry at a wall and inside a ball ([details](docs/build.md#photographs)).
+- Whole-body photographs no longer show faint, separate outlines of the person on the wall. A dim lamp now gets more of the frames, so 512 frames give as even a wall as 1,024 did.
 - The line between the lips ends where the red of the lips ends. It used to run up to 7 mm on into the cheek like a cut. The red of the upper lip is taller than before, though in men still below the published average. [`check_lips.py`](scripts/check_lips.py) measures the mouths of eight adults against published widths and heights ([details](docs/portrait.md)).
 - Hair turns grey strand by strand: a drawn strand stands for several real hairs and now mixes their colours, where it used to turn white as a whole. Lashes are darker than the hair of the head. How much darker is an estimate. A GLB now states how many brow strands it has, and [`check_brows.py`](scripts/check_brows.py) works on heads with short hair again.
 - Short hair is tapered at the sides and the nape, grown men have sideburns, and the bare patch above the ear is gone.
