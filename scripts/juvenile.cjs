@@ -1,6 +1,7 @@
 // Export paired synthetic growth studies for check_juvenile.py.
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/growth
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/transitions --transitions
+// node scripts/juvenile.cjs out/js/fp_wasm.js out/short-bends --bends
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -9,8 +10,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const [modulePath, destination, variant] = process.argv.slice(2);
-assert(process.argv.length===4 || (process.argv.length===5 && variant==='--transitions'));
+const bending = variant === '--bends';
+assert(process.argv.length === 4 || (process.argv.length === 5 && (variant === '--transitions' || bending)));
 const fp = require(path.resolve(modulePath));
+const atlas = bending ? fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid')) : null;
 fs.mkdirSync(destination);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -29,13 +32,29 @@ const transitions = [
     [19,173,67.5], [19.5,173.75,68.625], [20,174.5,69.75], [20.5,175.25,70.875],
     [21,176,72], [28,171,64], [34,180,84], [42,176,72], [60,176,72], [86,176,72], [110,176,72],
 ];
-const poses = {
+// Hold the opposite knee at the first knot. Approach the intermediate
+// knot from both sides and check the last hundredth of a degree. An
+// intrusion between the thigh and calf can hide in the silhouette.
+function flexion() {
+    const standing = require('../crates/franken-people/tests/deep-squat.json').keys[0].pose.angles_deg;
+    const trials = {};
+    for (const angle of [112, 114, 115.99, 116, 116.01, 120, 125, 129, 129.99, 130]) {
+        for (const [left, right] of [[angle, 60], [60, angle]]) {
+            const angles_deg = {...standing, 'left.knee':left, 'right.knee':right};
+            trials[`bend-${left}-${right}`] = JSON.stringify({angles_deg});
+        }
+    }
+    return trials;
+}
+const poses = bending ? flexion() : {
     stand: 'stand',
     raised: 't-pose',
     // Upper arms down, forearms forward for the shoulder calipers.
     calipers: JSON.stringify({angles_deg: {'left.elbow': 90, 'right.elbow': 90}}),
 };
-for (const [age, cm, kg] of variant ? transitions : pairs) {
+const sizes = bending ? [...pairs, ...transitions].filter(([age]) => age <= 8).sort((a,b) => a[0]-b[0])
+                      : variant ? transitions : pairs;
+for (const [age, cm, kg] of sizes) {
     for (const sex of ['female', 'male']) {
         const name = variant ? sex : (sex==='female'?'girl':'boy');
         const input = variant ? JSON.stringify({age_years:age, sex, height_m:cm/100, mass_kg:kg})
@@ -51,7 +70,9 @@ for (const [age, cm, kg] of variant ? transitions : pairs) {
             assert(Math.abs(fit.mass_proxy_kg-kg)<1e-6);
             for (const [study, pose] of Object.entries(poses)) {
                 const file = `${name}-${age}-${study}.glb`;
-                const glb = model.pose(pose);
+                const glb = bending
+                    ? model.anatomy(atlas, JSON.stringify({overlay:true, layers:['muscle'], pose}))
+                    : model.pose(pose);
                 const report = {input, person, fit, study, pose, file, sha256: digest(glb)};
                 fs.writeFileSync(path.join(destination, file), glb, {flag: 'wx'});
                 fs.writeFileSync(path.join(destination, file+'.json'), JSON.stringify(report)+'\n', {flag: 'wx'});
