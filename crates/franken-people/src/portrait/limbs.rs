@@ -261,7 +261,8 @@ impl Limbs {
         let red = red.clamp(-0.3, 1.1);
         let shade = 1. - dark.clamp(0., 0.42);
         [
-            base[0] * shade * (1. + 0.02 * red),
+            // Nothing reflects more light than falls on it, and viewers refuse a colour that does.
+            (base[0] * shade * (1. + 0.02 * red)).min(1.),
             base[1] * shade.powf(1.25) * (1. - 0.21 * red),
             base[2] * shade.powf(1.4) * (1. - 0.24 * red),
         ]
@@ -311,6 +312,35 @@ impl Limbs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_skin_reflects_more_light_than_falls_on_it() {
+        let body = crate::Body::fit(&crate::parse("35y man 180cm 80kg").unwrap()).unwrap();
+        let points = &crate::basis::Basis::get().unwrap().points;
+        for tone in [Tone::Light, Tone::Warm, Tone::Brown, Tone::Deep] {
+            let body = body.clone().with_appearance(crate::Appearance {
+                tone,
+                ..Default::default()
+            });
+            let (limbs, skin) = (Limbs::new(&body), super::super::pigment::Skin::new(&body));
+            let plain = super::super::pack::Landmark {
+                height_mm: -20.,
+                recess: 0.,
+            };
+            for (p, out) in points
+                .iter()
+                .zip([[-1., 0., 0.], [0., -1., 0.], [1., 0., 0.]].iter().cycle())
+            {
+                let p = mul(*p, 1000.);
+                let even = skin.at(super::super::pigment::Surface::Face, p, plain);
+                let c = limbs.skin(even, p, *out);
+                assert!(
+                    c.iter().all(|c| (0.0..=1.).contains(c)),
+                    "{tone:?} {p:?} {c:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn every_nail_lies_on_its_own_digit() {
