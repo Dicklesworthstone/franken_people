@@ -7,7 +7,6 @@ Without it, read the existing capture directories and verify every shot.
 python3 scripts/study_squat.py out/exports out/keys out/between out/squat.html --render
 """
 import argparse
-from base64 import b64encode
 from hashlib import sha256
 import json
 import math
@@ -15,6 +14,7 @@ from pathlib import Path
 import struct
 import subprocess
 
+from body_views import body_views
 from check_squat import measure, verify
 
 
@@ -44,53 +44,14 @@ def read_capture(folder, image_hash, angle, indices, trace):
 
 
 def check_capture(folder, record, image_hash, angle, indices, trace):
-    shots = record["shots"]
-    assert record["hashes"]["/person"] == image_hash, "wrong GLB"
-    assert not record["warnings"] and len(shots) == len(indices) == len(list(folder.glob("*.png")))
-    assert record["viewport"] == {"width": 550, "height": 624}
-    runtime = record["hashes"]["/runtime/f3d_runtime_bg.wasm"]
-    assert len(runtime) == 64 and all(c in "0123456789abcdef" for c in runtime)
+    if not __debug__:
+        raise RuntimeError("enable assertions for capture verification")
     assert angle in (0, 90)
-    camera = None
-    for j, (item, index) in enumerate(zip(shots, indices, strict=True)):
-        name = f"{j:03d}-body.png"
-        assert item["file"] == name, "wrong frame order"
-        raw = (folder / name).read_bytes()
-        assert sha256(raw).hexdigest() == item["sha256"], "changed image"
-        assert raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack_from(">II", raw, 16) == (550, 624)
-        shot, result = item["shot"], item["result"]
-        expected = trace[index]["time_s"]
-        assert abs(shot["time"]-expected) < 1e-6 and abs(result["time"]-expected) < 1e-6
-        assert (shot["view"], shot["azimuth"], shot["elevation"], shot["roll"],
-                shot["scale"], shot["fov"]) == ("body", angle, 0, 0, 1.22, 11)
-        assert (result["view"], result["preset"], result["setup"]) == ("body", "studio", "window")
-        assert result["requested"]["staging"] is None
-        assert result["lights"] and result["lights"] == shots[0]["result"]["lights"]
-        optics = result["optical"]
-        assert optics["fov"] == 11 and optics["roll"] == 0
-        pose = [optics["focus"], optics["position"]]
-        # Check the executed camera independently of the requested shot.
-        axis = [p-f for f, p in zip(*pose, strict=True)]
-        length = math.hypot(*axis)
-        direction = [1, 0, 0] if angle else [0, 0, 1]
-        assert length > 0 and math.dist([v/length for v in axis], direction) < 1e-7
-        if camera is None:
-            camera = pose
-        assert pose == camera, "camera moved during measurement"
-        engine, executed = result["rust"], result["executed"]
-        assert engine["initialized"] and engine["enabled"] and engine["wasmCalls"] > 0
-        assert engine["implementationOwner"] == "rust-wasm-f3d-runtime"
-        assert not result["errors"] and not executed["missing"]
-        assert executed["draws"] == executed["skinnedMeshes"] == executed["deformedMeshes"] == 1
-        assert executed["enhanced"]
-        assert executed["environmentBytes"] > 0 and executed["shadowBytes"] == 0
-        flags = executed["features"]
-        assert all(not v["requested"] or v["ran"] for v in flags.values())
-        assert {k for k, v in flags.items() if v["ran"]} == {"environment"}
-        trace[index]["side" if angle else "front"] = b64encode(raw).decode("ascii")
-    info = shots[0]["result"]
-    return dict(runtime=runtime, camera=camera, lights=info["lights"],
-                browser=record["version"], adapter=info["adapter"], frames=len(shots))
+    samples = [(angle, trace[i]["time_s"]) for i in indices]
+    images, cameras, info = body_views(folder, record, image_hash, samples, (550, 624), 1.22)
+    for index, encoded in zip(indices, images, strict=True):
+        trace[index]["side" if angle else "front"] = encoded
+    return info | {"camera": cameras[angle]}
 
 
 def study(root, keys, between, output, capture):

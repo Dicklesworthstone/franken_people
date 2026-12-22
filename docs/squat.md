@@ -15,6 +15,15 @@ An animated, single-surface body GLB also carries `asset.extras.soleMotion`. For
 | `peak_displacement_m` | Largest 3D distance from a point's position at the first key |
 | `peak_horizontal_m`, `peak_vertical_m` | Largest horizontal distance and largest absolute vertical change. The two maxima may occur at different points or times. |
 
+For an animated surface GLB, the CLI prints left and right estimates in millimetres and returns the full object in `data.artifact.sole_motion`. It also works before writing the file. A document, static pose or detailed portrait has no such surface playback receipt.
+
+```bash
+people animate --example adult --motion squat --seconds 2.5 --fps 8 \
+  -o out/check.glb --dry-run --select /artifact/sole_motion/L/midpoints
+```
+
+In the [body studio](forms.md#edit-two-fits-in-the-browser), choose **Squat cycle**. The sampling menu in **Compare** changes the exported key grid as well as the preview. Try 8 Hz, then 24 Hz without moving the time slider. **Shift at keys** and **Between keys** show the largest shift on either side, measured from the start. The floor rows show the range of foot minima across both sets of samples. **Save inspection** retains both sides and the selected rate for each displayed fit. Switching to another motion restores its usual 24 Hz sampling.
+
 The [exporter](../crates/franken-people/src/gltf/support.rs) uses the requested four or nine influences, local quaternion interpolation and the linearly interpolated root. Corrections to the hips, knees and shoulders do not extend to the feet. Estimates precede binary32 rounding. The [independent reader](../scripts/check_squat.py) uses the delivered accessors, inverse binds, morphs and skin. It checks the two readers' positions at keys and the reported sole values to within 0.001 mm. Sample and vertex counts must agree exactly.
 
 The preset check requires ankle and first toe travel below 2 mm, endpoint and limb length error below 0.001 mm, descent, retreat, forward knee travel and a return along the same path. With the surface check, each foot's lowest point must stay within 1.5 mm of the floor and every tracked point must stay within 2 mm of its initial position. These are discrete checks. They cannot bound the whole interval, establish pressure, or determine balance, friction, muscle force or physical feasibility.

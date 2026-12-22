@@ -162,6 +162,10 @@ def support(path, blob, seq, trace=None):
     model = Export(Path(path), blob=blob)
     # The native MotionReport subsamples this band. Use every point here.
     # Skinning only depends on the rows for those points and the shared rig.
+    # Check the unfiltered positions first. A NaN in the height column
+    # would remove a site from the very set being checked.
+    if not all(np.isfinite(a).all() for a in (model.vertices, model.binds, *model.targets)):
+        raise ValueError("non-finite surface data")
     keep = model.vertices[:, 1] < .004
     model.vertices = model.vertices[keep]
     model.indices = model.indices[keep]
@@ -225,21 +229,26 @@ def compare_report(measured, embedded):
     peak = 0.
     for side, expected in measured.items():
         claimed = embedded.get(side)
-        if not isinstance(claimed, dict) or claimed.get("vertices") != expected["vertices"]:
+        if (not isinstance(claimed, dict) or type(claimed.get("vertices")) is not int
+                or claimed["vertices"] != expected["vertices"]):
             raise ValueError("wrong sole vertex count: " + side)
         for tag in ("keys", "midpoints"):
             row = claimed.get(tag)
             actual = expected[tag]
-            if not isinstance(row, dict) or row.get("samples") != actual["samples"]:
+            if (not isinstance(row, dict) or type(row.get("samples")) is not int
+                    or row["samples"] != actual["samples"]):
                 raise ValueError(f"wrong sole sample count: {side} {tag}")
             for key in sorted(actual.keys() - {"samples"}):
                 value = row.get(key)
-                if type(value) not in (int, float) or not math.isfinite(value):
+                if (type(value) not in (int, float) or not math.isfinite(value)
+                        or (key.startswith("peak_") and value < 0.)):
                     raise ValueError(f"invalid sole record: {side} {tag} {key}")
                 error = abs(value-actual[key])
                 if error >= 1e-6:
                     raise ValueError(f"sole estimate disagrees: {side} {tag} {key} {error} m")
                 peak = max(peak, error)
+            if row["min_floor_m"] > row["max_floor_m"]:
+                raise ValueError(f"reversed floor range: {side} {tag}")
     return peak
 
 

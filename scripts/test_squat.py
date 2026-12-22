@@ -25,6 +25,8 @@ def challenge_receipt(path, result):
         (("bind_band_m",), .001, "wrong sole report convention"),
         (("L", "vertices"), 1, "wrong sole vertex count"),
         (("R", "midpoints", "samples"), 61, "wrong sole sample count"),
+        (("L", "keys", "samples"), 61.0, "wrong sole sample count"),
+        (("L", "keys", "peak_displacement_m"), -1.e-10, "invalid sole record"),
         (("R", "keys", "max_floor_m"), None, "invalid sole record"),
         (("L", "midpoints", "peak_displacement_m"), 0., "sole estimate disagrees"),
         (("R", "midpoints", "min_floor_m"), 0., "sole estimate disagrees"),
@@ -109,6 +111,10 @@ def check(path):
     # accept them and an actual skinned-surface measurement must refuse.
     attr = doc["meshes"][0]["primitives"][0]["attributes"]
     vertex = int(model.vertices[:, 1].argmin())
+    bad = bytearray(raw)
+    struct.pack_into("<f", bad, offset(attr["POSITION"]) + 12*vertex + 4, math.nan)
+    verify(measure(path, bad))
+    reject("nonfinite sole height", bad, "non-finite surface data", True)
     bad = bytearray(raw)
     struct.pack_into("<f", bad, offset(attr["POSITION"]) + 12*vertex + 4, -.005)
     verify(measure(path, bad))
