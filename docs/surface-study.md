@@ -2,7 +2,7 @@
 
 Keep each run in a new directory. Record the source revision, the body and portrait digests, the normalized requests and the tools used. See the [build instructions](build.md) for the CLI, the two Wasm bindings and the FrankenThreeD viewer. The scripts below read only synthetic subjects. They write enough geometry to require several gigabytes.
 
-## Fit the same five subjects in the CLI and Wasm
+## Fit the same seven subjects in the CLI and Wasm
 
 ```bash
 python3 scripts/check_forms.py target/release/people out/fits \
@@ -10,10 +10,31 @@ python3 scripts/check_forms.py target/release/people out/fits \
 npm install --prefix out/qa --ignore-scripts gltf-validator@2.0.0-dev.3.10
 node scripts/check_form_exports.cjs out/js/fp_wasm.js out/fits out/exports \
   out/qa/node_modules/gltf-validator
+python3 scripts/check_pose_frames.py out/fits out/exports
+python3 scripts/test_pose_frames.py out/fits out/exports
 node scripts/check_editor.mjs out/web out/editor
 ```
 
-The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on all 50 poses and 45 animations. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. Use the [editor guide](forms.md) to change the inputs.
+The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on 77 static GLBs and 63 animations. The static set includes the fitted bind frame for each subject. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. Use the [editor guide](forms.md) to change the inputs.
+
+## Check the fitted frames
+
+Use Python with NumPy and assertions enabled. The [frame check](../scripts/check_pose_frames.py) reads the original CLI log, verifies the published OBJ digests and compares the Wasm reports with reconstructed GLB transforms. For each of the 21 standing, seated and reaching cases it logs the bind residual, joint displacements, link length drift, ground extrema and support drift. Coordinates are in metres, with +X left, −Y anterior and +Z up. GLB coordinates use X, Z, −Y. The inverse binds and vertex streams use float32. The two OBJ writers round each coordinate to eight decimal places.
+
+The [damage tests](../scripts/test_pose_frames.py) change copies in memory. They also change both sets of joint reports together to check that an independent transform or length comparison still catches the error. The [endpoint tests](../crates/franken-people/tests/pose_frames.rs) exercise each control separately with free support. A valid rig can still intersect its own surface, miss an internal structure or fail to balance.
+
+```bash
+for subject in adult woman muscular short tall child boy; do
+  for pose in stand seated reach; do
+    node scripts/studio.mjs "out/exports/$subject-$pose.glb" \
+      --capture "out/$subject-$pose-views" --width 610 --height 704 \
+      --preset studio --light window --staging none \
+      --shots body:0:0:0:1.18:11,body:90:0:0:1.18:11
+  done
+done
+```
+
+Inspect all 42 front and side views with their capture records. Compare the shoulder seam, the shape of the seated fold and the support of both feet. `fitted_bind` tests identity. `stand` includes the rotations of the standing pose.
 
 ## Changing the build at fixed mass
 

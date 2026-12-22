@@ -27,7 +27,7 @@ async function run() {
     fs.mkdirSync(dir);
     const failed = [];
     assert.equal(JSON.parse(fp.capabilities()).basis_sha256, expected.sha256);
-    for (const name of ['adult', 'woman', 'short', 'tall', 'muscular']) {
+    for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', 'child', 'boy']) {
         const original = JSON.parse(fs.readFileSync(path.join(inputs, name+'.json')));
         const request = original.person.request;
         const model = new fp.Model(JSON.stringify(request));
@@ -35,11 +35,12 @@ async function run() {
             const info = JSON.parse(model.inspect());
             assert.equal(info.person.id, original.person.id);
             assert.equal(info.fit.model, original.fit.model);
+            assert.equal(info.fit.basis_sha256, original.fit.basis_sha256);
             for (const field of ['height_m','mass_proxy_kg','waist_loop_m','leg_length_m']) {
                 assert(Math.abs(info.fit[field]-original.fit[field]) < 1e-8, field);
             }
             save(name+'.json', JSON.stringify(info));
-            for (const pose of poses) {
+            for (const pose of ['fitted_bind', ...poses]) {
                 const key = name+'-'+pose;
                 const file = key+'.glb';
                 if (!await verify(file, model.pose(pose), request)) failed.push(file);

@@ -1,4 +1,4 @@
-"""Exercise the same profiles at bind, stand, seated and reach in separate CLI processes."""
+"""Fit each example and log the native posed meshes and joint reports separately."""
 import argparse
 from hashlib import sha256
 import json
@@ -10,6 +10,8 @@ PROFILES = {
     "adult": ["--example", "adult"],
     "woman": ["--example", "woman"],
     "muscular": ["--example", "muscular"],
+    "child": ["--example", "child"],
+    "boy": ["--example", "boy"],
     "short": ["--sex", "male", "--age", "36", "--height", "160cm", "--weight", "100kg",
               "--body-fat", "38"],
     "tall": ["--sex", "female", "--age", "28", "--height", "187.96cm", "--weight", "55kg",
