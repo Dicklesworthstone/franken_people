@@ -2,20 +2,53 @@
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/growth
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/transitions --transitions
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/short-bends --bends
+// node scripts/juvenile.cjs out/js/fp_wasm.js out/checked-bends --check-bends
+// node scripts/juvenile.cjs out/js/fp_wasm.js out/checked-hips --check-hips
 'use strict';
 
 const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const [modulePath, destination, variant] = process.argv.slice(2);
-const bending = variant === '--bends';
+const hips = variant === '--check-hips';
+const checking = hips || variant === '--check-bends';
+const bending = checking || variant === '--bends';
 assert(process.argv.length === 4 || (process.argv.length === 5 && (variant === '--transitions' || bending)));
 const fp = require(path.resolve(modulePath));
 const atlas = bending ? fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid')) : null;
 fs.mkdirSync(destination);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const atlasDigest = atlas && digest(atlas);
+
+// The full sweep is several GiB. Send each real export to the same independent
+// reader as --muscles, keeping failures and the deepest folds at age two for
+// the damage tests. --bends still writes every GLB for surface studies.
+function inspect(glb, report) {
+    const checker = path.join(__dirname, 'check_registration.mjs');
+    const run = spawnSync(process.execPath, [checker, '--muscles', '-'],
+        {input:glb, encoding:'utf8'});
+    try {
+        assert.ifError(run.error);
+        const row = JSON.parse(run.stdout);
+        assert.equal(row.sha256, report.sha256);
+        assert.equal(row.atlas_sha256, atlasDigest);
+        assert.equal(row.subject, report.person.id);
+        assert.equal(row.count, 52);
+        assert(row.tested > 0);
+        report.registration = row;
+        assert.equal(run.status, 0);
+        assert.equal(run.stderr, '');
+        assert.equal(row.outside+row.ambiguous, 0);
+        return true;
+    } catch (error) {
+        report.failure = {exit:run.status, signal:run.signal, error:error.message, stderr:run.stderr};
+        process.exitCode = 1;
+        return false;
+    }
+}
 
 // Authored inputs, not records of children or a growth chart. Hold height
 // and mass fixed across the two fits at each age.
@@ -46,7 +79,18 @@ function flexion() {
     }
     return trials;
 }
-const poses = bending ? flexion() : {
+// A straight hip isolates the knee fold. Seated and deep bends also
+// challenge the front of the thigh where it meets the lower abdomen.
+function hipFlexion() {
+    const clip = require('../crates/franken-people/tests/deep-squat.json');
+    const deep = clip.keys.find(key => key.time_s === 1.25).pose;
+    for (const side of ['left', 'right']) {
+        assert.equal(deep.angles_deg[side+'.hip'], 111);
+        assert.equal(deep.angles_deg[side+'.knee'], 116);
+    }
+    return {seated:'seated', squat:'squat', deep:JSON.stringify(deep)};
+}
+const poses = hips ? hipFlexion() : bending ? flexion() : {
     stand: 'stand',
     raised: 't-pose',
     // Upper arms down, forearms forward for the shoulder calipers.
@@ -74,7 +118,12 @@ for (const [age, cm, kg] of sizes) {
                     ? model.anatomy(atlas, JSON.stringify({overlay:true, layers:['muscle'], pose}))
                     : model.pose(pose);
                 const report = {input, person, fit, study, pose, file, sha256: digest(glb)};
-                fs.writeFileSync(path.join(destination, file), glb, {flag: 'wx'});
+                if (checking) {
+                    const passed = inspect(glb, report);
+                    report.retained = !passed || (age===2 && (study==='deep' || study.split('-').includes('130')));
+                }
+                if (report.retained!==false)
+                    fs.writeFileSync(path.join(destination, file), glb, {flag: 'wx'});
                 fs.writeFileSync(path.join(destination, file+'.json'), JSON.stringify(report)+'\n', {flag: 'wx'});
                 console.log(JSON.stringify(report));
             }

@@ -101,6 +101,16 @@ assert.equal(clean.outside+clean.ambiguous,0);
 assert.equal(escaped.tested,clean.tested);
 assert.equal(escaped.outside,1);
 assert.equal(escaped.ambiguous,0);
+// The low-storage bend sweep must see the same damaged vertex and the
+// same complete inventory as the ordinary file-based check.
+for (const row of [clean,escaped]) {
+    const pipe=spawnSync(process.execPath,[checker,"--muscles","-"],
+        {input:readFileSync(row.file),encoding:"utf8"});
+    assert.ifError(pipe.error);
+    assert.equal(pipe.status,row===clean?0:1,pipe.stderr);
+    assert.equal(pipe.stderr,"");
+    assert.deepEqual(JSON.parse(pipe.stdout),{...row,file:"-"});
+}
 for(const [index, parts] of [moved,thigh].slice(0,options.length).entries()) {
     const fixed=reports[index+1];
     assert.equal(fixed.tested,clean.tested);

@@ -1,6 +1,7 @@
 // Independent first-frame check on a FrankenPeople anatomy GLB with --overlay.
 // Apply serialized skin matrices. Compare three oblique ray counts in 2D grids.
 // This is a check on discrete containment, never a certification of correspondence.
+// A single '-' reads one binary GLB from stdin.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
@@ -169,7 +170,7 @@ function inventory(doc,parts,atlas) {
 }
 
 function inspect(file) {
-    const bytes=readFileSync(file), {doc,posed}=decode(bytes);
+    const bytes=readFileSync(file==="-" ? 0 : file), {doc,posed}=decode(bytes);
     const parts=doc.nodes.filter(n=>n.mesh!==undefined);
     assert.equal(parts[0].extras.fittedEnvelope,true,"Supply an anatomy --overlay GLB.");
     if(atlas) inventory(doc,parts,atlas);
@@ -203,6 +204,7 @@ const pelvis=mode==="--pelvis";
 const muscles=mode==="--muscles";
 const files=process.argv.slice(knees||thighs||pelvis||muscles?3:2);
 if(!files.length) throw Error("Supply a GLB with a fitted envelope");
+if(files.includes("-") && files.length!==1) throw Error("Supply only one GLB on stdin");
 const expected=new Map();
 function requirePair(layer,...names) {
     for(const name of names) for(const side of ["L","R"]) expected.set(name+"_"+side,layer);

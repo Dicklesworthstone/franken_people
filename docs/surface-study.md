@@ -67,6 +67,8 @@ The [build check](../scripts/check_physiques.cjs) uses the 1.88 m, 107 kg exampl
 
 The run writes seven paired OBJ and GLB poses per fit, plus squat, wave and walk GLBs for each of the three developed fits. Read the motion report for all 51 GLBs, including the maximum and 95th percentile OBJ discrepancies on the 42 static poses. Compare the two builds at the same camera distance. Check the deltoid transition, the lumbar and shoulder contours in rear view and the thigh from the side. These are synthetic controls. Their section changes do not estimate an individual's muscle mass.
 
+Read the final scale check separately from the within-pair changes. It compares each girth divided by stature against the 1.88 m fit, with a strict limit of `1e-6`. Each new request refits the face, the usual-weight skeleton and the skin to a new height and mass. Keep any failed comparison and the `scale_error_by_site` values. A uniformly scaled copy of a single mesh tests a different property. Run `python3 scripts/test_tapes.py out/builds` on the saved exports to check those copies, trace the chest cuts from triangles and detect a tape that encloses an arm.
+
 ## Joint studies
 
 ```bash
@@ -119,6 +121,21 @@ Above 116° the skin moves around the joint and a separate `Calf` target shifts 
 For the pelvis, the exporter adds three adult builds to make ten. Each gets twelve poses including the fitted bind, a seated bend and both squats. The [hip correction](../crates/franken-people/src/flexion/hip.rs) measures the angle relative to the pelvis. It fills the front of the fold around the rim and preserves tissue under the seat. Check the femoral neck as well as the pelvis when adjusting the fold. Sliding the skin along the thigh alone can cover the pelvis and leave the femur outside.
 
 In deep flexion a skin that covers the tibia can cut through adductor magnus. Moving the whole crease towards the calf can uncover the fibula. The correction keeps more of the posterior thigh with the femur and maintains depth across the proximal shin. Check the two regions together, including just below and above 60° and 116°. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend.
+
+### Short thighs and shanks
+
+```bash
+node scripts/juvenile.cjs out/js/fp_wasm.js out/knees --check-bends
+node scripts/juvenile.cjs out/js/fp_wasm.js out/hips --check-hips
+node scripts/test_registration.mjs out/knees/female-2-bend-130-60.glb out/damage-left --calf --hamstrings
+node scripts/test_registration.mjs out/knees/female-2-bend-60-130.glb out/damage-right --calf --hamstrings
+```
+
+Both sweeps use nine synthetic ages from two through eight years and both sex controls. The first holds one knee at 60° and moves the other through ten angles on each side for 360 exports. The second checks 54 seated, squat and deep poses. The deep pose comes from the 1.25 s key in [the squat clip](../crates/franken-people/tests/deep-squat.json), with 111° at each hip and 116° at each knee. Watch the front of the thigh under the abdomen as well as the back of the knee.
+
+Each GLB goes directly to `node scripts/check_registration.mjs --muscles -`. The checker reads the bytes from standard input, skins all 52 muscles and checks them against the exported envelope. The exporter saves a JSON report per file, retains every failure and keeps the deepest age-two controls for replay. A checker error or ambiguous winding fails the run. Use `--bends` to save all 360 knee GLBs for surface and shading checks.
+
+Run the last two commands on passing controls with both `Calf` and `Hamstring` targets. They silence each group separately and require the checker to find the resulting crossings on the bent side. These are first-frame vertex checks. They do not establish clearance between triangles, through motion or under load.
 
 The isolated bends can move the feet below the ground plane. Use them only to inspect the joint and its covering. These samples cannot exclude a crossing between vertices, establish separation between bones, or validate the tendons, pressure or forces.
 
