@@ -1,7 +1,7 @@
 //! Tape measurements on the fitted, indexed surface. Crossing edges share a
 //! topological key. A closed loop can still join the arms to the chest at
 //! the axilla, so check the taut chest tape against both upper-arm axes.
-use crate::{Body, Error, Frame, Point, Result, Side, math::*};
+use crate::{Body, Error, Frame, Point, Pose, Result, Side, math::*};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,9 +17,10 @@ pub struct Plane {
 
 impl Plane {
     pub fn new(origin_m: Point, normal: Point) -> Result<Self> {
+        let size = length(normal);
         if origin_m.iter().any(|x| !x.is_finite() || x.abs() > 1e4)
             || normal.iter().any(|x| !x.is_finite() || x.abs() > 1e6)
-            || length(normal) < 1e-10
+            || size < 1e-10
         {
             return Err(Error::new(
                 "invalid_plane",
@@ -27,10 +28,16 @@ impl Plane {
                 "Use --section 0,0,1 --normal 0,0,1 for a horizontal section at one metre.",
             ));
         }
-        Ok(Self {
-            origin_m,
-            normal: unit(normal),
-        })
+        // Replaying a reported plane must not round its direction a second
+        // time. Allow for the two three-term norms, reciprocal and product
+        // in a normalization round trip. This affects only unit vectors,
+        // never the half-open side test or the minimum length above.
+        let normal = if (size - 1.).abs() <= 4. * f64::EPSILON {
+            normal
+        } else {
+            mul(normal, 1. / size)
+        };
+        Ok(Self { origin_m, normal })
     }
 
     /// Return an orthonormal basis for 2D distances within the section.
@@ -67,6 +74,24 @@ pub struct Section {
     pub rings: Vec<Ring>,
     pub open_components: usize,
 }
+
+/// One arbitrary plane cut with the fit and the resolved posture that produced it.
+/// A saved pose can differ between two documents for the same person.
+#[derive(Debug, Clone, Serialize)]
+pub struct SectionReport {
+    pub schema: &'static str,
+    pub id: String,
+    pub model: &'static str,
+    pub basis_sha256: &'static str,
+    pub axes: &'static str,
+    pub units: &'static str,
+    pub frame: &'static str,
+    pub posture: String,
+    pub pose: Option<Pose>,
+    pub section: Section,
+    pub qualification: &'static str,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Tape {
     pub side: Option<Side>,
@@ -324,6 +349,42 @@ impl Body {
         Ok(slice(&self.vertices, self.triangles(), p, paths))
     }
 
+    /// For the reference posture read the same vertices as the named tapes.
+    /// Applying an identity skin palette can round vertices across the plane.
+    /// A posed cut retains both the caller's label and the actual controls.
+    pub fn section_report(
+        &self,
+        plane: &Plane,
+        paths: bool,
+        posed: Option<(&str, Pose)>,
+    ) -> Result<SectionReport> {
+        let (frame, posture, pose, section) = match posed {
+            Some((label, pose)) => {
+                let section = self.section(&self.pose(&pose)?, plane, paths)?;
+                ("posed", label, Some(pose), section)
+            }
+            None => (
+                "fitted_bind",
+                "fitted_bind",
+                None,
+                self.bind_section(plane, paths)?,
+            ),
+        };
+        Ok(SectionReport {
+            schema: "frankenpeople.section/1",
+            id: self.person().id.clone(),
+            model: self.report().model,
+            basis_sha256: self.report().basis_sha256,
+            axes: "X left, Y posterior, Z up",
+            units: "m",
+            frame,
+            posture: posture.to_owned(),
+            pose,
+            section,
+            qualification: "Synthetic surface cut. Each loop can include more than one body region.",
+        })
+    }
+
     /// A reproducible reference posture independent of any animation. Sites
     /// are defined by the fitted joint centers and waist indices, not by guessed
     /// constant adult heights. Read docs/measurements.md for the conventions.
@@ -431,6 +492,22 @@ impl Body {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exported_plane_keeps_its_exact_direction() {
+        for n in [[1., 1., 0.], [-2., 3., 1.], [0.1, -0.7, 0.2]] {
+            for scale in [1e-9, 1., 3e5] {
+                let p = Plane::new([0.01, 0.2, 1.3], mul(n, scale)).unwrap();
+                assert!((length(p.normal) - 1.).abs() <= 4. * f64::EPSILON);
+                let replay = Plane::new(p.origin_m, p.normal).unwrap();
+                assert_eq!(p.normal, replay.normal);
+            }
+        }
+        for x in [0., 1e-11, 1e7, f64::INFINITY, f64::NAN] {
+            assert!(Plane::new([0.; 3], [x, 0., 0.]).is_err());
+        }
+    }
+
     #[test]
     fn scale_rotation_and_disconnected_cuts() {
         let v = vec![
@@ -584,6 +661,17 @@ mod tests {
                             .all(|p| dot(sub(*p, t.plane.origin_m), t.plane.normal).abs() < 1e-9)
                     );
                     assert_eq!(m.values[&t.name], Some(r.tape_m));
+                    let replay = b.bind_section(&t.plane, true).unwrap();
+                    assert_eq!(replay.plane.normal, t.plane.normal);
+                    let mut rings = replay.rings.iter().filter(|r| r.contains_origin);
+                    let ring = rings.next().unwrap();
+                    assert!(rings.next().is_none());
+                    assert!(
+                        ring.path_m == r.path_m && ring.taut_m == r.taut_m,
+                        "{}",
+                        t.name
+                    );
+                    assert_eq!(ring.tape_m, r.tape_m);
                 } else {
                     assert!(t.reason.is_some() && m.values[&t.name].is_none());
                 }

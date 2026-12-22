@@ -48,6 +48,9 @@ figure{background:var(--panel);min-width:0}
 .foot strong{font-weight:520;color:var(--ink)}
 .foot b{font-size:12px;font-weight:550;color:var(--ink)}
 .foot span{white-space:nowrap}
+.areas{display:block;font-variant-numeric:tabular-nums}
+.areas div{display:grid;grid-template-columns:42px 1fr 1.3fr;gap:4px;margin-top:3px}
+.areas strong,.areas span{text-align:right}
 .contact,.unavailable{padding:9px 14px;margin:0;background:#40281f;color:#ffcf9d;font-size:13px;overflow-wrap:anywhere}
 .shaft{display:block;margin:9px 0 13px;font-variant-numeric:tabular-nums}
 .shaft b{display:block;font-weight:600}
@@ -99,6 +102,8 @@ th{color:var(--ink)}
  .mark{padding:5px;font-size:12px}.caption{padding:0 10px 10px;font-size:14px}
  .camera{top:6px;left:7px;font-size:10px}.line span{font-size:9px}
  .foot{display:block;font-size:12px;padding:8px 10px}.foot span,.tape strong{display:block}
+ .areas div{grid-template-columns:32px 1fr;row-gap:0}
+ .areas span{grid-column:1/-1}
  #comparison{grid-template-columns:1fr}.numbers{padding:15px;gap:6px}
  .main{gap:11px}.count{display:none}.key{font-size:12px;gap:4px 9px}
  table{font-size:12px}.measure{padding:9px 0}.title .options{width:100%;flex:auto}
@@ -144,6 +149,7 @@ th{color:var(--ink)}
  <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
  <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use the caliper pose for shoulder breadth and both arm measures.</p>
  <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses. A dash marks an unavailable reading. The survey tick stays visible when a model measurement is missing.</p>
+ <p>Mid-arm area follows the skin at the same cut. The tape bridges indentations. The percentage compares each arm with its own area before posing, also called the bind pose. It can exceed 100%. The cut can pass through different skin points as the shoulder moves.</p>
  <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. When the line touches skin, the marks below the image run from shoulder to elbow. Distances start at the shoulder. The warning names the affected pose even when another pose is on screen. Two faces can touch at the same point. The download keeps both face numbers. This test cannot locate a bone.</p>
  <p>Arm to trunk shows the smallest sideways gap at matching heights and depths on each side of the person. A negative gap means part of the arm reaches inside the width of the trunk. A separate surface warning covers this gap and any contacts between nonadjacent triangles near the armpits or pelvis. The download lists the affected poses and example triangle pairs.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
@@ -268,6 +274,7 @@ const slots=['A','B'].map((label,i)=>{
  const zero=element('span',line,'0 m');
  const foot=element('div',fig,undefined,'foot angles');
  const tape=element('div',fig,undefined,'foot tape');
+ const areas=element('div',fig,undefined,'foot areas');
  const gap=element('div',fig,undefined,'foot gap');
  const missing=element('div',fig,undefined,'unavailable');
  missing.setAttribute('role','status');
@@ -278,7 +285,7 @@ const slots=['A','B'].map((label,i)=>{
  const surface=element('p',fig,undefined,'contact surface');
  surface.setAttribute('role','status');
  surface.hidden=true;
- return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape,gap,missing,contact,surface};
+ return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape,areas,gap,missing,contact,surface};
 });
 if(rows.every(r=>r.views.calipers)){
  postures.push('calipers');
@@ -366,6 +373,16 @@ async function render(){
    note=(change>0?'+':'')+change.toFixed(1)+' mm vs standing';
   }
   element('span',s.tape,note);
+  s.areas.replaceChildren();
+  element('b',s.areas,'Mid-arm area');
+  for(const [side,label] of [['left','Left'],['right','Right']]){
+   const value=r.upper_arm_area_m2[pose][side];
+   const base=r.upper_arm_area_m2.bind[side];
+   const line=element('div',s.areas,label);
+   element('strong',line,Number.isFinite(value)?(value*10000).toFixed(1)+' cm²':'—');
+   element('span',line,!Number.isFinite(value)?'Unavailable':!Number.isFinite(base)?'No bind cut':
+      (100*value/base).toFixed(1)+'% of bind');
+  }
   missingReadings(s.missing,r.arm_errors);
   const gaps=r.surface_windows[pose].lateral;
   s.gap.replaceChildren();

@@ -132,20 +132,20 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
                         )
                     })
                 };
-                let plane = Plane::new(
-                    xyz(section)?,
-                    if normal.is_empty() {
+                let plane = Plane {
+                    origin_m: xyz(section)?,
+                    normal: if normal.is_empty() {
                         [0., 0., 1.]
                     } else {
                         xyz(normal)?
                     },
-                )?;
-                let frame = match preset.as_deref() {
-                    Some("saved") => b.pose(&doc.initial_pose()?)?,
-                    Some(p) => b.pose(&Pose::preset(p)?)?,
-                    None => b.bind_frame(),
                 };
-                json!({"id":b.person().id,"posture":preset.as_deref().unwrap_or("fitted_bind"),"section":b.section(&frame,&plane,*paths)?})
+                let posed = match preset.as_deref() {
+                    Some("saved") => Some(("saved", doc.initial_pose()?)),
+                    Some(name) => Some((name, Pose::preset(name)?)),
+                    None => None,
+                };
+                json!(b.section_report(&plane, *paths, posed)?)
             };
             ("measure", data)
         }

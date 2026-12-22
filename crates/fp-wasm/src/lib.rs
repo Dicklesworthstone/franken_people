@@ -65,17 +65,12 @@ impl Model {
     fn cut(&self, pose: &str, plane: &str, paths: bool) -> Result<String> {
         limit(plane)?;
         let plane = serde_json::from_str(plane).map_err(Error::json)?;
-        let section = if pose == "fitted_bind" {
-            self.0.bind_section(&plane, paths)?
+        let posed = if pose == "fitted_bind" {
+            None
         } else {
-            self.0.section(&self.frame(pose)?, &plane, paths)?
+            Some((pose, posture(pose)?))
         };
-        Ok(json!({
-            "id": self.0.person().id,
-            "posture": pose,
-            "section": section
-        })
-        .to_string())
+        Ok(json!(self.0.section_report(&plane, paths, posed)?).to_string())
     }
 }
 
@@ -253,8 +248,19 @@ mod tests {
         let cut = model.cut("fitted_bind", &plane, true).unwrap();
         let data: serde_json::Value = serde_json::from_str(&cut).unwrap();
         assert_eq!(data["id"], model.0.person().id);
+        assert_eq!(data["model"], measurements.model);
+        assert_eq!(data["basis_sha256"], measurements.basis_sha256);
+        assert_eq!(data["frame"], "fitted_bind");
+        assert_eq!(data["posture"], "fitted_bind");
+        assert_eq!(data["pose"], serde_json::Value::Null);
         assert_eq!(data["section"]["open_components"], 0);
         assert_eq!(data["section"]["rings"][0], json!(waist.ring));
+        let custom = r#"{"angles_deg":{"left.elbow":90}}"#;
+        let cut = model.cut(custom, &plane, false).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&cut).unwrap();
+        assert_eq!(data["frame"], "posed");
+        assert_eq!(data["posture"], custom);
+        assert_eq!(data["pose"]["angles_deg"]["left.elbow"], 90.);
         let mut invalid = json!(waist.plane);
         invalid["normal"] = json!([0., 0., 0.]);
         assert!(model.cut("stand", &invalid.to_string(), true).is_err());

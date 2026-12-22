@@ -52,6 +52,7 @@ try {
                 const differences=all('.vals span');
                 const angles=all('.angles strong');
                 const tapes=all('.tape');
+                const areas=all('.areas');
                 const contacts=all('.contact:not(.surface)');
                 const missing=all('figure .unavailable');
                 const gaps=all('.gap');
@@ -148,6 +149,21 @@ try {
                         return v.hidden===pair[i].pass_surface_windows &&
                             v.textContent===(failed.length?'Surface check failed · '+
                                 failed.map(([k])=>names[k]).join(', '):'');
+                    }),
+                    areas:areas.length===2 && areas.every((v,i)=>{
+                        const data=pair[i].upper_arm_area_m2;
+                        const rows=Array.from(v.querySelectorAll('div'));
+                        return v.scrollWidth<=v.clientWidth && rows.length===2 && rows.every((row,j)=>{
+                            const side=j?'right':'left';
+                            const base=data.bind[side], area=data[p.pose][side];
+                            const value=row.querySelector('strong'), share=row.querySelector('span');
+                            const a=value.getBoundingClientRect(), b=share.getBoundingClientRect();
+                            return row.firstChild.textContent.toLowerCase()===side &&
+                                value.textContent===(area===undefined?'—':(10000*area).toFixed(1)+' cm²') &&
+                                share.textContent===(area===undefined?'Unavailable':base===undefined?'No bind cut':
+                                    (100*area/base).toFixed(1)+'% of bind') &&
+                                (b.top>=a.bottom || b.left>=a.right+3);
+                        });
                     }),
                     tapes:tapes.length===2 && tapes.every((v,i)=>{
                         const r=pair[i],length=r.upper_arm_tape_m[p.pose].right;
@@ -294,12 +310,21 @@ try {
                 }
             }
             assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
+            assert.deepEqual(Object.keys(fit.upper_arm_area_m2).sort(),['bind','calipers','raised','stand']);
+            assert.deepEqual(Object.keys(fit.pose_weights).sort(),['calipers','raised','stand']);
+            for(const weights of Object.values(fit.pose_weights))
+                assert(Object.entries(weights).every(([name,value])=>name && Number.isFinite(value)));
             for(const [pose,pair] of Object.entries(fit.upper_arm_tape_m)){
+                const areas=fit.upper_arm_area_m2[pose];
+                assert.deepEqual(Object.keys(areas).sort(),Object.keys(pair).sort());
                 for(const side of ['left','right']){
                     const error=fit.arm_errors?.[pose]?.[side]?.arm_circumference;
                     if(error){
                         assert(!Object.hasOwn(pair,side) && !Object.hasOwn(fit.arm_axis_clearance_m[pose],side));
-                    }else assert(pair[side]>0 && fit.arm_axis_clearance_m[pose][side]>0);
+                    }else{
+                        assert(pair[side]>0 && fit.arm_axis_clearance_m[pose][side]>0);
+                        assert(areas[side]>0 && 4*Math.PI*areas[side]<=pair[side]**2);
+                    }
                 }
             }
             for(const field of ['arm_circumference','arm_depth']){

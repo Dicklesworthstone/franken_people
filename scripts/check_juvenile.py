@@ -17,7 +17,7 @@ import numpy as np
 
 from arm_clearance import SurfaceWindows, axis_contacts
 from check_motion_surface import Export, volume
-from check_tapes import hull, perimeter, section
+from check_tapes import area, hull, perimeter, section
 from measure_growth import AGES, ratios, read
 
 
@@ -211,7 +211,11 @@ class Chart:
                 t = np.divide(-np.sum(p*d, axis=1), dd, out=np.zeros_like(dd), where=dd > 0.)
                 clearance = np.linalg.norm(p + np.clip(t, 0., 1.)[:, None]*d, axis=1).min()
                 assert clearance > 0., f"{side} upper arm touches axis"
-                result.update(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)))
+                # The tape bridges concavities. Area follows the skin itself.
+                skin = area(ring)
+                assert 0. < skin < float("inf"), f"invalid {side} upper arm area"
+                result.update(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)),
+                              arm_area_m2=skin)
             except AssertionError as error:
                 if errors is None:
                     raise
@@ -260,6 +264,20 @@ def decode(path, report, blob, chart, key, sex, study):
     return model
 
 
+def pose_weights(model):
+    """Identify the static displacements used by Export.skin before joint transforms."""
+    assert not model.channels, "expected a still pose"
+    mesh, = model.doc["meshes"]
+    names = mesh.get("extras", {}).get("targetNames", [])
+    assert isinstance(names, list) and all(isinstance(name, str) and name.strip() for name in names), \
+        "invalid pose target"
+    assert len(names) == len(set(names)) == len(model.default), "unnamed or duplicate pose target"
+    assert np.isfinite(model.default).all(), "non-finite pose weight"
+    node, = (n for n in model.nodes if "mesh" in n)
+    assert np.array_equal(node.get("weights", model.default), model.default), "node overrides pose weights"
+    return dict(zip(names, model.default.tolist(), strict=True))
+
+
 def measure(root, chart, key, sex, reference):
     age, *_ = fixture(key)
     if key in TRANSITIONS or key in ARM_CONTROLS:
@@ -276,7 +294,7 @@ def measure(root, chart, key, sex, reference):
     shared = bind = None
     points, files, checks = {}, {}, {}
     arms, gaps, tapes, contacts, surfaces = {}, {}, {}, {}, {}
-    locations = {}
+    locations, areas, weights = {}, {}, {}
     failures = {}
 
     def inspect_arms(name, surface, nodes, heads):
@@ -284,6 +302,7 @@ def measure(root, chart, key, sex, reference):
         lowered = name in ("stand", "calipers")
         gaps[name] = {}
         tapes[name] = {}
+        areas[name] = {}
         contacts[name] = {}
         locations[name] = {}
         for side in ("right", "left"):
@@ -298,6 +317,7 @@ def measure(root, chart, key, sex, reference):
             if "arm_circumference" in dimensions:
                 gaps[name][side] = dimensions.pop("axis_clearance")
                 tapes[name][side] = dimensions["arm_circumference"]
+                areas[name][side] = dimensions["arm_area_m2"]
             if lowered and side == "right":
                 arms[name] = {k: dimensions.get(k) for k in ("arm_circumference", "arm_depth")}
 
@@ -307,6 +327,7 @@ def measure(root, chart, key, sex, reference):
         fit, person = report["fit"], report["person"]
         blob = path.read_bytes()
         model = decode(path, report, blob, chart, key, sex, study)
+        weights[study] = pose_weights(model)
         files[path.name] = report["sha256"]
         if shared is None:
             shared, bind = (person, fit), model.vertices
@@ -323,7 +344,7 @@ def measure(root, chart, key, sex, reference):
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
     row = dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
                arm_axis_faces=contacts, arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
-               arm_axis_contacts=locations,
+               upper_arm_area_m2=areas, pose_weights=weights, arm_axis_contacts=locations,
                surface_windows=surfaces, pass_surface_windows=all(s["clear"] for s in surfaces.values()),
                pass_arm_axes=not failures and not any(
                    hits for pairs in contacts.values() for hits in pairs.values()),

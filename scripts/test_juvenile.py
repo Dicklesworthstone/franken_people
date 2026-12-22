@@ -11,7 +11,7 @@ import sys
 import numpy as np
 
 from arm_clearance import axis_contacts, clearance, contact_interval, self_contacts
-from check_juvenile import Chart, decode, identity, measure, segment_faces, verify_pose
+from check_juvenile import Chart, decode, identity, measure, pose_weights, segment_faces, verify_pose
 from measure_growth import check_bytes, ratios, read
 
 
@@ -107,6 +107,31 @@ def check_surfaces():
     assert not len(self_contacts(np.vstack((outer, inner)), joined, ids))
 
 
+def cut_area(points, patch, shoulder, elbow):
+    """Sum the oriented triangle cuts in space, without forming a planar polygon.
+
+    This control has one closed contour through its standing arm.
+    """
+    indices, faces = patch
+    normal = (shoulder-elbow) / np.linalg.norm(shoulder-elbow)
+    vertices = points[indices] - (shoulder+elbow)/2
+    offsets = vertices @ normal
+    total = np.zeros(3)
+    for i, j, k in faces:
+        if (offsets[i] < 0) == (offsets[j] < 0) == (offsets[k] < 0):
+            continue
+        start = end = None
+        for u, v in ((i, j), (j, k), (k, i)):
+            a, b = offsets[u], offsets[v]
+            if a < 0 <= b:
+                start = (b*vertices[u]-a*vertices[v])/(b-a)
+            if b < 0 <= a:
+                end = (a*vertices[v]-b*vertices[u])/(a-b)
+        assert start is not None and end is not None
+        total += np.cross(start, end)
+    return abs(total @ normal) / 2
+
+
 def check(models, tables, pack):
     check_segment()
     check_surfaces()
@@ -126,6 +151,32 @@ def check(models, tables, pack):
         return decode(path, meta, data, chart, 5, "female", "stand")
 
     valid = load()
+    weights = pose_weights(valid)
+    ambiguous = copy(valid)
+    ambiguous.nodes = deepcopy(valid.nodes)
+    next(n for n in ambiguous.nodes if "mesh" in n)["weights"] = [*valid.default, 1.]
+    reject("different node weights", "overrides pose weights", lambda: pose_weights(ambiguous))
+    animated = copy(valid)
+    animated.channels = {(0, "translation"): np.zeros((2, 3))}
+    reject("animated weights study", "expected a still pose", lambda: pose_weights(animated))
+    # Even when this standing export has no shape targets, exercise the
+    # channel mapping that a pose with multiple displacements needs.
+    tagged = copy(valid)
+    tagged.doc = deepcopy(valid.doc)
+    tagged.nodes = tagged.doc["nodes"]
+    node, = (n for n in tagged.nodes if "mesh" in n)
+    node["weights"] = [0.25, 0.75]
+    tagged.default = np.array(node["weights"])
+    extras = tagged.doc["meshes"][0].setdefault("extras", {})
+    extras["targetNames"] = ["A", "B"]
+    assert pose_weights(tagged) == {"A": 0.25, "B": 0.75}
+    extras["targetNames"] = ["A", "A"]
+    reject("repeated target", "duplicate pose target", lambda: pose_weights(tagged))
+    extras["targetNames"] = ["A", []]
+    reject("invalid target", "invalid pose target", lambda: pose_weights(tagged))
+    extras["targetNames"] = ["A", "B"]
+    tagged.default[0] = np.nan
+    reject("invalid weight", "non-finite pose weight", lambda: pose_weights(tagged))
     reject("missing reference", "missing reference", lambda: measure(models, chart, 5, "female", None))
     reject("borrowed reference", "unexpected reference",
            lambda: measure(models, chart, 4, "female", refs[5, "female"]))
@@ -208,6 +259,8 @@ def check(models, tables, pack):
         for start, end in ((p, tip), (tip, p)):
             assert segment_faces(points, face[None, :], start, end) == [0]
     before = chart.arm(points, valid.nodes, joints)
+    direct = cut_area(points, chart.arms["right"], p, q)
+    assert abs(before["arm_area_m2"]-direct) < 1.e-12
     centre = p + .32*(q-p)
     vertices = chart.arms["right"][0]
     nearest = vertices[np.argmin(np.linalg.norm(points[vertices]-centre, axis=1))]
@@ -264,6 +317,14 @@ def check(models, tables, pack):
     for pair in tapes.values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
     assert tapes["calipers"]["right"] == row["measured_m"]["arm_circumference"]
+    areas = row["upper_arm_area_m2"]
+    assert areas["stand"]["right"] == before["arm_area_m2"]
+    assert set(areas) == set(tapes)
+    assert row["pose_weights"]["stand"] == weights
+    for pose, sides in tapes.items():
+        assert set(areas[pose]) == set(sides)
+        for side, length in sides.items():
+            assert 0. < 4*np.pi*areas[pose][side] <= length**2
     # Slide one arm and its pivots together into the trunk. The arm tape
     # and the centre of its ring still agree. Only the right gap changes.
     bent, pivots = controls.skin(0, 0.)
@@ -273,6 +334,7 @@ def check(models, tables, pack):
     pivots[[shoulder, elbow, wrist], 0] += shift
     shifted = chart.arm(bent, controls.nodes, pivots)
     assert abs(shifted["arm_circumference"]-tapes["calipers"]["right"]) < 1.e-9
+    assert abs(shifted["arm_area_m2"]-areas["calipers"]["right"]) < 1.e-12
     moved = chart.surface.measure(bent, "calipers")
     assert not moved["clear"] and moved["windows"]["right"]["count"] > 0
     assert moved["lateral"]["left"] == gaps["left"]
@@ -293,6 +355,7 @@ def check(models, tables, pack):
     assert "stand: open right upper arm section" in partial["error"]
     assert not partial["pass_arm_axes"] and partial["arm_axis_faces"] == row["arm_axis_faces"]
     assert partial["upper_arm_tape_m"]["stand"] == {"left": tapes["stand"]["left"]}
+    assert partial["upper_arm_area_m2"]["stand"] == {"left": areas["stand"]["left"]}
     assert partial["arm_errors"]["stand"]["right"]["arm_circumference"] == "open right upper arm section"
     assert partial["arm_by_pose_m"]["stand"]["arm_circumference"] is None
     for key in ("head", "shoulders", "trunk", "leg"):
@@ -318,6 +381,7 @@ def check(models, tables, pack):
         assert errors == {field: "open right upper arm section"}
         assert field not in recovered and recovered[keep] == before[keep]
         assert ("axis_clearance" in recovered) == (keep == "arm_circumference")
+        assert ("arm_area_m2" in recovered) == (keep == "arm_circumference")
         values = {**row["measured_m"], field: None}
         result = ratios(values, allow_missing_arm=True)
         assert result == {**row["ratio"], field: None}
@@ -334,9 +398,11 @@ def check(models, tables, pack):
     right = chart.arms["right"][0]
     posed[right] = middle + 1.25 * (posed[right] - middle)
     for side, scale in (("right", 1.25), ("left", 1.)):
-        actual = chart.arm(posed, high.nodes, heads, side, lowered=False)["arm_circumference"]
+        section = chart.arm(posed, high.nodes, heads, side, lowered=False)
+        actual = section["arm_circumference"]
         assert abs(actual - scale*tapes["raised"][side]) < 1.e-9, f"{side} tape missed change"
-        print(json.dumps(dict(side=side, raised_scale=scale, tape_m=actual)))
+        assert abs(section["arm_area_m2"]-scale**2*areas["raised"][side]) < 1.e-12
+        print(json.dumps(dict(side=side, raised_scale=scale, tape_m=actual, area_m2=section["arm_area_m2"])))
     print(json.dumps(dict(unaltered=True, age=row["age"], sex=row["sex"])))
 
 

@@ -30,7 +30,7 @@ pub use basis::{BASIS_SHA256, FACES, Influence, JOINTS, VERTICES, verify_basis};
 pub use body::{Body, FitReport, Joint, MODEL_VERSION};
 pub use fp_core::*;
 pub use math::Point;
-pub use measure::{Measurements, Plane, Ring, Section, Tape};
+pub use measure::{Measurements, Plane, Ring, Section, SectionReport, Tape};
 mod linear;
 mod mass;
 pub use mass::{Balance, CONTACT_BAND_M, MassModel, PublishedFraction, Segment};

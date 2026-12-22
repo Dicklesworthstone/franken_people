@@ -89,11 +89,13 @@ pub(crate) enum Action {
         #[arg(long)]
         paths: bool,
         /// Slice the reference surface through x,y,z. Returns every closed loop.
+        // A signed CSV triple is not a single negative number to clap.
+        // Each component is still parsed as f64.
         #[arg(
             long,
             value_name = "X,Y,Z",
             value_delimiter = ',',
-            allow_negative_numbers = true
+            allow_hyphen_values = true
         )]
         section: Vec<f64>,
         /// Plane normal. Defaults to 0,0,1.
@@ -102,10 +104,10 @@ pub(crate) enum Action {
             requires = "section",
             value_name = "X,Y,Z",
             value_delimiter = ',',
-            allow_negative_numbers = true
+            allow_hyphen_values = true
         )]
         normal: Vec<f64>,
-        /// Apply an authored pose before sectioning. Default is the fitted bind posture.
+        /// Use a pose name or "saved" for the input document. Defaults to fitted bind.
         #[arg(long, requires = "section")]
         preset: Option<String>,
     },
