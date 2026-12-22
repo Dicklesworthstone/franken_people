@@ -55,6 +55,7 @@ pub(crate) struct Basis {
     pub(crate) joints: Vec<crate::Joint>,
     pub(crate) waist: Vec<usize>,
     pub(crate) faces: Vec<[u32; 3]>,
+    construction: &'static [u8],
     pub(crate) influences: Vec<Influence>,
     pub(crate) points: Vec<Point>,
     pub(crate) regions: Vec<Region>,
@@ -90,6 +91,25 @@ impl Bytes<'_> {
     fn index(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.next()?))
     }
+
+    fn vertex(&mut self) -> Result<(Point, Influence)> {
+        let mut p = [0.; 3];
+        for v in &mut p {
+            *v = f64::from(i32::from_le_bytes(self.next()?)) / 1e6;
+        }
+        let joints = self.next::<9>()?;
+        let mut weights = [0.; 9];
+        for v in &mut weights {
+            *v = f64::from(self.short()?) / 65535.;
+        }
+        if joints.iter().any(|&i| usize::from(i) >= JOINTS)
+            || (weights.iter().sum::<f64>() - 1.).abs() > 1e-12
+            || weights.windows(2).any(|pair| pair[0] < pair[1])
+        {
+            return Err(asset_error());
+        }
+        Ok((p, Influence { joints, weights }))
+    }
 }
 
 impl Basis {
@@ -100,7 +120,15 @@ impl Basis {
             .map_err(Clone::clone)
     }
 
-    fn read(data: &[u8]) -> Result<Self> {
+    /// The mass partition uses the authored segmentation, before any
+    /// posing stencils. Borrow the original records in the embedded pack
+    /// so the once-only cut needs no second array of skin weights.
+    pub(crate) fn authored_skin(&self) -> impl Iterator<Item = Result<Influence>> {
+        let mut bytes = Bytes(self.construction);
+        (0..VERTICES).map(move |_| bytes.vertex().map(|(_, row)| row))
+    }
+
+    fn read(data: &'static [u8]) -> Result<Self> {
         verify_basis(data)?;
         let mut bytes = Bytes(&data[8..]);
         let n = u32::from_le_bytes(bytes.next()?) as usize;
@@ -155,28 +183,13 @@ impl Basis {
             .ok_or_else(asset_error)?;
         let mut influences = Vec::with_capacity(VERTICES);
         let mut points = Vec::with_capacity(VERTICES);
+        let records = bytes.0;
         for _ in 0..VERTICES {
-            let mut p = [0.; 3];
-            for v in &mut p {
-                *v = f64::from(i32::from_le_bytes(bytes.next()?)) / 1e6;
-            }
-            let joint_ids = bytes.next::<9>()?;
-            let mut weights = [0.; 9];
-            for v in &mut weights {
-                *v = f64::from(bytes.short()?) / 65535.;
-            }
-            if joint_ids.iter().any(|&i| usize::from(i) >= JOINTS)
-                || (weights.iter().sum::<f64>() - 1.).abs() > 1e-12
-                || weights.windows(2).any(|pair| pair[0] < pair[1])
-            {
-                return Err(asset_error());
-            }
-            influences.push(Influence {
-                joints: joint_ids,
-                weights,
-            });
+            let (p, row) = bytes.vertex()?;
+            influences.push(row);
             points.push(p);
         }
+        let construction = &records[..records.len() - bytes.0.len()];
         let mut faces = Vec::with_capacity(FACES);
         for _ in 0..FACES {
             let f = [bytes.index()?, bytes.index()?, bytes.index()?];
@@ -193,8 +206,11 @@ impl Basis {
         if !bytes.0.is_empty() {
             return Err(asset_error());
         }
+        let junctions = crate::fair::Junctions::new(&points, &regions, &faces);
+        junctions.shoulders(&mut influences)?;
         Ok(Self {
-            junctions: crate::fair::Junctions::new(&points, &regions, &faces),
+            junctions,
+            construction,
             flexion: crate::flexion::Flexion::new(&points, &regions),
             forms,
             joints,

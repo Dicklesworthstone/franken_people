@@ -13,6 +13,15 @@ struct Node {
     neighbours: Vec<usize>,
     blend: f64,
     attachment: f64,
+    shoulder: bool,
+}
+
+impl Node {
+    /// The arm and ribs share a seam at every age. Only the saddle
+    /// treatment belongs to the transition into the adult hip sections.
+    fn amount(&self, adult: f64) -> f64 {
+        if self.shoulder { 1. } else { adult }
+    }
 }
 
 pub(crate) struct Junctions(Vec<Node>);
@@ -42,11 +51,13 @@ impl Junctions {
                 _ => 0.,
             };
             if blend > 0. {
+                let shoulder = z > 1240.;
                 nodes.push(Node {
                     index,
                     neighbours,
                     blend,
-                    attachment: if z > 1240. {
+                    shoulder,
+                    attachment: if shoulder {
                         blend
                     } else {
                         blend * smooth(y, 12., 60.)
@@ -57,13 +68,25 @@ impl Junctions {
         Self(nodes)
     }
 
-    /// Round the matching weight transitions across the underarm arc and
-    /// posterior saddle. Keep the anterior hip free for flexion.
+    /// The underarm stencil is shared by all fits. Apply it to the
+    /// common skin exactly once, before any adult-specific treatment.
+    pub(crate) fn shoulders(&self, skin: &mut [Influence]) -> Result<()> {
+        self.round(skin, |n| n.shoulder.then_some(n.attachment))
+    }
+
+    /// Round the posterior saddle. Keep the anterior hip free for flexion.
     pub(crate) fn attachments(&self, skin: &mut [Influence], adult: f64) -> Result<()> {
+        self.round(skin, |n| {
+            (!n.shoulder && n.attachment > 0.).then_some(adult * n.attachment)
+        })
+    }
+
+    fn round(&self, skin: &mut [Influence], strength: impl Fn(&Node) -> Option<f64>) -> Result<()> {
         let mut next = Vec::new();
         let mut row = Vec::with_capacity(9);
         for _ in 0..2 {
-            for n in self.0.iter().filter(|n| n.attachment > 0.) {
+            for n in &self.0 {
+                let Some(t) = strength(n) else { continue };
                 row.clear();
                 let mut add = |i: usize, fraction: f64| {
                     let src = &skin[i];
@@ -78,7 +101,6 @@ impl Junctions {
                         }
                     }
                 };
-                let t = adult * n.attachment;
                 add(n.index, 1. - t);
                 for &i in &n.neighbours {
                     add(i, t / n.neighbours.len() as f64);
@@ -93,9 +115,6 @@ impl Junctions {
     }
 
     pub(crate) fn apply(&self, points: &mut [Point], adult: f64) {
-        if adult == 0. {
-            return;
-        }
         let mut next = vec![[0.; 3]; self.0.len()];
         for _ in 0..16 {
             for (node, out) in self.0.iter().zip(&mut next) {
@@ -104,7 +123,7 @@ impl Junctions {
                     .iter()
                     .fold([0.; 3], |s, &i| add(s, points[i]));
                 let mean = mul(sum, 1. / node.neighbours.len() as f64);
-                *out = mix(points[node.index], mean, adult * node.blend);
+                *out = mix(points[node.index], mean, node.amount(adult) * node.blend);
             }
             for (node, &p) in self.0.iter().zip(&next) {
                 points[node.index] = p;

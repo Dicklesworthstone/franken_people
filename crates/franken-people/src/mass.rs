@@ -145,16 +145,16 @@ fn partition() -> Result<&'static Partition> {
         let basis = Basis::get()?;
         let own = owner();
         let shares: Vec<[f64; SEGMENTS.len()]> = basis
-            .influences
-            .iter()
+            .authored_skin()
             .map(|row| {
+                let row = row?;
                 let mut w = [0.; SEGMENTS.len()];
                 for (&j, &x) in row.joints.iter().zip(&row.weights) {
                     w[usize::from(own[usize::from(j)])] += x;
                 }
-                w
+                Ok(w)
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let faces: Vec<u8> = basis
             .faces
             .iter()
@@ -591,6 +591,37 @@ mod tests {
 
     fn solid(points: &[Point], faces: &[[u32; 3]]) -> Moments {
         Moments::surface(points, faces.iter().copied())
+    }
+
+    #[test]
+    fn the_arm_cut_uses_the_construction_before_the_posing_stencil() {
+        let b = Basis::get().unwrap();
+        let cuts = partition().unwrap();
+        let joints = owner();
+        let authored: Vec<_> = b.authored_skin().collect::<Result<_>>().unwrap();
+        assert_eq!(authored.len(), b.points.len());
+        let mut seen = [0; 2];
+        for (f, &segment) in b.faces.iter().zip(&cuts.faces) {
+            if !f.iter().any(|&i| {
+                let i = i as usize;
+                authored[i].weights != b.influences[i].weights
+                    || authored[i].joints != b.influences[i].joints
+            }) {
+                continue;
+            }
+            let mut share = [0.; SEGMENTS.len()];
+            for &i in f {
+                let row = authored[i as usize];
+                for (joint, weight) in row.joints.into_iter().zip(row.weights) {
+                    share[usize::from(joints[usize::from(joint)])] += weight;
+                }
+            }
+            let dominant = share[usize::from(segment)];
+            assert!(share.iter().all(|&w| w <= dominant + 1e-12));
+            let side = usize::from(b.points[f[0] as usize][0] < 0.);
+            seen[side] += 1;
+        }
+        assert!(seen.iter().all(|&count| count > 0));
     }
 
     #[test]
