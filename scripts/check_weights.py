@@ -1,5 +1,6 @@
 """Compare the compact and full GLB skin profiles against the same posed OBJ."""
 import argparse
+from copy import copy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -46,38 +47,83 @@ def export(binary, directory):
                     raise ValueError(file)
 
 
+def projection(full):
+    """Recover the four lanes from the full export and the named joint hierarchy."""
+    import numpy as np
+
+    assert full.groups == 3 and not full.weights[:, 9:].any()
+    palette = full.transforms(0, 0.) @ full.binds
+    base = []
+    for j in full.joints:
+        name = full.nodes[j]["name"].split(".")[0]
+        fixed = name in {"upperleg02", "lowerleg02", "spine05", "spine06"}
+        if fixed or (name.startswith("toe") and not name.endswith("-1")):
+            parent = full.parents[j]
+            assert full.nodes[j]["rotation"] == [0, 0, 0, 1], name
+            assert np.abs(palette[j]-palette[parent]).max() < 2e-6, name
+            base.append(base[parent])
+        else:
+            base.append(j)
+    indices = full.indices[:, :4].copy()
+    weights = full.weights[:, :4].copy()
+    dropped = np.zeros(len(indices))
+    for i in np.flatnonzero(full.weights[:, 4]):
+        shares = {}
+        for joint, w in zip(full.indices[i], full.weights[i], strict=True):
+            if w:
+                j = base[joint]
+                shares[j] = shares.get(j, 0.) + w
+        ranked = sorted(shares, key=lambda j: (-shares[j], j))
+        dropped[i] = sum(shares[j] for j in ranked[4:])
+        indices[i] = weights[i] = 0
+        for k, j in enumerate(ranked[:4]):
+            indices[i, k], weights[i, k] = j, shares[j]
+    return indices, weights/weights.sum(axis=1, keepdims=True), dropped
+
+
+def check_streams(a, b, data):
+    import numpy as np
+
+    assert a.groups == 1 and b.groups == 3 and len(a.times) == len(b.times) == 1
+    for model, label in [(a, "rigid_four_normalized"), (b, "all_nine")]:
+        source = model.doc["asset"]["extras"]
+        assert source["weights"] == label and source["id"] == data["person"]["id"]
+        assert source["shapeBasis"] == data["fit"]["basis_sha256"]
+        assert source["model"] == data["fit"]["model"]
+    assert a.nodes == b.nodes
+    for field in ["vertices", "normals", "faces", "binds", "default", "targets"]:
+        assert np.array_equal(getattr(a, field), getattr(b, field)), field
+    assert np.array_equal(a.transforms(0, 0.), b.transforms(0, 0.))
+    indices, ratios, dropped = projection(b)
+    assert np.array_equal(a.indices, indices)
+    assert np.abs(a.weights-ratios).max() <= np.finfo(np.float32).eps
+    return dropped
+
+
 def compare(directory, stem, data):
     from check_motion_surface import Export
     import numpy as np
 
     obj, compact, full = [directory/name for name, _ in exports(stem)]
     a, b = Export(compact), Export(full)
-    assert a.groups == 1 and b.groups == 3 and len(a.times) == len(b.times) == 1
-    for model, label in [(a, "top_four_normalized"), (b, "all_nine")]:
-        source = model.doc["asset"]["extras"]
-        assert source["weights"] == label and source["id"] == data["person"]["id"]
-        assert source["shapeBasis"] == data["fit"]["basis_sha256"]
-        assert source["model"] == data["fit"]["model"]
-    for field in ["vertices", "faces", "binds", "default", "targets"]:
-        assert np.array_equal(getattr(a, field), getattr(b, field)), field
-    assert np.array_equal(a.transforms(0, 0.), b.transforms(0, 0.))
-    assert np.array_equal(a.indices, b.indices[:, :4])
-    assert not b.weights[:, 9:].any()
-    # Allow float32 rounding when renormalizing the four retained shares.
-    retained = b.weights[:, :4]
-    ratios = retained/retained.sum(axis=1, keepdims=True)
-    assert np.abs(a.weights-ratios).max() <= np.finfo(np.float32).eps
-    dropped = b.weights[:, 4:].sum(axis=1)
+    dropped = check_streams(a, b, data)
     with obj.open() as lines:
         points = np.array([line.split()[1:4] for line in lines if line.startswith("v ")], dtype=float)
     reference = points[:, [0, 2, 1]]*[1., 1., -1.]
     assert reference.shape == a.vertices.shape == (data["fit"]["vertices"], 3)
     compact_delta = a.skin(0, 0.)[0]-reference
     full_delta = b.skin(0, 0.)[0]-reference
+    # Reconstruct the previous projection from the same serialized source.
+    top = copy(b)
+    top.indices = b.indices[:, :4]
+    retained = b.weights[:, :4]
+    top.weights = retained/retained.sum(axis=1, keepdims=True)
+    previous = np.linalg.norm(top.skin(0, 0.)[0]-reference, axis=1)
     distances = np.linalg.norm(compact_delta, axis=1)
     worst = int(distances.argmax())
     result = dict(case=stem, id=data["person"]["id"], model=data["fit"]["model"],
                   basis=data["fit"]["basis_sha256"], vertices=len(points),
+                  overflow=int(np.count_nonzero(b.weights[:, 4])), top_four_max_m=float(previous.max()),
                   truncated=int(np.count_nonzero(dropped)), four_max_m=float(distances[worst]),
                   four_p95_m=float(np.percentile(distances, 95)), vertex=worst,
                   omitted_at_max=float(dropped[worst]),
@@ -86,6 +132,7 @@ def compare(directory, stem, data):
     # Match the per-coordinate reconstruction tolerance in tests/exchange.rs.
     assert np.abs(full_delta).max() < 2e-6, stem
     assert np.abs(compact_delta[dropped == 0]).max() < 2e-6, stem
+    assert distances.max() < 0.0005, stem
 
 
 def check(directory):

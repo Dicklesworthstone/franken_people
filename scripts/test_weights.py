@@ -1,0 +1,75 @@
+"""Challenge the four-lane comparison with altered copies of real decoded exports."""
+from copy import copy, deepcopy
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from check_motion_surface import Export
+from check_weights import check_streams, digest
+
+
+def test(directory):
+    stem = "muscular-deep"
+    files = [directory/(stem+suffix) for suffix in (".glb", "-all.glb")]
+    a, b = map(Export, files)
+    reports = {}
+    for line in (directory/"runs.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        name = row["argv"][row["argv"].index("-o")+1]
+        reports[name] = json.loads(row["stdout"])["data"]
+    for file in files:
+        assert reports[file.name]["artifact"]["sha256"] == digest(file)
+    data = reports[files[0].name]
+    check_streams(a, b, data)
+
+    def reject(label, compact, full):
+        try:
+            check_streams(compact, full, data)
+        except AssertionError:
+            print(json.dumps({"damage": label, "rejected": True}))
+            return
+        raise AssertionError("accepted "+label)
+
+    # Keep sums and ranges valid. A checker that only inspects those would
+    # miss both the old projection and a weight moved to another toe pivot.
+    damaged = copy(a)
+    damaged.indices = b.indices[:, :4]
+    retained = b.weights[:, :4]
+    damaged.weights = retained/retained.sum(axis=1, keepdims=True)
+    reject("raw four", damaged, b)
+    damaged = copy(a)
+    damaged.indices = a.indices.copy()
+    toe = np.flatnonzero((b.weights[:, 4] > 0) & (a.indices == 7).any(axis=1))[0]
+    damaged.indices[toe, a.indices[toe] == 7] = 12
+    reject("different toe", damaged, b)
+    damaged = copy(a)
+    damaged.weights = a.weights.copy()
+    row = np.flatnonzero((a.weights[:, 1] > 0.05) & (a.weights[:, 0] > 0.65))[0]
+    damaged.weights[row, :2] += [-0.02, 0.02]
+    reject("redistributed shares", damaged, b)
+    damaged = copy(a)
+    damaged.doc = deepcopy(a.doc)
+    damaged.doc["asset"]["extras"]["shapeBasis"] = "0"*64
+    reject("different basis", damaged, b)
+    damaged = copy(b)
+    damaged.binds = b.binds.copy()
+    damaged.binds[44, 1, 3] += 0.01
+    reject("different inverse bind", a, damaged)
+    damaged = copy(b)
+    damaged.weights = b.weights.copy()
+    damaged.weights[row, [0, 9]] += [-0.01, 0.01]
+    reject("tenth influence", a, damaged)
+    left, right = copy(a), copy(b)
+    left.nodes = right.nodes = deepcopy(b.nodes)
+    left.nodes[45]["rotation"] = [0., 1., 0., 0.]
+    reject("new motion inside rigid span", left, right)
+    check_streams(a, b, data)
+    print(json.dumps({"case": stem, "unaltered": True}))
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    test(Path(sys.argv[1]))
