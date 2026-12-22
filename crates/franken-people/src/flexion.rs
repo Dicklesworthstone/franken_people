@@ -1,4 +1,4 @@
-//! Pose-space displacements for thigh and calf compression. The fields are
+//! Pose-space displacements for the hips, knees and shoulders. The fields are
 //! evaluated in material coordinates before the joint palette is applied.
 //! These artistic correctives limit volume loss, without enforcing constant
 //! volume or modelling a tissue constitutive law.
@@ -8,15 +8,38 @@ use crate::{
     math::{add, mul},
     shape::{bump, smooth},
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::OnceLock};
 
+mod hip;
 mod knee;
-pub(crate) use knee::Knees;
+mod shoulder;
+use knee::Knees;
 
-pub(crate) const NAMES: [&str; 8] = [
-    "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R",
+pub(crate) const NAMES: [&str; 16] = [
+    "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R", "Groin.L",
+    "Groin.R", "Reach.L", "Reach.R", "Lift.L", "Lift.R", "High.L", "High.R",
 ];
 pub(crate) type Channels = [f64; NAMES.len()];
+
+/// Bind-space fields for this fit. A stationary model pays for none of them.
+#[derive(Default)]
+pub(crate) struct Bends {
+    knees: OnceLock<Knees>,
+    hips: OnceLock<Pair>,
+    shoulders: [OnceLock<Pair>; shoulder::REACH.len()],
+}
+
+#[derive(Default)]
+struct Pair([Vec<(u32, Point)>; 2]);
+
+impl Pair {
+    fn apply(&self, points: &mut [Point], side: usize, weight: f64) {
+        for &(i, delta) in &self.0[side] {
+            let p = &mut points[i as usize];
+            *p = add(*p, mul(delta, weight));
+        }
+    }
+}
 
 pub(crate) struct Flexion {
     // Compact, sorted and shared by every fit. Millimetres on the 1800 mm form.
@@ -131,18 +154,35 @@ impl Body {
             output[1 + 2 * side] = bend;
             output[4 + side] = fold;
             output[6 + side] = deep;
+            output[8 + side] = hip::weight(frame.local[joint - 2]);
+            let reach = shoulder::weights(self, frame, 50 + side * 26);
+            for (k, weight) in reach.into_iter().enumerate() {
+                output[10 + 2 * k + side] = weight;
+            }
         }
         output
     }
 
     pub(crate) fn envelope_bind(&self, weights: Channels) -> Cow<'_, [Point]> {
-        let [hl, kl, hr, kr, fl, fr, dl, dr] = weights;
+        let [hl, kl, hr, kr, fl, fr, dl, dr, gl, gr, ..] = weights;
         let adult = self.shape.adult;
         let mut out = self.flexed_bind([hl, adult * kl, hr, adult * kr]);
         for (side, w) in [[kl, fl, dl], [kr, fr, dr]].into_iter().enumerate() {
             if w != [0.; 3] {
-                let knees = self.knees.get_or_init(|| Knees::fit(self));
+                let knees = self.bends.knees.get_or_init(|| Knees::fit(self));
                 knees.apply(out.to_mut(), side, w);
+            }
+            let groin = [gl, gr][side];
+            if groin != 0. {
+                let hips = self.bends.hips.get_or_init(|| hip::fit(self));
+                hips.apply(out.to_mut(), side, groin);
+            }
+            for (key, cache) in self.bends.shoulders.iter().enumerate() {
+                let reach = weights[10 + 2 * key + side];
+                if reach != 0. {
+                    let shoulders = cache.get_or_init(|| shoulder::fit(self, key));
+                    shoulders.apply(out.to_mut(), side, reach);
+                }
             }
         }
         out
@@ -186,6 +226,67 @@ mod tests {
         assert!(moved > 0);
         let child = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
         assert_eq!(child.flexion_weights(&child.pose(&p).unwrap()), [0.; 4]);
+    }
+
+    #[test]
+    fn high_flexion_follows_each_limb_in_its_parent_frame() {
+        for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let mut p = Pose::preset("stand").unwrap();
+            let channels = |pose: &Pose| b.envelope_weights(&b.pose(pose).unwrap());
+            assert_eq!(channels(&p)[8..], [0.; NAMES.len() - 8]);
+            p.edit("left.hip=111").unwrap();
+            p.edit("right.shoulder=118").unwrap();
+            let frame = b.pose(&p).unwrap();
+            let w = b.envelope_weights(&frame);
+            assert!(w[8] > 0. && w[11] > 0.);
+            assert_eq!([w[9], w[10], w[12], w[14]], [0.; 4]);
+            let mut opposite = frame.clone();
+            for joint in [2, 74, 76] {
+                let q = opposite.local[joint];
+                opposite.local[joint] = Q::new(-q.x, -q.y, -q.z, -q.w);
+            }
+            assert_eq!(w, b.envelope_weights(&opposite));
+            for edit in [
+                "pelvis=16",
+                "spine=26",
+                "right.arm_twist=40",
+                "right.elbow=65",
+            ] {
+                p.edit(edit).unwrap();
+                for (a, b) in channels(&p).into_iter().zip(w) {
+                    assert!((a - b).abs() < 1e-12, "{desc} {edit}");
+                }
+            }
+            for (index, region, sign) in [
+                (8, Region::Leg, 1.),
+                (11, Region::Arm, -1.),
+                (13, Region::Arm, -1.),
+                (15, Region::Arm, -1.),
+            ] {
+                let mut isolated = [0.; NAMES.len()];
+                isolated[index] = 1.;
+                let mut limb = 0;
+                let mut torso = 0;
+                for (i, &v) in b.envelope_bind(isolated).iter().enumerate() {
+                    assert!(v.into_iter().all(f64::is_finite));
+                    if v != b.vertices[i] {
+                        let x = b.basis.points[i][0] * sign;
+                        assert!(x > if index == 8 { -0.081 } else { 0. });
+                        if b.basis.regions[i] == region {
+                            limb += 1;
+                        } else {
+                            assert_eq!(b.basis.regions[i], Region::Body);
+                            if index != 8 {
+                                assert!(x > 0.095 && b.basis.points[i][2] > 1.14);
+                            }
+                            torso += 1;
+                        }
+                    }
+                }
+                assert!(limb > 0 && torso > 0);
+            }
+        }
     }
 
     #[test]
