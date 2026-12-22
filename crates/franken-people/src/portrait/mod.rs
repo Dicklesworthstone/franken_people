@@ -116,7 +116,7 @@ impl Body {
             ("Dapple", base),
             ("Pores", normal),
             ("Oil", rough),
-            ("Iris and sclera", micro::iris()?),
+            ("Iris and sclera", micro::iris(self)?),
         ] {
             let view = b.blob(&map);
             textures.push(json!({"sampler":0,"source":images.len()}));

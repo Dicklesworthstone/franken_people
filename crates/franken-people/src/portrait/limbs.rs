@@ -1,7 +1,7 @@
 //! Colour of the body away from the face, and the outline of the nails. Everything is read in
 //! the rest frame in millimetres, where the hands hang and the palms face the thighs.
 use super::{
-    micro::{bell, noise},
+    micro::{bell, noise, patches},
     pigment::linear,
 };
 use crate::{
@@ -247,12 +247,8 @@ impl Limbs {
         // Blood lies unevenly under the skin over a hand's breadth. The neck keeps the tone of
         // the head it meets.
         let below = smooth(z, 1535., 1430.);
-        let patch = |k: f64| {
-            let a = noise((p[0] + 0.4 * y) * k, (z + 0.3 * y) * k, 2048);
-            let b = noise((y - 0.5 * p[0]) * k, (z - 0.3 * p[0]) * k, 2048);
-            below * (a + b)
-        };
-        let flush = 0.10 * patch(0.011) + 0.07 * patch(0.027);
+        let patch = |k: f64| 1.6 * below * patches(p, k);
+        let flush = 0.15 * patch(0.011) + 0.12 * patch(0.027) + 0.08 * patch(0.055);
         let red = 0.55 * joint + 0.6 * tip + 0.45 * heel + 0.3 * ankle + flush;
         // Forearms, shins and the backs of the hands see more sun than the trunk.
         let forearm = smooth(z, 1190., 1090.) * smooth(x, 255., 290.);

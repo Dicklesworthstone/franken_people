@@ -1,6 +1,6 @@
 //! Original, periodic microrelief in millimetres and iris fibre coordinates.
 //! No sampled images or external files. All colours written to PNG use sRGB.
-use crate::{Error, Point, Result, math::unit, shape::smooth};
+use crate::{Error, Point, Result, Tone, math::unit, shape::smooth};
 use std::f64::consts::TAU;
 
 fn hash(x: i32, y: i32) -> u32 {
@@ -27,6 +27,24 @@ pub(super) fn noise(x: f64, y: f64, period: i32) -> f64 {
     let g = |i: i32, j: i32| grain(i.rem_euclid(period), j.rem_euclid(period));
     let h = |k| mix(g(ix, k), g(ix + 1, k), a);
     mix(h(iy), h(iy + 1), b) * 2. - 1.
+}
+/// The same in space, for patches of one size on skin that faces any way.
+pub(super) fn patches(p: Point, k: f64) -> f64 {
+    let q = p.map(|x| x * k);
+    let level = |z: i32| {
+        // Each level is a field of its own.
+        noise(
+            q[0] + 57. * f64::from(z),
+            q[1] - 91. * f64::from(z),
+            1 << 20,
+        )
+    };
+    let z = q[2].floor();
+    mix(
+        level(z as i32),
+        level(z as i32 + 1),
+        smooth(q[2] - z, 0., 1.),
+    )
 }
 pub(super) fn bell(a: f64, c: f64, width: f64) -> f64 {
     let r = (a - c) / width;
@@ -117,7 +135,7 @@ fn byte(x: f64) -> u8 {
     x.round().clamp(0., 255.) as u8
 }
 
-fn eye(x: f64, y: f64) -> Point {
+fn eye(x: f64, y: f64, pigment: f64) -> Point {
     let r = x.hypot(y);
     let a = y.atan2(x) / TAU + 0.5;
     // Warm scleral base with buried vessels and a soft grey limbus.
@@ -153,17 +171,37 @@ fn eye(x: f64, y: f64) -> Point {
         32. + light * (78. - 8. * melanin),
         30. + light * (82. - 29. * melanin),
     ];
+    // Pigment turns grey-blue fibres brown. The fibres keep their relief.
+    let brown = [
+        24. + light * 76.,
+        13. + light * (39. + 7. * gold),
+        8. + light * 17.,
+    ];
+    let iris = crate::math::mix(iris, brown, pigment);
     let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.046 * fine, 2.03, 2.17));
     crate::math::mix(iris, sclera, smooth(r, 5.48, 6.06))
 }
 
-pub(super) fn iris() -> Result<Vec<u8>> {
+/// Pigment in the iris, from 0 for blue to 1 for dark brown. Darker skin nearly always comes with
+/// brown eyes. Fair people differ, so each numbered face has eyes of its own.
+fn eye_pigment(body: &crate::Body) -> f64 {
+    let (least, most) = match body.appearance().tone {
+        Tone::Light => (0., 0.6),
+        Tone::Warm => (0.3, 1.),
+        Tone::Brown => (0.86, 1.),
+        Tone::Deep => (0.94, 1.),
+    };
+    mix(least, most, grain(body.person().request.face as i32, 4021))
+}
+
+pub(super) fn iris(body: &crate::Body) -> Result<Vec<u8>> {
+    let pigment = eye_pigment(body);
     let n = EDGE;
     let mut data = Vec::with_capacity(n * n * 3);
     let coord = |i: usize| ((i as f64 + 0.5) / n as f64 - 0.5) * 32.;
     for y in 0..n {
         for x in 0..n {
-            data.extend(eye(coord(x), coord(y)).map(byte));
+            data.extend(eye(coord(x), coord(y), pigment).map(byte));
         }
     }
     encode(n, data)
@@ -184,4 +222,50 @@ fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
         w.finish().map_err(failed)?;
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Appearance, Body, parse};
+
+    #[test]
+    fn patches_are_as_tall_and_deep_as_they_are_wide() {
+        // Mean squared change over a tenth of a cell along each axis.
+        let steps = [[0.1, 0., 0.], [0., 0.1, 0.], [0., 0., 0.1]];
+        let change = steps.map(|step| {
+            let mut sum = 0.;
+            for i in 0..20_000 {
+                let p = [0.37, 0.53, 0.71].map(|k| 400. * (k * f64::from(i)).fract() - 200.);
+                let q: Point = std::array::from_fn(|n| p[n] + step[n]);
+                sum += (patches(q, 1.) - patches(p, 1.)).powi(2);
+            }
+            sum
+        });
+        let most = change.iter().copied().fold(0., f64::max);
+        assert!(change.iter().all(|c| *c > 0.9 * most), "{change:?}");
+    }
+
+    #[test]
+    fn eyes_are_brown_in_dark_skin_and_differ_among_fair_people() {
+        let pigment = |tone, face| {
+            let who = format!("30y man 180cm 80kg face {face}");
+            let body = Body::fit(&parse(&who).unwrap()).unwrap();
+            eye_pigment(&body.with_appearance(Appearance {
+                tone,
+                ..Appearance::default()
+            }))
+        };
+        let light: Vec<_> = (1..7).map(|face| pigment(Tone::Light, face)).collect();
+        let spread =
+            light.iter().copied().fold(0., f64::max) - light.iter().copied().fold(1., f64::min);
+        assert!(spread > 0.2, "{light:?}");
+        assert!(pigment(Tone::Deep, 1) > 0.9);
+        // Red less blue over the outer half of the iris. Even a blue eye is warm near the pupil.
+        let warmth = |pigment| {
+            let across = (0..100).map(|i| eye(3.9 + 0.01 * f64::from(i), 0.4, pigment));
+            across.fold(0., |sum, c| sum + c[0] - c[2])
+        };
+        assert!(warmth(0.) < 0. && warmth(1.) > 0.);
+    }
 }
