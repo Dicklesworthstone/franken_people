@@ -209,6 +209,18 @@ def parts(run, full, pool):
         job.result()
 
 
+def acceptance(logs, sha):
+    """What the logs know about the acceptance run, for a run that left it out."""
+    for file in sorted(logs.glob("*/summary.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        old = json.loads(file.read_text())
+        ran = next((p for p in old["parts"] if p["name"] == "acceptance"), None)
+        if ran:
+            ended = "passed" if ran["exit"] == 0 else "FAILED"
+            where = "this commit" if old["commit"] == sha else f"{old['commit'][:12]}, not this one"
+            return f"It last {ended} on {where}. See {file}"
+    return f"No run of it is on record in {logs}"
+
+
 def install():
     hook = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push"))
     if hook.exists():
@@ -251,6 +263,9 @@ def main():
     count = sum(p["passed"] for p in run.parts)
     print(f"{'FAILED: ' + ', '.join(bad) if bad else 'All parts passed'}. {count} Rust tests, "
           f"{len(run.parts)} parts, {summary['seconds']:.0f} s. {logs}/summary.json")
+    if not args.full:
+        print(f"LEFT OUT: the acceptance run, Wasm and the slow tests. Add --full to run them.\n"
+              f"Acceptance: {acceptance(logs.parent, sha)}")
     return 1 if bad else 0
 
 
