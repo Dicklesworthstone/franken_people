@@ -1,0 +1,180 @@
+"""Measure four head silhouettes and both sides of a five-pose jaw study.
+
+python3 scripts/check_profile.py out/joints/portrait-*.glb
+
+Read the skinned triangles without textures. All distances are in metres
+in the head frame centred between the eyes, with +Y up and +Z forward.
+These are geometric features of a synthetic mesh, not clinical landmarks.
+"""
+from collections import defaultdict
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from check_motion_surface import Export
+
+ANGLES = (0, 7, 15, 24, 32)
+
+
+def meridian(points, faces, x, heights):
+    """First hit of a frontal ray, including where the section turns back."""
+    d = points[:, 0] - x
+    side = d[faces] > 0
+    tri = faces[side.any(axis=1) & ~side.all(axis=1)]
+    i, j = tri.ravel(), np.roll(tri, -1, axis=1).ravel()
+    hit = (d[i] > 0) != (d[j] > 0)
+    i, j = i[hit], j[hit]
+    t = d[i] / (d[i] - d[j])
+    segments = (points[i] + t[:, None]*(points[j]-points[i])).reshape(len(tri), 2, 3)
+    a, b = segments[:, 0, 1:], segments[:, 1, 1:]
+    rows, k = np.where((a[None, :, 0] > heights[:, None]) !=
+                       (b[None, :, 0] > heights[:, None]))
+    front = np.full(len(heights), -np.inf)
+    t = (heights[rows]-a[k, 0]) / (b[k, 0]-a[k, 0])
+    np.maximum.at(front, rows, a[k, 1] + t*(b[k, 1]-a[k, 1]))
+    assert np.isfinite(front).all(), "missing skin along vertical section"
+    return front
+
+
+def landmarks(heights, front, edge, unit):
+    # Use the strongest recess between two rolls within 6 reference mm
+    # of it. Exclude the upper part of the profile from the lip search.
+    span = 48
+    roll = np.lib.stride_tricks.sliding_window_view(front, span+1).max(axis=1)
+    depth = np.minimum(roll[:-span], roll[span:]) - front[span:-span]
+    window = (heights[span:-span] - edge) / unit
+    k = np.argmax(np.where((window > -8) & (window < 11), depth, -np.inf)) + span
+    lower = k - span + np.argmax(front[k-span:k])
+    upper = k + 1 + np.argmax(front[k+1:k+span+1])
+    tip = np.argmax(front)
+    assert depth[k-span] > 0., "no distinct lip rolls"
+    assert k-span < lower < k < upper < k+span, "roll outside search interval"
+    assert upper < tip < len(front)-1, "nasal peak must lie above lips and below eyes"
+    return {name: [float(heights[i]), float(front[i])] for name, i in
+            zip(("lower", "fissure", "upper", "nasal"), (lower, k, upper, tip), strict=True)}
+
+
+def silhouettes(points, faces, levels):
+    """Horizontal extrema of triangle sections at orthographic azimuths.
+
+    Each directed edge contributes its crossings with [lower, upper)
+    levels. A closed oriented surface supplies each edge in both directions.
+    """
+    i, j = faces.ravel(), np.roll(faces, -1, axis=1).ravel()
+    bounds = np.searchsorted(levels, points[:, 1])
+    active = bounds[j] > bounds[i]
+    lo = bounds[i[active]]
+    count = bounds[j[active]] - lo
+    # Flatten the ranges lo[i]..hi[i] for each edge into one list.
+    rows = np.arange(count.sum()) + np.repeat(lo - (count.cumsum()-count), count)
+    a, b = points[np.repeat(i[active], count)], points[np.repeat(j[active], count)]
+    t = (levels[rows]-a[:, 1]) / (b[:, 1]-a[:, 1])
+    samples = a + t[:, None]*(b-a)
+    views = {}
+    for azimuth in (-45, 0, 45, 90):
+        angle = np.radians(azimuth)
+        x = np.cos(angle)*samples[:, 0] + np.sin(angle)*samples[:, 2]
+        left, right = np.full(len(levels), np.inf), np.full(len(levels), -np.inf)
+        np.minimum.at(left, rows, x)
+        np.maximum.at(right, rows, x)
+        assert np.isfinite(right-left).all() and np.all(right > left), "empty silhouette"
+        slopes = np.arctan2(np.diff([left, right]), np.diff(levels))
+        turns = np.abs(np.diff(slopes))
+        assert np.all(turns.sum(axis=1) > 0.), "straight outline"
+        views[str(azimuth)] = dict(max_width_m=float((right-left).max()),
+                                   total_turn_rad=turns.sum(axis=1).tolist(),
+                                   peak_turn_rad=turns.max(axis=1).tolist())
+    return views
+
+
+def measure(path):
+    model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
+    assert len(model.times) == 1, "expected a static portrait"
+    extras = model.doc["asset"]["extras"]
+    world = model.transforms(0, 0.)
+    joints = {model.nodes[i]["name"]: world[i] for i in model.joints}
+    rotation = joints["head"][:3, :3]
+    jaw = joints["jaw"]
+    hinge = rotation.T @ jaw[:3, :3]
+    angle = np.arctan2(hinge[2, 1], hinge[1, 1])
+    eyes = np.stack([joints["eye."+side][:3, 3] for side in "LR"])
+    origin = eyes.mean(axis=0)
+    # Same reference spacing and sample interval as the portrait check.
+    unit = np.linalg.norm(eyes[0]-eyes[1]) / 64.2
+    assert .0003 < unit < .002, "invalid ocular spacing"
+
+    def local(part):
+        return (part.skin(0, 0.)[0] - origin) @ rotation
+
+    teeth = {}
+    for arch in ("upper", "lower"):
+        for side in "LR":
+            name = arch + "_1_" + side
+            teeth[name] = local(Export(path, shared_meshes=[name], blob=model.blob))
+    edge = min(teeth["upper_1_"+side][:, 1].min() for side in "LR")
+    face = local(model)
+    levels = np.arange(edge-12*unit, 64*unit, 2*unit)
+    report = dict(file=path.name, sha256=sha256(model.blob).hexdigest(), subject=extras["id"],
+                  basis=extras["shapeBasis"],
+                  model=extras["model"], portrait=extras["portrait"], jaw_rad=float(angle),
+                  eye_spacing_m=float(unit*64.2), sections=len(levels),
+                  views=silhouettes(face, model.faces, levels))
+    if abs(angle) < 1.e-6:
+        heights = np.arange(edge-16*unit, 0., unit/8)
+        report["profile_yz_m"] = {}
+        for side, offset in (("L", 5.), ("R", -5.)):
+            front = meridian(face, model.faces, offset*unit, heights)
+            report["profile_yz_m"][side] = landmarks(heights, front, edge, unit)
+    return report, teeth, (jaw[:3, 3]-origin) @ rotation
+
+
+def study(entries):
+    """Track every vertex of both central incisors in each arch."""
+    assert len(entries) == len(ANGLES), "incomplete jaw sweep"
+    rows = sorted(entries, key=lambda e: e[0]["jaw_rad"])
+    base, neutral, pivot = rows[0]
+    summaries = []
+    for (source, teeth, point), expected in zip(rows, ANGLES, strict=True):
+        report = dict(source)
+        for key in ("subject", "model", "portrait", "basis"):
+            assert report[key] == base[key], "mixed portrait inputs"
+        angle = np.radians(expected)
+        assert abs(report["jaw_rad"]-angle) < 1.e-6, "wrong jaw angle"
+        assert np.linalg.norm(point-pivot) < 1.e-6, "moving hinge"
+        c, s = np.cos(angle), np.sin(angle)
+        bend = np.array([[1., 0., 0.], [0., c, -s], [0., s, c]])
+        report["excursion_m"] = {}
+        errors = []
+        for name, start in neutral.items():
+            assert len(start) and teeth[name].shape == start.shape
+            lower = name.startswith("lower")
+            target = (start-pivot) @ bend.T + pivot if lower else start
+            error = np.linalg.norm(teeth[name]-target, axis=1).max()
+            assert error < 1.e-6, ("incisor left its arch", name, error)
+            errors.append(error)
+            if lower:
+                distance = np.linalg.norm(teeth[name].mean(axis=0)-start.mean(axis=0))
+                report["excursion_m"][name] = float(distance)
+        report["max_arch_error_m"] = float(max(errors))
+        summaries.append(report)
+    return summaries
+
+
+def main(paths):
+    groups = defaultdict(list)
+    for path in paths:
+        item = measure(path)
+        groups[item[0]["subject"]].append(item)
+    assert groups, "provide one or more jaw studies"
+    for entries in groups.values():
+        for row in study(entries):
+            print(json.dumps(row, allow_nan=False), flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("enable assertions for profile checks")
+    main(map(Path, sys.argv[1:]))

@@ -52,3 +52,18 @@ The [portrait check](../scripts/check_portrait.py) reads the first posed frame, 
 The [neutral mouth check](../scripts/check_mouth.py) looks for a slit that the front view can miss. It casts a 225 by 385 grid of rays around the incisors at elevations of 0°, 12°, 15°, 18° and 20°, then repeats the grid from the on-axis `portrait` and `close` cameras at 26° field of view. Each ray must meet skin before enamel. In the central 193 rows, a point more than 5 mm behind **both** adjacent rolls also fails. The search extends 4 mm above and below that point. These dimensions scale with eye separation from the reference spacing of 64.2 mm. The report gives fitted distances in metres. This is a visibility test at the sampled viewpoints. It rejects an open jaw.
 
 The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles per subject. Keep failures even when the still looks plausible. A closed mesh and a moving jaw do not establish a lip seal under load, expression, speech, developmental fidelity or photographic quality.
+
+## Compare the profile through a jaw sweep
+
+Use the portrait files from the joint study. The [profile check](../scripts/check_profile.py) requires the five distinct angles for each subject and a common model, body basis and portrait digest.
+
+```bash
+python3 scripts/check_profile.py out/joints/portrait-*.glb
+python3 scripts/test_profile.py out/joints/portrait-adult-*.glb
+```
+
+The origin is the midpoint of the eye pivots in the exported head frame. Y points up and Z points forward. The check cuts the skinned triangle edges at horizontal planes from below the upper incisors to the forehead. At −45°, 0°, 45° and 90° azimuth it reports projected width in metres and absolute turning angles in radians on each edge of the outline. The 2 mm vertical step scales with eye spacing relative to 64.2 mm. These orthographic measurements exclude hair, perspective and lighting.
+
+On the neutral face, two vertical sections pass 5 scaled millimetres either side of the midline. The checker measures the strongest recess between the two lip rolls and checks that the nasal peak sits above them and below the eyes. The reported Y and Z coordinates are geometric estimates. Use the separate ray check for enamel visibility.
+
+At each angle the upper central incisors should stay with the head. Every vertex of both lower central incisors must follow the measured jaw pivot to within 1 µm of rigid rotation. The report includes the displacement of each lower crown's centroid. The [negative cases](../scripts/test_profile.py) break the sampling sequence, subject association, pivot, four crown attachments, frontal outline, lip rolls and nasal ordering. This comparison checks the export against its own articulation. Independent photographs and landmarks would be needed to assess anatomical accuracy.
