@@ -133,6 +133,24 @@ def check(models, tables, pack):
     assert set(row["arm_axis_clearance_m"]) == {"bind", "stand", "raised", "calipers"}
     for pair in row["arm_axis_clearance_m"].values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
+    tapes = row["upper_arm_tape_m"]
+    assert set(tapes) == {"bind", "stand", "raised", "calipers"}
+    for pair in tapes.values():
+        assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
+    assert tapes["calipers"]["right"] == row["measured_m"]["arm_circumference"]
+    # Widen only one raised arm about the joint midpoint. Its section
+    # must scale with the mesh, even with the same unmodified transforms.
+    path = models / "girl-5-raised.glb"
+    high = decode(path, json.loads(path.with_suffix(".glb.json").read_bytes()),
+                  raised, chart, 5, "female", "raised")
+    posed, heads = high.skin(0, 0.)
+    middle = (heads[shoulder] + heads[elbow]) / 2
+    right = chart.arms["right"][0]
+    posed[right] = middle + 1.25 * (posed[right] - middle)
+    for side, scale in (("right", 1.25), ("left", 1.)):
+        actual = chart.arm(posed, high.nodes, heads, side, lowered=False)["arm_circumference"]
+        assert abs(actual - scale*tapes["raised"][side]) < 1.e-9, f"{side} tape missed change"
+        print(json.dumps(dict(side=side, raised_scale=scale, tape_m=actual)))
     print(json.dumps(dict(unaltered=True, age=row["age"], sex=row["sex"])))
 
 

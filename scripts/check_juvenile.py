@@ -170,13 +170,12 @@ class Chart:
         t = np.divide(-np.sum(p*d, axis=1), dd, out=np.zeros_like(dd), where=dd > 0.)
         clearance = np.linalg.norm(p + np.clip(t, 0., 1.)[:, None]*d, axis=1).min()
         assert clearance > 0., f"{side} upper arm touches axis"
-        result = dict(axis_clearance=clearance)
+        result = dict(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)))
         # Protocol 39 uses a tape perpendicular to the arm. Protocol 40
         # uses a horizontal caliper at the same level. No pressure model.
         if lowered:
             horizontal = cut([0., 1., 0.])
-            result.update(arm_circumference=perimeter(hull(ring)),
-                          arm_depth=np.ptp(np.array(horizontal)[:, 1]))
+            result["arm_depth"] = np.ptp(np.array(horizontal)[:, 1])
         return result
 
     def measurements(self, standing, calipers):
@@ -235,12 +234,14 @@ def measure(root, chart, key, sex, reference):
             error = json.loads(failure.read_bytes())["error"]
             raise ValueError(f"{error['code']}: {error['message']}")
     shared = bind = None
-    points, files, checks, arms, gaps = {}, {}, {}, {}, {}
+    points, files, checks = {}, {}, {}
+    arms, gaps, tapes = {}, {}, {}
     failures = []
 
     def inspect_arms(name, surface, nodes, heads):
         lowered = name in ("stand", "calipers")
         gaps[name] = {}
+        tapes[name] = {}
         for side in ("right", "left"):
             try:
                 dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered)
@@ -248,6 +249,7 @@ def measure(root, chart, key, sex, reference):
                 failures.append(f"{name}: {str(error) or side}")
                 continue
             gaps[name][side] = dimensions.pop("axis_clearance")
+            tapes[name][side] = dimensions["arm_circumference"]
             if lowered and side == "right":
                 arms[name] = dimensions
 
@@ -278,7 +280,7 @@ def measure(root, chart, key, sex, reference):
     observed = ratios(dimensions)
     residual = None if reference is None else {k: observed[k]-reference["ratio"][k] for k in observed}
     return dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
-                arm_axis_clearance_m=gaps,
+                arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
                 pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
                 marks=chart.marks, measured_m=dimensions, ratio=observed, reference=reference,
                 residual=residual, arm_by_pose_m=arms, decoded_mass_kg=proxy)

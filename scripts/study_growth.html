@@ -88,7 +88,7 @@ th{color:var(--ink)}
  .fit select{font-size:13px;padding:0 2px;flex:1;min-width:0}
  .mark{padding:5px;font-size:12px}.caption{padding:0 10px 10px;font-size:14px}
  .camera{top:6px;left:7px;font-size:10px}.line span{font-size:9px}
- .foot{display:block;font-size:12px;padding:8px 10px}.foot span{display:block}
+ .foot{display:block;font-size:12px;padding:8px 10px}.foot span,.tape strong{display:block}
  #comparison{grid-template-columns:1fr}.numbers{padding:15px;gap:6px}
  .main{gap:11px}.count{display:none}.key{font-size:12px;gap:4px 9px}
  table{font-size:12px}.measure{padding:9px 0}.title .options{width:100%;flex:auto}
@@ -131,7 +131,8 @@ th{color:var(--ink)}
 <details>
  <summary>Measurements and source files</summary>
  <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
- <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. Shoulder breadth spans the arms held at the sides, elbows bent. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The same measurements remain visible when you turn the camera or raise the arms.</p>
+ <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. Shoulder breadth spans the arms held at the sides, elbows bent. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use this fixed measurement pose.</p>
+ <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
  <div class="sources">
   <a id="download" download="frankenpeople-growth.json">Save measurements for all fits</a>
@@ -185,7 +186,8 @@ const slots=['A','B'].map((label,i)=>{
  const line=element('div',stage,undefined,'line');
  const zero=element('span',line,'0 m');
  const foot=element('div',fig,undefined,'foot');
- return {label,age,sex,caption,stage,img,camera,line,zero,foot};
+ const tape=element('div',fig,undefined,'foot tape');
+ return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape};
 });
 el('frames').textContent=rows.length*8;
 for(const group of Object.keys(state)){
@@ -250,6 +252,13 @@ async function render(){
    const part=element('span',s.foot,label+' ');
    element('strong',part,r.edges[pose][key].max_deg.toFixed(1)+'°');
   }
+  const tapes=r.upper_arm_tape_m;
+  const length=tapes[pose].right;
+  const change=(length-tapes.stand.right)*1000;
+  s.tape.replaceChildren();
+  element('b',s.tape,'Right arm tape');
+  element('strong',s.tape,(length*100).toFixed(1)+' cm');
+  element('span',s.tape,state.pose?(change>0?'+':'')+change.toFixed(1)+' mm vs standing':'Standing');
   source.push([s.label+'   '+name,'Request '+r.person.id,'GLB '+r.files[name],'Capture '+rec.sha256].join('\n'));
  }
  numbers(selected);

@@ -42,7 +42,8 @@ try {
                 const images=all('.stage img');
                 const values=all('.vals strong');
                 const differences=all('.vals span');
-                const angles=all('.foot strong');
+                const angles=all('.foot:not(.tape) strong');
+                const tapes=all('.tape');
                 const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
                 const views=pair.map(r=>r.views[p.pose]);
                 const widths=images.map(img=>img.getBoundingClientRect().width);
@@ -55,6 +56,16 @@ try {
                     width:document.documentElement.scrollWidth<=window.innerWidth,
                     ratio:margin<.006, floor:Math.abs(floors[0]-floors[1])<1,
                     screen:document.getElementById('failure').hidden,
+                    tapes:tapes.length===2 && tapes.every((v,i)=>{
+                        const r=pair[i],length=r.upper_arm_tape_m[p.pose].right;
+                        const diff=1000*(length-r.arm_by_pose_m.stand.arm_circumference);
+                        const note=p.pose==='stand'?'Standing':(diff>0?'+':'')+diff.toFixed(1)+' mm vs standing';
+                        const title=v.querySelector('b').getBoundingClientRect();
+                        const value=v.querySelector('strong').getBoundingClientRect();
+                        return (value.top>=title.bottom || value.left>=title.right+4) &&
+                            v.querySelector('strong').textContent===(100*length).toFixed(1)+' cm' &&
+                            v.querySelector('span').textContent===note && v.scrollWidth<=v.clientWidth;
+                    }),
                     edges:angles.length===4 && angles.every((v,j)=>{
                         const name=j%2?'pelvis':'axilla';
                         return v.textContent===pair[Math.floor(j/2)].edges[p.pose][name].max_deg.toFixed(1)+'°';
@@ -121,6 +132,9 @@ try {
             return fits;
         }));
         for(const fit of saved){
+            assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
+            for(const pair of Object.values(fit.upper_arm_tape_m))assert(pair.right>0 && pair.left>0);
+            assert.equal(fit.upper_arm_tape_m.calipers.right,fit.measured_m.arm_circumference);
             assert.equal(Object.keys(fit.residual).length,6);
             assert.equal(Object.keys(fit.reference.n).length,7);
             assert(Object.values(fit.reference.n).every(n=>Number.isSafeInteger(n) && n>0));
@@ -130,6 +144,10 @@ try {
                 await page.setViewportSize({width,height});
                 await verify();
                 await shot(String(width));
+                await press('pose',0);
+                await verify();
+                await press('pose',1);
+                await verify();
             }
         }
         assert.deepEqual(errors,[]);

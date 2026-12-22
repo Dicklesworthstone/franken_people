@@ -41,6 +41,8 @@ This adds 27 ages, 54 fits and 162 GLBs. The transition reports keep the referen
 
 For each fit the reader cuts both upper arms at the midpoint of the shoulder-to-elbow line. It uses the inverse bind matrices for the bind frame and the skinned positions for the three poses. Each cut must yield one closed contour around the midpoint using only that arm’s triangles. `arm_axis_clearance_m` gives the shortest distance to the segments of this contour, in metres. It does not measure the space between the arm and the trunk. The survey comparison still uses the right arm only.
 
+The tape below each image follows the right upper arm in the displayed pose. Raise both arms to see the change from standing in millimetres. The chart and survey table keep the elbows-bent reading. In the download, `upper_arm_tape_m` records both sides for `bind`, `stand`, `raised` and `calipers`. The plane moves with the two joint centres. It may cut different skin vertices as the pose changes. Use the spread to inspect deformation, without inferring a change in muscle mass.
+
 Both runs check adjacent face normals on the bind surface and in all three poses. A turn over 60° at the armpits or pelvis fails the check. The logs identify the worst edge and its midpoint in the millimetre authoring chart. The separate triangle-intersection pass uses Blender's bounding volume hierarchy for geometry only. The [short-limb sweeps](surface-study.md#short-thighs-and-shanks) test registered muscle containment under flexion.
 
 ## Adult arm controls
