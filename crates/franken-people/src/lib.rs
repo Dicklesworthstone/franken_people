@@ -39,7 +39,7 @@ pub use rig::{Frame, Landmark, Side};
 mod motion;
 pub use motion::{CLIPS, Clip, Easing, Hold, Key, MAX_KEYS, MAX_SAMPLES, MotionReport, Sample};
 mod loads;
-pub use loads::{Carry, GRAVITY_M_S2, JointLoad, LoadReport, LoadSample};
+pub use loads::{Carry, FootLoad, GRAVITY_M_S2, JointLoad, LoadReport, LoadSample};
 mod walk;
 pub use walk::Gait;
 mod gltf;

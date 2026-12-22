@@ -312,3 +312,54 @@ fn sparse_linear_keys_have_no_acceleration() {
     });
     assert_eq!(stopped.unwrap_err().code, "cancelled");
 }
+
+#[test]
+fn a_leg_takes_the_same_moment_from_the_ground_as_from_the_trunk() {
+    // The ground also has to twist the soles. That twist was once left out, so the moments of
+    // a standing leg did not balance the trunk above it.
+    for text in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+        let b = fit(text);
+        let on_left = |edit: &str| {
+            let mut p = Pose::preset("stand").unwrap();
+            p.support = Support::Left;
+            p.edit("right.knee=60").unwrap();
+            p.edit(edit).unwrap();
+            p
+        };
+        let clip = between(on_left("twist=-40"), on_left("twist=40"), 0.6);
+        let r = load(&b, &clip, &[]);
+        let solver = Solver::new(&b, &clip, &[]).unwrap();
+        for (name, at, _, leg) in &STANDING[..3] {
+            let j = joint(&r, name);
+            assert!(j.determinate, "{name}");
+            let now = solver.instant(j.time_s).unwrap();
+            let above: Vec<usize> = (0..now.parts.len()).filter(|i| !leg.contains(i)).collect();
+            let from_trunk = mul(needed(&now.parts, &above, now.frame.heads[*at]), -1.);
+            let gap = length(sub(from_trunk, j.moment_nm));
+            assert!(gap < 1e-9 * j.peak_moment_nm, "{text} {name} {gap}");
+        }
+        // There has to be a twist to miss.
+        let twist = r
+            .history
+            .iter()
+            .flat_map(|s| &s.feet)
+            .fold(0_f64, |m, f| m.max(f.twist_nm.abs()));
+        assert!(
+            twist > 0.05 * joint(&r, "left.hip").peak_moment_nm,
+            "{twist}"
+        );
+        // Both feet together carry the whole push.
+        let (walk, _) = Clip::walk(&b, None, 1.05, 60).unwrap();
+        for s in load(&b, &walk, &[]).history {
+            let Some(p) = s.center_of_pressure_m else {
+                continue;
+            };
+            let up: f64 = s.feet.iter().map(|f| f.force_n[2]).sum();
+            assert!((up - s.force_n[2]).abs() < 1e-9 * up, "{s:?}");
+            for c in 0..2 {
+                let at: f64 = s.feet.iter().map(|f| f.point_m[c] * f.force_n[2]).sum();
+                assert!((at / up - p[c]).abs() < 1e-9, "{s:?}");
+            }
+        }
+    }
+}

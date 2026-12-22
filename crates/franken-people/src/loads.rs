@@ -22,6 +22,17 @@ pub struct Carry {
     pub mass_kg: f64,
 }
 
+/// What the ground does to one foot, like the reading of a force plate.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct FootLoad {
+    pub side: Side,
+    pub force_n: Point,
+    /// Where the force acts, on the ground at z = 0.
+    pub point_m: [f64; 2],
+    /// Moment about the vertical at that point, by friction under the sole.
+    pub twist_nm: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct LoadSample {
     pub time_s: f64,
@@ -35,6 +46,8 @@ pub struct LoadSample {
     pub margin_m: Option<f64>,
     /// Share of the vertical force on the left foot, by the lever rule between both feet.
     pub left_share: Option<f64>,
+    /// The whole push, split by that share. Empty when no foot is down.
+    pub feet: Vec<FootLoad>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,13 +127,13 @@ const HANGING: [(&str, usize, &[usize]); 8] = [
     ("right.elbow", 78, &[7, 8]),
     ("right.wrist", 80, &[8]),
 ];
-const STANDING: [(&str, usize, usize, &[usize]); 6] = [
-    ("left.hip", 2, 0, &[9, 10, 11]),
-    ("left.knee", 4, 0, &[10, 11]),
-    ("left.ankle", 6, 0, &[11]),
-    ("right.hip", 22, 1, &[12, 13, 14]),
-    ("right.knee", 24, 1, &[13, 14]),
-    ("right.ankle", 26, 1, &[14]),
+const STANDING: [(&str, usize, Side, &[usize]); 6] = [
+    ("left.hip", 2, Side::Left, &[9, 10, 11]),
+    ("left.knee", 4, Side::Left, &[10, 11]),
+    ("left.ankle", 6, Side::Left, &[11]),
+    ("right.hip", 22, Side::Right, &[12, 13, 14]),
+    ("right.knee", 24, Side::Right, &[13, 14]),
+    ("right.ankle", 26, Side::Right, &[14]),
 ];
 
 struct Instant {
@@ -429,27 +442,40 @@ impl Body {
                 let at = now.frame.heads[*joint];
                 record(k, needed(&now.parts, &solver.members(segments), at), true);
             }
+            let mut ground = Vec::new();
             if let (Some(p), Some(left)) = (cop, share) {
+                // The ground also resists turning. Without this the moments of a standing leg
+                // do not balance the trunk above it.
+                let twist = moment[2] - (p[0] * force[1] - p[1] * force[0]);
+                for (side, part) in [(Side::Left, left), (Side::Right, 1. - left)] {
+                    if part <= 0. {
+                        continue;
+                    }
+                    // Each foot takes its share at a point with the same offset from its
+                    // own patch, so the two pushes add up to the whole.
+                    let point_m = if part >= 1. {
+                        p
+                    } else {
+                        let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
+                        let mean = [0, 1].map(|c| left * l[c] + (1. - left) * r[c]);
+                        let own = if side == Side::Left { l } else { r };
+                        [0, 1].map(|c| own[c] + p[c] - mean[c])
+                    };
+                    ground.push(FootLoad {
+                        side,
+                        force_n: mul(force, part),
+                        point_m,
+                        twist_nm: part * twist,
+                    });
+                }
                 for (k, (_, joint, foot, segments)) in STANDING.iter().enumerate() {
-                    let part = if *foot == 0 { left } else { 1. - left };
-                    let single = left <= 0. || left >= 1.;
                     // With both feet down even an all-or-nothing split is an assumption.
                     let alone = feet[0].is_empty() != feet[1].is_empty();
                     let at = now.frame.heads[*joint];
                     let mut m = needed(&now.parts, segments, at);
-                    if part > 0. {
-                        // Each foot takes its share at a point with the same offset from its
-                        // own patch, so the two pushes add up to the whole.
-                        let point = if single {
-                            p
-                        } else {
-                            let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
-                            let mean = [0, 1].map(|c| left * l[c] + (1. - left) * r[c]);
-                            let own = if *foot == 0 { l } else { r };
-                            [0, 1].map(|c| own[c] + p[c] - mean[c])
-                        };
-                        let lever = sub([point[0], point[1], 0.], at);
-                        m = sub(m, cross(lever, mul(force, part)));
+                    for g in ground.iter().filter(|g| g.side == *foot) {
+                        let lever = sub([g.point_m[0], g.point_m[1], 0.], at);
+                        m = sub(m, add(cross(lever, g.force_n), [0., 0., g.twist_nm]));
                     }
                     record(HANGING.len() + k, m, alone);
                 }
@@ -461,6 +487,7 @@ impl Body {
                 center_of_pressure_m: cop,
                 margin_m: gap,
                 left_share: share,
+                feet: ground,
             });
         }
         for j in &mut joints {
@@ -484,7 +511,7 @@ impl Body {
             assumptions: [
                 "Fifteen rigid segments of uniform density",
                 "Only the feet touch a level ground at z = 0",
-                "With both feet down the load splits by the lever rule, with no squeeze between them",
+                "With both feet down the push and its twist split by the lever rule, with no squeeze between them",
                 if clip.easing == Easing::Linear {
                     "Frame-by-frame keys limit the accuracy of accelerations"
                 } else {
