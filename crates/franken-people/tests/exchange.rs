@@ -28,6 +28,23 @@ fn near(p: Point, q: V) {
         assert!((a - f64::from(b)).abs() < 2e-6, "{a} vs {b}");
     }
 }
+
+// Derive the fixed spans from the named hierarchy, independently of the
+// exporter's joint indices. Each toe has its own freely moving base.
+fn rigid_base(body: &Body, mut index: usize) -> usize {
+    loop {
+        let joint = &body.joints()[index];
+        let name = joint.name.split('.').next().unwrap();
+        if matches!(name, "upperleg02" | "lowerleg02" | "spine05" | "spine06")
+            || (name.starts_with("toe") && !name.ends_with("-1"))
+        {
+            index = joint.parent.unwrap();
+        } else {
+            return index;
+        }
+    }
+}
+
 fn check_stream(b: &Body, samples: &[Sample], weights: Weights) {
     let data = b.glb(samples, weights).unwrap();
     let doc = gltf::Gltf::from_slice(&data).unwrap();
@@ -108,18 +125,43 @@ fn check_stream(b: &Body, samples: &[Sample], weights: Weights) {
         }
     }
     assert!(sums.into_iter().all(|s| (s - 1.).abs() < 1e-5));
-    for (links, native) in bindings.iter().zip(b.skin()) {
-        let n = native
-            .weights
-            .iter()
-            .take(if full { 9 } else { 4 })
-            .take_while(|&&v| v > 0.)
-            .count();
-        let sum: f64 = native.weights[..n].iter().sum();
+    let bases: Vec<_> = (0..JOINTS).map(|i| rigid_base(b, i)).collect();
+    let mut omitted = std::collections::BTreeMap::new();
+    let mut shares = Vec::<(usize, f64)>::new();
+    for (i, (links, native)) in bindings.iter().zip(b.skin()).enumerate() {
+        shares.clear();
+        let overflow = !full && native.weights[4] > 0.;
+        for (j, w) in native.joints.into_iter().zip(native.weights) {
+            if w > 0. {
+                let index = usize::from(j);
+                shares.push((if overflow { bases[index] } else { index }, w));
+            }
+        }
+        if overflow {
+            shares.sort_by_key(|e| e.0);
+            shares.dedup_by(|a, b| {
+                if a.0 == b.0 {
+                    b.1 += a.1;
+                    true
+                } else {
+                    false
+                }
+            });
+            shares.sort_by(|a, b| b.1.total_cmp(&a.1));
+        }
+        let n = if full {
+            shares.len()
+        } else {
+            shares.len().min(4)
+        };
+        let sum: f64 = shares[..n].iter().map(|e| e.1).sum();
+        if n < shares.len() {
+            omitted.insert(i, (sum, shares[n..].to_vec()));
+        }
         assert_eq!(links.len(), n);
         for (k, &(j, w)) in links.iter().enumerate() {
-            assert_eq!(j, usize::from(native.joints[k]));
-            assert_eq!(w, (native.weights[k] / sum) as f32);
+            assert_eq!(j, shares[k].0);
+            assert_eq!(w, (shares[k].1 / sum) as f32);
         }
     }
     for sample in [0, samples.len() / 2, samples.len() - 1] {
@@ -190,18 +232,23 @@ fn check_stream(b: &Body, samples: &[Sample], weights: Weights) {
             for &(j, w) in &bindings[i] {
                 result = add(result, scaled(moved(j), w));
             }
-            // Undo the documented top-four normalization and account for the
-            // omitted influences before comparing to the full native palette.
-            if !full {
-                let row = &b.skin()[i];
-                result = scaled(result, row.weights[..4].iter().sum::<f64>() as f32);
-                for k in 4..9 {
-                    if row.weights[k] > 0. {
-                        result = add(
-                            result,
-                            scaled(moved(usize::from(row.joints[k])), row.weights[k] as f32),
-                        );
-                    }
+            if let Some((sum, tail)) = omitted.get(&i) {
+                // Bound the actual playback error on these clips *before*
+                // restoring the omitted shares for the full precision check.
+                let [x, y, z] = expected[i];
+                let error_sq: f64 = [x, z, -y]
+                    .into_iter()
+                    .zip(result)
+                    .map(|(a, b)| (a - f64::from(b)).powi(2))
+                    .sum();
+                assert!(
+                    error_sq < 0.0005_f64.powi(2),
+                    "point {i} at key {sample}: {} m",
+                    error_sq.sqrt()
+                );
+                result = scaled(result, *sum as f32);
+                for &(j, weight) in tail {
+                    result = add(result, scaled(moved(j), weight as f32));
                 }
             }
             near(expected[i], result);
@@ -244,6 +291,22 @@ fn asymmetric_knee_activates_distinct_glb_channels_beyond_the_squat() {
         })
         .collect();
     check_stream(&b, &samples, Weights::All);
+}
+
+#[test]
+fn compact_skin_preserves_separate_toe_pivots_in_motion() {
+    let b = Body::fit(&parse(EXAMPLE_MUSCULAR).unwrap()).unwrap();
+    let mut samples = Vec::new();
+    for (time_s, left, right) in [(0., 0., 0.), (1., 55., -15.), (2., -15., 55.)] {
+        let mut pose = Pose::preset("stand").unwrap();
+        pose.set("left.toes", left).unwrap();
+        pose.set("right.toes", right).unwrap();
+        samples.push(Sample {
+            time_s,
+            frame: b.pose(&pose).unwrap(),
+        });
+    }
+    check_stream(&b, &samples, Weights::Four);
 }
 
 #[test]

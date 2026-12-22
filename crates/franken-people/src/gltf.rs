@@ -2,10 +2,11 @@
 use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math::Q};
 use serde_json::{Value, json};
 mod flexion;
+mod weights;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Weights {
-    /// Widely supported skin profile. Keep four largest influences and renormalize.
+    /// One set. On overflow combine rigidly linked shares before keeping the strongest four.
     #[default]
     Four,
     /// Exact source influence count across JOINTS_0..2. Requires a compatible viewer.
@@ -166,18 +167,11 @@ impl Body {
             let mut joints = Vec::with_capacity(self.vertices.len() * 4);
             let mut ws = Vec::with_capacity(self.vertices.len());
             for binding in self.skin() {
-                let sum = binding.weights[..(4 * groups).min(9)].iter().sum::<f64>();
-                let mut w = [0.; 4];
-                for (lane, slot) in w.iter_mut().enumerate() {
-                    let i = 4 * group + lane;
-                    let j = if i < 9 && binding.weights[i] > 0. {
-                        *slot = binding.weights[i] / sum;
-                        binding.joints[i]
-                    } else {
-                        0
-                    };
-                    joints.push(j);
-                }
+                let (j, w) = match weights {
+                    Weights::Four => binding.compact(),
+                    Weights::All => binding.full_group(group),
+                };
+                joints.extend_from_slice(&j);
                 ws.push(w);
             }
             attributes[format!("JOINTS_{group}")] =
@@ -201,7 +195,7 @@ impl Body {
         let mut doc = json!({
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{
                 "id":self.person().id, "model":self.report().model,
-                "shapeBasis":self.report().basis_sha256,"weights":if groups==1{"top_four_normalized"}else{"all_nine"},
+                "shapeBasis":self.report().basis_sha256,"weights":if groups==1{"rigid_four_normalized"}else{"all_nine"},
                 "source":"FrankenPeople / native Sculta authored sections", "motion":"kinematic",
                 "appearance":self.appearance
             }},

@@ -191,9 +191,7 @@ impl Scene {
             .iter()
             .zip(&vertices)
             .map(|(w, &rest_m)| {
-                let sum = w.weights[..4].iter().sum::<f64>();
-                let weights = std::array::from_fn(|i| w.weights[i] / sum);
-                let joints = std::array::from_fn(|i| if weights[i] > 0. { w.joints[i] } else { 0 });
+                let (joints, weights) = w.compact();
                 Binding {
                     rest_m,
                     weights,

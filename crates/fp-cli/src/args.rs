@@ -443,7 +443,7 @@ pub(crate) struct Export {
     /// Create a new file. The extension determines the format. Omit for a report.
     #[arg(short = 'o', long, visible_alias = "output", value_name = "PATH")]
     pub out: Option<PathBuf>,
-    /// Include all nine skin influences. Default keeps the four largest for portability.
+    /// Keep all nine influences. The default combines rigidly linked shares to fit four slots.
     #[arg(long)]
     pub full_weights: bool,
     /// What a GLB of the body shows. A person has skin, eyes, teeth and hair. Default is the
