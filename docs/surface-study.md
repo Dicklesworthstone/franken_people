@@ -63,6 +63,9 @@ node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/bends --asymmetri
 node scripts/check_registration.mjs --asymmetric out/bends/bend-*.glb
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/pelvis --pelvis
 node scripts/check_registration.mjs --pelvis out/pelvis/pelvis-*.glb
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/muscles --muscles
+node scripts/check_registration.mjs --muscles out/muscles/muscles-*.glb
+node scripts/test_registration.mjs out/muscles/muscles-adult-stand.glb out/bad-draws
 python3 scripts/check_lids.py out/joints/portrait-*-0.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_portrait.py -- out/joints/portrait-*.glb
@@ -74,7 +77,7 @@ The [exporter](../scripts/export_studies.cjs) uses seven distinct fits, includin
 
 An earlier adult squat exposed the proximal fibula through the back of the knee. The [fold correction](../crates/franken-people/src/flexion/knee.rs) works in the plane halfway between the thigh and shank. At 60, 116 and 130 degrees it solves for a material displacement before skinning. Each side has a primary knee channel and two residuals named `Fold` and `Deep`. The adult hip and thigh volume correction has a separate age factor. The GLB contains only active channels and uses 32-bit sparse indices for position and normal changes.
 
-The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each registered vertex. Each named mode requires one nonempty mesh of the correct layer per structure and fails on ambiguous or outside vertices. A point in the gap between thigh and calf counts as outside even if the surrounding skin hides it. With no mode the script reports measurements only.
+The [registration check](../scripts/check_registration.mjs) applies serialized displacements and joint matrices, then compares three oblique winding counts at each registered vertex. Each named mode checks the atlas digest, structure IDs, layers and vertex and triangle counts against the local Sculta pack. A cropped mesh can hide the very points that stick out. A point in the gap between thigh and calf counts as outside even if the surrounding skin hides it. A malformed file, an ambiguous winding or an outside vertex fails the run. The checker continues through the other files. With no mode the script reports containment without requiring a specific inventory or failing on outside points.
 
 | Mode | GLBs | Required structures |
 |---|---:|---|
@@ -82,6 +85,9 @@ The [registration check](../scripts/check_registration.mjs) applies serialized d
 | `--thighs` | 91 | Adductor magnus and both heads of biceps femoris on each side |
 | `--asymmetric` | 224 | All seven structures per side, with the two knees moving in opposite directions |
 | `--pelvis` | 120 | Two hip bones, both sets of acetabular cartilage, acetabular labrum and sacroiliac cartilage, and the shared pubic symphysis |
+| `--muscles` | 50 | Every pair in the muscle layer, currently 26 pairs |
+
+The muscle sweep uses the same ten fits as the pelvis study. It compares standing, seated, squat, deep squat and reach, for 468,000 points in the current pack. Keep both squat depths. The deep bend can expose a muscle belly even when all the bones are inside. The [negative check](../scripts/test_registration.mjs) takes a passing standing export, saves eight malformed copies and moves one point outside in a ninth. It checks that the run rejects all nine and still measures the original. Use a new directory for each run.
 
 For the pelvis, the exporter adds three adult builds to make ten. Each gets twelve poses including the fitted bind, a seated bend and both squats. The [hip correction](../crates/franken-people/src/flexion/hip.rs) measures the angle relative to the pelvis. It fills the front of the fold around the rim and preserves tissue under the seat. Check the femoral neck as well as the pelvis when adjusting the fold. Sliding the skin along the thigh alone can cover the pelvis and leave the femur outside.
 

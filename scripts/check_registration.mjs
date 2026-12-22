@@ -3,6 +3,7 @@
 // This is a check on discrete containment, never a certification of correspondence.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 
 function decode(buffer) {
@@ -10,14 +11,21 @@ function decode(buffer) {
     assert.equal(buffer.readUInt32LE(4),2);
     assert.equal(buffer.readUInt32LE(8),buffer.length);
     const n=buffer.readUInt32LE(12);
+    assert.equal(buffer.readUInt32LE(16),0x4e4f534a);
+    assert.equal(buffer.readUInt32LE(20+n),buffer.length-28-n);
+    assert.equal(buffer.readUInt32LE(24+n),0x004e4942);
     const doc=JSON.parse(buffer.subarray(20,20+n));
     const bytes=buffer.subarray(28+n);
     function view(index) {
         const a=doc.accessors[index], b=doc.bufferViews[a.bufferView];
         const type={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType];
         assert.equal(b.byteStride, undefined);
-        return new type(bytes.buffer, bytes.byteOffset+(b.byteOffset??0)+(a.byteOffset??0),
-            a.count*{VEC3:3,VEC4:4,SCALAR:1,MAT4:16}[a.type]);
+        const count=a.count*{VEC3:3,VEC4:4,SCALAR:1,MAT4:16}[a.type];
+        const start=b.byteOffset??0, offset=a.byteOffset??0;
+        assert(a.count>0 && Number.isSafeInteger(a.count));
+        assert(start>=0 && offset>=0 && b.buffer===0 && start+b.byteLength<=bytes.length);
+        assert(offset+count*type.BYTES_PER_ELEMENT<=b.byteLength,"Accessor exceeds its buffer view");
+        return new type(bytes.buffer,bytes.byteOffset+start+offset,count);
     }
     function product(a,b) {
         const out=new Float64Array(16);
@@ -43,9 +51,15 @@ function decode(buffer) {
     }
     visit(skin.skeleton,null);
     function posed(node) {
+        assert.equal(node.skin,0,node.name);
         const mesh=doc.meshes[node.mesh], p=mesh.primitives[0];
+        assert.equal(mesh.primitives.length,1,node.name);
+        assert.equal(p.mode??4,4,node.name);
         const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes;
         const points=new Float64Array(view(POSITION)), joints=view(JOINTS_0), weights=view(WEIGHTS_0);
+        assert.equal(points.length%3,0);
+        assert.equal(joints.length,points.length/3*4);
+        assert.equal(joints.length,weights.length);
         for(const [i,target] of (p.targets??[]).entries()){
             const a=doc.accessors[target.POSITION],s=a.sparse;
             assert(s && !('bufferView' in a) && s.indices.componentType===5125);
@@ -70,7 +84,15 @@ function decode(buffer) {
             assert(Math.abs(total-1)<1e-5);
             assert(Number.isFinite(v[i]+v[i+1]+v[i+2]));
         }
-        return {v,tri:view(p.indices)};
+        const tri=view(p.indices);
+        assert.equal(tri.length%3,0,node.name);
+        const used=new Uint8Array(points.length/3);
+        for(const i of tri) {
+            if(i>=used.length) throw Error("Invalid triangle index in "+node.name);
+            used[i]=1;
+        }
+        assert(!used.includes(0),"Unused vertex in "+node.name);
+        return {v,tri};
     }
     return {doc,posed};
 }
@@ -115,10 +137,42 @@ function grid({v:source,tri},tiltX,tiltY) {
     };
 }
 
+// Check the identity and size of every draw against the same packed
+// Sculta catalogue before testing its vertices. A truncated accessor
+// can otherwise omit precisely the points which escaped the envelope.
+function catalogue() {
+    const raw=readFileSync(new URL("../assets/anatomy.fpsolid",import.meta.url));
+    assert.equal(raw.toString("ascii",0,8),"SCLANAT2");
+    const index=JSON.parse(inflateSync(raw.subarray(12,12+raw.readUInt32LE(8))));
+    const parts=new Map(index.parts.map(p=>[p.id,p]));
+    assert.equal(parts.size,index.parts.length,"Duplicate packed part");
+    return {digest:createHash("sha256").update(raw).digest("hex"),parts};
+}
+
+function inventory(doc,parts,atlas) {
+    assert.equal(doc.asset.extras.digest,atlas.digest,"Different atlas");
+    const missing=new Map(expected);
+    for(const node of parts.slice(1)) {
+        const id=node.extras.id, source=atlas.parts.get(id);
+        assert(source && missing.delete(id),"Unexpected or duplicate structure "+id);
+        assert.equal(node.name.split(" ")[0],id);
+        assert.equal(node.extras.layer,expected.get(id),id);
+        assert.equal(source.layer,expected.get(id),id);
+        const mesh=doc.meshes[node.mesh];
+        assert.equal(mesh.name,node.name,id);
+        const [p]=mesh.primitives;
+        assert.equal(doc.accessors[p.indices].count,3*source.triangles,id);
+        for(const key of ["POSITION","JOINTS_0","WEIGHTS_0"])
+            assert.equal(doc.accessors[p.attributes[key]].count,source.vertices,id+" "+key);
+    }
+    assert.equal(missing.size,0,"Missing "+[...missing.keys()].join(", "));
+}
+
 function inspect(file) {
     const bytes=readFileSync(file), {doc,posed}=decode(bytes);
     const parts=doc.nodes.filter(n=>n.mesh!==undefined);
     assert.equal(parts[0].extras.fittedEnvelope,true,"Supply an anatomy --overlay GLB.");
+    if(atlas) inventory(doc,parts,atlas);
     const surface=posed(parts[0]);
     const probes=[[.314159,-.271828],[-.334545,.453984],[.163285,.822418]].map(t=>grid(surface,...t));
     const records=parts.slice(1).map(node=>{
@@ -134,7 +188,9 @@ function inspect(file) {
         return {name:node.name,layer:node.extras.layer,tested:v.length/3,outside,ambiguous,recessed,exposed:outside-recessed};
     });
     const sum=k=>records.reduce((n,r)=>n+r[k],0);
+    const source=doc.asset.extras;
     return {file,sha256:createHash("sha256").update(bytes).digest("hex"),
+        atlas_sha256:source.digest,subject:source.registration.body_id,transfer:source.registration.method,
         method:"GLB skin and three independent oblique ray windings in the first frame",count:records.length,
         tested:sum("tested"),outside:sum("outside"),ambiguous:sum("ambiguous"),
         recessed:sum("recessed"),exposed:sum("exposed"),
@@ -144,7 +200,8 @@ const mode=process.argv[2];
 const knees=mode==="--knees"||mode==="--asymmetric";
 const thighs=mode==="--thighs"||mode==="--asymmetric";
 const pelvis=mode==="--pelvis";
-const files=process.argv.slice(knees||thighs||pelvis?3:2);
+const muscles=mode==="--muscles";
+const files=process.argv.slice(knees||thighs||pelvis||muscles?3:2);
 if(!files.length) throw Error("Supply a GLB with a fitted envelope");
 const expected=new Map();
 function requirePair(layer,...names) {
@@ -157,16 +214,21 @@ if(pelvis) {
     requirePair("cartilage","ACETABULAR_CARTILAGE","ACETABULAR_LABRUM","SACROILIAC_CARTILAGE");
     expected.set("PUBIC_SYMPHYSIS","cartilage");
 }
+const atlas=knees||thighs||pelvis||muscles ? catalogue() : null;
+if(muscles) {
+    const names=new Set();
+    for(const {layer,concept} of atlas.parts.values())
+        if(layer==="muscle") names.add(concept);
+    assert(names.size>0,"No muscle layer");
+    requirePair("muscle",...names);
+}
 for(const file of files) {
-    const report=inspect(file);
-    console.log(JSON.stringify(report));
-    if(expected.size) {
-        const missing=new Map(expected);
-        for(const r of report.records) {
-            const id=r.name.split(" ")[0];
-            if(!missing.has(id) || missing.get(id)!==r.layer || !r.tested) process.exitCode=1;
-            missing.delete(id);
-        }
-        if(missing.size || report.outside || report.ambiguous) process.exitCode=1;
+    try {
+        const report=inspect(file);
+        console.log(JSON.stringify(report));
+        if(expected.size && (report.outside || report.ambiguous)) process.exitCode=1;
+    } catch(error) {
+        console.error(JSON.stringify({file,error:error.message}));
+        process.exitCode=1;
     }
 }

@@ -1,5 +1,5 @@
 // Export discrete jaw, knee and hip studies. Keep every GLB for independent checks.
-// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis]
+// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis|--muscles]
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,8 +9,9 @@ const {createHash} = require('node:crypto');
 const [modulePath, requests, dir, ...options] = process.argv.slice(2);
 const thighs = options[0] === '--thighs', asymmetric = options[0] === '--asymmetric';
 const squats = options[0] === '--squats', pelvis = options[0] === '--pelvis';
-assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis)),
-    'Expected --thighs, --asymmetric, --squats or --pelvis after the output directory');
+const allMuscles = options[0] === '--muscles';
+assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis || allMuscles)),
+    'Expected --thighs, --asymmetric, --squats, --pelvis or --muscles after the output directory');
 const fp = require(path.resolve(modulePath));
 const atlas = squats ? null : fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid'));
 const deep = require('../crates/franken-people/tests/deep-squat.json');
@@ -20,7 +21,7 @@ const muscles = ['ADDUCTOR_MAGNUS', 'BICEPS_FEMORIS_LONG_HEAD', 'BICEPS_FEMORIS_
     .flatMap(m => [m+'_L', m+'_R']);
 const examples = {child:'3.5y girl 37.5lb normal height', boy:'8y boy 128cm 26kg'};
 // Match the additional synthetic fits in the native hip tests.
-if (pelvis) Object.assign(examples, {
+if (pelvis || allMuscles) Object.assign(examples, {
     average:'28y man 178cm 78kg', heavy:'40y man 178cm 130kg', lean:'25y woman 175cm 48kg'
 });
 const ring = ['HIP_BONE', 'ACETABULAR_CARTILAGE', 'ACETABULAR_LABRUM', 'SACROILIAC_CARTILAGE']
@@ -56,11 +57,13 @@ for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', ...Object.key
             assert.equal(fit.model, original.fit.model);
             assert.equal(fit.basis_sha256, original.fit.basis_sha256);
         }
-        if (pelvis) {
-            for (const key of postures) {
+        if (pelvis || allMuscles) {
+            const study = pelvis ? 'pelvis' : 'muscles';
+            const selection = pelvis ? {search:ring} : {layers:['muscle']};
+            for (const key of pelvis ? postures : ['stand', 'seated', 'squat', 'deep', 'reach']) {
                 const pose = key === 'deep' ? bottom : key;
-                const query = JSON.stringify({overlay:true, search:ring, pose});
-                save('pelvis-'+name+'-'+key+'.glb', model.anatomy(atlas, query), person.id, pose);
+                const query = JSON.stringify({overlay:true, ...selection, pose});
+                save(study+'-'+name+'-'+key+'.glb', model.anatomy(atlas, query), person.id, pose);
             }
             continue;
         }
