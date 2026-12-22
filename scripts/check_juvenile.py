@@ -2,6 +2,7 @@
 
 python3 scripts/check_juvenile.py out/growth out/measurements
 python3 scripts/check_juvenile.py out/transitions --transitions
+python3 scripts/check_juvenile.py out/arm-controls --arm-controls
 
 The chart is indexed in millimetres on the source body. GLB coordinates
 are in metres, X left, Y up and Z forward. Surface marks are proxies.
@@ -36,15 +37,32 @@ TRANSITIONS = {
     86: (1.76, 72), 110: (1.76, 72),
 }
 ALL_SIZES = SIZES | TRANSITIONS
+# Age, height in metres, mass in kilograms, body fat in percent, muscularity.
+# Both sexes exercise the same station and controls.
+ARM_CONTROLS = {
+    "lean": (28, 1.71, 60, None, None),
+    "tall": (28, 1.8796, 55, None, None),
+    "tall-18": (28, 1.8796, 55, 18., None),
+    "short-95": (36, 1.6, 95, None, None),
+    "short": (36, 1.6, 100, None, None),
+    "short-38": (36, 1.6, 100, 38., None),
+    "muscular": (29, 1.88, 107, 9., 1.),
+}
 
 
-def identity(age, sex, person):
+def fixture(key):
+    if key in ARM_CONTROLS:
+        return ARM_CONTROLS[key]
+    return key, *ALL_SIZES[key], None, None
+
+
+def identity(key, sex, person):
     # Repeat fp-core's ordered request/1 encoding for these explicit
     # decimal fixtures. The report itself must not supply the expected ID.
-    height, mass = ALL_SIZES[age]
+    age, height, mass, fat, muscle = fixture(key)
     fields = "arms shoulders chest waist hips thigh calf neck torso".split()
     request = dict(sex=sex, age_years=float(age), height_m=height, mass_kg=float(mass),
-                   legs="average", body_fat_percent=None, muscularity=None,
+                   legs="average", body_fat_percent=fat, muscularity=muscle,
                    build=dict.fromkeys(fields, 0.0))
     assert person["request"] == request and person["height_source"] == "supplied", "wrong controls"
     value = ["frankenpeople.request/1", request, height, "supplied"]
@@ -90,11 +108,13 @@ class Chart:
                       np.isin(tags[self.edge], ["leg", "body"]).all(axis=1),
         }
         self.cap = (tags == "arm") & (p[:, 2] >= 1290)
-        # In the body chart the anatomical right arm is at negative X.
-        right = (tags == "arm") & (p[:, 0] < 0.)
-        faces = f[right[f].all(axis=1)]
-        self.right_arm = np.flatnonzero(right)
-        self.arm_faces = np.searchsorted(self.right_arm, faces).tolist()
+        # A torso ring around the joint cannot stand in for an arm.
+        self.arms = {}
+        for side, sign in (("right", -1), ("left", 1)):
+            mask = (tags == "arm") & (p[:, 0]*sign > 0.)
+            faces = f[mask[f].all(axis=1)]
+            indices = np.flatnonzero(mask)
+            self.arms[side] = indices, np.searchsorted(indices, faces).tolist()
         for keep in self.windows.values():
             assert x[keep].min() < 0 < x[keep].max(), "missing side of junction"
         # Centre of the lower chin, upper sternum, right outer hip.
@@ -125,25 +145,39 @@ class Chart:
                                   source_mm=self.midpoint_mm[worst].tolist())
         return report
 
-    def arm(self, surface, nodes, joints):
+    def arm(self, surface, nodes, joints, side="right", *, lowered=True):
+        indices, faces = self.arms[side]
+        suffix = ".R" if side == "right" else ".L"
         names = {node["name"]: i for i, node in enumerate(nodes)}
-        shoulder, elbow = (joints[names[name+".R"]] for name in ("upperarm01", "lowerarm01"))
+        shoulder, elbow = (joints[names[name+suffix]] for name in ("upperarm01", "lowerarm01"))
         axis = shoulder - elbow
         length = np.linalg.norm(axis)
-        assert length > 0. and axis[1] > 0., "invalid right upper arm axis"
+        assert length > 0. and (not lowered or axis[1] > 0.), f"invalid {side} upper arm axis"
         origin = (shoulder + elbow) / 2
-        points = surface[self.right_arm].tolist()
+        points = surface[indices].tolist()
 
         def cut(normal):
-            rings = section(points, self.arm_faces, dict(origin_m=origin, normal=normal))
-            assert len(rings) == 1, "missing or ambiguous right upper arm section"
+            rings = section(points, faces, dict(origin_m=origin, normal=normal))
+            assert len(rings) == 1, f"missing or ambiguous {side} upper arm section"
             return rings[0]
 
+        # Check the actual segments, including the closing segment. Testing
+        # only the nearest vertex overestimates clearance on a coarse ring.
+        ring = cut(axis/length)
+        p = np.asarray(ring)
+        d = np.roll(p, -1, axis=0) - p
+        dd = np.sum(d*d, axis=1)
+        t = np.divide(-np.sum(p*d, axis=1), dd, out=np.zeros_like(dd), where=dd > 0.)
+        clearance = np.linalg.norm(p + np.clip(t, 0., 1.)[:, None]*d, axis=1).min()
+        assert clearance > 0., f"{side} upper arm touches axis"
+        result = dict(axis_clearance=clearance)
         # Protocol 39 uses a tape perpendicular to the arm. Protocol 40
         # uses a horizontal caliper at the same level. No pressure model.
-        tape = perimeter(hull(cut(axis/length)))
-        horizontal = cut([0., 1., 0.])
-        return dict(arm_circumference=tape, arm_depth=np.ptp(np.array(horizontal)[:, 1]))
+        if lowered:
+            horizontal = cut([0., 1., 0.])
+            result.update(arm_circumference=perimeter(hull(ring)),
+                          arm_depth=np.ptp(np.array(horizontal)[:, 1]))
+        return result
 
     def measurements(self, standing, calipers):
         floor, crown = standing[:, 1].min(), standing[:, 1].max()
@@ -165,13 +199,13 @@ def verify_pose(nodes, transforms, study):
             assert (c[2]-b[2]) / np.linalg.norm(c-b) > .99999, "forearm not forward"
 
 
-def decode(path, report, blob, chart, age, sex, study):
+def decode(path, report, blob, chart, key, sex, study):
     fit, person = report["fit"], report["person"]
     request = person["request"]
     assert report["file"] == path.name and report["study"] == study, "incorrect study"
     assert sha256(blob).hexdigest() == report["sha256"], "changed GLB"
+    age, height, mass, _, _ = fixture(key)
     assert (request["age_years"], request["sex"]) == (age, sex), "wrong subject"
-    height, mass = ALL_SIZES[age]
     assert (request["height_m"], request["mass_kg"]) == (height, mass), "wrong size"
     assert request["height_m"] == person["height_m"], "inconsistent stature"
     assert fit["density_assumption_kg_m3"] == 980., "wrong density"
@@ -179,7 +213,7 @@ def decode(path, report, blob, chart, age, sex, study):
     assert abs(fit["mass_proxy_kg"]-mass) < 1.e-6, "wrong fitted mass"
     model = Export(path, blob=blob)
     extras = model.doc["asset"]["extras"]
-    assert extras["id"] == person["id"] == identity(age, sex, person), "mixed models"
+    assert extras["id"] == person["id"] == identity(key, sex, person), "mixed models"
     assert extras["model"] == fit["model"], "mixed models"
     assert extras["shapeBasis"] == chart.digest == fit["basis_sha256"], "different basis"
     assert np.array_equal(model.faces, chart.faces), "different topology"
@@ -187,40 +221,64 @@ def decode(path, report, blob, chart, age, sex, study):
     return model
 
 
-def measure(root, chart, age, sex, reference):
-    if age in TRANSITIONS:
-        assert reference is None, "unexpected reference for a transition"
+def measure(root, chart, key, sex, reference):
+    age, *_ = fixture(key)
+    if key in TRANSITIONS or key in ARM_CONTROLS:
+        assert reference is None, "unexpected reference for a control"
         label = sex
     else:
         assert reference is not None, "missing reference"
         label = "girl" if sex == "female" else "boy"
+    if key in ARM_CONTROLS:
+        failure = root / f"{label}-{key}.error.json"
+        if failure.exists():
+            error = json.loads(failure.read_bytes())["error"]
+            raise ValueError(f"{error['code']}: {error['message']}")
     shared = bind = None
-    points, files, checks, arms = {}, {}, {}, {}
+    points, files, checks, arms, gaps = {}, {}, {}, {}, {}
+    failures = []
+
+    def inspect_arms(name, surface, nodes, heads):
+        lowered = name in ("stand", "calipers")
+        gaps[name] = {}
+        for side in ("right", "left"):
+            try:
+                dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered)
+            except AssertionError as error:
+                failures.append(f"{name}: {str(error) or side}")
+                continue
+            gaps[name][side] = dimensions.pop("axis_clearance")
+            if lowered and side == "right":
+                arms[name] = dimensions
+
     for study in ("stand", "raised", "calipers"):
-        path = root / f"{label}-{age}-{study}.glb"
+        path = root / f"{label}-{key}-{study}.glb"
         report = json.loads(path.with_suffix(".glb.json").read_bytes())
         fit, person = report["fit"], report["person"]
         blob = path.read_bytes()
-        model = decode(path, report, blob, chart, age, sex, study)
+        model = decode(path, report, blob, chart, key, sex, study)
         files[path.name] = report["sha256"]
         if shared is None:
             shared, bind = (person, fit), model.vertices
             checks["bind"] = chart.angles(bind)
+            inspect_arms("bind", bind, model.nodes, np.linalg.inv(model.binds)[:, :3, 3])
         assert shared == (person, fit) and np.array_equal(bind, model.vertices), "mixed fits"
         points[study], joints = model.skin(0, 0.)
-        if study != "raised":
-            arms[study] = chart.arm(points[study], model.nodes, joints)
+        inspect_arms(study, points[study], model.nodes, joints)
         checks[study] = chart.angles(points[study])
     assert abs(fit["height_error_m"]) < 1.e-10
     assert abs(fit["mass_error_kg"]) < 1.e-6
     proxy = volume(bind, chart.faces) * fit["density_assumption_kg_m3"]
     assert abs(proxy-person["request"]["mass_kg"]) < .001, "bind mass mismatch"
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
+    if failures:
+        raise ValueError(", ".join(failures))
     dimensions = chart.measurements(points["stand"], points["calipers"])
     dimensions.update(arms["calipers"])
     observed = ratios(dimensions)
     residual = None if reference is None else {k: observed[k]-reference["ratio"][k] for k in observed}
-    return dict(age=age, sex=sex, files=files, person=person, fit=fit, edges=checks,
+    return dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
+                arm_axis_clearance_m=gaps,
                 pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
                 marks=chart.marks, measured_m=dimensions, ratio=observed, reference=reference,
                 residual=residual, arm_by_pose_m=arms, decoded_mass_kg=proxy)
@@ -232,29 +290,32 @@ def main(pack):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("models", type=Path)
     parser.add_argument("tables", type=Path, nargs="?")
-    parser.add_argument("--transitions", action="store_true",
-                        help="check the 54 additional fits without survey comparisons")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--transitions", action="store_true",
+                          help="check the 54 additional fits without survey comparisons")
+    variants.add_argument("--arm-controls", action="store_true",
+                          help="check the adult arm poses without survey comparisons")
     args = parser.parse_args()
-    if args.transitions == (args.tables is not None):
-        parser.error("supply either the aggregate tables directory or --transitions")
-    refs = {} if args.transitions else read(args.tables)
+    if (args.transitions or args.arm_controls) == (args.tables is not None):
+        parser.error("supply the aggregate tables directory, --transitions or --arm-controls")
+    refs = read(args.tables) if args.tables else {}
     basis = Chart(pack)
     failed = []
-    ages = TRANSITIONS if args.transitions else AGES
-    for year in ages:
+    cases = ARM_CONTROLS if args.arm_controls else TRANSITIONS if args.transitions else AGES
+    for key in cases:
         for group in ("female", "male"):
             try:
-                row = measure(args.models, basis, year, group, refs.get((year, group)))
+                row = measure(args.models, basis, key, group, refs.get((key, group)))
                 report = json.dumps(row, allow_nan=False)
-            except (AssertionError, ValueError) as error:
+            except (AssertionError, ValueError, FileNotFoundError) as error:
                 # A missing ring must fail the run without hiding later fits.
-                failed.append((year, group))
-                print(json.dumps(dict(age=year, sex=group, basis=basis.digest,
+                failed.append((key, group))
+                print(json.dumps(dict(age=fixture(key)[0], case=key, sex=group, basis=basis.digest,
                                       error=str(error) or type(error).__name__)), flush=True)
                 continue
             print(report, flush=True)
             if not row["pass_angles"]:
-                failed.append((year, group))
+                failed.append((key, group))
     if failed:
         raise SystemExit(f"invalid exports or edge angles over 60 degrees: {failed}")
 

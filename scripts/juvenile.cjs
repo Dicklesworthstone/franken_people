@@ -1,6 +1,7 @@
 // Export paired synthetic growth studies for check_juvenile.py.
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/growth
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/transitions --transitions
+// node scripts/juvenile.cjs out/js/fp_wasm.js out/arm-controls --arm-controls
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/short-bends --bends
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/checked-bends --check-bends
 // node scripts/juvenile.cjs out/js/fp_wasm.js out/checked-hips --check-hips
@@ -16,7 +17,8 @@ const [modulePath, destination, variant] = process.argv.slice(2);
 const hips = variant === '--check-hips';
 const checking = hips || variant === '--check-bends';
 const bending = checking || variant === '--bends';
-assert(process.argv.length === 4 || (process.argv.length === 5 && (variant === '--transitions' || bending)));
+const arms = variant === '--arm-controls';
+assert(process.argv.length === 4 || (process.argv.length === 5 && (variant === '--transitions' || bending || arms)));
 const fp = require(path.resolve(modulePath));
 const atlas = bending ? fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid')) : null;
 fs.mkdirSync(destination);
@@ -65,6 +67,18 @@ const transitions = [
     [19,173,67.5], [19.5,173.75,68.625], [20,174.5,69.75], [20.5,175.25,70.875],
     [21,176,72], [28,171,64], [34,180,84], [42,176,72], [60,176,72], [86,176,72], [110,176,72],
 ];
+// The shoulder-to-elbow axis can leave a thin upper arm. On a broad
+// trunk, folding the elbow can instead bring the forearm into the ribs.
+// Specify metres directly to preserve the request ID at 1.8796 m.
+const armControls = [
+    [28,1.71,60,'lean'],
+    [28,1.8796,55,'tall'],
+    [28,1.8796,55,'tall-18',{body_fat_percent:18}],
+    [36,1.6,95,'short-95'],
+    [36,1.6,100,'short'],
+    [36,1.6,100,'short-38',{body_fat_percent:38}],
+    [29,1.88,107,'muscular',{body_fat_percent:9, muscularity:1}],
+];
 // Hold the opposite knee at the first knot. Approach the intermediate
 // knot from both sides and check the last hundredth of a degree. An
 // intrusion between the thigh and calf can hide in the silhouette.
@@ -97,23 +111,38 @@ const poses = hips ? hipFlexion() : bending ? flexion() : {
     calipers: JSON.stringify({angles_deg: {'left.elbow': 90, 'right.elbow': 90}}),
 };
 const sizes = bending ? [...pairs, ...transitions].filter(([age]) => age <= 8).sort((a,b) => a[0]-b[0])
-                      : variant ? transitions : pairs;
-for (const [age, cm, kg] of sizes) {
+                      : arms ? armControls : variant ? transitions : pairs;
+for (const [age, size, kg, label=age, controls] of sizes) {
     for (const sex of ['female', 'male']) {
         const name = variant ? sex : (sex==='female'?'girl':'boy');
-        const input = variant ? JSON.stringify({age_years:age, sex, height_m:cm/100, mass_kg:kg})
-                              : `${age}y ${name} ${cm}cm ${kg}kg`;
-        const model = new fp.Model(input);
+        const height_m = arms ? size : size/100;
+        const input = variant ? JSON.stringify({age_years:age, sex, height_m, mass_kg:kg, ...controls})
+                              : `${age}y ${name} ${size}cm ${kg}kg`;
+        let model;
+        try {
+            model = new fp.Model(input);
+        } catch (error) {
+            if (!arms) throw error;
+            const failure = JSON.parse(String(error));
+            assert.equal(failure.ok, false);
+            assert.equal(failure.error.code, 'infeasible');
+            const file = `${name}-${label}.error.json`;
+            const report = JSON.stringify({file, input, error:failure.error});
+            fs.writeFileSync(path.join(destination, file), report+'\n', {flag:'wx'});
+            console.log(report);
+            process.exitCode = 1;
+            continue;
+        }
         try {
             const {person, fit} = JSON.parse(model.inspect());
             assert.equal(person.request.age_years, age);
             assert.equal(person.request.sex, sex);
             assert.equal(person.request.mass_kg, kg);
-            assert.equal(person.request.height_m, cm / 100);
-            assert(Math.abs(fit.height_m-cm/100)<1e-10);
+            assert.equal(person.request.height_m, height_m);
+            assert(Math.abs(fit.height_m-height_m)<1e-10);
             assert(Math.abs(fit.mass_proxy_kg-kg)<1e-6);
             for (const [study, pose] of Object.entries(poses)) {
-                const file = `${name}-${age}-${study}.glb`;
+                const file = `${name}-${label}-${study}.glb`;
                 const glb = bending
                     ? model.anatomy(atlas, JSON.stringify({overlay:true, layers:['muscle'], pose}))
                     : model.pose(pose);

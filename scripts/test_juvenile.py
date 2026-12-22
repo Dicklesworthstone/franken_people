@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from check_juvenile import Chart, decode, measure, verify_pose
+from check_juvenile import Chart, decode, identity, measure, verify_pose
 from measure_growth import check_bytes, read
 
 
@@ -44,6 +44,15 @@ def check(models, tables, pack):
     reject("missing reference", "missing reference", lambda: measure(models, chart, 5, "female", None))
     reject("borrowed reference", "unexpected reference",
            lambda: measure(models, chart, 4, "female", refs[5, "female"]))
+    reject("survey on adult control", "unexpected reference",
+           lambda: measure(models, chart, "lean", "female", refs[5, "female"]))
+    tall = deepcopy(report["person"])
+    tall["height_m"] = 1.8796
+    tall["request"].update(age_years=28, height_m=1.8796, mass_kg=55)
+    assert identity("tall", "female", tall) != report["person"]["id"]
+    reject("omitted body fat", "wrong controls", lambda: identity("tall-18", "female", tall))
+    tall["request"]["height_m"] = np.nextafter(1.8796, 2.)
+    reject("changed last decimal", "wrong controls", lambda: identity("tall", "female", tall))
     reject("damaged payload", "changed GLB", lambda: load(data=blob[:-4]))
     for field, key, value, reason in (
         ((), "study", "raised", "incorrect study"),
@@ -98,10 +107,11 @@ def check(models, tables, pack):
     bad_axis[shoulder] = joints[elbow]
     reject("zero arm span", "invalid right upper arm axis",
            lambda: chart.arm(points, valid.nodes, bad_axis))
-    other = points.copy()
-    other[chart.right_arm, 0] *= -1.
-    reject("left instead of right", "missing or ambiguous right upper arm section",
-           lambda: chart.arm(other, valid.nodes, joints))
+    for side in ("right", "left"):
+        other = points.copy()
+        other[chart.arms[side][0], 0] *= -1.
+        reject(f"reflected {side} arm", f"missing or ambiguous {side} upper arm section",
+               lambda: chart.arm(other, valid.nodes, joints, side))
     collapsed = points.copy()
     a, b, _ = chart.faces[0]
     collapsed[b] = points[a]
@@ -120,6 +130,9 @@ def check(models, tables, pack):
             print(json.dumps(dict(damage=window, side=side, rejected=True)))
     row = measure(models, chart, 5, "female", refs[5, "female"])
     assert row["pass_angles"]
+    assert set(row["arm_axis_clearance_m"]) == {"bind", "stand", "raised", "calipers"}
+    for pair in row["arm_axis_clearance_m"].values():
+        assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
     print(json.dumps(dict(unaltered=True, age=row["age"], sex=row["sex"])))
 
 

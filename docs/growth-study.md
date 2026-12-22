@@ -39,7 +39,22 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
 
 This adds 27 ages, 54 fits and 162 GLBs. The transition reports keep the reference and residual fields null. Read every failure, including a missing arm section. A shoulder-to-elbow line outside its sleeve can yield a plausible silhouette and no triangle crossings.
 
+For each fit the reader cuts both upper arms at the midpoint of the shoulder-to-elbow line. It uses the inverse bind matrices for the bind frame and the skinned positions for the three poses. Each cut must yield one closed contour around the midpoint using only that arm’s triangles. `arm_axis_clearance_m` gives the shortest distance to the segments of this contour, in metres. It does not measure the space between the arm and the trunk. The survey comparison still uses the right arm only.
+
 Both runs check adjacent face normals on the bind surface and in all three poses. A turn over 60° at the armpits or pelvis fails the check. The logs identify the worst edge and its midpoint in the millimetre authoring chart. The separate triangle-intersection pass uses Blender's bounding volume hierarchy for geometry only. The [short-limb sweeps](surface-study.md#short-thighs-and-shanks) test registered muscle containment under flexion.
+
+## Adult arm controls
+
+Run the following commands separately and record all three exit codes. This sweep includes requests outside the fit range. An infeasible volume produces an error record and a nonzero exit. The exporter continues to the next subject. The reader reports each failure and still checks the remaining fits. Keep the original controls and the rejected requests in the count.
+
+```bash
+node scripts/juvenile.cjs out/js/fp_wasm.js out/arm-controls --arm-controls
+python3 scripts/check_juvenile.py out/arm-controls --arm-controls
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  -P scripts/check_motion_surface.py -- out/arm-controls/*.glb
+```
+
+Seven requests per sex exercise a 1.71 m, 60 kg fit, a 1.8796 m, 55 kg fit with and without a body-fat control, a 1.60 m fit at 95 kg and at 100 kg with two settings, and a 1.88 m, 107 kg muscular fit. The height of the tall control is supplied in metres because converting from centimetres can change the final bit of the request ID’s input. The 100 kg female controls have exceeded the volume bracket. The intersection check covers only the GLBs that actually exist. A clean result on those files cannot qualify a missing fit.
 
 ## Inspect 96 views
 
