@@ -15,6 +15,7 @@ mod form;
 mod junction;
 mod physique;
 mod shape;
+mod skeleton;
 pub use document::{CLI_SCHEMA, Document, MOTION_SCHEMA, SUBJECT_SCHEMA};
 mod collider;
 pub use collider::{Collider, Contact, Containment};

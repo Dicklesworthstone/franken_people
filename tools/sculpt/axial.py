@@ -83,7 +83,7 @@ def thorax(cat,levels):
         cat.pair(side,'thorax')
         # Posterior ends articulate by level. The first seven pairs return
         # to the sternum, the next three join the arch and the last two end free.
-        for i,w in enumerate([76,102,121,134,143,150,153,152,149,143,126,109],1):
+        for i,w in enumerate([76,102,120,132,140,145,147,145,141,134,118,102],1):
             joint,z,y,r=levels['T'+str(i)]
             rear=min(89,y+15)
             front=[-59,-75,-83,-88,-91,-93,-93,-93,-92,-90,-75,-65][i-1]

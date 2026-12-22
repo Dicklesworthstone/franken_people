@@ -17,6 +17,19 @@ The skin fit uses a uniform density proxy of 980 kg/m³ and artist controls. Hei
 - [Research on hip joint center estimation](https://pubmed.ncbi.nlm.nih.gov/26215642/) motivates measuring error against withheld landmarks. Each authored pivot is an estimate.
 - [NHTSA biomechanics research](https://www.nhtsa.gov/research/biomechanics) illustrates why test devices, measured responses and validation matter. The simple restraint experiment predicts travel and force **for its own assumptions**. No bruise, fracture, injury risk, child restraint selection, medical, vehicle design or safety judgment is supported.
 
+## Breadth of the skeleton
+
+The skin gets wider with body weight and the skeleton hardly does. The bones are fitted to the same height, age, sex and frame at a usual weight. For ages 2 to 20 that is the median body mass index of the [CDC growth charts](https://www.cdc.gov/growthcharts/cdc-data-files.htm). For adults it is a value we chose so that the pelvis has its measured breadth.
+
+| Distance in adults | Source |
+|---|---|
+| Upper and lower front spines of the hip bone, left to right | CT of 30 men and 20 women, [Arand and others](https://doi.org/10.1111/joa.12928) |
+| Rib cage breadth at a given weight | CT of 1,719 adults, [Robinson and others](https://doi.org/10.3389/fbioe.2024.1432911) |
+| Canal of the pelvis | CT of 211 women and 181 men, [Kolesova and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC5768563/) |
+| Hip joints, left to right | Radiographs of 150 hips, [Bardakos and Freeman](https://doi.org/10.1302/2048-0105.12.360031) |
+
+The hip joints have the weakest source. It is a letter about unpublished data with no stated correction for magnification, and we doubled its distance to the midline. It gives 181 mm for men and 176 mm for women. It also quotes a CT study of 200 Indian adults that found 158 and 162 mm. That heavy people's ribs follow 0.4 of the change in the skin is our estimate from the spread in the rib study. The study's own coefficients were not available to us.
+
 ## Photo and video comparison
 
 [Squat woman](https://commons.wikimedia.org/wiki/File:Squat_woman.jpg), Em Bhoo, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), shows a front-facing barbell squat. At the photographed phase the knees separate, the hips sit back and the hands support a bar outside the shoulders. We use it to examine bilateral stance and arm clearance. A barbell grip and the front-held arm position in the demo are different tasks.

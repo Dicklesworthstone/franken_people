@@ -239,3 +239,40 @@ fn pelvic_widths_match_measured_adults() {
     let [boy, girl] = ["6y boy 116cm 21kg", "6y girl 116cm 21kg"].map(|d| canal(&atlas, d));
     assert!((boy.sitting - girl.sitting).abs() < 2., "{}", girl.sitting);
 }
+
+/// Distances in mm between the left and right front spines of the hip bone, upper then lower:
+/// median and standard deviation on CT of 30 men and 20 women, Arand et al., J Anat 2019,
+/// 234(3), 376-383, table 1. Then the breadth of the rib cage at the mean height and weight of
+/// that study: CT of 1,719 adults, Robinson et al., Front Bioeng Biotechnol 2024, 12, 1432911.
+#[test]
+fn hip_spines_and_ribs_match_measured_adults() {
+    let atlas = Atlas::open(PACK).unwrap();
+    let fitted = |desc: &str| Body::fit(&parse(desc).unwrap()).unwrap();
+    for (desc, known) in [
+        ("28y man 178cm 78kg", [[234.6, 16.8], [192.2, 10.6]]),
+        ("26y woman 165cm 60kg", [[236.6, 14.7], [184.9, 12.4]]),
+    ] {
+        let body = fitted(desc);
+        let fit = Registration::new(&body);
+        for (muscle, [mean, sd]) in ["SARTORIUS_L", "RECTUS_FEMORIS_L"].iter().zip(known) {
+            let start = atlas.element(muscle).unwrap().span.unwrap().1[0];
+            let got = 2000. * fit.place(start, 0)[0];
+            assert!((got - mean).abs() < sd, "{desc} {muscle}: {got} for {mean}");
+        }
+    }
+    for (desc, mean, sd) in [
+        ("35y man 178cm 88.3kg", 302.8, 21.9),
+        ("35y woman 164cm 80.4kg", 275.4, 19.8),
+    ] {
+        let body = fitted(desc);
+        let fit = Registration::new(&body);
+        let got = (5..=10)
+            .flat_map(|i| {
+                let part = atlas.element(&format!("RIB_{i}_L")).unwrap();
+                fit.bind(part, &atlas.mesh(&part.id).unwrap())
+            })
+            .map(|b| 2000. * b.rest_m[0])
+            .fold(0., f64::max);
+        assert!((got - mean).abs() < sd, "{desc}: {got} for {mean}");
+    }
+}

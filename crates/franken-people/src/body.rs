@@ -4,11 +4,12 @@ use crate::{
     basis::{BASIS_SHA256, Basis, Influence, Region},
     math::{bounds, dist, volume},
     shape::{Shape, smooth},
+    skeleton::Skeleton,
 };
 use serde::Serialize;
 
-const DENSITY: f64 = 980.;
-pub const MODEL_VERSION: &str = "frankenpeople.body/4";
+pub(crate) const DENSITY: f64 = 980.;
+pub const MODEL_VERSION: &str = "frankenpeople.body/5";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Joint {
@@ -51,6 +52,7 @@ pub struct Body {
     pub(crate) person: Person,
     pub(crate) report: FitReport,
     pub(crate) shape: Shape,
+    pub(crate) skeleton: Skeleton,
     pub(crate) basis: &'static Basis,
     folds: Option<std::sync::Arc<[Influence]>>,
     pub(crate) bends: std::sync::Arc<crate::flexion::Bends>,
@@ -90,17 +92,23 @@ impl Body {
         let points = shape.fit(basis, r.mass_kg / DENSITY)?;
         let transverse = shape.transverse;
         let weight_control = transverse;
+        let skeleton = Skeleton::new(shape, &person, basis)?;
         let mut joints: Vec<Joint> = basis
             .joints
             .iter()
             .enumerate()
             .map(|(i, b)| {
                 let reg = Region::joint(i);
+                // The collarbone ends in the shoulder, which moves with the skin.
+                let place = |p| match i {
+                    48 | 74 => shape.map(reg, p),
+                    _ => skeleton.place(reg, p),
+                };
                 Joint {
                     name: b.name.clone(),
                     parent: b.parent,
-                    head_m: shape.map(reg, b.head_m),
-                    tail_m: shape.map(reg, b.tail_m),
+                    head_m: place(b.head_m),
+                    tail_m: place(b.tail_m),
                 }
             })
             .collect();
@@ -182,6 +190,7 @@ impl Body {
             bends: Default::default(),
             stance: Default::default(),
             shape,
+            skeleton,
             vertices: points,
             joints,
         })

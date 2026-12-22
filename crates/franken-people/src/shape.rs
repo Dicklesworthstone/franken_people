@@ -3,6 +3,7 @@
 use crate::{
     Build, Error, Legs, Person, Point, Result, Sex,
     basis::{Basis, Region},
+    body::DENSITY,
     girth::Girth,
     math::{mix, volume},
 };
@@ -88,6 +89,19 @@ impl Shape {
             transverse: 1.,
             girth: Girth::new(r.sex == Sex::Female, age, adult, scaled_mass, developed),
         }
+    }
+
+    /// The same person at another mass and with average soft tissue, already fitted.
+    pub(crate) fn at_mass(&self, person: &Person, kg: f64, basis: &'static Basis) -> Result<Self> {
+        let mut person = person.clone();
+        let r = &mut person.request;
+        r.mass_kg = kg;
+        (r.body_fat_percent, r.muscularity) = (None, None);
+        (r.build.chest, r.build.waist, r.build.thigh, r.build.calf) = (0., 0., 0., 0.);
+        let mut out = Self::new(&person, 0.5, basis);
+        out.shoulder = self.shoulder;
+        out.fit(basis, kg / DENSITY)?;
+        Ok(out)
     }
 
     /// Deform the same volumes on the inspection shell, portrait solids

@@ -5,10 +5,10 @@
 //! the limb around it. A tendon starts in muscle, so only its far end is rigid.
 use super::{Element, Mesh};
 use crate::shape::smooth;
-use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*};
+use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*, skeleton::Skeleton};
 use serde::Serialize;
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/4";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/5";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -108,7 +108,8 @@ pub struct RegistrationReport {
 }
 
 /// Skin around one muscle. Each sample's weights are shared out over the joints
-/// the muscle passes. Skin that moves with another limb is left out.
+/// the muscle passes. Skin that mostly moves with another limb is left out. Nearly all skin
+/// high on the inner thigh moves a little with the other leg, and it has to count.
 struct Sleeve {
     chain: Vec<u8>,
     skin: Vec<(Point, Vec<f64>)>,
@@ -145,11 +146,11 @@ impl Sleeve {
             .zip(b.skin())
             .filter(|(p, row)| {
                 (0..3).all(|k| (low[k] - REACH_M..=high[k] + REACH_M).contains(&p[k]))
-                    && row
-                        .joints
-                        .iter()
-                        .zip(&row.weights)
-                        .all(|(&j, &w)| w == 0. || place[usize::from(j)].is_some())
+                    && (row.joints.iter().zip(&row.weights))
+                        .filter(|(j, _)| place[usize::from(**j)].is_none())
+                        .map(|(_, w)| w)
+                        .sum::<f64>()
+                        <= 0.5
             })
             .collect();
         let skin = near
@@ -164,6 +165,8 @@ impl Sleeve {
                         share[i] += w;
                     }
                 }
+                let own: f64 = share.iter().sum();
+                share.iter_mut().for_each(|s| *s /= own);
                 (**p, share)
             })
             .collect();
@@ -214,7 +217,7 @@ impl Hip {
             .map(|i| {
                 let mut p = rest;
                 p[i / 2] += if i % 2 == 0 { r } else { -r };
-                dist(body.shape.map(Region::joint(joint), p), fitted) / (6. * r)
+                dist(body.skeleton.place(Region::joint(joint), p), fitted) / (6. * r)
             })
             .sum();
         Self {
@@ -252,13 +255,23 @@ impl<'b> Registration<'b> {
         }
     }
 
-    /// Where a drawn point lies in the fitted body.
+    /// Where a drawn point of a bone lies in the fitted body.
     pub(super) fn place(&self, p: Point, joint: u8) -> Point {
+        self.fit(p, joint, Skeleton::place)
+    }
+
+    /// The same for a point in the belly of a muscle.
+    fn flesh(&self, p: Point, joint: u8) -> Point {
+        self.fit(p, joint, Skeleton::flesh)
+    }
+
+    fn fit(&self, p: Point, joint: u8, map: fn(&Skeleton, Region, Point) -> Point) -> Point {
         let mut wide = p;
         if joint == 0 {
             wide[0] += self.female * outlet_m(p);
         }
-        let mut out = (self.body.shape).map(Region::joint(usize::from(joint)), wide);
+        let region = Region::joint(usize::from(joint));
+        let mut out = map(&self.body.skeleton, region, wide);
         for hip in &self.hips {
             let from = sub(p, hip.rest);
             let near = smooth(length(from), HIP_M[1], HIP_M[0]);
@@ -290,10 +303,13 @@ impl<'b> Registration<'b> {
     pub fn bind(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
         let at = |p, j: u8| Binding::rigid(self.place(p, j), usize::from(j));
         let Some((last, [a, b])) = part.span else {
-            return mesh
-                .vertices
-                .iter()
-                .map(|&p| at(p, part.main_joint))
+            let map = match part.layer.as_str() {
+                "muscle" => Self::flesh,
+                _ => Self::place,
+            };
+            let j = part.main_joint;
+            return (mesh.vertices.iter())
+                .map(|&p| Binding::rigid(map(self, p, j), usize::from(j)))
                 .collect();
         };
         let d = sub(b, a);
@@ -313,7 +329,17 @@ impl<'b> Registration<'b> {
             return taut;
         }
         let origin = part.layer != "tendon";
-        let rest: Vec<_> = taut.iter().map(|v| v.rest_m).collect();
+        let rest: Vec<_> = (taut.iter().zip(&mesh.vertices))
+            .map(|(v, &p)| {
+                let t = along(p).clamp(0., 1.);
+                let free = mix(
+                    self.flesh(p, part.main_joint),
+                    self.flesh(p, last),
+                    smooth(t, 0., 1.),
+                );
+                mix(v.rest_m, free, 4. * t * (1. - t))
+            })
+            .collect();
         let sleeve = Sleeve::new(self.body, part.main_joint, last, &rest);
         if sleeve.skin.is_empty() {
             return taut;

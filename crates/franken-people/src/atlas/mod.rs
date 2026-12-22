@@ -10,7 +10,7 @@ mod hip_tests;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "ed776f8383ae636daf0ea87a522f7e25cdb398551cf5820f6a0a1086e5d77e7f";
+pub const ATLAS_SHA256: &str = "75a5667900e564d52a7aa4214f5a81b1c24821675a6b8a2b166c50f1c57eaa1f";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
@@ -94,7 +94,7 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 1176882 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        if data.len() != 1175981 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
@@ -368,7 +368,12 @@ mod tests {
     #[test]
     fn muscles_stay_with_the_limb_around_them() {
         let a = Atlas::open(PACK).unwrap();
-        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+        for desc in [
+            EXAMPLE_ADULT,
+            "26y woman 165cm 60kg",
+            "40y man 178cm 130kg",
+            EXAMPLE_CHILD,
+        ] {
             let b = Body::fit(&parse(desc).unwrap()).unwrap();
             let r = Registration::new(&b);
             for name in ["stand", "seated", "squat"] {
@@ -395,7 +400,7 @@ mod tests {
                     assert!(deepest[0] < 0.004, "{desc} {deepest:?}");
                     continue;
                 }
-                assert!(deepest[0] < 0.015, "{desc} {name} {deepest:?}");
+                assert!(deepest[0] < 0.004, "{desc} {name} {deepest:?}");
                 assert!(3 * out[0] < 2 * out[1], "{desc} {name} {out:?}");
                 assert!(deepest[1] > 2. * deepest[0], "{desc} {name} {deepest:?}");
             }
