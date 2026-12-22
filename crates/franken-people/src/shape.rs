@@ -418,8 +418,7 @@ impl Shape {
                 // Keep femoral heads inside their sockets and preserve a gap
                 // between medial surfaces even when diameter increases.
                 let center = (91. + 10. * smooth(z, 940., 76.)) * x.signum();
-                let local =
-                    local * (1. + (self.girth.thigh - 1.) * upper + (self.girth.calf - 1.) * lower);
+                let local = local * self.girth.along_leg(z);
                 let breadth = (1. + (s - 1.) * 0.72) * local * (1. - 0.06 * f * upper);
                 let center_scale = lerp(
                     breadth,

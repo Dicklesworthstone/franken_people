@@ -5,11 +5,13 @@
 //! too thin. Each row below is a log factor and its slope against log mass for height. They
 //! were solved together on 18 adults and 8 children, because one body mass ties the sites
 //! to each other. Upper arms come from NHANES 2011-12 and 2017-18, the rest from ANSUR II.
+//! Knees, ankles and wrists were read from ten adults afterwards. They hold too little volume
+//! to move the other sites.
 //! The factors do not depend on the unknown transverse scale, so mass still closes exactly.
-use crate::shape::smooth;
+use crate::shape::{bump, smooth};
 
-/// Upper arm, forearm, neck, chest, thigh, calf and outer deltoid.
-type Row = [[f64; 2]; 7];
+/// Upper arm, forearm, neck, chest, thigh, calf, outer deltoid, knee, ankle and wrist.
+type Row = [[f64; 2]; 10];
 
 const MAN: Row = [
     [-0.1544, 0.2038],
@@ -19,6 +21,9 @@ const MAN: Row = [
     [0.0161, 0.0536],
     [0.0159, -0.0750],
     [-0.3994, -0.2028],
+    [0.0460, -0.0600],
+    [-0.0180, -0.1300],
+    [0.0950, -0.0800],
 ];
 const WOMAN: Row = [
     [-0.2283, 0.2730],
@@ -28,6 +33,9 @@ const WOMAN: Row = [
     [0.0258, 0.0949],
     [0.0326, -0.0603],
     [-0.3214, -0.4550],
+    [0.0710, 0.0000],
+    [-0.0550, -0.0600],
+    [0.0700, -0.0400],
 ];
 /// The upper arm is the only one of these girths surveyed in children.
 const CHILD_ARM: [f64; 2] = [-0.1944, -0.0779];
@@ -41,6 +49,9 @@ pub(crate) struct Girth {
     pub(crate) thigh: f64,
     pub(crate) calf: f64,
     pub(crate) cap: f64,
+    pub(crate) knee: f64,
+    pub(crate) ankle: f64,
+    pub(crate) wrist: f64,
 }
 
 impl Girth {
@@ -71,13 +82,24 @@ impl Girth {
             thigh: (grown(4) + 0.05 * developed).exp(),
             calf: grown(5).exp(),
             cap: (upper * grown(6)).exp(),
+            knee: grown(7).exp(),
+            ankle: grown(8).exp(),
+            wrist: grown(9).exp(),
         }
     }
 
     /// Factor at a height on the hanging arm, in authored millimetres. The hand keeps its size.
     pub(crate) fn along_arm(&self, z: f64) -> f64 {
         let limb = self.forearm + (self.arm - self.forearm) * smooth(z, 1110., 1255.);
-        1. + (limb - 1.) * smooth(z, 935., 1040.)
+        1. + (limb - 1.) * smooth(z, 935., 1040.) + (self.wrist - 1.) * bump(z, 945., 45.)
+    }
+
+    /// Factor at a height on the leg.
+    pub(crate) fn along_leg(&self, z: f64) -> f64 {
+        1. + (self.thigh - 1.) * bump(z, 728., 172.)
+            + (self.calf - 1.) * bump(z, 317., 109.)
+            + (self.knee - 1.) * bump(z, 525., 70.)
+            + (self.ankle - 1.) * bump(z, 117., 45.)
     }
 
     /// Factor on the neck. It ends below the jaw, whose width follows the face.
@@ -99,12 +121,14 @@ mod tests {
     /// weight. None of these bodies was used to solve the table.
     #[test]
     fn girths_match_surveyed_people_of_the_same_size() {
-        const SITES: [&str; 5] = [
+        const SITES: [&str; 7] = [
             "left.upper_arm_m",
             "neck_m",
             "chest_m",
             "left.thigh_m",
             "left.calf_m",
+            "left.ankle_m",
+            "left.wrist_m",
         ];
         let grown = [
             (
@@ -115,6 +139,8 @@ mod tests {
                     [96.6, 2.8],
                     [56.3, 1.8],
                     [36.4, 1.4],
+                    [21.8, 0.9],
+                    [16.9, 0.6],
                 ],
             ),
             (
@@ -125,6 +151,8 @@ mod tests {
                     [108.0, 3.2],
                     [64.1, 2.2],
                     [40.0, 1.6],
+                    [23.5, 1.0],
+                    [18.0, 0.6],
                 ],
             ),
             (
@@ -135,6 +163,8 @@ mod tests {
                     [85.3, 3.7],
                     [54.6, 1.9],
                     [34.2, 1.5],
+                    [20.3, 1.0],
+                    [14.8, 0.5],
                 ],
             ),
             (
@@ -145,6 +175,8 @@ mod tests {
                     [92.6, 4.1],
                     [60.5, 2.1],
                     [37.2, 1.6],
+                    [21.8, 1.1],
+                    [15.7, 0.5],
                 ],
             ),
         ];
