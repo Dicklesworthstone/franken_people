@@ -24,6 +24,19 @@ def check(folder, spec_path):
             return
         raise AssertionError("accepted " + label)
 
+    # Exercises common to both the historical adult pack and the new one.
+    reject("trailing byte", "unconsumed section data", pack=raw + b"!")
+    legacy = bytearray(raw)
+    struct.pack_into("<H", legacy, 8, 0)
+    reject("wrong adult height", "station sequence", pack=legacy)
+    if youth is None:
+        results = list(compare(raw, spec, youth, solids))
+        rays = sum(row["packed"]["n"] for row in results)
+        if len(results) != 6 or rays != 18432:
+            raise AssertionError("incomplete adult comparison")
+        print(json.dumps(dict(unaltered=True, groups=len(results), rays=rays, juvenile=False)))
+        return
+
     reject("different units", "coordinate system", controls={**youth, "normalization_mm": 180})
     for key, column, delta, reason in (
         ("shoulder", 1, 1, "sleeve and shoulder"),
@@ -54,7 +67,6 @@ def check(folder, spec_path):
         value, = struct.unpack_from("<H", pack, offset)
         struct.pack_into("<H", pack, offset, value + 10)
         reject(name, reason, pack=pack)
-    reject("trailing byte", "unconsumed section data", pack=raw + b"!")
     scene = solids["juvenile"]
     head, point = scene.split(b"\nv ", 1)
     _, rest = point.split(b" ", 1)
