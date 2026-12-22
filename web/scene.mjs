@@ -12,7 +12,7 @@ export async function createStudio(canvas,options,onError) {
   const preset = options.get('preset') || 'studio';
   const photo = options.has('photo');
   const Renderer = createWebGPURendererClass(T, {
-    visualPreset:preset, forwardStudio:photo||options.has('forward'),
+    visualPreset:preset, forwardStudio:photo||options.has('forward'), skinScattering:photo,
     visualStaging:options.get('staging')??undefined,
     loadRustCore, requireRustWasm:true,
     // Long hair and a deep pose with several shape corrections pass the default 128 MiB.

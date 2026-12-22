@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>FrankenPeople · Foot travel in a squat</title>
+<style>
+:root{color-scheme:dark;--ink:#f3f8f9;--muted:#a1b4bf;--line:#2c404c;--cyan:#63e5d3;--warm:#ffbf71;--panel:#14242e;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#0c171f;color:var(--ink);font:16px/1.44 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1280px;margin:auto;padding:22px clamp(14px,3.5vw,50px) 40px}
+header,nav,.row,.controls,.split,.labels,.group{display:flex;align-items:center;gap:12px}
+header,.row,.split,.labels{justify-content:space-between}
+header{padding-bottom:20px}
+.brand{font-size:15px;letter-spacing:.02em;font-weight:650;display:flex;gap:10px;align-items:center}
+.brand svg{color:var(--cyan);width:25px;height:30px}
+.meta,figcaption,.tick,.phase{font:12px/1.5 var(--mono);color:var(--muted)}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(26px,3vw,39px);line-height:1.15;letter-spacing:-.042em;font-weight:590}
+h2{font-size:16px;letter-spacing:-.01em;font-weight:590}
+.sub{font-size:15px;color:var(--muted);margin:.52em 0 0}
+.intro{margin-bottom:20px;gap:18px}
+button{min-height:44px;border:1px solid transparent;border-radius:8px;background:#203540;color:var(--ink);font:inherit;font-size:14px;font-weight:520;padding:0 16px;cursor:pointer}
+button:hover{background:#314853}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+button[aria-pressed=true],#play{background:var(--cyan);color:#0b2124;font-weight:650}
+button:disabled{opacity:.4;cursor:default}
+.group{background:#162934;border:1px solid var(--line);border-radius:11px;gap:4px;padding:3px}
+.group button{background:transparent;min-width:86px}
+.group button[aria-pressed=true]{background:#d5fbf3}
+.show{display:grid;grid-template-columns:minmax(0,1.87fr) minmax(310px,1fr);gap:16px}
+.stage,.readings,.scrub{border-radius:15px;overflow:hidden;border:1px solid var(--line)}
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#92a5af}
+figure{position:relative;background:#556974;overflow:hidden}
+figure img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+figcaption{position:absolute;top:14px;left:16px;color:#f6fafb;letter-spacing:.06em;text-transform:uppercase}
+.readings,.scrub{background:var(--panel)}
+.readings{padding:21px 24px;display:flex;flex-direction:column;justify-content:space-between;min-height:clamp(385px,35vw,448px)}
+.phase{color:var(--warm)}
+.key .phase{color:var(--cyan)}
+.time{font-weight:600}
+.primary{margin:18px 0 10px}
+.primary output{display:block;color:var(--warm);font-size:clamp(36px,4.2vw,58px);font-weight:510;letter-spacing:-.05em;line-height:1.15}
+.key .primary output{color:var(--cyan)}
+small,.legend,.labels,.hint,.sensor{color:var(--muted);font-size:13px}
+#floor{color:#dce7eb}
+.sensor{border-top:1px solid var(--line);padding:14px 0 0;margin:7px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:13px 12px}
+.sensor b{display:block;font-size:clamp(18px,1.9vw,24px);font-weight:540;color:var(--ink);letter-spacing:-.025em}
+.hint{margin-top:14px;max-width:48em}
+.scrub{grid-column:1/-1;padding:16px 24px}
+.legend{display:flex;align-items:center;gap:14px}
+.dot,.square{display:inline-block;margin-right:6px;vertical-align:1px;background:var(--warm);width:7px;height:7px;border-radius:50%}
+.square{border-radius:1px;background:var(--cyan)}
+.chart{position:relative;height:88px;margin:10px 8px 0}
+#plot{width:100%;height:100%;display:block;overflow:visible}
+#seek{position:absolute;width:calc(100% + 16px);inset:0 -8px;margin:0;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.chart:focus-within{outline:2px solid var(--cyan);outline-offset:5px}
+.labels{font:12px var(--mono);margin-top:2px}
+.controls{margin-top:16px;flex-wrap:wrap;gap:8px}
+.controls button{padding:0 13px}
+#play{min-width:86px}
+#speed{font:14px var(--mono)}
+#prev,#next{font-size:20px;min-width:44px}
+#jump{margin-left:auto}
+#peak{color:var(--warm)}
+details{margin-top:18px;padding:12px 0;color:var(--muted);font-size:14px}
+summary{font-weight:550;color:#d4e4ed;cursor:pointer;min-height:44px}
+details p{margin:0 0 14px;max-width:86ch}
+code{font:12px var(--mono);overflow-wrap:anywhere;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;margin-bottom:18px;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:9px 0;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:550;color:var(--ink)}
+#error{background:#4b2a26;color:#ffe0cb;padding:12px}
+@media(max-width:800px){
+ main{padding-top:14px}.show{display:flex;flex-direction:column;gap:10px}
+ .stage{height:clamp(208px,59vw,410px)}.readings{order:1;min-height:0;padding:15px 18px}
+ .primary{margin:10px 0}.primary output{font-size:34px}
+ .sensor{grid-template-columns:repeat(4,1fr);font-size:12px;gap:5px}
+ .sensor b{font-size:17px}.hint{margin-top:8px}.scrub{padding:13px 16px}
+ .chart{height:72px}.meta{font-size:11px}.intro{align-items:flex-start;flex-wrap:wrap;margin-bottom:14px}
+}
+@media(max-width:510px){
+ .intro{gap:10px}header{padding-bottom:10px}.group{width:100%}.group button{flex:1}
+ .meta{font-size:10px}.brand{font-size:14px}.sub{font-size:14px}
+ figcaption{font-size:10px;top:8px;left:10px}.legend{font-size:11px;gap:8px}
+ .sensor{grid-template-columns:1fr 1fr;gap:8px}.sensor div{display:flex;flex-direction:column}
+ .hint{display:none}.scrub .row{flex-wrap:wrap;gap:4px}.scrub h2{font-size:14px}
+ .controls{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;margin-top:10px}
+ .controls button{padding:0 5px;white-space:nowrap;grid-column:span 2}
+ #play,#speed{grid-column:span 4;min-width:0}#jump,#peak{grid-column:span 6;margin:0}
+ .chart{height:64px}.readings{padding:12px 16px}.primary{margin:6px 0}
+ table{font-size:12px}.row small{font-size:12px}
+}
+@media(max-width:359px){.meta{display:none}.controls{gap:4px}.scrub{padding:10px}}
+@media(min-width:680px) and (max-height:510px){
+ main{padding:8px 12px}header,.sub,.hint{display:none}
+ .intro{align-items:center;margin-bottom:6px;gap:6px}.intro h1{font-size:22px}
+ .show{display:grid;grid-template-columns:1fr 1.15fr;gap:8px}
+ .stage{height:auto;grid-row:1/3}.readings{min-height:0;padding:8px 12px;order:0}
+ .primary{display:flex;justify-content:space-between;margin:0;gap:6px;align-items:center}
+ .primary output{font-size:21px;white-space:nowrap}.readings h2,.scrub h2{font-size:13px}
+ .sensor{grid-template-columns:repeat(4,1fr);gap:4px;padding:4px 0 0;margin-top:4px;font-size:11px}
+ .sensor b{font-size:15px}.scrub{grid-column:2;padding:6px 10px}
+ .chart{height:49px;margin-top:4px}.legend{font-size:11px;gap:6px}
+ .controls{margin-top:6px;gap:4px}.controls button{font-size:13px;padding:0 6px}
+ #play{min-width:50px}#speed{font-size:13px}#jump{margin-left:0}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><svg viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 5 8 15l10 12M8 15h14"/><circle cx="18" cy="5" r="3.1" fill="#0c171f"/><circle cx="8" cy="15" r="3.1" fill="#0c171f"/><circle cx="18" cy="27" r="3.1" fill="#0c171f"/></svg>FrankenPeople</div>
+ <div class="meta">Motion study &nbsp; / &nbsp; 24 fps</div>
+</header>
+<div class="row intro">
+ <div><h1>Foot travel in a squat</h1><p class="sub">The feet return to the same place at each key. Scrub between keys to see the small shifts.</p></div>
+ <div class="group" role="group" aria-label="Synthetic fit">
+  <button id="adult" aria-pressed="true">Adult</button><button id="child" aria-pressed="false">Child</button>
+ </div>
+</div>
+<p id="error" role="alert" hidden></p>
+<section class="show" aria-label="Recorded views and measured motion">
+ <div class="stage">
+  <figure><img id="front" alt="Front view of the synthetic body"><figcaption>Front</figcaption></figure>
+  <figure><img id="side" alt="Left side view of the synthetic body"><figcaption>Side</figcaption></figure>
+ </div>
+ <article class="readings" id="readings">
+  <div class="row"><span class="time" id="time"></span><span class="phase" id="phase"></span></div>
+  <div class="primary"><h2>Farthest sole point from its start</h2><output id="travel" aria-live="off"></output></div>
+  <div class="row"><small>Lowest sole point</small><small id="floor"></small></div>
+  <div class="sensor">
+   <div>Hip drop <b id="drop"></b></div><div>Hip retreat <b id="back"></b></div>
+   <div>Knee flexion <b id="knee"></b></div><div>Trunk lean <b id="lean"></b></div>
+  </div>
+  <p class="hint">Angles use the left side in profile. Both views fit the subject to the frame, so scale changes between subjects.</p>
+ </article>
+<section class="scrub" aria-label="Playback">
+ <div class="row"><h2>Sole displacement <small id="range"></small></h2>
+  <span class="legend"><span><i class="square"></i>Key</span><span><i class="dot"></i>Midpoint</span></span>
+ </div>
+ <div class="chart">
+  <svg id="plot" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 5H1200 M0 42H1200 M0 79H1200" stroke="#36505c" stroke-dasharray="4 5" fill="none"/>
+    <g id="dots"></g><g id="cursor"><path d="M0 0V89" stroke="white" stroke-width="2"/><circle id="pick" r="6" stroke="white" stroke-width="2"/></g>
+  </svg>
+  <input type="range" id="seek" aria-label="Time in the squat" min="0" max="120" step="1" value="0">
+ </div>
+ <div class="labels"><span>0 s</span><span>1.25 s</span><span>2.50 s</span></div>
+ <nav class="controls" aria-label="Frame controls">
+  <button id="play">Play</button>
+  <button id="prev" aria-label="Previous sample">‹</button>
+  <button id="next" aria-label="Next sample">›</button>
+  <button id="speed" aria-label="Playback speed">0.5×</button>
+  <button id="jump">Bottom</button>
+  <button id="peak">Largest shift</button>
+ </nav>
+</section>
+</section>
+<details><summary>Measurements, reference and source files</summary>
+<p>The two synthetic bodies perform a 2.5 second kinematic squat. Each view contains 61 original keyframes and 60 renders halfway between them. The marker follows the measured samples. The chart uses the same scale for both fits.</p>
+<p id="method"></p>
+<p>The table compares points in profile at the bottom of the clip with the parallel frame in the Taco Fleur kettlebell squat. The video shows an adult carrying weights. Perspective, load, posture and manual labels limit the comparison. The child fit has no independent motion reference.</p>
+<table><thead><tr><th>Profile</th><th>Model</th><th>Video</th><th>Difference</th></tr></thead><tbody id="comparison"></tbody></table>
+<p>FrankenThreeD rendered the inspection surface with window light and the environment enabled, shadows and scattering off. The two fixed cameras have 11° vertical fields of view. The study measures geometry only. It cannot establish forces, balance, anatomical accuracy or suitability for a person.</p>
+<code id="source"></code>
+</details>
+<noscript>Enable JavaScript to inspect the recorded frames.</noscript>
+</main>
+<script type="application/json" id="data">__STUDY_JSON__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const data = JSON.parse(el('data').textContent);
+const limit = Math.ceil(Math.max(...Object.values(data).flatMap(s => s.frames.map(f=>f.sole_m))) * 10000) / 10;
+const y = frame => 79 - frame.sole_m * 74000 / limit;
+const sizes = [.25, .5, 1];
+let who='adult', index=0, rate=matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+let playing=false, handle=0, token=0, peakIndex=0, pending=false;
+const frames = () => data[who].frames;
+const mm = x => (x*1000).toFixed(3);
+const cm = x => (x*100).toFixed(1)+' cm';
+function stop(){
+ playing=false;
+ cancelAnimationFrame(handle);
+ el('play').textContent='Play';
+}
+function changeSpeed(){el('speed').textContent=sizes[rate]+'×'}
+function describe(i){
+ const f=frames()[i], secs=f.time_s.toFixed(3);
+ return secs+' seconds, '+(f.key?'key '+i/2:'midpoint')+', '+mm(f.sole_m)+' millimetres';
+}
+function plot(){
+ const list=frames();
+ peakIndex=list.reduce((p,f,i)=>f.sole_m>list[p].sole_m?i:p,0);
+ el('range').textContent=' · 0–'+limit.toFixed(1)+' mm';
+ el('dots').replaceChildren();
+ for(const [i,f] of list.entries()){
+  const mark=document.createElementNS('http://www.w3.org/2000/svg','path');
+  const shape=f.key?'M-3 -3h6v6h-6Z':'M-1 0V'+(79-y(f))+'h2V0Z M-3.5 0a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0';
+  mark.setAttribute('d',shape);
+  mark.setAttribute('transform','translate('+i*10+' '+y(f)+')');
+  mark.setAttribute('fill',f.key?'#63e5d3':'#ffbf71');
+  el('dots').append(mark);
+ }
+ const {report:r,basis,model,identity,logs}=data[who];
+ const n=r.support.L.vertices+r.support.R.vertices;
+ el('method').textContent='This fit tracks '+n.toLocaleString('en-US')+' points on both soles within 4 mm of the ground at bind. Displacement is the largest 3D distance any one point has moved from its starting position. The lowest point gives the signed floor residual. Hip drop and retreat use the left hip. Knee flexion and forward trunk lean use line segments projected into the side view.';
+ el('source').textContent=model+'\nRequest '+identity+'\nBody '+basis+'\nGLB '+r.sha256+'\nRenderer '+logs['0-0'].runtime+'\n'+Object.values(logs).map(v=>'Capture '+v.sha256).join('\n');
+ el('comparison').replaceChildren();
+ for(const [name,key] of [['Trunk lean','trunk_deg'],['Shank lean','shank_deg'],['Knee flexion','knee_flexion_deg']]){
+  const value=r.low[key], d=r.minus_parallel[key];
+  const tr=document.createElement('tr');
+  for(const cell of [name,value.toFixed(1)+'°',(value-d).toFixed(1)+'°',(d>=0?'+':'')+d.toFixed(1)+'°']){
+   const td=document.createElement('td'); td.textContent=cell; tr.append(td);
+  }
+  el('comparison').append(tr);
+ }
+}
+function draw(i,images){
+ const f=frames()[i];
+ for(const [j,key] of ['front','side'].entries()){
+  const old=el(key), next=images[j];
+  next.id=key;
+  next.alt=key+' view of the synthetic '+who+' at '+f.time_s.toFixed(3)+' seconds';
+  old.replaceWith(next);
+ }
+ el('readings').classList.toggle('key',f.key);
+ el('travel').textContent=mm(f.sole_m)+' mm';
+ el('floor').textContent=Math.abs(f.floor_m)<.0000005?'Within 0.001 mm':mm(Math.abs(f.floor_m))+' mm '+(f.floor_m<0?'below':'above');
+ el('time').textContent=f.time_s.toFixed(3)+' s';
+ el('phase').textContent=f.key?'Key '+i/2+' / 60':'Midpoint '+Math.ceil(i/2)+' / 60';
+ el('drop').textContent=cm(f.drop_m); el('back').textContent=cm(f.retreat_m);
+ el('knee').textContent=f.knee_deg.toFixed(1)+'°'; el('lean').textContent=f.trunk_deg.toFixed(1)+'°';
+ el('cursor').setAttribute('transform','translate('+i*10+' 0)');
+ el('pick').setAttribute('cy',y(f)); el('pick').setAttribute('fill',f.key?'#63e5d3':'#ffbf71');
+ el('seek').value=i;
+ el('seek').setAttribute('aria-valuetext',describe(i));
+ el('prev').disabled=i===0; el('next').disabled=i===120;
+ el('error').hidden=true;
+ document.body.dataset.frame=who+'-'+i;
+}
+async function render(i){
+ pending=true;
+ index=Math.min(120,Math.max(0,i));
+ const current=index, request=++token, f=frames()[current];
+ const images=[f.front,f.side].map(bytes=>{const img=new Image();img.src='data:image/png;base64,'+bytes;return img});
+ try {
+  await Promise.all(images.map(img=>img.decode()));
+  if(request===token)draw(current,images);
+ } catch {
+  if(request!==token)return;
+  stop();el('error').hidden=false;el('error').textContent='Could not decode the saved frames.';
+ } finally {
+  if(request===token)pending=false;
+ }
+}
+function jump(i){stop();render(i)}
+function toggle(){
+ if(playing){stop();return}
+ if(index===120)render(0);
+ const t0=performance.now(), start=index;
+ playing=true;el('play').textContent='Pause';
+ function step(t){
+  if(!playing)return;
+  const i=Math.min(120,start+Math.floor(Math.max(0,t-t0)*48*sizes[rate]/1000));
+  // Leave enough time to decode a pair even if the display falls behind.
+  // A manual seek or fit change always supersedes an outstanding pair.
+  if(!pending && i!==index)render(i);
+  if(index===120)stop();else handle=requestAnimationFrame(step);
+ }
+ handle=requestAnimationFrame(step);
+}
+for(const name of ['adult','child']){
+ el(name).onclick=()=>{
+  stop();who=name;
+  for(const key of ['adult','child'])el(key).setAttribute('aria-pressed',String(key===who));
+  plot();render(index);
+ };
+}
+el('seek').oninput=e=>jump(Number(e.target.value));
+el('play').onclick=toggle;
+el('prev').onclick=()=>jump(index-1);
+el('next').onclick=()=>jump(index+1);
+el('speed').onclick=()=>{const was=playing;stop();rate=(rate+1)%sizes.length;changeSpeed();if(was)toggle()};
+el('jump').onclick=()=>jump(60);
+el('peak').onclick=()=>jump(peakIndex);
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches('button,summary,input'))return;
+ if(e.key==='ArrowLeft')jump(index-1);else if(e.key==='ArrowRight')jump(index+1);
+ else if(e.key===' ')toggle();else return;
+ e.preventDefault();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+window.addEventListener('pagehide',stop);
+plot();changeSpeed();render(peakIndex);
+const observer=new IntersectionObserver(entries=>{if(!entries[0].isIntersecting)stop()});
+observer.observe(document.querySelector('.show'));
+</script>
+</body>
+</html>

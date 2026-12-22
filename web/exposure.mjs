@@ -150,6 +150,8 @@ export async function createExposure(renderer, canvas) {
       spot.shadow.focus = Math.min(1, half(radius) * 1.02 / spot.angle);
       spot.shadow.camera.near = Math.max(.01, d - radius);
       spot.shadow.camera.far = d + reach;
+      // One and a half cells of the map, so that a surface which casts its near side does not shade itself.
+      spot.shadow.normalBias = 3 * radius / spot.shadow.mapSize.x;
       if (pose) distance = pose(instant(n)[0]);
       camera.updateMatrixWorld();
       home.copy(camera.position);

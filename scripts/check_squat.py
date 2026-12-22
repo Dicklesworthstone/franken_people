@@ -1,15 +1,17 @@
 """Independently measure a FrankenPeople squat GLB and compare projected landmarks.
 
-Run with one or more *.glb files. Only reads the known, trusted exporter dialect.
+Run with one or more *.glb files. Pass --soles for the skinned foot check
+at every key and halfway between keys (requires NumPy). Use --require-sole-report
+to also reject pre-report exports. Only reads the known, trusted exporter dialect.
 The video reference, phase selection and uncertainty are in docs/references.md.
 """
+import argparse
 from hashlib import sha256
 from itertools import product
 import json
 import math
 from pathlib import Path
 import struct
-import sys
 
 # Hand-marked approximate projected hip, knee, ankle, shoulder. Left-facing.
 # Contact sheet cells are 640 by 480. These are points on a silhouette.
@@ -35,6 +37,8 @@ def transform(q,p,t):
 def frames(blob):
     n, = struct.unpack_from("<I",blob,12)
     doc = json.loads(blob[20:20+n])
+    if doc["asset"]["extras"].get("motion") != "kinematic":
+        raise ValueError("expected a kinematic clip")
 
     def get(i):
         a = doc["accessors"][i]
@@ -46,17 +50,32 @@ def frames(blob):
         end = begin+stride*a["count"]*4
         return list(struct.iter_unpack(f"<{stride}f",blob[begin:end]))
 
-    anim = doc["animations"][0]
+    anim, = doc["animations"]
     seq = {}
     times = None
     for c in anim["channels"]:
         s = anim["samplers"][c["sampler"]]
         t = get(s["input"])
+        if s.get("interpolation", "LINEAR") != "LINEAR":
+            raise ValueError("unexpected interpolation")
+        if times is None:
+            if not 3 <= len(t) <= 1801 or t[0] != (0.,):
+                raise ValueError("expected start, bottom and end")
+            if any(not math.isfinite(b) or b <= a for (a,), (b,) in zip(t, t[1:])):
+                raise ValueError("invalid key times")
         if times is not None and t != times:
             raise ValueError("expected a shared time grid")
         times = t
         ch = c["target"]
-        seq[ch["node"],ch["path"]] = get(s["output"])
+        key = ch["node"], ch["path"]
+        if key in seq:
+            raise ValueError("repeated channel")
+        values = get(s["output"])
+        if ch["path"] != "weights" and len(values) != len(times):
+            raise ValueError("incorrect transform count")
+        if not all(math.isfinite(x) for row in values for x in row):
+            raise ValueError("non-finite animation")
+        seq[key] = values
     joints = doc["skins"][0]["joints"]
     for k, (time,) in enumerate(times):
         points = {}
@@ -89,8 +108,130 @@ def angles(p):
                 hip_above_knee_over_shank=(k[1]-h[1])/math.dist(k,a))
 
 
-def independent(path):
-    blob = Path(path).read_bytes()
+def path_change(start, current):
+    """Left-facing projection. Scale screen differences by standing shank length."""
+    hip, knee, ankle, _ = start
+    h, k, a, _ = current
+    scale = math.dist(knee, ankle)
+    return dict(drop=(h[1]-hip[1])/scale, retreat=(h[0]-hip[0])/scale,
+                knee_forward=(knee[0]-k[0])/scale, ankle_travel=math.dist(ankle, a)/scale)
+
+
+def difference(actual, expected):
+    return {key: actual[key] - expected[key] for key in actual}
+
+
+def compare_side(seq, bottom, side):
+    hip, knee, ankle, shoulder = [joint + "." + side for joint in
+                                  ("upperleg01", "lowerleg01", "foot", "upperarm01")]
+
+    def project(points):
+        return [(-points[k][2], -points[k][1]) for k in (hip, knee, ankle, shoulder)]
+
+    high = project(seq[0][1])
+    low = project(bottom)
+    change = path_change(high, low)
+    reference = {}
+    for name in ("parallel", "deep"):
+        other = VIDEO[name]
+        reference[name] = dict(angles=difference(angles(low), angles(other)),
+                               path=difference(change, path_change(VIDEO["high"], other)))
+    return dict(high=angles(high), low=angles(low), per_standing_shank=change,
+                minus_reference=reference)
+
+
+def support(path, blob, seq, trace=None):
+    """Track fixed material points. Reselecting the lowest vertices hides slip."""
+    if not __debug__:
+        raise RuntimeError("enable assertions to check the skinned surface")
+    import numpy as np
+    from check_motion_surface import Export
+
+    model = Export(Path(path), blob=blob)
+    # The native MotionReport subsamples this band. Use every point here.
+    # Skinning only depends on the rows for those points and the shared rig.
+    keep = model.vertices[:, 1] < .004
+    model.vertices = model.vertices[keep]
+    model.indices = model.indices[keep]
+    model.weights = model.weights[keep]
+    model.targets = [target[keep] for target in model.targets]
+    names = [model.nodes[i]["name"] for i in model.joints]
+    hip, knee, ankle, shoulder = [names.index(name + ".L") for name in
+                                  ("upperleg01", "lowerleg01", "foot", "upperarm01")]
+    masks = {"L": model.vertices[:, 0] > 0, "R": model.vertices[:, 0] < 0}
+    report = {}
+    for side, mask in masks.items():
+        if not mask.any():
+            raise ValueError("missing sole: " + side)
+        report[side] = {"vertices": int(mask.sum())}
+        for phase in ("keys", "midpoints"):
+            report[side][phase] = dict(samples=0, min_floor_m=math.inf, max_floor_m=-math.inf,
+                                       peak_displacement_m=0., peak_horizontal_m=0.,
+                                       peak_vertical_m=0.)
+    start = None
+    start_hip = None
+    for j in range(2*len(seq)-1):
+        k, half = divmod(j, 2)
+        phase = "midpoints" if half else "keys"
+        points, joints = model.skin(k, half * .5)
+        if not half:
+            original = np.array([seq[k][1][name] for name in names])
+            if np.linalg.norm(joints-original, axis=1).max() >= 1e-6:
+                raise ValueError("joint readers disagree")
+        if start is None:
+            start = points
+            start_hip = joints[hip].copy()
+        if trace is not None:
+            side = angles([(-joints[i, 2], -joints[i, 1]) for i in (hip, knee, ankle, shoulder)])
+            trace.append(dict(time_s=(seq[k][0] + seq[k+half][0]) / 2, key=not half,
+                              drop_m=float(start_hip[1]-joints[hip, 1]),
+                              retreat_m=float(start_hip[2]-joints[hip, 2]),
+                              floor_m=float(points[:, 1].min()),
+                              sole_m=float(np.linalg.norm(points-start, axis=1).max()),
+                              knee_deg=side["knee_flexion_deg"], trunk_deg=side["trunk_deg"]))
+        for side, mask in masks.items():
+            row = report[side][phase]
+            delta = points[mask] - start[mask]
+            floor = float(points[mask, 1].min())
+            row["samples"] += 1
+            row["min_floor_m"] = min(row["min_floor_m"], floor)
+            row["max_floor_m"] = max(row["max_floor_m"], floor)
+            for key, values in (("peak_displacement_m", delta),
+                                ("peak_horizontal_m", delta[:, [0, 2]]),
+                                ("peak_vertical_m", delta[:, 1:2])):
+                row[key] = max(row[key], float(np.linalg.norm(values, axis=1).max()))
+    return report, model.doc["asset"]["extras"].get("soleMotion")
+
+
+def compare_report(measured, embedded):
+    """Return the worst discrepancy from the exporter's pre-quantization estimate."""
+    if not isinstance(embedded, dict):
+        raise ValueError("missing sole report")
+    if (embedded.get("kind") != "kinematic_before_f32_rounding" or
+            embedded.get("travel_origin") != "first_key" or embedded.get("bind_band_m") != .004):
+        raise ValueError("wrong sole report convention")
+    peak = 0.
+    for side, expected in measured.items():
+        claimed = embedded.get(side)
+        if not isinstance(claimed, dict) or claimed.get("vertices") != expected["vertices"]:
+            raise ValueError("wrong sole vertex count: " + side)
+        for tag in ("keys", "midpoints"):
+            row = claimed.get(tag)
+            actual = expected[tag]
+            if not isinstance(row, dict) or row.get("samples") != actual["samples"]:
+                raise ValueError(f"wrong sole sample count: {side} {tag}")
+            for key in sorted(actual.keys() - {"samples"}):
+                value = row.get(key)
+                if type(value) not in (int, float) or not math.isfinite(value):
+                    raise ValueError(f"invalid sole record: {side} {tag} {key}")
+                error = abs(value-actual[key])
+                if error >= 1e-6:
+                    raise ValueError(f"sole estimate disagrees: {side} {tag} {key} {error} m")
+                peak = max(peak, error)
+    return peak
+
+
+def measure(path, blob, soles=False, *, trace=None):
     seq = list(frames(blob))
     first, last = seq[0][1], seq[-1][1]
     foot = ["foot.L","toe1-1.L","foot.R","toe1-1.R"]
@@ -111,18 +252,58 @@ def independent(path):
                                      zip(zip(limb,limb[1:3]),lengths)),
                   high=high,low=low,
                   minus_parallel={k:v-angles(VIDEO["parallel"])[k] for k,v in low.items()})
-    print(json.dumps(record,allow_nan=False))
-    if not (0 < t < seq[-1][0] and record["drop_m"]>0 and record["retreat_m"]>0
+    record["sides"] = {side: compare_side(seq, bottom, side) for side in ("L", "R")}
+    record["retrace_m"] = max(math.dist(p[name], q[name])
+                              for (_, p), (_, q) in zip(seq, reversed(seq)) for name in p)
+    record["reverse_time_error_s"] = max(abs(a+b-seq[-1][0])
+                                         for (a, _), (b, _) in zip(seq, reversed(seq)))
+    if soles or trace is not None:
+        record["support"], record["embedded"] = support(path, blob, seq, trace)
+    return record
+
+
+def verify(record, *, require_report=False):
+    seq_end = record["duration_s"]
+    t = record["bottom_s"]
+    if not (0 < t < seq_end and record["drop_m"]>0 and record["retreat_m"]>0
             and record["knee_forward_m"]>0 and record["peak_foot_drift_m"]<0.002
             and record["endpoint_error_m"]<1e-6 and record["length_drift_m"]<1e-6):
-        raise ValueError(f"inconsistent exported squat in {path}")
+        raise ValueError(f"inconsistent exported squat in {record['file']}")
+    for side, result in record["sides"].items():
+        if not all(result["per_standing_shank"][key] > 0 for key in ("drop", "retreat", "knee_forward")):
+            raise ValueError("incorrect squat direction: " + side)
+    if "support" in record:
+        if record["retrace_m"] >= 1e-6 or record["reverse_time_error_s"] >= 1e-6:
+            raise ValueError("squat preset fails to retrace")
+        for side in ("L", "R"):
+            for phase in ("keys", "midpoints"):
+                row = record["support"][side][phase]
+                if row["min_floor_m"] < -.0015 or row["max_floor_m"] > .0015:
+                    raise ValueError(f"sole outside contact band: {side} {phase}")
+                if row["peak_displacement_m"] >= .002:
+                    raise ValueError(f"displaced sole: {side} {phase}")
+    if require_report and "support" not in record:
+        raise ValueError("missing independent sole measurement")
+    if require_report or record.get("embedded") is not None:
+        compare_report(record["support"], record["embedded"])
+
+
+def independent(path, soles=False, require_report=False):
+    record = measure(path, Path(path).read_bytes(), soles or require_report)
+    print(json.dumps(record, allow_nan=False))
+    verify(record, require_report=require_report)
 
 
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("files", nargs="*", type=Path)
+    cli.add_argument("--soles", action="store_true")
+    cli.add_argument("--require-sole-report", action="store_true")
+    args = cli.parse_args()
     for label,obs in VIDEO.items():
         points = [[(x+i,y+j) for i,j in product([-8,8],repeat=2)] for x,y in obs]
         candidates = [angles(row) for row in product(*points)]
         limits = {k:[min(c[k] for c in candidates),max(c[k] for c in candidates)] for k in angles(obs)}
         print(json.dumps(dict(reference=label,estimates=angles(obs),corner_sensitivity=limits)))
-    for file in sys.argv[1:]:
-        independent(file)
+    for file in args.files:
+        independent(file, args.soles, args.require_sole_report)

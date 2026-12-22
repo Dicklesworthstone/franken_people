@@ -53,7 +53,12 @@ try {
     'studio.mjs':['renderer.shadowMap.enabled=true','renderer.shadowMap.enabled=false']});
   // No room to deform the meshes on the pipeline that scatters light.
   const refused=await draw(url,{'scene.mjs':['maxDeformationBytes:512*1024*1024','maxDeformationBytes:1024']});
-  for(const [name,r] of Object.entries({whole,plain,unlit}))
+  // A photograph, and one in which the renderer leaves out the light inside the skin.
+  const still=new URL(url);
+  still.searchParams.set('photo','32');
+  const photo=await draw(still.href);
+  const dry=await draw(still.href,{'scene.mjs':['skinScattering:photo','skinScattering:false']});
+  for(const [name,r] of Object.entries({whole,plain,unlit,photo,dry}))
     console.log(JSON.stringify({name,missing:r.missing,features:r.features,draws:r.draws,deformed:r.deformedMeshes,gpuMs:r.gpuMs}));
   assert.deepEqual(whole.missing,[]);
   assert.ok(Object.values(whole.features).every(f=>f.requested&&f.ran));
@@ -62,6 +67,9 @@ try {
   assert.ok(!plain.picture.equals(whole.picture),'Skin looks the same without scattering');
   assert.deepEqual(unlit.missing,['shadows']);
   assert.ok(!unlit.picture.equals(whole.picture),'The head looks the same without shadows');
+  assert.deepEqual(photo.missing,[]);
+  assert.deepEqual(dry.missing,['scattering']);
+  assert.ok(!dry.picture.equals(photo.picture),'The photograph looks the same without scattering');
   assert.match(refused.refusal,/ANIMATION_GPU_LIMIT/);
 } finally {
   await browser?.close();

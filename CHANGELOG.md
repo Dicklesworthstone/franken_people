@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- Eyes run from grey-blue to dark brown, by skin tone and by face. They used to be pale blue-green in everyone.
 - `scripts/studio.mjs --film 24` saves a motion as frames and a video, with a camera that moves between shots. Together with `--photo` it has true motion blur ([details](docs/build.md#film)).
 - `scripts/studio.mjs --photo 512` takes a still with lamps of real size, soft shadows, lens blur and clean hair. It adds up that many FrankenThreeD frames in linear light. [`check_exposure.mjs`](scripts/check_exposure.mjs) compares the result with geometry ([details](docs/build.md#photographs)).
 - `people loads` now counts the twist that the ground gives a standing foot. Leaving it out put the peak hip moments of a walking man off by 11 to 23 percent and those of his ankles by 3 to 10. `--history` lists the push on each foot with its point and twist.

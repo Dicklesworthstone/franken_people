@@ -3,6 +3,7 @@ use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math
 use serde_json::{Value, json};
 mod flexion;
 mod shading;
+mod support;
 mod weights;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +208,7 @@ impl Body {
         });
         if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);
+            doc["asset"]["extras"]["soleMotion"] = support::measure(self, samples, weights);
         }
         self.write_flexion(&mut data, &mut doc, samples);
         data.pack(doc)

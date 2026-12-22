@@ -53,7 +53,8 @@ function executed(renderer,scene,preset,staging,photo,gpuMs) {
   const features={
     shadows:{requested:asked&&sun&&(photo||staging!=='none'),ran:timed&&d.shadowBytes>0},
     environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:timed&&d.environmentBytes>0},
-    scattering:{requested:asked&&scatters,ran:timed&&scatters&&enhanced!==false}
+    scattering:{requested:asked&&scatters,
+      ran:timed&&scatters&&enhanced!==false&&renderer.info.f3d.visualPreset?.skinScattering===true}
   };
   return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
     shadowBytes:d.shadowBytes,shadow:d.shadowStats??null,environmentBytes:d.environmentBytes,
@@ -83,6 +84,8 @@ async function boot() {
     material.thickness=props.fpThicknessM;
     material.attenuationDistance=props.fpAttenuationM;
     material.attenuationColor.fromArray(props.fpAttenuationColor);
+    // Skin casts its near side, so the shadow map knows where light enters the body.
+    if(options.has('photo'))material.shadowSide=T.FrontSide;
     skinMaterials.add(material.name);
   });
   const mixer=new T.AnimationMixer(model.scene);
