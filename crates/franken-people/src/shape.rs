@@ -104,6 +104,14 @@ impl Shape {
         Ok(out)
     }
 
+    /// The same body at this mass, without the breadth that soft tissue alone takes from its
+    /// trunk. The bones under slim flanks are no narrower.
+    pub(crate) fn frame(mut self, kg: f64, basis: &'static Basis) -> Result<Self> {
+        (self.girth.hips, self.girth.waist, self.girth.corner) = (0., 0., 0.);
+        self.fit(basis, kg / DENSITY)?;
+        Ok(self)
+    }
+
     /// Deform the same volumes on the inspection shell, portrait solids
     /// and their joint axes. Preserve an unbroken chart at the eyelids.
     fn cranial(&self, [x, y, z]: Point, neck: Point) -> Point {
@@ -204,18 +212,28 @@ impl Shape {
             bump(z, 1462. + 0.126 * r - 6.2 * bump(r, 54., 39.), 8.1) * bump(r, 84., 70.);
         let fold = 1304. + 0.0019 * (r - 63.).powi(2);
         let pectoral = bump(z, fold - 8., 9.9) * bump(r, 84., 66.) * (1. - f);
-        let arch = bump(z, 1251. + 0.0064 * (r - 76.).powi(2), 10.6) * bump(r, 78., 68.) * f;
         let navel = bump(z, 1110., 7.3) * bump(r, 0., 8.);
         let xy = tone
-            * (4.53 * rectus + 3.23 * oblique - 2.81 * raphe + 6.2 * clavicle
+            * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique) - 2.81 * raphe + 6.2 * clavicle
                 - 3.86 * pectoral
-                - 2.59 * arch
                 - 3.57 * groin)
             - self.adult * (7.7 * navel + 4.05 * bump(r, 0., 13.) * bump(z, 1454., 22.));
         [
             x.signum() * tone * ((13. - 5. * f) * flank - 3.88 * lateral * bump(z, 1084., 59.)),
             -xy * ant + post * tone * (7.54 * scapula + 5.6 * lumbar - 7.74 * spine),
         ]
+    }
+
+    /// The seat is round below its peak and ends in a fold, under which the thigh sets back.
+    fn gluteal(&self, [x, y, z]: Point) -> f64 {
+        let r = x.abs();
+        let rear = smooth(y, 5., 60.);
+        // The fold rises and fades towards the outside of the thigh.
+        let v = z - 818. - 0.0022 * (r - 60.).max(0.).powi(2);
+        let across = smooth(r, 8., 40.) * smooth(r, 150., 95.);
+        let round = 9. * smooth(v, -4., 26.) * smooth(v, 96., 34.);
+        let under = 11. * smooth(v, 7., -9.) * smooth(v, -150., -20.);
+        self.adult * (1. - 0.4 * self.stocky) * rear * across * (round - under)
     }
 
     fn leg_detail(&self, [x, y, z]: Point, tone: f64) -> [f64; 2] {
@@ -363,18 +381,21 @@ impl Shape {
         let belly = -(10. * self.adipose + 13. * j + 4. * self.senior)
             * lerp(waist, bump(z, 1114., 161.), self.adult)
             * front;
-        // Preserve the sternal plane between two mobile pads. Shift
-        // projection down and in, with a shorter inferior falloff.
+        // A drop: long gentle slopes above and beside, a full lower half and a fold beneath
+        // it. The sternum stays flat between the two.
         let radius = x.abs();
-        let pad_z = 1290. + 0.14 * (radius - 75.) - 11. * self.adipose;
-        let pad = (32. + 11. * self.adipose + 4. * self.stocky)
-            * bump(
-                z,
-                pad_z,
-                lerp(34., 81., smooth(z, pad_z - 18., pad_z + 28.)),
-            )
-            * bump(radius, 79. + 0.088 * (z - pad_z), 60.)
-            * smooth(radius, 4., 41.)
+        let rise = z - (1291. - 8. * self.adipose - 0.10 * (radius - 90.));
+        let reach = if rise > 0. {
+            128.
+        } else {
+            52. + 6. * self.adipose
+        };
+        let across = (radius - 92.) / if radius > 92. { 78. } else { 74. };
+        let near = (1. - across.powi(2) - (rise / reach).powi(2)).max(0.);
+        let low = smooth(rise, 12., -34.);
+        let bell = lerp(near * near * (3. - 2. * near), near.powf(0.8), low);
+        let pad = ((35. + 14. * self.adipose) * bell
+            + 4. * bump(z, 1309., 13.) * bump(radius, 60., 80.))
             * front;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
         let thorax = -f * lerp(legacy, pad, self.adult);
@@ -390,7 +411,10 @@ impl Shape {
         let seat = self.adult
             * bump(z, 854., 123.)
             * smooth(y, 12., 87.)
-            * ((9. + 7. * f) * bump(x.abs(), 92., 59.) - 6. * bump(x, 0., 20.));
+            * ((6. + 6. * f) * bump(x.abs(), 92., 59.)
+                - 6. * bump(x, 0., 20.)
+                - 9. * bump(x, 0., 9.) * smooth(z, 835., 865.) * smooth(z, 985., 925.))
+            + self.gluteal([x, y, z]);
         // Leave space for the humerus below the glenoid, including a
         // fitted arm in adduction. Keep the clavicle and shoulder independent.
         let axilla = (22. + 14. * j - (18. - 7. * self.stocky) * coverage
@@ -517,6 +541,16 @@ impl Shape {
                 out
             }
         };
+        let mut out = out;
+        if matches!(region, Region::Body | Region::Leg) {
+            let level = smooth(z, 700., 890.) * smooth(z, 1040., 930.);
+            let crest =
+                0.5 * (smooth(z, 640., 800.) + smooth(z, 830., 950.)) * smooth(z, 1180., 960.);
+            let side = smooth(radius, 60., 165.);
+            out[0] *=
+                1. + side * (self.girth.hips * crest + self.girth.waist * bump(z, 1135., 165.));
+            out[1] *= 1. + self.girth.corner * level * bump(radius, 145., 50.);
+        }
         out.map(|a| a * (self.height / 1800.))
     }
 

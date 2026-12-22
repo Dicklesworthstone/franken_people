@@ -30,6 +30,18 @@ The skin gets wider with body weight and the skeleton hardly does. The bones are
 
 The hip joints have the weakest source. It is a letter about unpublished data with no stated correction for magnification, and we doubled its distance to the midline. It gives 181 mm for men and 176 mm for women. It also quotes a CT study of 200 Indian adults that found 158 and 162 mm. That heavy people's ribs follow 0.4 of the change in the skin is our estimate from the spread in the rib study. The study's own coefficients were not available to us.
 
+## Size of the body at each site
+
+One factor used to widen the whole body until its mass was right. That gave arms up to a third too thick and hips up to 20 percent too broad. Each site now has its own share, set against surveyed people of the same sex, height and weight. No survey record is stored here, only the factors.
+
+| Measure | Source |
+|---|---|
+| Upper arm | [NHANES](https://wwwn.cdc.gov/nchs/nhanes/) 2011-12 and 2017-18, US residents |
+| Forearm, wrist, neck, chest, thigh, knee, calf and ankle | [ANSUR II](https://www.openlab.psu.edu/ansur2/), 4,082 men and 1,986 women in the US Army |
+| Hip breadth, buttock depth and waist breadth | ANSUR II |
+
+Tests hold fitted adults who were not used to set the factors against these surveys. Soldiers are leaner and stronger than most people. Very lean lifters and heavy people lie near the edge of what the survey covers. The slope for children comes from upper arms alone.
+
 ## Photo and video comparison
 
 [Squat woman](https://commons.wikimedia.org/wiki/File:Squat_woman.jpg), Em Bhoo, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), shows a front-facing barbell squat. At the photographed phase the knees separate, the hips sit back and the hands support a bar outside the shoulders. We use it to examine bilateral stance and arm clearance. A barbell grip and the front-held arm position in the demo are different tasks.

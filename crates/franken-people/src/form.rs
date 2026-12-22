@@ -50,7 +50,7 @@ fn interpolate([a, b, c, d]: [Point; 4], t: f64) -> Point {
 }
 
 impl Field {
-    fn read(bytes: &mut Bytes<'_>, start: u16, end: u16, step: u16) -> Result<Self> {
+    fn read(bytes: &mut Bytes<'_>, start: u16, end: u16, step: u16, ease: usize) -> Result<Self> {
         let mut stations = Vec::new();
         for z in (start..=end).step_by(usize::from(step)) {
             if bytes.short()? != z {
@@ -80,7 +80,7 @@ impl Field {
         // patellar relief and small muscular borders of the articulated
         // reference. The outer band has a wider support than the silhouette.
         let original = stations.clone();
-        for pass in 0..12 {
+        for pass in 0..ease + 4 {
             let prev = stations.clone();
             let last = prev.len() - 1;
             for (i, station) in stations.iter_mut().enumerate() {
@@ -89,7 +89,7 @@ impl Field {
                     let b = prev[(i + 1).min(last)].ring[k];
                     let c = prev[i].ring[(k + ANGLES - 1) % ANGLES];
                     let d = prev[i].ring[(k + 1) % ANGLES];
-                    if pass < 8 {
+                    if pass < ease {
                         let delta = |r: Point| r[1] - r[0];
                         cell[1] = cell[0]
                             + 0.5 * delta(*cell)
@@ -136,9 +136,9 @@ impl Form {
         }
         let mut read = || -> Result<Self> {
             Ok(Self {
-                torso: Field::read(bytes, 880, 1440, 10)?,
-                leg: Field::read(bytes, 100, 780, 10)?,
-                arm: Field::read(bytes, 960, 1300, 20)?,
+                torso: Field::read(bytes, 880, 1440, 10, 24)?,
+                leg: Field::read(bytes, 100, 780, 10, 8)?,
+                arm: Field::read(bytes, 960, 1300, 20, 8)?,
             })
         };
         Ok([read()?, read()?])

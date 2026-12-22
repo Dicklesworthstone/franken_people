@@ -34,12 +34,25 @@ struct Give {
     hip: f64,
     leg: f64,
 }
+impl Give {
+    /// Part of the way to another rule, so that no bone jumps at one exact weight.
+    fn toward(self, b: Self, t: f64) -> Self {
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        Self {
+            ribs: mix(self.ribs, b.ribs),
+            rise: [0, 1].map(|i| mix(self.rise[i], b.rise[i])),
+            seat: mix(self.seat, b.seat),
+            hip: mix(self.hip, b.hip),
+            leg: mix(self.leg, b.leg),
+        }
+    }
+}
 /// A thin person has little between bone and skin.
 const THIN: Give = Give {
     ribs: 0.85,
     rise: [0.94, 1.06],
     seat: 0.25,
-    hip: 0.4,
+    hip: 0.5,
     leg: 0.5,
 };
 /// Rib cages do widen with weight, by about 0.4 of what the skin over them does. Legs do not.
@@ -72,6 +85,7 @@ pub(crate) fn usual_mass(person: &Person) -> f64 {
 #[derive(Clone)]
 pub(crate) struct Skeleton {
     own: Shape,
+    /// At a usual weight, without the slimmer flanks that soft tissue gives.
     usual: Shape,
     /// Heights of the hip, knee and ankle on the reference form.
     leg: [f64; 3],
@@ -86,14 +100,15 @@ pub(crate) struct Skeleton {
 
 impl Skeleton {
     pub(crate) fn new(own: Shape, person: &Person, basis: &'static Basis) -> Result<Self> {
-        let usual = own.at_mass(person, usual_mass(person), basis)?;
+        let kg = usual_mass(person);
+        let usual = own.at_mass(person, kg, basis)?;
         let weight = own.transverse / usual.transverse;
         let r = &person.request;
         let mut out = Self {
             own,
-            usual,
+            usual: usual.frame(kg, basis)?,
             follow: (own.developed).max(smooth(weight, 1.15, 1.)),
-            give: if weight < 1. { THIN } else { HEAVY },
+            give: HEAVY.toward(THIN, smooth(weight, 1., 0.93)),
             female: f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.),
             leg: [2, 4, 6].map(|j| basis.joints[j].head_m[2]),
             lean: [[[0.; 3]; 2]; 2],

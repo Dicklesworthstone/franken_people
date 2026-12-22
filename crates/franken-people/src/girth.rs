@@ -18,7 +18,7 @@ const MAN: Row = [
     [0.0692, -0.0479],
     [0.0988, 0.2026],
     [-0.0710, -0.0541],
-    [0.0161, 0.0536],
+    [0.0320, 0.0350],
     [0.0159, -0.0750],
     [-0.3994, -0.2028],
     [0.0460, -0.0600],
@@ -29,14 +29,21 @@ const WOMAN: Row = [
     [-0.2283, 0.2730],
     [0.0928, -0.0485],
     [0.1009, 0.1274],
-    [-0.1206, -0.0354],
-    [0.0258, 0.0949],
+    [-0.1560, -0.0354],
+    [0.0540, 0.0900],
     [0.0326, -0.0603],
     [-0.3214, -0.4550],
     [0.0710, 0.0000],
     [-0.0550, -0.0600],
     [0.0700, -0.0400],
 ];
+/// Breadth of the trunk alone, as a share of its half width. The girths left hips up to 20
+/// percent and waists up to 12 percent wider than ANSUR II, at the right depth: a tape runs
+/// farther round a full corner than round an oval. Hips: share, the log mass at which a thin
+/// body's bones stop it, and slope. Waist: share and slope. Last, how far the corners fill.
+type Trunk = ([f64; 3], [f64; 2], f64);
+const MAN_TRUNK: Trunk = ([-0.10, -0.36, -0.22], [-0.070, 0.10], 0.24);
+const WOMAN_TRUNK: Trunk = ([-0.155, -0.62, -0.20], [-0.035, 0.], 0.14);
 /// The upper arm is the only one of these girths surveyed in children.
 const CHILD_ARM: [f64; 2] = [-0.1944, -0.0779];
 
@@ -52,6 +59,9 @@ pub(crate) struct Girth {
     pub(crate) knee: f64,
     pub(crate) ankle: f64,
     pub(crate) wrist: f64,
+    pub(crate) hips: f64,
+    pub(crate) waist: f64,
+    pub(crate) corner: f64,
 }
 
 impl Girth {
@@ -66,6 +76,7 @@ impl Girth {
         developed: f64,
     ) -> Self {
         let row = if female { &WOMAN } else { &MAN };
+        let (hips, waist, corner) = if female { WOMAN_TRUNK } else { MAN_TRUNK };
         let heavy = (scaled_mass / 78.).ln().clamp(-0.5, 0.6);
         let grown = |k: usize| adult * (row[k][0] + row[k][1] * heavy);
         let stout = (scaled_mass / 72.).ln().clamp(-0.4, 0.4);
@@ -85,6 +96,11 @@ impl Girth {
             knee: grown(7).exp(),
             ankle: grown(8).exp(),
             wrist: grown(9).exp(),
+            hips: adult
+                * upper
+                * (hips[0] * smooth(heavy, hips[1], 0.) + hips[2] * heavy.clamp(0., 0.27)),
+            waist: adult * upper * (waist[0] + waist[1] * heavy),
+            corner: adult * upper * corner,
         }
     }
 
@@ -115,7 +131,69 @@ impl Girth {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Body, parse};
+    use crate::{
+        Body,
+        basis::{Basis, Region},
+        parse,
+    };
+
+    /// Hip breadth, buttock depth and waist breadth over the skin, in centimetres, at the
+    /// mean survey heights of the seat and the navel. No body here was used to set the table.
+    #[test]
+    fn the_trunk_is_as_broad_and_deep_as_surveyed() {
+        let basis = Basis::get().unwrap();
+        for (who, seat, navel, want) in [
+            (
+                "35y man 173cm 70kg",
+                0.505,
+                0.601,
+                [[32.3, 1.1], [21.9, 1.0], [29.0, 1.5]],
+            ),
+            (
+                "28y man 183cm 92kg",
+                0.505,
+                0.601,
+                [[35.5, 1.3], [25.1, 1.1], [33.5, 1.6]],
+            ),
+            (
+                "35y woman 160cm 54kg",
+                0.512,
+                0.602,
+                [[32.5, 1.3], [20.5, 0.9], [26.4, 1.5]],
+            ),
+            (
+                "28y woman 170cm 68kg",
+                0.512,
+                0.602,
+                [[35.3, 1.4], [22.6, 1.1], [29.2, 1.8]],
+            ),
+        ] {
+            let b = Body::fit(&parse(who).unwrap()).unwrap();
+            let section = |level: f64| {
+                let z = level * b.report.height_m;
+                let (mut half, mut front, mut back) = (0_f64, 0_f64, 0_f64);
+                for f in &basis.faces {
+                    for k in 0..3 {
+                        let [i, j] = [f[k] as usize, f[(k + 1) % 3] as usize];
+                        let (p, q) = (b.vertices[i], b.vertices[j]);
+                        if basis.regions[i] == Region::Arm || (p[2] - z) * (q[2] - z) >= 0. {
+                            continue;
+                        }
+                        let t = (z - p[2]) / (q[2] - p[2]);
+                        let [x, y] = [0, 1].map(|a| 100. * (p[a] + t * (q[a] - p[a])));
+                        half = half.max(x.abs());
+                        front = front.min(y);
+                        back = back.max(y);
+                    }
+                }
+                [2. * half, back - front]
+            };
+            let [hips, seat] = section(seat);
+            for (got, [mean, sd]) in [hips, seat, section(navel)[0]].iter().zip(want) {
+                assert!((got - mean).abs() < 1.5 * sd, "{who}: {got:.1} for {mean}");
+            }
+        }
+    }
 
     /// Survey mean and standard deviation in centimetres at each body's sex, height and
     /// weight. None of these bodies was used to solve the table.
