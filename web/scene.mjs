@@ -37,7 +37,8 @@ export function journey(clip) {
 }
 
 /** The same setups for a photograph, with lamps of real size. `at` and `half` are in metres for a head
- * and grow with `scale` for a whole person. `turn` walks the lamps around them. See exposure.mjs. */
+ * and grow with `scale` for a whole person. `turn` walks the lamps around them. `exposure` is the
+ * camera's, set for the light on the face and not for the colour of the skin. See exposure.mjs. */
 export function rig(setup,scale,turn=0) {
   const around=at=>new T.Vector3(...at).applyAxisAngle(T.Object3D.DEFAULT_UP,turn*Math.PI/180);
   const panel=(color,lux,at,half)=>({color,lux,at:around(at).multiplyScalar(scale).toArray(),half:half.map(v=>v*scale)});
@@ -48,13 +49,13 @@ export function rig(setup,scale,turn=0) {
   };
   const sky=(lux,above,below)=>({lux,above,below});
   return {
-    daylight:{lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
-    window:{lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
-    softbox:{lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
+    daylight:{exposure:1.1,lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
+    window:{exposure:1.6,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
+    softbox:{exposure:1.2,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
       panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6ecff,0xd5b99e)},
-    rim:{lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
+    rim:{exposure:1.35,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
       panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6ecff,0xd5b99e)},
-    overcast:{lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
+    overcast:{exposure:1.3,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
   }[setup];
 }
 

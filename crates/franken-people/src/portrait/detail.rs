@@ -1,0 +1,836 @@
+//! What the skin below the neck shows between a pore and a hand's breadth: veins, creases, moles,
+//! freckles and patches of blood. Everything is placed in the rest frame, in millimetres.
+use super::{
+    atlas::Mark,
+    hair::Growth,
+    limbs::digit,
+    micro::{grain, patches},
+    pigment::{linear, measured, tone},
+};
+use crate::{
+    Body, Point, Sex, Tone,
+    math::{cross, dot, length, mix, mul, sub, unit},
+    shape::smooth,
+};
+
+/// How strongly a unit of each pigment takes red, green and blue out of the light that comes back.
+const BLOOD: Point = [0.10, 0.95, 0.80];
+const MELANIN: Point = [0.42, 0.72, 1.05];
+/// A vein lies too deep to look red. It takes out the red that would have come back from there.
+const VEIN: Point = [0.30, 0.13, 0.05];
+
+/// A line on the skin: points in the two coordinates of its field.
+type Path = &'static [[f64; 2]];
+
+/// Veins of the arm by bearing around its axis in degrees and rest height. Bearing 0 faces
+/// forward, 90 outward and -90 the body. Each has a half width in millimetres and a prominence.
+const ARM: [(Path, f64, f64); 7] = [
+    // The cephalic vein climbs from the thumb side to the front of the shoulder.
+    (
+        &[
+            [30., 912.],
+            [14., 955.],
+            [5., 1010.],
+            [9., 1070.],
+            [22., 1130.],
+            [35., 1185.],
+            [44., 1240.],
+            [50., 1310.],
+        ],
+        1.7,
+        1.,
+    ),
+    // The basilic vein starts at the little finger and turns inward around the ulna.
+    (
+        &[
+            [146., 912.],
+            [172., 955.],
+            [200., 1020.],
+            [236., 1095.],
+            [276., 1160.],
+            [282., 1230.],
+            [276., 1300.],
+        ],
+        1.6,
+        0.85,
+    ),
+    // The link across the hollow of the elbow.
+    (&[[21., 1126.], [-18., 1160.], [-70., 1194.]], 1.9, 1.),
+    (
+        &[
+            [-97., 936.],
+            [-84., 985.],
+            [-60., 1050.],
+            [-44., 1110.],
+            [-32., 1148.],
+        ],
+        1.1,
+        0.7,
+    ),
+    (
+        &[[88., 925.], [70., 985.], [42., 1050.], [19., 1112.]],
+        1.2,
+        0.6,
+    ),
+    (&[[-62., 1040.], [-100., 1085.], [-126., 1130.]], 1., 0.45),
+    (
+        &[[172., 955.], [128., 1010.], [84., 1048.], [44., 1048.]],
+        1.,
+        0.4,
+    ),
+];
+/// Veins on the back of the hand, by rest Y and height. They gather between the knuckles.
+const HAND: [(Path, f64, f64); 6] = [
+    (
+        &[[-37., 846.], [-32., 866.], [-21., 884.], [-11., 897.]],
+        1.5,
+        0.9,
+    ),
+    (
+        &[
+            [-15., 844.],
+            [-13., 868.],
+            [-11., 897.],
+            [-20., 913.],
+            [-34., 926.],
+        ],
+        1.6,
+        1.,
+    ),
+    (
+        &[[7., 846.], [4., 866.], [-4., 881.], [-11., 897.]],
+        1.4,
+        0.9,
+    ),
+    (
+        &[[-4., 881.], [6., 899.], [11., 915.], [14., 930.]],
+        1.4,
+        0.8,
+    ),
+    (
+        &[[-32., 866.], [-39., 884.], [-41., 905.], [-39., 925.]],
+        1.3,
+        0.7,
+    ),
+    (&[[4., 866.], [-13., 872.]], 1.1, 0.5),
+];
+/// Veins on the instep, by distance from the middle of the body and reach forward.
+const FOOT: [(Path, f64, f64); 6] = [
+    (
+        &[
+            [72., 112.],
+            [90., 125.],
+            [110., 122.],
+            [128., 108.],
+            [139., 86.],
+        ],
+        1.6,
+        1.,
+    ),
+    (&[[72., 112.], [69., 82.], [70., 52.], [73., 26.]], 1.8, 1.),
+    (&[[85., 146.], [89., 125.]], 1.2, 0.7),
+    (&[[103., 147.], [107., 122.]], 1.2, 0.7),
+    (&[[121., 140.], [124., 111.]], 1.2, 0.7),
+    (
+        &[[107., 122.], [99., 92.], [88., 62.], [78., 36.]],
+        1.3,
+        0.7,
+    ),
+];
+/// Veins of the leg, like those of the arm.
+const LEG: [(Path, f64, f64); 3] = [
+    // The great saphenous vein passes in front of the inner ankle.
+    (
+        &[
+            [-52., 62.],
+            [-70., 100.],
+            [-86., 180.],
+            [-97., 300.],
+            [-110., 420.],
+            [-120., 500.],
+            [-104., 600.],
+            [-84., 740.],
+        ],
+        1.9,
+        0.8,
+    ),
+    (
+        &[[128., 60.], [150., 125.], [174., 220.], [180., 330.]],
+        1.5,
+        0.5,
+    ),
+    (&[[-86., 180.], [-120., 235.], [-150., 300.]], 1.2, 0.4),
+];
+
+/// A bell curve that ends where it no longer shows, because most of the skin lies far from a line.
+pub(super) fn bell(a: f64, middle: f64, width: f64) -> f64 {
+    let r = (a - middle) / width;
+    if r.abs() < 3.2 { (-r * r).exp() } else { 0. }
+}
+
+/// Distance to the nearest part of a path. `away` gives the step from here to a point of it.
+fn reach(path: Path, away: impl Fn([f64; 2]) -> [f64; 2]) -> f64 {
+    let mut best = f64::MAX;
+    let mut from = away(path[0]);
+    for &q in &path[1..] {
+        let to = away(q);
+        let d = [to[0] - from[0], to[1] - from[1]];
+        let t = -(from[0] * d[0] + from[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+        let t = t.clamp(0., 1.);
+        best = best.min((from[0] + t * d[0]).hypot(from[1] + t * d[1]));
+        from = to;
+    }
+    best
+}
+
+/// Bearing around the axis of a limb and distance from it, for a limb on the left.
+fn around([x, y, _]: Point, axis: [f64; 2]) -> [f64; 2] {
+    let (out, ahead) = (x - axis[0], axis[1] - y);
+    [out.atan2(ahead).to_degrees(), out.hypot(ahead)]
+}
+
+/// The middle of a limb at a rest height, from points on its axis.
+fn axis(rows: &[[f64; 3]], z: f64) -> [f64; 2] {
+    let k = rows.partition_point(|r| r[2] < z).clamp(1, rows.len() - 1);
+    let (a, b) = (rows[k - 1], rows[k]);
+    let t = ((z - a[2]) / (b[2] - a[2])).clamp(0., 1.);
+    [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+}
+const ARM_AXIS: [[f64; 3]; 6] = [
+    [427., -14., 911.],
+    [402., -9., 980.],
+    [367., 1., 1068.],
+    [332., 8., 1149.],
+    [294., 6., 1232.],
+    [245., 4., 1345.],
+];
+const LEG_AXIS: [[f64; 3]; 5] = [
+    [101., 5., 76.],
+    [98., 15., 306.],
+    [96., -11., 501.],
+    [94., -4., 703.],
+    [91., 4., 940.],
+];
+
+/// Full inside a spot of radius `r`, with a border as wide as `soft` on both sides.
+pub(super) fn edge(d: f64, r: f64, soft: f64) -> f64 {
+    smooth(d, r + soft, r - soft)
+}
+
+/// Call `each` with the distance to every spot near a point, and three random numbers for it.
+/// One spot lies in each cube of `cell` millimetres.
+pub(super) fn spots(p: Point, cell: f64, field: i32, mut each: impl FnMut(f64, [f64; 3])) {
+    let q = p.map(|x| x / cell);
+    let base = q.map(|x| (x - 0.5).floor() as i32);
+    for n in 0..8 {
+        let c: [i32; 3] = std::array::from_fn(|k| base[k] + (n >> k & 1));
+        let r = seed(c, field);
+        // Kept inside its cube, a spot is never missed from the eight nearest.
+        let at: Point = std::array::from_fn(|k| f64::from(c[k]) + 0.25 + 0.5 * r(k as i32));
+        each(length(sub(at, q)) * cell, [r(3), r(4), r(5)]);
+    }
+}
+
+fn field_of(field: i32, layer: i32) -> i32 {
+    field.wrapping_add(32 * (layer + 1))
+}
+
+/// Three random numbers and a place for the spot in one cube of a grid.
+fn seed(c: [i32; 3], field: i32) -> impl Fn(i32) -> f64 {
+    let x = c[0].wrapping_add(c[2].wrapping_mul(7919));
+    let y = c[1].wrapping_add(field.wrapping_mul(15_485_863));
+    move |k| grain(x.wrapping_add(104_729 * k), y)
+}
+/// Call `each` with the step along the skin to every hair or pore within `cell` of a point, and two
+/// random numbers for it. They lie anywhere in their cubes, so they form no rows. `share` of them
+/// exist. A square of `cell` holds one on average.
+pub(super) fn near(
+    p: Point,
+    out: Point,
+    cell: f64,
+    field: i32,
+    share: f64,
+    mut each: impl FnMut(Point, [f64; 2]),
+) {
+    let q = p.map(|x| x / cell);
+    let base = q.map(|x| x.floor() as i32 - 1);
+    for n in 0..27 {
+        let c = [base[0] + n % 3, base[1] + n / 3 % 3, base[2] + n / 9];
+        let r = seed(c, field);
+        if r(3) >= share {
+            continue;
+        }
+        let at: Point = std::array::from_fn(|k| f64::from(c[k]) + r(k as i32));
+        let step = mul(sub(at, q), cell);
+        // Those farther above or below belong to skin that lies elsewhere.
+        let off = dot(step, out);
+        if off.abs() < 0.5 * cell {
+            each(sub(step, mul(out, off)), [r(4), r(5)]);
+        }
+    }
+}
+
+/// How much of a hair covers a point. The root lies at `root`, seen from the point, and the hair
+/// runs from there along `way` for `long` millimetres, `bend` of them sideways at its tip.
+pub(super) fn strand(root: Point, way: Point, out: Point, long: f64, bend: f64, wide: f64) -> f64 {
+    let t = (-dot(root, way) / long).clamp(0., 1.);
+    let aside = cross(out, way);
+    let at = |k: usize| root[k] + t * long * way[k] + bend * t * t * aside[k];
+    let away = length(std::array::from_fn(at));
+    // Hairs grow thinner towards the tip.
+    smooth(away, wide * (1. - 0.4 * t * t), 0.25 * wide)
+}
+
+/// How far the border of a spot strays, in millimetres. Two fields at an angle hide the grid that
+/// either of them is made on.
+pub(super) fn ragged([x, y, z]: Point) -> f64 {
+    let turned = [0.8 * x + 0.6 * z, 0.8 * y - 0.6 * x, 0.8 * z - 0.6 * y];
+    0.24 * patches(turned, 0.7) + 0.2 * patches([x + 0.5 * z, y, z - 0.5 * x], 1.1)
+}
+
+/// The skin of one person.
+pub(super) struct Detail {
+    /// Which way veins and patches wander.
+    shift: Point,
+    pub(super) field: i32,
+    /// How much of the blood below the pigment shows, and how much a mark stands out from it.
+    pub(super) clear: f64,
+    contrast: f64,
+    pub(super) freckles: f64,
+    pub(super) moles: f64,
+    /// Height and colour of the veins.
+    veins: f64,
+    pub(super) age: f64,
+    /// Hair on the limbs and the chest of a man.
+    hairy: f64,
+    chest: f64,
+    /// Colour of hairs against the skin, and of the grey ones among them.
+    fibre: [Point; 2],
+    grey: f64,
+}
+
+/// Extra blood near the surface and in veins, extra pigment, and height in millimetres.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Ground {
+    pub blood: f64,
+    pub deep: f64,
+    pub melanin: f64,
+    pub height: f64,
+}
+
+impl Detail {
+    pub(super) fn new(body: &Body) -> Self {
+        let r = &body.person().request;
+        let face = r.face as i32;
+        let own = |k: i32| grain(face, 9001 + k);
+        let (clear, contrast) = match body.appearance().tone {
+            Tone::Light => (1., 1.),
+            Tone::Warm => (0.8, 0.85),
+            Tone::Brown => (0.45, 0.6),
+            Tone::Deep => (0.25, 0.45),
+        };
+        let height = r.height_m.unwrap_or(1.7);
+        let lean = smooth(r.mass_kg / (height * height), 31., 20.);
+        let male = f64::from(u8::from(r.sex == Sex::Male));
+        let age = smooth(r.age_years, 30., 80.);
+        let grown = male * smooth(r.age_years, 15., 24.);
+        let growth = Growth::new(body);
+        let skin = measured(tone(body.appearance().tone));
+        let against = |c: Point, most: f64| std::array::from_fn(|k| (c[k] / skin[k]).min(most));
+        Self {
+            hairy: grown * (0.35 + 0.65 * own(6)),
+            chest: grown * own(7).powf(1.4),
+            fibre: [
+                against(mul(growth.colour, 0.5), 0.8),
+                against(linear([186., 182., 175.]), 1.15),
+            ],
+            grey: growth.grey,
+            shift: std::array::from_fn(|k| 500. * own(k as i32)),
+            field: face,
+            clear,
+            contrast,
+            freckles: clear * (0.12 + 0.88 * own(4).powi(2)),
+            moles: 0.25 + 0.75 * own(5),
+            veins: (0.3 + 0.7 * lean) * (0.5 + 0.5 * male) + 0.35 * age,
+            age,
+        }
+    }
+
+    /// What all skin shows, on the head and below it. `cell` is the breadth of the small fields
+    /// that fine furrows part it into, and `bare` is full on palms and soles.
+    pub(super) fn ground(&self, p: Point, cell: f64, bare: f64) -> Ground {
+        let seed = std::array::from_fn(|k| p[k] + self.shift[k]);
+        let patch = |k: f64| patches(seed, k);
+        // Blood and pigment lie unevenly at every size.
+        let mut height = 0.035 * patch(0.33) + 0.022 * patch(0.8);
+        let (mut first, mut second) = (cell, cell);
+        spots(seed, cell, self.field.wrapping_add(4), |d, _| {
+            if d < first {
+                (first, second) = (d, first);
+            } else if d < second {
+                second = d;
+            }
+        });
+        height -= (1. - 0.6 * bare) * 0.026 * bell(second - first, 0., 0.13 * cell);
+        Ground {
+            // Palms are blotched red and white.
+            blood: 0.045 * patch(0.075)
+                + 0.045 * patch(0.16)
+                + 0.04 * patch(0.36)
+                + bare * (0.16 * patch(0.13) + 0.13 * patch(0.3) + 0.08 * patch(0.7)),
+            deep: 0.,
+            melanin: 0.03 * patch(0.05) + 0.03 * patch(0.21) + 0.028 * patch(0.62),
+            height,
+        }
+    }
+
+    /// How skin with this much blood and pigment looks.
+    pub(super) fn mark(&self, g: Ground) -> Mark {
+        let take = |k: usize| {
+            self.clear * (g.blood * BLOOD[k] + g.deep * VEIN[k])
+                + self.contrast * g.melanin * MELANIN[k]
+        };
+        Mark {
+            colour: std::array::from_fn(|k| (-take(k)).exp()),
+            height: g.height,
+        }
+    }
+
+    /// Lay hairs over a mark. `ink` holds how much dark and grey hairs cover.
+    pub(super) fn under_hair(&self, mark: Mark, ink: [f64; 2]) -> Mark {
+        let colour = mix(mark.colour, self.fibre[0], ink[0]);
+        Mark {
+            colour: mix(colour, self.fibre[1], ink[1] * (1. - ink[0])),
+            ..mark
+        }
+    }
+
+    /// Whether a hair is grey, from its own random number.
+    pub(super) fn grey(&self, r: f64) -> usize {
+        usize::from((97. * r).fract() < self.grey)
+    }
+
+    /// The skin at a rest point whose surface faces `out`.
+    pub(super) fn at(&self, p: Point, out: Point) -> Mark {
+        // Marks of the body fade towards the head, which brings its own.
+        let below = smooth(p[2], 1534., 1490.);
+        if below == 0. {
+            return self.mark(self.ground(p, 2.6, 0.));
+        }
+        let side = out[0] * p[0].signum();
+        let q = [p[0].abs(), p[1], p[2]];
+        let [x, y, z] = q;
+        let seed = std::array::from_fn(|k| p[k] + self.shift[k]);
+        let patch = |k: f64| patches(seed, k);
+        let hand = smooth(z, 935., 918.) * smooth(x, 330., 350.);
+        let palm = hand * smooth(-side, 0.05, 0.55);
+        let sole = smooth(z, 34., 8.) * smooth(-out[2], 0.15, 0.7);
+        let bare = palm.max(sole);
+        let arm = x > 180. + 0.42 * (1420. - z).max(0.) && z > 890. && z < 1330.;
+        let leg = z < 860. && !arm && x < 330.;
+        let foot = z < 100. && y < -10.;
+
+        // The fields are finer on the hands, whose texels can show them.
+        let ground = self.ground(p, if hand > 0. { 1.3 } else { 2.6 }, bare);
+        let (mut blood, mut deep, mut melanin, mut height) = (0., 0., 0., 0.);
+
+        // Veins. Small shifts make them wander, and each person's differ.
+        let wander = |k: f64, at: f64| patches([seed[0] + at, seed[1], seed[2] - at], k);
+        let bend = [
+            5.5 * wander(0.028, 40.) + 1.6 * wander(0.09, 11.),
+            6. * wander(0.026, 170.) + 1.6 * wander(0.085, 23.),
+        ];
+        let mut vein = |d: f64, width: f64, size: f64| {
+            // They dip and surface along their way.
+            let shown = size * smooth(wander(0.021, 90.) + 0.35 * size, -0.75, 0.35);
+            height += 0.62 * self.veins * shown * bell(d, 0., 1.15 * width);
+            deep += 0.8 * shown * bell(d, 0., 1.75 * width);
+        };
+        if arm {
+            let [turn, r] = around(q, axis(&ARM_AXIS, z));
+            let mm = r.to_radians();
+            for (path, width, size) in ARM {
+                let base = path[0][0];
+                // Turn the bearing so that it runs on from the start of the path.
+                let near = turn + 360. * ((base + 60. - turn) / 360.).round();
+                let d = reach(path, |[a, h]| [(a - near) * mm + bend[0], h - z + bend[1]]);
+                vein(d, width, size * smooth(z, 1310., 1240.).max(0.4));
+            }
+        }
+        let back = hand * smooth(side, 0.15, 0.6);
+        if back > 0. {
+            for (path, width, size) in HAND {
+                let d = reach(path, |[a, h]| {
+                    [a - y + 0.6 * bend[0], h - z + 0.6 * bend[1]]
+                });
+                vein(d, width, size * back);
+            }
+        }
+        if foot {
+            let top = smooth(out[2].max(-side), 0.15, 0.55);
+            for (path, width, size) in FOOT {
+                let d = reach(path, |[a, h]| {
+                    [a - x + 0.6 * bend[0], h + y + 0.6 * bend[1]]
+                });
+                vein(d, width, size * top);
+            }
+        } else if leg {
+            let [turn, r] = around(q, axis(&LEG_AXIS, z));
+            let mm = r.to_radians();
+            for (path, width, size) in LEG {
+                let near = turn + 360. * ((path[0][0] - turn) / 360.).round();
+                let d = reach(path, |[a, h]| [(a - near) * mm + bend[0], h - z + bend[1]]);
+                vein(d, width, size * smooth(z, 760., 260.).max(0.25));
+            }
+        }
+        // A net of thin veins shows through where skin is thin and pale.
+        let thin = if arm {
+            smooth(-side, -0.2, 0.7)
+        } else {
+            0.35 + 0.4 * f64::from(u8::from(leg))
+        };
+        let net = bell(wander(0.024, 260.), 0., 0.035) + 0.6 * bell(wander(0.043, 310.), 0., 0.04);
+        deep += 0.32 * thin * (1. - bare) * net * smooth(wander(0.012, 400.), -0.2, 0.4);
+
+        // Creases are narrow, and blood shows in them.
+        let mut crease = 0.;
+        let mut cut = |d: f64, width: f64, depth: f64| {
+            let c = depth * bell(d, 0., width);
+            height -= 0.42 * c;
+            crease += c;
+        };
+        if palm > 0. {
+            let u = y + 17.;
+            let v = z - 880.;
+            let jag = 0.9 * wander(0.13, 60.);
+            cut(
+                z - (865. - 0.17 * u + 0.003 * u * u) + jag,
+                0.55,
+                palm * bell(u, 9., 24.),
+            );
+            cut(
+                u + 5. + 0.22 * v + 0.009 * v * v + jag,
+                0.6,
+                palm * bell(v, 5., 19.),
+            );
+            cut(
+                z - (857. - 0.05 * u - 0.006 * (u - 6.).powi(2)) - jag,
+                0.5,
+                0.8 * palm * bell(u, 4., 19.),
+            );
+            cut(
+                z - (876. - 0.31 * u) + 1.4 * jag,
+                0.4,
+                0.4 * palm * bell(u, 12., 11.),
+            );
+            // Fine lines run every way across a palm.
+            for (k, a, b) in [(0.16, 1., 0.35), (0.21, -0.45, 1.), (0.19, 0.8, -0.8)] {
+                let s = k * (a * y + b * z) + 0.8 * wander(0.07, 500. * k);
+                let d = (s - s.round()).abs() / k;
+                cut(
+                    d,
+                    0.32,
+                    0.22 * palm * smooth(wander(0.09, 900. * k), 0., 0.5),
+                );
+            }
+        }
+        if arm {
+            let [turn, r] = around(q, axis(&ARM_AXIS, z));
+            let mm = r.to_radians();
+            let inside = bell(turn, -92., 62.);
+            let jag = 0.8 * wander(0.08, 60.);
+            for (h, size) in [(926.5, 1.), (933., 0.75), (941., 0.35)] {
+                cut(
+                    z - h - 0.0011 * ((turn + 92.) * mm).powi(2) + jag,
+                    0.45,
+                    size * inside,
+                );
+            }
+            let front = bell(turn, -18., 48.);
+            for (h, size) in [(1170., 0.8), (1178., 0.45), (1163., 0.3)] {
+                cut(
+                    z - h + 0.12 * (turn + 18.) * mm + 2. * jag,
+                    0.6,
+                    size * front,
+                );
+            }
+            // Loose skin gathers over the point of a straight elbow.
+            let behind = (turn.abs() - 180.).abs();
+            let ring = (behind * mm).hypot(1.25 * (z - 1160.));
+            let folds = bell(ring, 0., 24.) * smooth(out[1], 0.2, 0.7);
+            let s = 0.24 * (z + 2.6 * wander(0.07, 30.)) + 0.5 * wander(0.19, 80.);
+            cut((s - s.round()).abs() / 0.24, 0.55, 0.75 * folds);
+        }
+        if leg {
+            let hollow = smooth(out[1], 0.3, 0.8) * bell(x, 97., 38.);
+            let jag = 1.6 * wander(0.05, 60.);
+            for (h, size) in [(507., 0.55), (490., 0.35)] {
+                cut(z - h + jag, 0.7, size * hollow);
+            }
+            let knee = bell(z, 520., 22.) * bell(x, 98., 30.) * smooth(-out[1], 0.3, 0.8);
+            let s = 0.16 * (z + 0.006 * (x - 98.).powi(2) + 2. * jag);
+            cut((s - s.round()).abs() / 0.16, 0.8, 0.4 * knee);
+        }
+        let place = digit(p).map(|d| d.folds());
+        if let Some((_, volar, _)) = &place {
+            let jag = 0.35 * wander(0.35, 60.);
+            for (f, width, size) in volar {
+                cut(f + jag, *width, *size);
+            }
+        }
+        // Rings around the neck deepen with age.
+        let throat = smooth(-out[1], -0.1, 0.6) * bell(x, 0., 70.);
+        for (h, size) in [(1513., 0.55), (1494., 0.4)] {
+            let d = z - h - 0.004 * x * x + 1.5 * wander(0.05, 60.);
+            cut(d, 0.8, (0.25 + 0.75 * self.age) * size * throat);
+        }
+        if let Some((dorsal, _, scale)) = place {
+            for (k, (f, width, size)) in dorsal.into_iter().enumerate() {
+                // No two folds run the same way, and none runs all the way across.
+                let own = 41. * k as f64;
+                let broken = smooth(wander(0.24, own), -0.7, 0.15);
+                let f = f + 0.6 * wander(0.35, 60.) + 0.55 * wander(0.16, own);
+                let c = scale * size * broken * bell(f, 0., width);
+                height -= 0.36 * c;
+                crease += 0.35 * c;
+            }
+        }
+        blood += 0.26 * crease * (0.5 + 0.5 * self.clear);
+        melanin += 0.1 * crease;
+
+        // Sun reaches the shoulders, the outer forearm, the shin and the back of the hand.
+        let forearm = f64::from(u8::from(arm)) * smooth(z, 1200., 1100.) * smooth(side, -0.6, 0.5);
+        let shoulder = smooth(z, 1330., 1440.) * smooth(out[2] + 0.5 * out[1], -0.2, 0.6);
+        let sun = (0.18 + 0.8 * forearm + 0.9 * shoulder + 0.7 * back).min(1.) * (1. - bare);
+        let ragged = ragged(seed);
+        let drift = smooth(patch(0.03), -0.6, 0.6);
+        spots(p, 5., self.field, |d, r| {
+            if r[0] < 0.75 * self.freckles * sun * (0.4 + drift) {
+                melanin += (0.12 + 0.3 * r[1]) * edge(d + ragged, 0.5 + 0.9 * r[2], 0.45);
+            }
+        });
+        if self.age > 0.1 {
+            spots(p, 17., self.field.wrapping_add(1), |d, r| {
+                if r[0] < 0.6 * self.age * sun {
+                    let wide = 1.4 + 2.8 * r[2] * r[2];
+                    melanin += (0.2 + 0.3 * r[1]) * edge(d + 1.6 * ragged, wide, 0.5);
+                }
+            });
+            spots(p, 26., self.field.wrapping_add(2), |d, r| {
+                if r[0] < 0.5 * self.age && !arm && !leg {
+                    blood += 1.3 * edge(d, 0.5 + 0.5 * r[2], 0.25);
+                }
+            });
+        }
+        spots(p, 36., self.field.wrapping_add(3), |d, r| {
+            if r[0] < 0.55 * self.moles * (1. - bare) {
+                let wide = 0.7 + 1.5 * r[1] * r[1];
+                let spot = edge(d + 0.4 * ragged, wide, 0.35);
+                melanin += (0.75 + 0.7 * r[2]) * spot;
+                height += 0.35 * smooth(r[2], 0.55, 0.9) * spot;
+            }
+        });
+
+        // Hair grows thickest on the outer forearm and the shin. It points down the limb, and on
+        // the chest and belly towards the middle.
+        let mut ink = [0.; 2];
+        let (share, way, long) = if arm {
+            let [turn, _] = around(q, axis(&ARM_AXIS, z));
+            let outer = 1. - 0.9 * bell(turn, -92., 75.);
+            let along = 0.14 + 0.86 * smooth(z, 1215., 1130.);
+            let hand = 1. - smooth(z, 925., 885.) * smooth(-y, -30., 5.);
+            (outer * along * hand, [0.25, 0.55, -1.], 9.)
+        } else if leg {
+            let shin = smooth(z, 82., 125.) * smooth(z, 480., 430.);
+            let thigh = 0.5 * smooth(z, 545., 600.) * smooth(z, 830., 760.);
+            let inner = 1. - 0.7 * smooth(-side, 0.2, 0.9);
+            ((shin + thigh) * inner, [0.15, 0.35, -1.], 10.)
+        } else if out[1] < 0. && z > 900. {
+            let chest = bell(x, 45., 52.) * bell(z, 1335., 52.);
+            let line = 0.8 * bell(x, 0., 13.) * smooth(z, 1040., 1080.) * smooth(z, 1260., 1200.);
+            (
+                (chest + line) * self.chest * smooth(-out[1], 0., 0.5),
+                [-0.9, 0., -0.7],
+                10.,
+            )
+        } else {
+            (0., [0., 0., -1.], 1.)
+        };
+        let share = share * self.hairy * (1. - bare);
+        if share > 0.02 {
+            let turn = wander(0.03, 700.);
+            let way = [
+                p[0].signum() * (way[0] + 0.5 * turn),
+                way[1] + 0.4 * turn,
+                way[2],
+            ];
+            let way = unit(sub(way, mul(out, dot(way, out))));
+            let aside = cross(out, way);
+            for layer in 0..8 {
+                near(
+                    p,
+                    out,
+                    10.,
+                    field_of(self.field, layer),
+                    share,
+                    |root, r| {
+                        // No two hairs run quite the same way.
+                        let lean = 0.9 * ((13. * r[1]).fract() - 0.5);
+                        let way = unit(std::array::from_fn(|k| way[k] + lean * aside[k]));
+                        let long = long * (0.45 + 0.55 * r[0]);
+                        let bend = 5. * ((41. * r[1]).fract() - 0.5);
+                        // The hair is thinner than a texel, so it covers a part of it.
+                        let shown = (0.36 + 0.3 * r[0]) * strand(root, way, out, long, bend, 0.19);
+                        let kind = self.grey(r[1]);
+                        ink[kind] = f64::max(ink[kind], shown);
+                    },
+                );
+            }
+        }
+        let mark = self.mark(Ground {
+            blood: ground.blood + below * blood,
+            deep: below * deep,
+            melanin: ground.melanin + below * melanin,
+            height: ground.height + below * height,
+        });
+        self.under_hair(mark, ink.map(|i| below * i))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Appearance, math::normals, parse};
+
+    fn person(who: &str, tone: Tone) -> Detail {
+        let body = Body::fit(&parse(who).unwrap()).unwrap();
+        Detail::new(&body.with_appearance(Appearance {
+            tone,
+            ..Appearance::default()
+        }))
+    }
+
+    /// Every seventh point of the rest surface below the head, in millimetres, and its normal.
+    fn skin() -> Vec<(Point, Point)> {
+        let basis = crate::basis::Basis::get().unwrap();
+        let points: Vec<_> = basis.points.iter().map(|&p| mul(p, 1000.)).collect();
+        let out = normals(&points, &basis.faces);
+        points
+            .into_iter()
+            .zip(out)
+            .filter(|(p, _)| p[2] < 1540.)
+            .step_by(7)
+            .collect()
+    }
+
+    #[test]
+    fn veins_stand_out_and_look_blue_most_in_fair_skin() {
+        // Along the back of the hand, across the veins that gather there.
+        let row = |tone| {
+            let detail = person("40y man 180cm 72kg face 3", tone);
+            let across =
+                (0..500).map(|i| detail.at([452., -38. + 0.1 * f64::from(i), 868.], [1., 0., 0.]));
+            let row: Vec<_> = across.collect();
+            let rank = |m: &Mark| (m.height * 1e6) as i64;
+            let top = *row.iter().max_by_key(|m| rank(m)).unwrap();
+            let low = *row.iter().min_by_key(|m| rank(m)).unwrap();
+            (
+                top.height - low.height,
+                (top.colour[2] / top.colour[0]) / (low.colour[2] / low.colour[0]),
+            )
+        };
+        let (fair, deep) = (row(Tone::Light), row(Tone::Deep));
+        assert!(fair.0 > 0.25 && fair.0 < 1.2, "{fair:?}");
+        assert!((fair.0 - deep.0).abs() < 1e-9);
+        assert!(
+            fair.1 > 1.05 && deep.1 > 1. && deep.1 < 0.5 + 0.5 * fair.1,
+            "{fair:?} {deep:?}"
+        );
+    }
+
+    #[test]
+    fn marks_stay_within_what_the_sheet_can_hold() {
+        let even = super::super::pigment::linear([super::super::atlas::EVEN; 3])[0];
+        for (who, tone) in [
+            ("80y woman 160cm 60kg face 2", Tone::Light),
+            ("25y man 185cm 85kg face 8", Tone::Deep),
+        ] {
+            let detail = person(who, tone);
+            let skin = skin();
+            let mut lost = 0;
+            let mut mean = [0.; 3];
+            for (p, out) in &skin {
+                let m = detail.at(*p, *out);
+                assert!(
+                    m.colour.iter().all(|c| *c > 0.02 && c.is_finite()),
+                    "{p:?} {m:?}"
+                );
+                assert!(m.height.abs() < 1.5, "{p:?} {m:?}");
+                lost += usize::from(m.colour.iter().any(|c| c * even > 1.));
+                mean = std::array::from_fn(|k| mean[k] + m.colour[k] / skin.len() as f64);
+            }
+            assert!(lost * 100 < skin.len(), "{who} {lost} of {}", skin.len());
+            // The colour of the whole person comes from the tone, not from here.
+            assert!(
+                mean.iter().all(|c| (0.9..1.03).contains(c)),
+                "{who} {mean:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn men_grow_hair_on_their_shins_and_nobody_on_the_soles() {
+        // Share of points that a hair darkens, against the same skin of a woman.
+        let hairs = |who: &str, low: f64, high: f64| {
+            let (one, bald) = (person(who, Tone::Warm), person(who, Tone::Warm));
+            let bald = Detail { hairy: 0., ..bald };
+            let at = |i: i32| {
+                [
+                    98. + 0.3 * f64::from(i % 60),
+                    -45.,
+                    low + 0.37 * f64::from(i),
+                ]
+            };
+            let all: Vec<_> = (0..2000).map(at).filter(|p| p[2] < high).collect();
+            let out = if low < 20. {
+                [0., 0., -1.]
+            } else {
+                [0., -1., 0.]
+            };
+            let dark = |p: &&Point| one.at(**p, out).colour[1] < 0.93 * bald.at(**p, out).colour[1];
+            all.iter().filter(dark).count() as f64 / all.len() as f64
+        };
+        let man = hairs("35y man 180cm 80kg face 3", 150., 400.);
+        assert!((0.02..0.3).contains(&man), "{man}");
+        assert_eq!(hairs("35y woman 170cm 65kg face 3", 150., 400.), 0.);
+        assert_eq!(hairs("14y boy 160cm 50kg face 3", 150., 400.), 0.);
+        assert_eq!(hairs("35y man 180cm 80kg face 3", 0., 20.), 0.);
+    }
+
+    /// Every number names a face, however large.
+    #[test]
+    fn the_largest_face_number_is_a_person_too() {
+        let detail = person("40y man 180cm 72kg face 4294967295", Tone::Warm);
+        for (p, out) in skin().iter().step_by(23) {
+            assert!(detail.at(*p, *out).height.is_finite());
+        }
+    }
+
+    #[test]
+    fn a_face_number_brings_its_own_marks() {
+        let looks = |who| {
+            let detail = person(who, Tone::Warm);
+            let list: Vec<_> = skin()
+                .iter()
+                .step_by(9)
+                .map(|(p, out)| detail.at(*p, *out).colour)
+                .collect();
+            list
+        };
+        let one = looks("35y man 180cm 80kg face 3");
+        assert_eq!(one, looks("35y man 180cm 80kg face 3"));
+        let other = looks("35y man 180cm 80kg face 4");
+        let differ = one.iter().zip(&other).filter(|(a, b)| a != b).count();
+        assert!(differ * 10 > 9 * one.len(), "{differ} of {}", one.len());
+    }
+}

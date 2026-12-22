@@ -106,7 +106,7 @@
       <button id="slice" aria-pressed="false">Slice</button>
     </div>
     <div id="tapePanel">
-      <h3>Rest circumferences <span>cm</span></h3>
+      <h3>Reference tapes <span>cm</span></h3>
       <div id="sites" class="group" role="group" aria-label="Measurement region">
         <button data-region="torso" aria-pressed="true">Torso</button>
         <button data-region="left" aria-pressed="false">Left</button>
@@ -121,7 +121,7 @@
       <div id="depths"></div>
     </div>
     <figure>
-      <svg id="plot" role="img" aria-label="Cross section of fitted body" viewBox="-270 -175 540 350">
+      <svg id="plot" role="img" aria-labelledby="sectionName" viewBox="-270 -175 540 350">
         <defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
           <path d="M0 0H50M0 0V50" stroke="#c7ceca" stroke-width="2" fill="none"/>
         </pattern></defs>
@@ -137,7 +137,7 @@
         <thead><tr><th scope="col">cm</th><th scope="col">Skin</th><th scope="col">Tape</th></tr></thead>
         <tbody id="tapeReadings"></tbody>
       </table>
-      <p>A dashed tape bridges hollows in the solid skin outline. Both lengths use the fitted reference pose.</p>
+      <p>The dashed tape bridges hollows in the solid skin outline. Both lengths use the fitted reference pose.</p>
       <button id="locate" disabled>Show tape in reference pose</button>
     </div>
     <p id="cutNote" hidden>Each loop follows the selected pose at the same fraction of standing height. Front is up on the graph.</p>

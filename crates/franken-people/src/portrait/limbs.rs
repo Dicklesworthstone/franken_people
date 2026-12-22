@@ -2,7 +2,7 @@
 //! the rest frame in millimetres, where the hands hang and the palms face the thighs.
 use super::{
     micro::{bell, noise, patches},
-    pigment::linear,
+    pigment::{linear, measured, texture, tone},
 };
 use crate::{
     Body, Point, Tone,
@@ -42,10 +42,47 @@ pub(super) struct Place {
     along: f64,
     /// Length of the nail.
     nail: f64,
+    /// Free length of the digit in millimetres.
+    length: f64,
     finger: bool,
 }
 
+/// Distance from the middle of a fold in millimetres, its half width and its depth.
+type Fold = (f64, f64, f64);
+
 impl Place {
+    /// The folds over the joints and below them, and how far the skin faces the nail side.
+    pub(super) fn folds(&self) -> ([Fold; 7], [Fold; 5], f64) {
+        let from = |joint: f64| (self.along - joint) * self.length;
+        let bow = self.across * self.across;
+        let palm = smooth(-self.dorsal, 0.05, 0.5);
+        let (first, last, much) = if self.finger {
+            (0.48, 0.76, 1.)
+        } else {
+            (0.42, 0.7, 0.5)
+        };
+        let over = |joint, at: f64, size| (from(joint) - at * (1. + 0.35 * bow), 0.36, much * size);
+        let under = |joint, at: f64, size| (from(joint) - at - 1.3 * bow, 0.42, much * palm * size);
+        (
+            [
+                over(first, -3.7, 0.4),
+                over(first, -2., 0.75),
+                over(first, -0.4, 1.),
+                over(first, 1.3, 0.85),
+                over(first, 3., 0.45),
+                over(last, -0.7, 0.7),
+                over(last, 0.8, 0.55),
+            ],
+            [
+                under(first, 0., 1.),
+                under(first, 2.7, 0.5),
+                under(last, 0., 0.9),
+                under(last, 1.6, 0.3),
+                under(0., 1.5, 0.8),
+            ],
+            smooth(self.dorsal, 0.2, 0.75),
+        )
+    }
     /// How far inside the outline of the nail plate, or outside it when negative.
     /// These are the outlines that `nail` in `tools/sculpt/extremities.py` raises.
     pub(super) fn plate(&self) -> f64 {
@@ -111,6 +148,7 @@ fn on_finger(p: Point) -> Option<Place> {
                     dorsal: u * cs + v * sn,
                     along,
                     nail: if i == 0 { 1.32 } else { 1.51 },
+                    length: root[2] - tip[2],
                     finger: true,
                 };
                 (r / k, place)
@@ -143,6 +181,7 @@ fn on_toe(p: Point) -> Option<Place> {
                     dorsal: b / r,
                     along,
                     nail: if i == 0 { 1.22 } else { 0.97 },
+                    length: tip - root,
                     finger: false,
                 };
                 (u.hypot(v), place)
@@ -189,31 +228,20 @@ pub(super) struct Limbs {
 
 impl Limbs {
     pub(super) fn new(body: &Body) -> Self {
-        let (palm, bed, free, pigment) = match body.appearance().tone {
-            Tone::Light => (
-                [243., 186., 158.],
-                [234., 178., 163.],
-                [240., 224., 205.],
-                1.,
-            ),
-            Tone::Warm => (
-                [229., 168., 137.],
-                [224., 163., 145.],
-                [235., 216., 194.],
-                1.1,
-            ),
-            Tone::Brown => (
-                [197., 141., 111.],
-                [190., 131., 111.],
-                [222., 198., 172.],
-                1.3,
-            ),
-            Tone::Deep => ([159., 107., 85.], [139., 90., 75.], [193., 163., 136.], 1.4),
+        // Pads of the fingers in the same measurements, a little less red for the whole palm.
+        let (palm, pigment) = match body.appearance().tone {
+            Tone::Light => ([63., 15., 17.], 1.),
+            Tone::Warm => ([62., 14.5, 19.], 1.1),
+            Tone::Brown => ([60., 13.5, 20.5], 1.3),
+            Tone::Deep => ([57., 13., 21.], 1.4),
         };
+        let palm = measured(palm);
+        let skin = measured(tone(body.appearance().tone));
         Self {
-            palm: linear(palm),
-            bed: linear(bed),
-            free: linear(free),
+            palm: mul(palm, 1. / texture()),
+            // The plate has no pore tile. A little of the skin's pigment lies in the bed.
+            bed: mix(palm, skin, 0.35),
+            free: mix(palm, linear([226., 214., 196.]), 0.75),
             pigment,
         }
     }
@@ -233,7 +261,7 @@ impl Limbs {
         // Folded, rubbed skin over a joint is darker and redder than its surroundings.
         let elbow = bell(z, 1149., 27.) * bell(x, 332., 30.) * smooth(out[1], 0.1, 0.8);
         let knee = bell(z, 497., 36.) * bell(x, 101., 34.) * smooth(-out[1], 0.2, 0.85);
-        let mut joint = 0.75 * elbow + 0.6 * knee;
+        let mut joint = 0.6 * elbow + 0.36 * knee;
         let mut tip = 0.;
         if let Some(d) = digit {
             let back = smooth(d.dorsal, 0.1, 0.8);
@@ -312,6 +340,90 @@ impl Limbs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CIELAB under D65 of skin seen through the pore tile, with its shine.
+    fn seen(c: Point) -> Point {
+        let [r, g, b] = c.map(|v| v * texture());
+        let f = |v: f64| (v + 0.0278).cbrt();
+        let x = f((0.412_456 * r + 0.357_576 * g + 0.180_438 * b) / 0.950_47);
+        let y = f(0.212_673 * r + 0.715_152 * g + 0.072_175 * b);
+        let z = f((0.019_334 * r + 0.119_192 * g + 0.950_304 * b) / 1.088_83);
+        [116. * y - 16., 500. * (x - y), 200. * (y - z)]
+    }
+
+    /// Means and standard deviations of 187 people, Xiao et al. (2017), table 2.
+    #[test]
+    fn fair_skin_has_the_colour_that_people_have() {
+        type Region = (&'static str, [Point; 2], Point, Point);
+        let regions: [Region; 4] = [
+            (
+                "forehead",
+                [[-40., -130., 1720.], [40., -60., 1750.]],
+                [59.2, 11.6, 15.1],
+                [5.1, 2.8, 2.3],
+            ),
+            (
+                "cheek",
+                [[35., -110., 1640.], [60., -30., 1665.]],
+                [59.6, 11.8, 14.6],
+                [5.5, 3.1, 2.6],
+            ),
+            (
+                "back of hand",
+                [[440., -45., 860.], [480., 40., 900.]],
+                [60.1, 7.4, 14.7],
+                [5.5, 1.9, 2.4],
+            ),
+            (
+                "inner arm",
+                [[300., -80., 1000.], [385., 60., 1080.]],
+                [63., 5.6, 14.],
+                [5.5, 1.9, 2.9],
+            ),
+        ];
+        let body = Body::fit(&crate::parse(crate::EXAMPLE_ADULT).unwrap()).unwrap();
+        let body = body.with_appearance(crate::Appearance {
+            tone: Tone::Light,
+            ..crate::Appearance::default()
+        });
+        let (limbs, skin) = (Limbs::new(&body), super::super::pigment::Skin::new(&body));
+        let basis = crate::basis::Basis::get().unwrap();
+        let points: Vec<_> = basis.points.iter().map(|&p| mul(p, 1000.)).collect();
+        let out = crate::math::normals(&points, &basis.faces);
+        let plain = crate::portrait::pack::Landmark {
+            height_mm: -20.,
+            recess: 0.,
+        };
+        for (name, [lo, hi], mean, spread) in regions {
+            let (mut sum, mut count) = ([0.; 3], 0.);
+            for (p, n) in points.iter().zip(&out) {
+                let facing = match name {
+                    "back of hand" => n[0] > 0.5,
+                    "inner arm" => n[0] < -0.5,
+                    _ => n[1] < -0.3,
+                };
+                if facing && (0..3).all(|k| p[k] > lo[k] && p[k] < hi[k]) {
+                    let even = skin.at(super::super::pigment::Surface::Face, *p, plain);
+                    let c = seen(if p[2] < 1500. {
+                        limbs.skin(even, *p, *n)
+                    } else {
+                        even
+                    });
+                    sum = std::array::from_fn(|k| sum[k] + c[k]);
+                    count += 1.;
+                }
+            }
+            assert!(count > 5., "{name} {count}");
+            let lab = mul(sum, 1. / count);
+            println!("{name} {count} {lab:.1?} {mean:?}");
+            for k in 0..3 {
+                assert!(
+                    (lab[k] - mean[k]).abs() < spread[k],
+                    "{name} {lab:.1?} against {mean:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn no_skin_reflects_more_light_than_falls_on_it() {

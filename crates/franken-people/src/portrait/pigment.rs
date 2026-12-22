@@ -1,6 +1,6 @@
 //! Anatomical colour and microrelief coordinates evaluated in the rest section,
 //! before joint deformation. Values passed to COLOR_0 are linear RGB.
-use super::micro::{TILE_MM, bell, noise};
+use super::micro::{TILE_MM, bell, noise, patches};
 use super::pack::Landmark;
 use crate::{
     Body, Point, Sex, Tone,
@@ -72,6 +72,66 @@ pub(super) fn linear(rgb: Point) -> Point {
     })
 }
 
+fn display(c: Point) -> Point {
+    c.map(|l| {
+        255. * if l <= 0.003_130_8 {
+            12.92 * l
+        } else {
+            1.055 * l.powf(1. / 2.4) - 0.055
+        }
+    })
+}
+
+/// Share of light that turns back at the surface of skin, refractive index 1.4. A spectrophotometer
+/// that includes shine counts it. The renderer adds shine itself.
+const SHINE: f64 = 0.0278;
+/// White of daylight D65.
+const WHITE: Point = [0.950_47, 1., 1.088_83];
+
+/// Linear colour of the light that comes out of skin with this CIELAB colour.
+pub(super) fn measured([l, a, b]: Point) -> Point {
+    let y = (l + 16.) / 116.;
+    let at = |f: f64| {
+        let knee = 6. / 29.;
+        let t = if f > knee {
+            f.powi(3)
+        } else {
+            3. * knee * knee * (f - 4. / 29.)
+        };
+        t - SHINE
+    };
+    let f = [y + a / 500., y, y - b / 200.];
+    let [x, y, z] = std::array::from_fn(|k| WHITE[k] * at(f[k]));
+    [
+        3.240_454_2 * x - 1.537_138_5 * y - 0.498_531_4 * z,
+        -0.969_266 * x + 1.876_010_8 * y + 0.041_556 * z,
+        0.055_643_4 * x - 0.204_025_9 * y + 1.057_225_2 * z,
+    ]
+    .map(|c| c.max(0.))
+}
+
+/// Mean skin colours, CIELAB under D65 with shine included. The groups of Xiao et al. (2017,
+/// doi 10.1111/srt.12295, 960 people) and Wang et al. (2015, Color and Imaging Conference 23,
+/// 188 people) frame them. Light lies within 0.7 standard deviations of the Caucasian mean, Warm
+/// between the Thai and the South Asian mean, Deep on the African mean. Brown is halfway between
+/// the last two.
+pub(super) fn tone(tone: Tone) -> Point {
+    match tone {
+        Tone::Light => [64., 9., 15.],
+        Tone::Warm => [58., 10.5, 19.5],
+        Tone::Brown => [48., 11.2, 17.7],
+        Tone::Deep => [38.5, 10.6, 14.4],
+    }
+}
+
+/// What the pore tile and the skin sheet leave of the colour below them, on average.
+pub(super) fn texture() -> f64 {
+    linear([super::atlas::EVEN; 3])[0]
+}
+
+/// The tone for which the marks of the face were drawn. Others take the same share.
+const DRAWN: Point = [248., 197., 166.];
+
 /// Rest height in mm above the eye pivot. Use the same arch to place
 /// follicles and the roots of the projecting brow hairs.
 pub(super) fn brow_line(x: f64, arch: f64) -> f64 {
@@ -87,8 +147,34 @@ pub(super) fn brow_lift(body: &Body) -> f64 {
     f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.)
 }
 
+/// Share of the red of the lips at a point, `d` above the line between them.
+pub(super) fn lip([x, y, _]: Point, d: f64) -> f64 {
+    let r = x.abs();
+    let h = smooth(r, 29.6, 10.).powf(0.66);
+    let feather = if d >= 0. {
+        3.51 + 0.64 * bell(r, 8., 6.)
+    } else {
+        7.64 - 0.33 * bell(x, 0., 3.)
+    };
+    smooth(d.abs(), feather * h + 1.28, (feather * h - 0.84).max(0.))
+        * smooth(r, 27., 20.)
+        * smooth(y, -26., -72.)
+}
+
+/// Where a man's beard grows.
+pub(super) fn beard([x, y, z]: Point, lip: f64) -> f64 {
+    let r = x.abs();
+    let mustache = smooth(r, 32., 18.) * bell(z, 1629.1, 5.87) * (1. - 0.51 * bell(x, 0., 5.));
+    (mustache
+        + smooth(z, 1614. + 0.33 * r, 1596. + 0.33 * r) * smooth(z, 1558., 1580.)
+        + bell(r, 58., 14.) * bell(z, 1627., 24.))
+        * smooth(y, 26., -60.)
+        * (1. - lip)
+}
+
 pub(super) struct Skin {
-    base: Point,
+    head: Point,
+    body: Point,
     lip: Point,
     beard: f64,
     age: f64,
@@ -98,15 +184,26 @@ pub(super) struct Skin {
 
 impl Skin {
     pub(super) fn new(b: &Body) -> Self {
-        let (base, lip) = match b.appearance().tone {
-            Tone::Light => ([248., 197., 166.], [209., 126., 119.]),
-            Tone::Warm => ([225., 164., 126.], [194., 109., 95.]),
-            Tone::Brown => ([169., 108., 73.], [152., 81., 69.]),
-            Tone::Deep => ([111., 67., 49.], [113., 61., 60.]),
+        let [l, red, yellow] = tone(b.appearance().tone);
+        // The face holds more blood than the rest. Forehead and cheek measure 2.7 redder than the
+        // mean of the person, the back of the hand 1.6 and the inner arm 3.4 less red.
+        let part = |light: f64, blood: f64| {
+            let lab = [l + light, red + blood * l / 60., yellow];
+            display(mul(measured(lab), 1. / texture()))
         };
+        let (head, body) = (part(-1., 2.5), part(1., -2.2));
+        // Lips against the skin around them.
+        let lip = match b.appearance().tone {
+            Tone::Light => [0.86, 0.66, 0.74],
+            Tone::Warm => [0.87, 0.68, 0.76],
+            Tone::Brown => [0.91, 0.77, 0.92],
+            Tone::Deep => [1.01, 0.9, 1.14],
+        };
+        let lip = std::array::from_fn(|k| lip[k] * head[k]);
         let r = &b.person().request;
         Self {
-            base,
+            head,
+            body,
             lip,
             beard: f64::from(r.sex == Sex::Male) * smooth(r.age_years, 17., 28.),
             age: smooth(r.age_years, 20., 78.),
@@ -164,18 +261,13 @@ impl Skin {
                 shade,
             );
         }
-        // Vary the projection so the profile and back of the head have
-        // the same scale of mottling as the frontal plane.
-        let map = |k: f64| {
-            let a = noise((x + 0.46 * y) * k, (z + 0.28 * y) * k, 2048);
-            let b = noise((y - 0.42 * x) * k, (z - 0.34 * x) * k, 2048);
-            let c = noise((x - 0.14 * z) * k, (y + 0.31 * z) * k, 2048);
-            0.66 * a + 0.58 * b + 0.39 * c
-        };
+        // The body below the neck has a point of its mesh every 7 mm. Smaller patches would
+        // smear along the edges there. The skin texture carries them instead.
+        let coarse = smooth(z, 1535., 1480.);
+        let map = |k: f64| 1.12 * patches([x, y, z], k) * (1. - coarse * smooth(7. * k, 0.4, 1.1));
         let field = (6.7 * map(0.086) + 5.2 * map(0.19) + 4.8 * map(0.49) + 2.9 * map(1.03))
             * (1. - 0.49 * self.young - 0.13 * self.arch);
-        let [b0, b1, b2] = self.base;
-        let mottled = [b0 + field, b1 + field * 1.19, b2 + field * 1.17];
+        let base = mix(self.body, self.head, smooth(z, 1470., 1590.));
         let ear = smooth(r, 53., 71.)
             * smooth(y, -7., 8.)
             * smooth(y, 46., 31.)
@@ -198,36 +290,22 @@ impl Skin {
             + 0.65 * lid
             + 0.14 * map(0.161))
             * front;
-        let freckle = (smooth(map(0.66), 0.55, 0.94) + smooth(map(1.3), 0.68, 0.99))
-            * (0.12 + 0.35 * self.age)
-            * (cheek + 0.47 * nose + 0.43)
-            * front;
         let d = mark.height_mm;
-        let h = smooth(r, 29.6, 10.).powf(0.66);
-        let feather = if d >= 0. {
-            3.51 + 0.64 * bell(r, 8., 6.)
-        } else {
-            7.64 - 0.33 * bell(x, 0., 3.)
-        };
-        let lip = smooth(d.abs(), feather * h + 1.28, (feather * h - 0.84).max(0.))
-            * smooth(r, 27., 20.)
-            * front;
+        let lip = lip([x, y, z], d);
         let seam = bell(d, 0., 0.75) * smooth(r, 27., 20.) * front;
-        let mustache = smooth(r, 32., 18.) * bell(z, 1629.1, 5.87) * (1. - 0.51 * bell(x, 0., 5.));
-        let beard = (mustache
-            + smooth(z, 1614. + 0.33 * r, 1596. + 0.33 * r) * smooth(z, 1558., 1580.)
-            + bell(r, 58., 14.) * bell(z, 1627., 24.))
-            * smooth(y, 26., -60.)
-            * (1. - lip)
-            * self.beard;
-        let skin = [
-            mottled[0] + 4.6 * blush - 15. * under * front - 22. * beard,
-            mottled[1] * (1. - 0.087 * ear) - 17.3 * blush - 12. * under * front - 11.3 * beard,
-            mottled[2] * (1. - 0.092 * ear) - 9.1 * blush - 4.1 * under * front - 2.9 * beard,
+        // The hairs themselves are painted on the sheet. This is what they shade.
+        let beard = 0.35 * self.beard * beard([x, y, z], lip);
+        // Pigment hides the blood below it.
+        let blush = 0.7 * blush * (self.head[1] / 145.).min(1.);
+        let mottled = [field, field * 1.19, field * 1.17];
+        let marks = [
+            4.6 * blush - 15. * under * front - 22. * beard,
+            -17.1 * ear - 17.3 * blush - 12. * under * front - 11.3 * beard,
+            -15.3 * ear - 9.1 * blush - 4.1 * under * front - 2.9 * beard,
         ];
-        let lips = self
-            .lip
-            .map(|c| c + field * 1.28 + 8. * bell(d, -3.7, 1.78) - 15. * smooth(d, 0., 4.));
+        let skin = std::array::from_fn(|k| base[k] * (1. + (mottled[k] + marks[k]) / DRAWN[k]));
+        let relief = field * 1.28 + 8. * bell(d, -3.7, 1.78) - 15. * smooth(d, 0., 4.);
+        let lips = self.lip.map(|c| c * (1. + relief / 150.));
         let occlusion = 1.
             - front
                 * (1. - 0.48 * self.young - 0.19 * self.arch)
@@ -240,7 +318,6 @@ impl Skin {
         let shadow = (1. - 0.82 * seam)
             * (1. - 0.993 * smooth(nasal, 0., 0.32))
             * (1. - ear * (0.54 * concha + 0.19 * fold + 0.27 * helix))
-            * (1. - freckle.clamp(0., 0.38))
             * occlusion;
         let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);
@@ -251,5 +328,61 @@ impl Skin {
         let cavity = smooth(y, -93., -68.);
         let mucosa = mix([115., 42., 38.], [23., 3., 8.], cavity);
         mix(surface, linear(mucosa), smooth(oral, 0., 0.79))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Appearance, parse};
+
+    fn skin(tone: Tone) -> Skin {
+        let body = Body::fit(&parse("68y man 172cm 70kg").unwrap()).unwrap();
+        Skin::new(&body.with_appearance(Appearance {
+            tone,
+            ..Appearance::default()
+        }))
+    }
+    const PLAIN: Landmark = Landmark {
+        height_mm: -20.,
+        recess: 0.,
+    };
+
+    /// The body has a point about every 7 mm. Colour between two points must follow from them,
+    /// or it smears along the mesh.
+    #[test]
+    fn body_colour_survives_the_spacing_of_its_mesh() {
+        let skin = skin(Tone::Warm);
+        let green = |x: f64, z: f64| skin.at(Surface::Face, [x, -110., z], PLAIN)[1];
+        let (mut lost, mut kept) = (0., 0.);
+        for i in 0..40 {
+            for j in 0..40 {
+                let (x, z) = (4. * f64::from(i) - 80., 1100. + 5. * f64::from(j));
+                let ends = [green(x - 3.5, z), green(x + 3.5, z)];
+                lost += (green(x, z) - (ends[0] + ends[1]) / 2.).powi(2);
+                kept += (green(x, z) - green(x + 25., z + 25.)).powi(2);
+            }
+        }
+        assert!(kept > 0. && lost < 0.03 * kept, "{lost} of {kept}");
+    }
+
+    #[test]
+    fn blood_shows_less_through_darker_skin() {
+        let red = |tone| {
+            let skin = skin(tone);
+            let share = |p: Point| {
+                let c = skin.at(Surface::Face, p, PLAIN);
+                c[0] / c[1]
+            };
+            // Cheek against forehead.
+            share([42., -90., 1664.]) / share([42., -90., 1740.])
+        };
+        assert!(red(Tone::Light) > 1.05);
+        let shown = |tone| red(tone) - 1.;
+        assert!(
+            shown(Tone::Deep) < 1.5 * shown(Tone::Light),
+            "{}",
+            shown(Tone::Deep)
+        );
     }
 }

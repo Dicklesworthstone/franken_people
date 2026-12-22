@@ -26,6 +26,129 @@ const server = spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),'--f
 const bends=['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R','Groin.L','Groin.R','Reach.L','Reach.R'];
 let browser;
 
+// Read the vertices of one closed polygon. Browser path lengths use float
+// coordinates and would hide a small error in the oblique cut projection.
+function polygon(d) {
+  assert(d.startsWith('M') && d.endsWith('Z'));
+  const points = d.slice(1,-1).split('L').map(pair=>pair.split(',').map(Number));
+  assert(points.length>=3 && points.every(p=>p.length===2 && p.every(Number.isFinite)));
+  return points;
+}
+
+function perimeter(d) {
+  const points = polygon(d);
+  return points.reduce((sum,[x,y],i)=>{
+    const [u,v] = points.at(i-1);
+    return sum+Math.hypot(x-u,y-v);
+  },0);
+}
+
+async function verifyPlot(page, report, key) {
+  const graph = await page.evaluate(() => ({
+    paths: ['currentPath','currentTape','referencePath','referenceTape'].map(
+      id=>document.getElementById(id).getAttribute('d')),
+    values: [...document.querySelectorAll('#tapeReadings td')].map(n=>n.textContent),
+    summary: [...document.querySelectorAll('#measurements button[aria-pressed=true] span')].map(n=>n.textContent),
+    selected: document.querySelector('#measurements button[aria-pressed=true]').dataset.site,
+  }));
+  assert.equal(graph.selected,key);
+  const cm = v => (v*100).toFixed(1);
+  assert.equal(graph.values.length,report.models.length*2);
+  for (const [i,{info,measures}] of report.models.slice().reverse().entries()) {
+    const {ring,side} = measures.sections.find(s=>s.name===key);
+    assert.equal(measures.id,info.person.id);
+    assert.equal(measures.basis_sha256,info.fit.basis_sha256);
+    assert.equal(measures.posture,'fitted_bind');
+    assert.equal(side,key.includes('.') ? key.split('.')[0] : null);
+    assert.equal(measures.values[key],ring.tape_m);
+    assert.equal(graph.summary[i],cm(ring.tape_m));
+    for (const [j,length] of [ring.contour_m,ring.tape_m].entries()) {
+      assert.equal(graph.values[i*2+j],cm(length));
+      assert(Math.abs(perimeter(graph.paths[i*2+j])-length*1000)<1e-7,key);
+    }
+  }
+  if (report.models.length===1) assert.deepEqual(graph.paths.slice(2),['','']);
+}
+
+async function verifyGuide(page,report,name) {
+  assert.equal(report.action,'pose/fitted_bind');
+  assert.deepEqual(report.tape,{name,posture:'fitted_bind',on_body:true});
+  const {camera,slots_m} = report.scene;
+  assert.deepEqual([camera.yaw,camera.pitch],[0,0]);
+  const lines = await page.locator('#guides path').evaluateAll(paths=>paths.map(
+    p=>({ref:p.classList.contains('ref'),d:p.getAttribute('d')})));
+  assert.equal(lines.length,report.models.length);
+  for (const [i,{ref,d}] of lines.entries()) {
+    assert.equal(ref,i!==lines.length-1);
+    const {ring} = report.models[i].measures.sections.find(s=>s.name===name);
+    const projected = polygon(d);
+    assert.equal(projected.length,ring.taut_m.length);
+    // Front view of the orthographic camera. Anatomical left is +X.
+    const scale = camera.height/camera.span_m;
+    for (const [k,[x,,z]] of ring.taut_m.entries()) {
+      const u = camera.width/2+scale*(x+slots_m[i]-camera.position_m[0]);
+      const v = camera.height/2+scale*(camera.position_m[1]-z);
+      assert(Math.hypot(u-projected[k][0],v-projected[k][1])<1e-7);
+    }
+  }
+}
+
+// Damage only the copy sent from the worker, after the real fit and all
+// positive checks. Keep the cached measurements and exported files intact.
+async function missingTapes(page,settle) {
+  const worker = page.workers().find(w=>w.url().endsWith('/forms_worker.mjs'));
+  assert(worker);
+  await page.setViewportSize({width:1440,height:920});
+  await page.click('[data-region="torso"]');
+  await page.click('[data-site="chest_m"]');
+  await page.click('#pin');
+  await settle();
+  await page.selectOption('#preset','short');
+  await settle();
+  const guides = () => page.locator('#guides path').evaluateAll(list=>list.map(n=>n.getAttribute('d')));
+  const original = await guides();
+  assert.equal(original.length,2);
+  assert.notEqual(original[0],original[1]);
+  const cases = [];
+  for (const indices of [[0],[1],[0,1]]) {
+    await worker.evaluate(indices=>{
+      const send = self.postMessage;
+      self.postMessage = function(packet,...args) {
+        self.postMessage = send;
+        for (const i of indices) {
+          const row = packet.results[i];
+          const m = row.measures = structuredClone(row.measures);
+          const chest = m.sections.find(s=>s.name==='chest_m');
+          chest.reason = 'chest_includes_arm';
+          chest.ring = m.values.chest_m = null;
+        }
+        send.call(self,packet,...args);
+      };
+    },indices);
+    await page.click('#reset');
+    await settle();
+    assert.deepEqual(await guides(),original.filter((_,i)=>!indices.includes(i)));
+    assert.equal(await page.locator('#locate').isDisabled(),indices.length===2);
+    const text = await page.locator('#tapeMissing').textContent();
+    const cells = await page.locator('#tapeReadings td').allTextContents();
+    for (const [i,label] of ['Pinned','Editing'].entries()) {
+      const missing = indices.includes(i);
+      assert.equal(text.includes(label+' · The chest loop includes an upper arm.'),missing);
+      for (const value of cells.slice(2-2*i,4-2*i)) assert(missing ? value==='—' : Number(value)>0);
+      for (const kind of ['Path','Tape']) {
+        const d = await page.locator((i?'#current':'#reference')+kind).getAttribute('d');
+        assert.equal(d==='',missing);
+      }
+    }
+    cases.push(text);
+  }
+  await page.click('#reset');
+  await settle();
+  assert.deepEqual(await guides(),original);
+  assert(await page.locator('#tapeMissing').isHidden());
+  return cases;
+}
+
 async function check(url) {
   const page = await browser.newPage({viewport:{width:1440,height:920},reducedMotion:'reduce'});
   const external = new Set();
@@ -77,8 +200,40 @@ async function check(url) {
   assert.equal((await page.request.get(new URL('/Cargo.toml',url).href)).status(),404);
   await capture('initial');
   assert(await page.locator('#support').isHidden());
+  const first = await inspect('reference');
+  const region = side=>page.click('[data-region="'+side+'"]');
+  const select = key=>page.click('[data-site="'+key+'"]');
+  const sites = [];
+  for (const side of ['torso','left','right']) {
+    await region(side);
+    const names = await page.locator('#measurements button').evaluateAll(
+      list=>list.map(n=>n.dataset.site));
+    assert.equal(names.length,side==='torso'?4:6);
+    for (const name of names) {
+      await select(name);
+      await verifyPlot(page,first,name);
+      sites.push(name);
+    }
+  }
+  assert.equal(new Set(sites).size,16);
+  assert.deepEqual([...sites].sort(),first.models[0].measures.sections.map(s=>s.name).sort());
+  receipt.sites = sites;
+  await select('right.wrist_m');
+  await region('left');
+  await verifyPlot(page,first,'left.wrist_m');
+  await page.click('#locate');
+  await settle();
+  await verifyGuide(page,await inspect('wrist'),'left.wrist_m');
+  await page.locator('#inspect').evaluate(n=>n.scrollTo(0,0));
+  await capture('wrist');
+  await page.click('#locate');
+  assert.equal(await page.locator('#guides path').count(),0);
+  await region('torso');
+  await select('waist_m');
+  await page.click('#locate');
   await page.selectOption('#action','clip/squat');
   await settle();
+  assert.equal(await page.locator('#guides path').count(),0);
   assert.equal(await page.inputValue('#rate'),'24');
   const travel = [];
   for (const fps of [8,12,24,48]) {
@@ -134,10 +289,31 @@ async function check(url) {
   await settle();
   await page.selectOption('#preset','tall');
   await settle();
+  await select('chest_m');
+  await page.click('#locate');
+  await settle();
+  const paired = await inspect('chests');
+  await verifyPlot(page,paired,'chest_m');
+  await verifyGuide(page,paired,'chest_m');
+  await page.locator('#inspect').evaluate(n=>n.scrollTo(0,0));
+  await capture('chests');
+  await region('right');
+  await verifyPlot(page,paired,'right.wrist_m');
+  await select('right.upper_arm_m');
+  await verifyGuide(page,await inspect('arms'),'right.upper_arm_m');
+  await region('torso');
+  await verifyPlot(page,paired,'chest_m');
+  await page.selectOption('#action','pose/stand');
+  await settle();
+  assert.equal(await page.locator('#guides path').count(),0);
   await page.click('#slice');
   await page.waitForSelector('#cuts li');
+  assert.equal(await page.locator('#currentTape').getAttribute('d'),'');
+  assert.equal(await page.locator('#referenceTape').getAttribute('d'),'');
+  assert.equal(await page.locator('#tapeReadings tr').count(),0);
   await capture('torsos');
   const report = await inspect('torsos');
+  assert(!('tape' in report));
   assert.deepEqual(report.models.map(m=>m.info.person.request.height_m),[1.6,1.8796]);
   assert.deepEqual(report.models.map(m=>m.info.person.request.mass_kg),[100,55]);
   for (const {section,info} of report.models) {
@@ -192,6 +368,9 @@ async function check(url) {
   await settle('error');
   assert.equal(await page.locator('#support td').count(),0);
   assert.equal(await page.locator('#currentPath').getAttribute('d'),'');
+  assert.equal(await page.locator('#currentTape').getAttribute('d'),'');
+  assert.equal(await page.locator('#tapeReadings tr').count(),0);
+  assert(await page.locator('#locate').isDisabled());
   await page.fill('#mass_kg','60');
   await page.fill('#height_m','170');
   await page.fill('#waist','0.7');
@@ -256,6 +435,18 @@ async function check(url) {
   const restored = await inspect('mobile-walk');
   assert.equal(restored.fps,24);
   assert(await page.locator('#support').isHidden());
+  await region('left');
+  await select('left.calf_m');
+  await page.click('#locate');
+  await settle();
+  const mobile = await inspect('mobile-calf');
+  await verifyPlot(page,mobile,'left.calf_m');
+  await verifyGuide(page,mobile,'left.calf_m');
+  await page.locator('#locate').evaluate(n=>n.scrollIntoView({block:'end'}));
+  assert(await page.evaluate(()=>document.querySelector('#plot').getBoundingClientRect().top >=
+    document.querySelector('#viewer').getBoundingClientRect().bottom));
+  await capture('narrow-calf');
+  receipt.injectedMissingTapes = await missingTapes(page,settle);
   assert.equal(external.size,0);
   assert.deepEqual(receipt.errors,[]);
   const blocked = await browser.newPage();

@@ -250,7 +250,7 @@ async function boot() {
     if(photo)keys.forEach(front);
     const {c}=place(keys,time),{view='body',roll=0}=keys[0],sharp=photo?focusing(keys,time):undefined;
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens:.0035,distance:sharp,exposure:1,
+    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens:.0035,distance:sharp,
       pose:open?s=>focusing(keys,time+s*open):undefined,
       aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
     for(let i=0;i<(photo?0:settle);i++){

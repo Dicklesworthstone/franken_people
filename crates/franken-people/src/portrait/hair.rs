@@ -114,8 +114,8 @@ impl Dice {
 /// What this person's hair looks like.
 pub(super) struct Growth {
     pub(super) style: Hair,
-    colour: Point,
-    grey: f64,
+    pub(super) colour: Point,
+    pub(super) grey: f64,
     recession: f64,
     arch: f64,
     child: f64,

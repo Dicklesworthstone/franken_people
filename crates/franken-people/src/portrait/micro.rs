@@ -1,6 +1,6 @@
 //! Original, periodic microrelief in millimetres and iris fibre coordinates.
 //! No sampled images or external files. All colours written to PNG use sRGB.
-use crate::{Error, Point, Result, Tone, math::unit, shape::smooth};
+use crate::{Error, Point, Result, Tone, shape::smooth};
 use std::f64::consts::TAU;
 
 fn hash(x: i32, y: i32) -> u32 {
@@ -31,20 +31,18 @@ pub(super) fn noise(x: f64, y: f64, period: i32) -> f64 {
 /// The same in space, for patches of one size on skin that faces any way.
 pub(super) fn patches(p: Point, k: f64) -> f64 {
     let q = p.map(|x| x * k);
-    let level = |z: i32| {
+    let cell = q.map(|x| x.floor() as i32);
+    let t: Point = std::array::from_fn(|n| smooth(q[n] - q[n].floor(), 0., 1.));
+    let line = |y: i32, z: i32| {
         // Each level is a field of its own.
-        noise(
-            q[0] + 57. * f64::from(z),
-            q[1] - 91. * f64::from(z),
-            1 << 20,
-        )
+        let level = cell[2] + z;
+        let x = cell[0] + 57 * level;
+        let y = cell[1] - 91 * level + y;
+        let g = |x: i32| grain(x & 0xf_ffff, y & 0xf_ffff);
+        mix(g(x), g(x + 1), t[0])
     };
-    let z = q[2].floor();
-    mix(
-        level(z as i32),
-        level(z as i32 + 1),
-        smooth(q[2] - z, 0., 1.),
-    )
+    let sheet = |z| mix(line(0, z), line(1, z), t[1]);
+    mix(sheet(0), sheet(1), t[2]) * 2. - 1.
 }
 pub(super) fn bell(a: f64, c: f64, width: f64) -> f64 {
     let r = (a - c) / width;
@@ -91,47 +89,22 @@ fn height(u: f64, v: f64) -> f64 {
         + 0.0021 * field(260)
 }
 
-pub(super) fn skin() -> Result<[Vec<u8>; 3]> {
+/// Roughness, with oil in the pores.
+pub(super) fn oil() -> Result<Vec<u8>> {
     let n = EDGE;
-    let pairs = (0..n).flat_map(|y| (0..n).map(move |x| (x, y)));
     let at = |i: usize| (i as f64 + 0.5) / n as f64;
-    let h: Vec<_> = pairs.clone().map(|(x, y)| height(at(x), at(y))).collect();
-    let mut normal = Vec::with_capacity(n * n * 3);
-    let mut albedo = Vec::with_capacity(n * n * 3);
-    let mut roughness = Vec::with_capacity(n * n * 3);
-    for (x, y) in pairs {
-        let z = |a, b| h[a % n + (b % n) * n];
-        let dx = z(x + 1, y) - z(x + n - 1, y);
-        let dy = z(x, y + 1) - z(x, y + n - 1);
-        let d = 2. * TILE_MM / n as f64;
-        let normal_vec = unit([-dx, dy, d]);
-        normal.extend(normal_vec.map(|t| byte(127.5 + 127.5 * t)));
-        let mottling = |k| noise(k * at(x), k * at(y), k as i32);
-        let tone = 1.4 * mottling(14.)
-            + 2.7 * mottling(39.)
-            + 4.1 * mottling(105.)
-            + 5.4 * mottling(266.)
-            + 740. * z(x, y);
-        let r = 3.4 * mottling(29.) + 2.4 * mottling(8.);
-        albedo.extend([
-            byte(238. + tone),
-            byte(238. + tone * 1.13 - r),
-            byte(238. + tone * 1.13 - r),
-        ]);
-        roughness.extend([
-            255,
-            byte(135. + mottling(11.) * 11. + mottling(69.) * 16. - 440. * z(x, y)),
-            0,
-        ]);
+    let mut data = Vec::with_capacity(n * n * 3);
+    for y in 0..n {
+        for x in 0..n {
+            let field = |k| noise(k * at(x), k * at(y), k as i32);
+            let rough = 135. + field(11.) * 11. + field(69.) * 16. - 440. * height(at(x), at(y));
+            data.extend([255, byte(rough), 0]);
+        }
     }
-    Ok([
-        encode(n, albedo)?,
-        encode(n, normal)?,
-        encode(n, roughness)?,
-    ])
+    encode(n, data)
 }
 
-fn byte(x: f64) -> u8 {
+pub(super) fn byte(x: f64) -> u8 {
     x.round().clamp(0., 255.) as u8
 }
 
@@ -207,7 +180,7 @@ pub(super) fn iris(body: &crate::Body) -> Result<Vec<u8>> {
     encode(n, data)
 }
 
-fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
+pub(super) fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
     let failed = |e: png::EncodingError| {
         Error::new("texture_encode", e.to_string(), "Choose a smaller study.")
     };
@@ -228,6 +201,17 @@ fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::{Appearance, Body, parse};
+
+    #[test]
+    fn patches_pass_through_levels_of_plain_noise() {
+        for i in 0..2000 {
+            let p = [0.37, 0.53, 0.71].map(|k| 900. * (k * f64::from(i)).fract() - 450.);
+            let z = (0.7 * p[2]).floor();
+            let level = |z: f64| noise(0.7 * p[0] + 57. * z, 0.7 * p[1] - 91. * z, 1 << 20);
+            let expected = mix(level(z), level(z + 1.), smooth(0.7 * p[2] - z, 0., 1.));
+            assert!((patches(p, 0.7) - expected).abs() < 1e-9, "{p:?}");
+        }
+    }
 
     #[test]
     fn patches_are_as_tall_and_deep_as_they_are_wide() {

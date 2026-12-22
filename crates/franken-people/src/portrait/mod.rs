@@ -1,5 +1,7 @@
 //! Close-up study of the same neutral Sculta head, with original PBR maps.
 //! Mouth, eye, ear and eyelid motion remain subject to separate validation.
+mod atlas;
+mod detail;
 mod hair;
 mod limbs;
 mod mesh;
@@ -8,9 +10,10 @@ mod pack;
 mod person;
 mod pigment;
 mod sway;
+mod visage;
 
 use crate::{
-    Body, JOINTS, Point, Result, Sample,
+    Body, Error, JOINTS, Point, Result, Sample,
     gltf::{Buffer, animation, joint_nodes, validate_samples},
 };
 pub use pack::PORTRAIT_SHA256;
@@ -18,16 +21,25 @@ use serde_json::{Value, json};
 
 /// Index of the hair in the list below.
 const HAIR: usize = 5;
+/// Texels along one side of a sheet of skin, as many as FrankenThreeD takes. A browser paints on
+/// one thread, and tests look at small ones.
+const SHEET: usize = if cfg!(test) {
+    512
+} else if cfg!(target_arch = "wasm32") {
+    1024
+} else {
+    4096
+};
 
 fn materials(hair: f64, glow: Point) -> Value {
     json!([
-        {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":0},
-          "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
-          "normalTexture":{"index":1,"scale":0.76},
+        {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":2,"texCoord":1},
+          "metallicRoughnessTexture":{"index":0},"metallicFactor":0.,"roughnessFactor":1.},
+          "normalTexture":{"index":3,"texCoord":1,"scale":0.76},
           "extensions":{"KHR_materials_ior":{"ior":1.397}},
           // Red light fades to 1/e in 1.8 mm of skin. Without a shadow map a body counts as thick.
           "extras":{"fpThicknessM":0.1,"fpAttenuationM":0.0018,"fpAttenuationColor":glow}},
-        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.19},
+        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0.,"roughnessFactor":0.19},
           "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.31,"clearcoatRoughnessFactor":0.15}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
         {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
@@ -42,25 +54,34 @@ impl Body {
     /// Export the isolated head, cervical region and shoulder transition. The
     /// neutral inspection body and this study share the fitted kinematic rig.
     pub fn portrait_glb(&self, samples: &[Sample]) -> Result<Vec<u8>> {
-        self.figure(samples, false)
+        self.figure(samples, false, SHEET)
     }
 
     /// Export the whole person: the posable body with the detailed head, eyes, teeth, hair
     /// and skin of the study welded to it. Knees and hips keep their pose correctives.
     pub fn person_glb(&self, samples: &[Sample]) -> Result<Vec<u8>> {
-        self.figure(samples, true)
+        self.figure(samples, true, SHEET)
     }
 
-    fn figure(&self, samples: &[Sample], whole: bool) -> Result<Vec<u8>> {
+    fn figure(&self, samples: &[Sample], whole: bool, sheet: usize) -> Result<Vec<u8>> {
         validate_samples(self, samples)?;
         let parts = pack::parts()?;
-        let face = parts
+        let head = parts
             .iter()
             .find(|p| p.sections[0].name == "face")
-            .filter(|_| whole);
+            .ok_or_else(|| {
+                Error::new(
+                    "portrait_data",
+                    "The portrait has no face.",
+                    "Rebuild the Sculta portrait and verify its receipt.",
+                )
+            })?;
+        let face = whole.then_some(head);
         let weld = face.map(|f| person::Weld::new(self, f));
         let skin = pigment::Skin::new(self);
         let growth = hair::Growth::new(self);
+        let (pieces, [colour, relief]) =
+            visage::Visage::new(self, &growth).paint(head, whole, sheet)?;
         let mut b = Buffer::default();
         let mut nodes = joint_nodes(self, &samples[0].frame);
         let mut meshes = Vec::new();
@@ -72,9 +93,14 @@ impl Body {
         let mut clip = (samples.len() > 1).then(|| animation(&mut b, samples));
         // The pose correctives act on mesh zero, on the node after the joints.
         let mut order = Vec::new();
+        let mut sheets = None;
         if let (Some(weld), Some(face)) = (&weld, face) {
-            let (primitive, from) = weld.body(self, face, &skin, &mut b);
-            order = from;
+            let person::Drawn {
+                primitive,
+                order: from,
+                images,
+            } = weld.body(self, face, &skin, sheet, &mut b)?;
+            (order, sheets) = (from, images);
             roots.push(nodes.len());
             nodes.push(json!({"name":"FrankenPeople / surface","skin":0,"mesh":0}));
             meshes.push(json!({"name":"body","primitives":[primitive]}));
@@ -86,7 +112,7 @@ impl Body {
         }
         for part in parts {
             for (name, primitive) in
-                mesh::primitives(self, part, &skin, &growth, weld.as_ref(), &mut b)
+                mesh::primitives(self, part, &skin, &growth, weld.as_ref(), &pieces, &mut b)
             {
                 roots.push(nodes.len());
                 nodes.push(
@@ -110,15 +136,20 @@ impl Body {
                 .push(json!({"name":"Portrait / hair","skin":skins.len() - 1,"mesh":meshes.len()}));
             meshes.push(json!({"name":"hair","primitives":[primitive]}));
         }
-        let [base, normal, rough] = micro::skin()?;
         let mut images = Vec::new();
         let mut textures = Vec::new();
-        for (name, map) in [
-            ("Dapple", base),
-            ("Pores", normal),
-            ("Oil", rough),
+        let mut maps = vec![
+            ("Oil", micro::oil()?),
             ("Iris and sclera", micro::iris(self)?),
-        ] {
+            ("Face colour", colour),
+            ("Face relief", relief),
+        ];
+        let sheeted = sheets.is_some();
+        if let Some([colour, relief]) = sheets {
+            debug_assert_eq!(maps.len(), person::SHEET);
+            maps.extend([("Body colour", colour), ("Body relief", relief)]);
+        }
+        for (name, map) in maps {
             let view = b.blob(&map);
             textures.push(json!({"sampler":0,"source":images.len()}));
             images.push(json!({"name":name,"mimeType":"image/png","bufferView":view}));
@@ -138,6 +169,16 @@ impl Body {
             let list = doc["materials"].as_array_mut().unwrap();
             debug_assert_eq!(list.len(), person::LAST);
             list.push(person::last_material(self));
+            if sheeted {
+                // The skin of the face, with a colour and a relief of its own.
+                let mut skin = list[pigment::Surface::Face.material()].clone();
+                let on_sheet = |index: usize| json!({"index":index,"texCoord":1});
+                skin["name"] = json!("Body skin");
+                skin["pbrMetallicRoughness"]["baseColorTexture"] = on_sheet(person::SHEET);
+                skin["normalTexture"] = on_sheet(person::SHEET + 1);
+                debug_assert_eq!(list.len(), person::SKIN);
+                list.push(skin);
+            }
         }
         if let Some(clip) = clip {
             doc["animations"] = json!([clip]);

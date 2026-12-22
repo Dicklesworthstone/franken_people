@@ -1,6 +1,8 @@
 //! One figure in one file: the posable body, with the detailed head welded to it at the base
 //! of the neck. Both were authored in the same rest frame and follow the same rig.
 use super::{
+    atlas::Sheet,
+    detail::Detail,
     limbs::{Limbs, digit},
     mesh::{fitted, tangents},
     micro::{TILE_MM, noise},
@@ -8,7 +10,8 @@ use super::{
     pigment::{Skin, Surface},
 };
 use crate::{
-    Body, Point,
+    Body, Point, Result,
+    basis::Region,
     gltf::{Buffer, y_up},
     math::{add, cross, mix, mul, normals, sub, unit},
     shape::smooth,
@@ -29,6 +32,9 @@ const LEVEL_MM: f64 = 0.01;
 /// Index of one more material after those of the head: the nails of an adult, or the matte study
 /// surface of a younger body.
 pub(super) const LAST: usize = 6;
+/// The skin below the neck of an adult comes after it. Its two images follow those of the head.
+pub(super) const SKIN: usize = 7;
+pub(super) const SHEET: usize = 4;
 
 pub(super) fn last_material(body: &Body) -> Value {
     if neutral(body) {
@@ -96,6 +102,15 @@ fn band(lower: &[(f64, usize)], upper: &[(f64, usize)]) -> Vec<[u32; 3]> {
         }
     }
     out
+}
+
+/// The skin of the body, ready to be drawn.
+pub(super) struct Drawn {
+    pub primitive: Value,
+    /// Which body point each output point came from. Points shared with the head have none.
+    pub order: Vec<Option<usize>>,
+    /// Colour and relief of the skin sheet, for an adult.
+    pub images: Option<[Vec<u8>; 2]>,
 }
 
 /// A point where the outline of a nail crosses an edge, as a share of the edge's length.
@@ -216,35 +231,70 @@ impl Weld {
         }
     }
 
-    /// The body's own skin, and which body point each output point came from. Points shared
-    /// with the head have none.
+    /// Cut an adult's skin into pieces along the limbs, each as large as this person has it. Hands
+    /// and feet get finer texels.
+    fn sheet(&self, body: &Body, rest: &[Point], edge: usize) -> (Sheet, Vec<Point>) {
+        let part = |i: u32| {
+            let p = rest[i as usize];
+            let limb = match body.basis.regions.get(i as usize) {
+                Some(Region::Arm) if p[2] < 925. => 7,
+                Some(Region::Arm) => 5,
+                Some(Region::Foot) => 3,
+                Some(Region::Leg) => 1,
+                _ => return 0,
+            };
+            limb + u8::from(p[0] < 0.)
+        };
+        let fine = |part: u8| match part {
+            7.. => 2.4,
+            3 | 4 => 1.5,
+            _ => 1.,
+        };
+        let own: Vec<_> = (0..rest.len()).map(|i| self.place(body, i)).collect();
+        (Sheet::new(&own, &self.faces, part, fine, edge), own)
+    }
+
+    /// The body's own skin, with a sheet of `edge` texels.
     pub(super) fn body(
         &self,
         body: &Body,
         face: &Part,
         skin: &Skin,
+        edge: usize,
         data: &mut Buffer,
-    ) -> (Value, Vec<Option<usize>>) {
+    ) -> Result<Drawn> {
         let base = body.vertices.len();
-        let rest = |i: usize| self.rest(body, face, i);
-        // Lay the pore field on each side of the body. A point where two sides meet appears
-        // once for each.
-        let mut slots = vec![[u32::MAX; 3]; base + self.points.len() + self.outlines.len()];
+        let rest: Vec<_> = (0..base + self.points.len() + self.outlines.len())
+            .map(|i| self.rest(body, face, i))
+            .collect();
+        let sheet = (!neutral(body)).then(|| self.sheet(body, &rest, edge));
+        // Lay the pore field on each side of the body. A point where two sides or two pieces of
+        // the sheet meet appears once for each.
+        let mut slots: Vec<Vec<(u32, u32)>> = vec![Vec::new(); rest.len()];
         let mut sources = Vec::new();
         let mut coords = Vec::new();
+        let mut places = Vec::new();
         let mut faces = Vec::with_capacity(self.faces.len());
-        for t in &self.faces {
-            let [a, b, c] = t.map(|i| rest(i as usize));
-            let n = cross(sub(b, a), sub(c, a)).map(f64::abs);
-            let side = (0..3).fold(0, |k, i| if n[i] > n[k] { i } else { k });
+        for (k, t) in self.faces.iter().enumerate() {
+            let (piece, side) = if let Some((s, _)) = &sheet {
+                s.piece(k)
+            } else {
+                let [a, b, c] = t.map(|i| rest[i as usize]);
+                let n = cross(sub(b, a), sub(c, a)).map(f64::abs);
+                let side = (0..3).fold(0, |k, i| if n[i] > n[k] { i } else { k });
+                (side as u32, side)
+            };
             faces.push(t.map(|i| {
                 let i = i as usize;
-                if slots[i][side] == u32::MAX {
-                    slots[i][side] = sources.len() as u32;
-                    sources.push(i);
-                    coords.push(patch(side, rest(i)));
+                if let Some(s) = slots[i].iter().find(|s| s.0 == piece) {
+                    return s.1;
                 }
-                slots[i][side]
+                let slot = sources.len() as u32;
+                slots[i].push((piece, slot));
+                sources.push(i);
+                coords.push(patch(side, rest[i]));
+                places.extend(sheet.as_ref().map(|(s, own)| s.uv(piece, own[i])));
+                slot
             }));
         }
         let points: Vec<_> = sources.iter().map(|&i| self.place(body, i)).collect();
@@ -257,17 +307,26 @@ impl Weld {
         let limbs = Limbs::new(body);
         let colours = sources.iter().zip(&ns).map(|(&i, &n)| {
             let mark = i.checked_sub(base).and_then(|k| face.landmarks.get(k));
-            let even = skin.at(Surface::Face, rest(i), *mark.unwrap_or(&plain));
-            limbs.skin(even, rest(i), n)
+            let even = skin.at(Surface::Face, rest[i], *mark.unwrap_or(&plain));
+            limbs.skin(even, rest[i], n)
         });
         let mut attributes = self.attributes(body, face, &sources, data);
-        let turned = tangents(&points, &ns, &coords, &faces);
+        // Tangents belong to the coordinates of the relief.
+        let relief = if sheet.is_some() { &places } else { &coords };
+        let turned = tangents(&points, &ns, relief, &faces);
         attributes["TANGENT"] = json!(data.floats(turned, "VEC4", true, false));
         attributes["TEXCOORD_0"] = json!(data.floats(coords.iter().copied(), "VEC2", true, false));
         let mut material = LAST;
-        if !neutral(body) {
+        let mut images = None;
+        if let Some((sheet, own)) = &sheet {
             attributes["COLOR_0"] = json!(data.floats(colours, "VEC3", true, false));
-            material = Surface::Face.material();
+            attributes["TEXCOORD_1"] = json!(data.floats(places, "VEC2", true, false));
+            material = SKIN;
+            let detail = Detail::new(body);
+            let out = normals(&rest, &self.faces);
+            images = Some(sheet.paint(own, &rest, &out, &[], &self.faces, |p, n, _| {
+                detail.at(p, n)
+            })?);
         }
         let indices: Vec<u8> = faces
             .iter()
@@ -280,8 +339,11 @@ impl Weld {
             "material":material,
             "extras":{"part":"body"}
         });
-        let order = sources.iter().map(|&i| (i < base).then_some(i)).collect();
-        (primitive, order)
+        Ok(Drawn {
+            primitive,
+            order: sources.iter().map(|&i| (i < base).then_some(i)).collect(),
+            images,
+        })
     }
 
     /// The twenty nail plates. A young body has none, because its surface is left plain.
@@ -469,6 +531,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_bit_of_skin_has_a_place_of_its_own_on_the_sheet() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let weld = Weld::new(&body, face());
+        let count = weld.body_normals.len() + weld.points.len() + weld.outlines.len();
+        let rest: Vec<_> = (0..count).map(|i| weld.rest(&body, face(), i)).collect();
+        let (sheet, own) = weld.sheet(&body, &rest, 2048);
+        let [together, once] = sheet.covered(&own, &weld.faces);
+        // The skin fills half the sheet, and two pieces never share a texel.
+        assert!((together / once - 1.).abs() < 0.002, "{together} {once}");
+        assert!(once > 0.4 * 2048. * 2048., "{once}");
+    }
+
     fn document(glb: &[u8]) -> Value {
         let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
         serde_json::from_slice(&glb[20..20 + length]).unwrap()
@@ -478,17 +553,26 @@ mod tests {
     fn a_young_body_keeps_the_matte_study_surface() {
         for (text, name) in [
             (EXAMPLE_CHILD, "Neutral anatomical inspection"),
-            (EXAMPLE_ADULT, "Epidermis"),
+            (EXAMPLE_ADULT, "Body skin"),
         ] {
             let body = Body::fit(&parse(text).unwrap()).unwrap();
             let frame = body.pose(&Pose::preset("stand").unwrap()).unwrap();
-            let glb = body.person_glb(&[Sample { time_s: 0., frame }]).unwrap();
+            let glb = body
+                .figure(&[Sample { time_s: 0., frame }], true, 512)
+                .unwrap();
             let doc = document(&glb);
             let primitive = &doc["meshes"][0]["primitives"][0];
             let material = &doc["materials"][primitive["material"].as_u64().unwrap() as usize];
             assert_eq!(material["name"], name);
             let painted = primitive["attributes"].get("COLOR_0").is_some();
-            assert_eq!(painted, name == "Epidermis");
+            assert_eq!(painted, name == "Body skin");
+            // Its images lie on coordinates of their own.
+            let on_sheet = primitive["attributes"].get("TEXCOORD_1").is_some();
+            assert_eq!(on_sheet, painted);
+            assert_eq!(
+                doc["images"].as_array().unwrap().len(),
+                if painted { 6 } else { 4 }
+            );
             let nails = doc["meshes"][1]["name"] == "nails";
             assert_eq!(nails, painted);
             let list = doc["materials"].as_array().unwrap();
@@ -503,7 +587,9 @@ mod tests {
         let mut pose = Pose::preset("stand").unwrap();
         pose.edit("knee=70").unwrap();
         let frame = body.pose(&pose).unwrap();
-        let glb = body.person_glb(&[Sample { time_s: 0., frame }]).unwrap();
+        let glb = body
+            .figure(&[Sample { time_s: 0., frame }], true, 512)
+            .unwrap();
         let doc = document(&glb);
         let primitive = &doc["meshes"][0]["primitives"][0];
         let count = |i: &Value| doc["accessors"][i.as_u64().unwrap() as usize]["count"].clone();

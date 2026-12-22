@@ -5,6 +5,7 @@ Requires NumPy. The folder must be new. Prints one JSON line per person and a su
 """
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -15,7 +16,7 @@ import numpy as np
 
 PEOPLE=(("adult","stand"),("woman","seated"),("muscular","squat"),("boy","reach"))
 SKIN=("body","nails","face","pinna_L","pinna_R")
-MATERIAL={"body":"Epidermis","face":"Epidermis","globe_L":"Corneal film and sclera","globe_R":"Corneal film and sclera",
+MATERIAL={"body":"Body skin","face":"Epidermis","globe_L":"Corneal film and sclera","globe_R":"Corneal film and sclera",
           "hair":"Hair","nails":"Nail plate"}
 KIND={5121:"u1",5123:"<u2",5125:"<u4",5126:"<f4"}
 TOLERANCE_M=1e-6
@@ -192,6 +193,30 @@ def faults(meshes,plain,adult):
         yield "a head 3% darker",broken(face={**face,"COLOR_0":paler})
 
 
+def inspect(exe,folder,who,pose):
+    """Export one person twice and check the pair. Returns the line to print."""
+    paths=[folder/f"{who}-{detail}.glb" for detail in ("person","surface")]
+    runs=[subprocess.Popen([exe,"pose","--example",who,"--preset",pose,"--detail",out.stem.split("-")[1],"-o",out],
+                           stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True) for out in paths]
+    for run in runs:
+        _,problem=run.communicate()
+        need(run.returncode==0,f"{who}: export failed: {problem.strip()}")
+    (extras,meshes,digest),(other,plain,_)=map(read,paths)
+    need(extras["id"]==other["id"],"appearance changed the person")
+    plain,=plain.values()
+    adult=who!="boy"
+    result=check(meshes,plain,adult)
+    refused=0
+    for name,bad in faults(meshes,plain,adult):
+        try:
+            check(bad,plain,adult)
+        except Fault:
+            refused+=1
+        else:
+            raise Fault(f"{who}: accepted {name}")
+    return {"person":who,"pose":pose,**result,"faults_refused":refused,"sha256":digest}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("people",type=Path)
@@ -199,27 +224,10 @@ def main():
     args=parser.parse_args()
     exe=args.people.resolve()
     args.folder.mkdir(parents=True)
-    for who,pose in PEOPLE:
-        files=[]
-        for detail in ("person","surface"):
-            out=args.folder/f"{who}-{detail}.glb"
-            command=[exe,"pose","--example",who,"--preset",pose,"--detail",detail,"-o",out]
-            subprocess.run(command,check=True,capture_output=True)
-            files.append(read(out))
-        (extras,meshes,digest),(other,plain,_)=files
-        need(extras["id"]==other["id"],"appearance changed the person")
-        plain,=plain.values()
-        adult=who!="boy"
-        result=check(meshes,plain,adult)
-        refused=0
-        for name,bad in faults(meshes,plain,adult):
-            try:
-                check(bad,plain,adult)
-            except Fault:
-                refused+=1
-            else:
-                raise SystemExit(f"{who}: accepted {name}")
-        print(json.dumps({"person":who,"pose":pose,**result,"faults_refused":refused,"sha256":digest}),flush=True)
+    with ProcessPoolExecutor(len(PEOPLE)) as pool:
+        jobs=[pool.submit(inspect,exe,args.folder,who,pose) for who,pose in PEOPLE]
+        for job in jobs:
+            print(json.dumps(job.result()),flush=True)
     print(json.dumps({"ok":True,"people":len(PEOPLE),"tolerance_m":TOLERANCE_M}))
 
 

@@ -34,9 +34,9 @@ export async function createView(canvas, onError, onTime) {
     camera.updateMatrixWorld();
     guides.setAttribute('viewBox',[0,0,width,height].join(' '));
     const point = new T.Vector3();
-    for (const {row, section, path} of loops) {
+    for (const {row, paths, path} of loops) {
       row.root.updateMatrixWorld();
-      path.setAttribute('d',section.rings.map(ring => 'M'+ring.path_m.map(([x,y,z]) => {
+      path.setAttribute('d',paths.map(points => 'M'+points.map(([x,y,z]) => {
         point.set(x,z,-y).applyMatrix4(row.root.matrixWorld).project(camera);
         return [(point.x+1)*width/2,(1-point.y)*height/2].join(',');
       }).join('L')+'Z').join(' '));
@@ -298,13 +298,15 @@ export async function createView(canvas, onError, onTime) {
   resize();
   return {
     show, pause, seek, orient,
-    guide(sections) {
+    guide(pathsByModel) {
       guides.replaceChildren();
-      loops = sections.map((section,i) => {
+      loops = [];
+      pathsByModel.forEach((paths,i) => {
+        if (!paths.length) return;
         const path = document.createElementNS(guides.namespaceURI,'path');
-        if (i!==sections.length-1) path.classList.add('ref');
+        if (i!==pathsByModel.length-1) path.classList.add('ref');
         guides.append(path);
-        return {section,row:rows[i],path};
+        loops.push({paths,row:rows[i],path});
       });
       projectGuides();
     },

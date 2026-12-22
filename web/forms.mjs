@@ -16,14 +16,21 @@ const dimensions = [
   ['muscularity','Muscularity','',0,1,.01,1,.5],
 ];
 const regions = ['shoulders','chest','waist','hips','torso','thigh','calf','arms','neck'];
-const sections = [
-  ['neck_m','Neck'],['chest_m','Chest'],['waist_m','Waist'],['hips_m','Hips'],
-  ['left.thigh_m','Left thigh'],['left.calf_m','Left calf'],['left.upper_arm_m','L. upper arm']
-];
+const torso = [['neck','Neck'],['chest','Chest'],['waist','Waist'],['hips','Hips']];
+const limb = [['upper_arm','Upper arm'],['forearm','Forearm'],['wrist','Wrist'],
+              ['thigh','Thigh'],['calf','Calf'],['ankle','Ankle']];
+const missingTape = {
+  open_contour:'The cut has an open contour.',
+  no_enclosing_contour:'No loop encloses the measurement point.',
+  multiple_enclosing_contours:'More than one loop encloses the measurement point.',
+  chest_includes_arm:'The chest loop includes an upper arm.',
+  upper_arm_axis_unavailable:'The cut misses an upper-arm axis.'
+};
 const controls = new Map();
 const tables = new Map();
 let request, baseline, worker, view, revision = 0, ready = false, pending = false;
 let timer, queued, displayed, selected = 'waist_m', fatal = false;
+let trunkSite = 'waist', limbSite = 'upper_arm', locating = false;
 let slicing = false, cut = 0, cutting = false, sectionsShown;
 const fmt = v => Number.isFinite(v) ? (v*100).toFixed(1) : '—';
 const value = key => regions.includes(key) ? request.build[key]??0 : request[key];
@@ -184,25 +191,40 @@ function reset() {
   fit();
 }
 
-function makeTable() {
-  for (const [key,label] of sections) {
+function makeTable(region) {
+  const trunk = region==='torso';
+  const site = name => (trunk ? '' : region+'.')+name+'_m';
+  selected = site(trunk ? trunkSite : limbSite);
+  for (const tab of document.querySelectorAll('#sites button'))
+    tab.setAttribute('aria-pressed',String(tab.dataset.region===region));
+  tables.clear();
+  el('measurements').replaceChildren();
+  for (const [name,label] of trunk ? torso : limb) {
+    const key = site(name);
     const button = document.createElement('button');
+    button.dataset.site = key;
     button.textContent = label;
     const current = document.createElement('span');
     const previous = document.createElement('span');
     previous.className = 'baseline';
     button.append(current,previous);
-    button.onclick = () => { selected=key; updateMeasure(); };
+    button.onclick = () => {
+      if (trunk) trunkSite = name;
+      else limbSite = name;
+      selected = key;
+      updateMeasure();
+    };
     el('measurements').append(button);
-    tables.set(key,{button,label,current,previous});
+    const title = trunk ? label : (region==='left' ? 'Left ' : 'Right ')+label.toLowerCase();
+    tables.set(key,{button,title,current,previous});
   }
+  updateMeasure();
 }
 
-// Express each surface loop relative to the plane's own origin. For oblique
-// limbs project onto the plane to keep distances in millimetres.
-function contour(row) {
-  const section = row?.measures.sections.find(s => s.name===selected);
-  if (!section?.ring?.path_m) return [];
+// Both paths use the same orthonormal axes in the cut plane. Comparing
+// the projected x and y coordinates alone would shorten oblique limb cuts.
+function contours(section) {
+  if (!section?.ring) return {skin:[],tape:[]};
   const {normal:n,origin_m:origin} = section.plane;
   const cross = ([x,y,z],[u,v,w]) => [y*w-z*v,z*u-x*w,x*v-y*u];
   const dot = (v,u) => v[0]*u[0]+v[1]*u[1]+v[2]*u[2];
@@ -210,10 +232,50 @@ function contour(row) {
   const size = Math.hypot(...lateral);
   const right = lateral.map(x => x/size);
   const back = cross(n,right);
-  return section.ring.path_m.map(point => {
+  const project = point => {
     const delta = point.map((x,i) => (x-origin[i])*1000);
     return [dot(right,delta),dot(back,delta)];
-  });
+  };
+  return {skin:[section.ring.path_m.map(project)],tape:[section.ring.taut_m.map(project)]};
+}
+
+function showTape(current,prior) {
+  const site = row => row?.measures.sections.find(s => s.name===selected);
+  const editing = site(current), pinned = site(prior);
+  const a = contours(editing), b = contours(pinned);
+  plot([a.skin,b.skin,a.tape,b.tape]);
+  const title = tables.get(selected).title;
+  const available = Boolean(editing?.ring || pinned?.ring);
+  el('sectionName').textContent = title+(available ? ' · 5 cm grid' : '');
+  const missing = [];
+  el('tapeReadings').replaceChildren();
+  for (const [label,entry] of [['Editing',editing],['Pinned',pinned]]) {
+    if (!entry) continue;
+    const tr = el('tapeReadings').insertRow();
+    if (label==='Pinned') tr.className = 'baseline';
+    const name = document.createElement('th');
+    name.scope = 'row';
+    name.textContent = label;
+    tr.append(name);
+    for (const length of [entry.ring?.contour_m,entry.ring?.tape_m])
+      tr.insertCell().textContent = fmt(length);
+    if (!entry.ring)
+      missing.push(label+' · '+(missingTape[entry.reason] ?? 'This tape is unavailable.'));
+  }
+  el('tapeMissing').hidden = !missing.length;
+  el('tapeMissing').textContent = missing.join(' ');
+  const reference = displayed?.action==='pose/fitted_bind';
+  const showing = available && locating && reference;
+  el('locate').disabled = !available;
+  el('locate').textContent = showing ? 'Hide tape on body' :
+    reference ? 'Show tape on body' : 'Show tape in reference pose';
+  if (showing) {
+    // Keep the slot of a missing tape. The other loop must stay on its wearer.
+    view.guide(displayed.results.map(row => {
+      const ring = site(row)?.ring;
+      return ring ? [ring.taut_m] : [];
+    }));
+  }
 }
 
 function soleReadings(current,prior) {
@@ -281,22 +343,24 @@ function updateMeasure() {
     t.button.setAttribute('aria-pressed', String(key===selected));
     t.current.textContent = fmt(current?.measures.values[key]);
     t.previous.textContent = prior ? fmt(prior.measures.values[key]) : '';
-    t.button.title = current?.measures.sections.find(s => s.name===key)?.reason ?? '';
+    const label = value => value==='—' ? 'unavailable' : value+' cm';
+    t.button.setAttribute('aria-label',t.title+', editing '+label(t.current.textContent)+
+      (prior ? ', pinned '+label(t.previous.textContent) : ''));
   }
   el('depths').textContent = '';
   el('cuts').replaceChildren();
   view?.guide([]);
   sectionsShown = undefined;
   if (slicing) {
+    el('tapeReadings').replaceChildren();
+    el('tapeMissing').textContent = '';
+    el('locate').disabled = true;
     plot([[],[]]);
     el('sectionName').textContent = '';
     requestCut();
     return;
   }
-  const paths = [contour(current),contour(prior)];
-  plot(paths);
-  el('sectionName').textContent = tables.get(selected).label+
-    (paths[0].length ? ' · 5 cm grid' : current ? ' · no unique section' : '');
+  showTape(current,prior);
 }
 
 function requestCut() {
@@ -310,7 +374,7 @@ function requestCut() {
 
 function showCut(cuts) {
   sectionsShown = cuts;
-  view.guide(cuts);
+  view.guide(cuts.map(section => section.rings.map(ring => ring.path_m)));
   const paths = cuts.map(section => section.rings.map(r => r.path_m.map(([x,y])=>[x*1000,y*1000])));
   plot([paths.at(-1),baseline ? paths[0] : []]);
   el('sectionName').textContent = 'Horizontal section · 5 cm grid';
@@ -340,19 +404,20 @@ function showCut(cuts) {
 }
 
 function plot(paths) {
-  if (!slicing) paths = paths.map(path => path.length ? [path] : []);
-  let factor = 1;
+  el('plot').classList.toggle('tapes',!slicing);
+  let factor = slicing ? 1 : .25;
   paths.flat(2).forEach(([x,y]) => { factor=Math.max(factor,Math.abs(x)/257,Math.abs(y)/163); });
   factor = Math.ceil(factor*10)/10;
   el('plot').setAttribute('viewBox',[-270*factor,-175*factor,540*factor,350*factor].join(' '));
-  for (const [index,id] of ['currentPath','referencePath'].entries()) {
-    const lines = paths[index];
+  for (const [index,id] of ['currentPath','referencePath','currentTape','referenceTape'].entries()) {
+    const lines = paths[index] ?? [];
     el(id).setAttribute('d',lines.map(line=>'M'+line.map(p=>p.join(',')).join('L')+'Z').join(' '));
   }
 }
 
 function mode(slice) {
   slicing = slice;
+  if (slice) locating = false;
   el('tapePanel').hidden = el('tapeNote').hidden = slice;
   el('cutPanel').hidden = el('cutNote').hidden = !slice;
   el('slice').setAttribute('aria-pressed',String(slice));
@@ -380,6 +445,8 @@ function save(kind) {
   if (kind==='export') return download(active.bytes,'model/gltf-binary',name+'-'+action.split('/')[1]+'.glb');
   const report = kind==='save' ? active.info.person.request : {
     action,fps:action.startsWith('clip/')?displayed.fps:undefined,scene:view.record(),
+    tape:slicing ? undefined : {name:selected,posture:'fitted_bind',
+      on_body:locating && action==='pose/fitted_bind' && !el('locate').disabled},
     models:results.map(({info,measures,sole_motion},i)=>({info,measures,sole_motion,section:sectionsShown?.[i]}))
   };
   download(JSON.stringify(report,null,2)+'\n','application/json',name+(kind==='record'?'-inspection':'')+'.json');
@@ -414,10 +481,25 @@ function focusMode() {
 async function boot() {
   for (const args of dimensions) control('dimensions',...args);
   for (const key of regions) control('regional',key,key[0].toUpperCase()+key.slice(1),'',-1,1,.01);
-  makeTable();
+  makeTable('torso');
+  for (const tab of document.querySelectorAll('#sites button'))
+    tab.onclick = () => makeTable(tab.dataset.region);
+  el('locate').onclick = () => {
+    if (!displayed) return;
+    if (displayed.action==='pose/fitted_bind') {
+      locating = !locating;
+      updateMeasure();
+    } else {
+      locating = true;
+      el('action').value = 'pose/fitted_bind';
+      view.seek(0);
+      fit();
+    }
+  };
   el('preset').onchange = el('reset').onclick = reset;
   for (const id of ['sex','legs']) el(id).onchange = () => { request[id]=el(id).value; fit(); };
   el('action').onchange = () => {
+    locating = false;
     if (el('action').value.startsWith('clip/')) mode(false);
     view?.seek(0);
     fit();

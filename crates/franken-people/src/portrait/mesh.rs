@@ -1,4 +1,5 @@
 use super::{
+    atlas::Sheet,
     hair::Growth,
     pack::Part,
     person::{Weld, drawn},
@@ -120,6 +121,7 @@ pub(super) fn primitives<'a>(
     skin: &Skin,
     growth: &Growth,
     weld: Option<&Weld>,
+    sheet: &Sheet,
     data: &mut Buffer,
 ) -> Vec<(&'a str, Value)> {
     let primary = &part.sections[0];
@@ -133,7 +135,25 @@ pub(super) fn primitives<'a>(
             (Cow::Owned(mapped), Cow::Owned(ns))
         }
     };
-    let (sources, coords, faces) = chart(part, kind);
+    let (mut sources, mut coords, mut faces) = chart(part, kind);
+    // A point where two pieces of the sheet meet appears once for each.
+    let mut places = Vec::new();
+    if kind == Surface::Face {
+        let mut slots = std::collections::BTreeMap::new();
+        let mut from = Vec::new();
+        for (t, f) in faces.iter_mut().enumerate() {
+            let (piece, _) = sheet.piece(t);
+            *f = f.map(|i| {
+                *slots.entry((i, piece)).or_insert_with(|| {
+                    from.push(i as usize);
+                    places.push(sheet.uv(piece, part.rest_mm[sources[i as usize]]));
+                    from.len() as u32 - 1
+                })
+            });
+        }
+        sources = from.iter().map(|&i| sources[i]).collect();
+        coords = from.iter().map(|&i| coords[i]).collect();
+    }
     let skull = primary.vertices;
     let colour = |i: usize| {
         let p = part.rest_mm[i];
@@ -146,7 +166,10 @@ pub(super) fn primitives<'a>(
         }
     };
     let tangents = match kind {
-        Surface::Face => tangents(&mapped, &ns, &coords, &part.faces),
+        Surface::Face => {
+            let pick = |v: &[Point]| -> Vec<Point> { sources.iter().map(|&i| v[i]).collect() };
+            tangents(&pick(&mapped), &pick(&ns), &places, &faces)
+        }
         _ => Vec::new(),
     };
     // Keep the face and both ears independently addressable in glTF. Each carries only the
@@ -185,8 +208,10 @@ pub(super) fn primitives<'a>(
         if !matches!(kind, Surface::Caruncle | Surface::Tear) {
             attr["COLOR_0"] = json!(data.floats(from().map(colour), "VEC3", true, false));
             if kind == Surface::Face {
-                attr["TANGENT"] =
-                    json!(data.floats(from().map(|i| tangents[i]), "VEC4", true, false));
+                let turned = used.iter().map(|&k| tangents[k]);
+                attr["TANGENT"] = json!(data.floats(turned, "VEC4", true, false));
+                let places = used.iter().map(|&k| places[k]);
+                attr["TEXCOORD_1"] = json!(data.floats(places, "VEC2", true, false));
             }
             if matches!(kind, Surface::Face | Surface::Globe) {
                 let coords = used.iter().map(|&k| coords[k]);

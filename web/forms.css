@@ -58,7 +58,7 @@ canvas:active{cursor:grabbing}canvas:focus-visible{outline-offset:-4px}
   padding:7px 12px;max-width:88%;width:max-content;border-radius:6px;background:#14282ee6;pointer-events:none}
 #status.error{background:#6f2c1f}
 #guides{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#guides path{stroke:#90ffd0;stroke-width:2;fill:none}
+#guides path{stroke:#90ffd0;stroke-width:2;fill:none;filter:drop-shadow(0 0 1px #142e26)}
 #guides path.ref{stroke:#ffbd89}
 #modes{gap:0;margin:18px 0;border:1px solid var(--rule);border-radius:6px}
 #modes button{flex:1;border:none;border-radius:4px}
@@ -93,9 +93,10 @@ canvas:active{cursor:grabbing}canvas:focus-visible{outline-offset:-4px}
 #sites{gap:2px;padding:3px;margin-bottom:7px;border-radius:8px;background:#e7ebe5}
 #sites button{flex:1;min-width:0;border:none;padding:5px;font-size:13px;color:var(--muted)}
 #sites button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 3px #182b2c20}
-#measurements button{display:grid;grid-template-columns:1fr 48px 48px;gap:8px;align-items:center;
+#measurements button{display:grid;grid-template-columns:1fr auto auto;align-items:center;
   font-size:13px;font-weight:450;width:100%;border:none;text-align:left;padding:6px;margin:1px 0}
 #measurements button[aria-pressed=true]{background:#deebe3;color:#064f45;font-weight:620}
+#measurements span:not(:empty){min-width:48px;margin-left:6px}
 #measurements span{text-align:right;color:var(--accent)}
 #measurements .baseline{color:var(--compare)}
 #tapeNote table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.7;margin:10px 0}
@@ -145,6 +146,7 @@ body.focus #viewer{height:100%;min-height:0}
   #transport{padding:7px 10px;gap:7px}
   #camera button{min-height:33px}
   #plot{max-height:180px}
+  #plot.tapes{max-height:min(180px,20dvh)}
   #labels{bottom:4px}
   input[type=range]{height:31px}
   body.focus #viewer{height:100dvh;max-height:none}
