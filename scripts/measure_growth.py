@@ -16,7 +16,8 @@ from urllib.request import Request, urlopen
 
 AGES = (3, 5, 8, 11, 14, 17)
 BASE = "https://math.nist.gov/~SRessler/anthrokids/data1977/"
-TABLE = {"stature": 67, "head": 175, "shoulders": 215, "suprasternale": 319,
+TABLE = {"stature": 67, "head": 175, "shoulders": 215,
+         "arm_circumference": 231, "arm_depth": 235, "suprasternale": 319,
          "trochanter": 379}
 HASH = {
     "67f": "ee58b0c9f224c7ba82c789c59a53155eb1249d256509e35a7374362dde575f5c",
@@ -25,6 +26,10 @@ HASH = {
     "175m": "3e60f93452115aeb92ff81099ba33a2f75bbcf428f69d3fed8c6da93ac1a7260",
     "215f": "5564f07021fc6715e4e5834e5cfe98d4dc68b4be2ea347042f1ac5b2c7736709",
     "215m": "bb8c4e8d7c941dd38923513f9543b52d5dfddb9c08daa8b4c86f8c16bd227e83",
+    "231f": "287fe9f7dd83d4c6155796d5a4fdcd3333d1ad4663a7e87b11f734f97488218a",
+    "231m": "e767ea363c36406aeb520e78c4f8bebfe6b4bf8cb4e1c0651f30ad6c7370eb72",
+    "235f": "b05f9a6d08192f3c2a43b7350b09d4e20296c1565a70435693d87bba94108cb3",
+    "235m": "b3ea21a8f0dc90be397233ed8eb3c735bb44895a665bce559c84d40addfb5497",
     "319f": "582a4593582caf7a15171c77d2c8564b1d84cc15486ffa310b1df371439b4c15",
     "319m": "3b6631b61dcd117db384a0a8ad118ce5bb88bf49850b6d10ff8e3718eae8017f",
     "379f": "9721200b29b1239b06a6c309a571398253b931cf7ab45859a31c64c39aae2895",
@@ -56,7 +61,9 @@ def ratios(values):
     return dict(head=values["head"] / stature,
                 shoulders=values["shoulders"] / stature,
                 trunk=(values["suprasternale"]-values["trochanter"]) / stature,
-                leg=values["trochanter"] / stature)
+                leg=values["trochanter"] / stature,
+                arm_circumference=values["arm_circumference"] / stature,
+                arm_depth=values["arm_depth"] / stature)
 
 
 def read(directory):

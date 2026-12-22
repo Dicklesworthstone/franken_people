@@ -168,7 +168,8 @@ export async function createView(canvas, onError, onTime) {
   async function show(results, action, current) {
     const incoming = [];
     try {
-      for (const {info, bytes} of results) {
+      for (const result of results) {
+        const {info, bytes} = result;
         const model = await loader.parseAsync(bytes.buffer,'');
         const root = model.scene;
         const clip = model.animations[0];
@@ -179,6 +180,12 @@ export async function createView(canvas, onError, onTime) {
         root.traverse(node => { if (node.isSkinnedMesh) node.frustumCulled = false; });
         incoming.push({root, clip, mixer, action:playback, path:journey(clip), height:info.fit.height_m});
         if (action.startsWith('clip/') !== Boolean(clip)) throw Error('Missing or unexpected movement.');
+        // Reuse the actual exported GLB. Evaluating the pose solver again at
+        // a half step could silently reapply a planted-foot constraint.
+        const extras = model.asset.extras;
+        if (extras?.id!==info.person.id || extras.shapeBasis!==info.fit.basis_sha256)
+          throw Error('The displayed surface belongs to another fit.');
+        if (clip) result.sole_motion = extras.soleMotion;
       }
     } catch (error) {
       incoming.forEach(release);

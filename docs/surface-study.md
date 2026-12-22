@@ -124,6 +124,8 @@ The isolated bends can move the feet below the ground plane. Use them only to in
 
 ## Moving skin
 
+See the [squat replay](squat.md) for foot travel, signed floor height and the comparison with reference views. The player and the animation solver can agree at each key yet produce different sole positions between keys.
+
 ```bash
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/mesh_overlap.py -- out/fits/*.obj

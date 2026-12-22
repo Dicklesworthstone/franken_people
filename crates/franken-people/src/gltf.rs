@@ -153,6 +153,18 @@ impl Body {
     }
 
     pub fn glb(&self, samples: &[Sample], weights: Weights) -> Result<Vec<u8>> {
+        self.glb_with_sole_motion(samples, weights)
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// Export a body and return the same playback estimate stored in
+    /// `asset.extras.soleMotion`. A static pose has no playback measurements.
+    /// This follows material points at keys and half steps before f32 packing.
+    pub fn glb_with_sole_motion(
+        &self,
+        samples: &[Sample],
+        weights: Weights,
+    ) -> Result<(Vec<u8>, Option<Value>)> {
         validate_samples(self, samples)?;
         let mut data = Buffer::default();
         let mut attributes = json!({});
@@ -206,12 +218,16 @@ impl Body {
             "skins":[{"name":"Fitted rig","inverseBindMatrices":inverse_binds,"skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
             "meshes":meshes,"materials":materials
         });
-        if samples.len() > 1 {
+        let motion = if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);
-            doc["asset"]["extras"]["soleMotion"] = support::measure(self, samples, weights);
-        }
+            let report = support::measure(self, samples, weights);
+            doc["asset"]["extras"]["soleMotion"] = report.clone();
+            Some(report)
+        } else {
+            None
+        };
         self.write_flexion(&mut data, &mut doc, samples);
-        data.pack(doc)
+        Ok((data.pack(doc)?, motion))
     }
 }
 

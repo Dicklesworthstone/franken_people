@@ -36,11 +36,11 @@ function readConstruction(src) {
 }
 
 /** What the last frame drew, from the renderer's own allocations. The preset only says what was asked for. */
-function executed(renderer,scene,preset,staging,photo,gpuMs) {
+function executed(renderer,scene,preset,staging,taken,gpuMs) {
   // A frame drawn wholly by the plain Three.js path has no enhanced record at all.
   const d=renderer._dispatcher?.entry(scene)?.lastDiagnostics
     ??{drawCalls:0,deformedMeshCount:0,shadowBytes:0,environmentBytes:0};
-  let skinned=0, sun=photo, scatters=false;
+  let skinned=0, sun=!!taken, scatters=false;
   scene.traverseVisible(node=>{
     skinned+=node.isSkinnedMesh?1:0;
     sun||=node.isDirectionalLight===true;
@@ -51,10 +51,11 @@ function executed(renderer,scene,preset,staging,photo,gpuMs) {
   const enhanced=skinned?d.deformedMeshCount===skinned:null;
   const timed=gpuMs!==0;
   const features={
-    shadows:{requested:asked&&sun&&(photo||staging!=='none'),ran:timed&&d.shadowBytes>0},
+    shadows:{requested:asked&&sun&&(!!taken||staging!=='none'),ran:timed&&d.shadowBytes>0},
     environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:timed&&d.environmentBytes>0},
     scattering:{requested:asked&&scatters,
-      ran:timed&&scatters&&enhanced!==false&&renderer.info.f3d.visualPreset?.skinScattering===true}
+      ran:timed&&scatters&&enhanced!==false&&!!renderer.info.f3d.visualPreset?.skinScattering
+        &&(!taken||taken.spread.length>0)}
   };
   return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
     shadowBytes:d.shadowBytes,shadow:d.shadowStats??null,environmentBytes:d.environmentBytes,
@@ -74,7 +75,7 @@ async function boot() {
     ? readConstruction(await response.text())
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
   scene.add(model.scene);
-  const skinMaterials=new Set();
+  const skinMaterials=new Set(),skins=new Set();
   model.scene.traverse(node=>{
     // Bounds are measured once in the bind pose. A body that walks away from them would vanish.
     if (node.isSkinnedMesh) node.frustumCulled=false;
@@ -87,6 +88,7 @@ async function boot() {
     // Skin casts its near side, so the shadow map knows where light enters the body.
     if(options.has('photo'))material.shadowSide=T.FrontSide;
     skinMaterials.add(material.name);
+    skins.add(material);
   });
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
@@ -248,7 +250,7 @@ async function boot() {
     if(photo)keys.forEach(front);
     const {c}=place(keys,time),{view='body',roll=0}=keys[0],sharp=photo?focusing(keys,time):undefined;
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const taken=photo?await exposing.photograph({...still,scene,camera,lens:.0035,distance:sharp,exposure:1,
+    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens:.0035,distance:sharp,exposure:1,
       pose:open?s=>focusing(keys,time+s*open):undefined,
       aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
     for(let i=0;i<(photo?0:settle);i++){
@@ -262,7 +264,7 @@ async function boot() {
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
       optical:{mm,focus:c.toArray(),sharp,position:camera.position.toArray(),fov:camera.fov,roll},
-      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',photo>0,gpuMs),
+      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',taken,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }

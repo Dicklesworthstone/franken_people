@@ -29,6 +29,8 @@ def check(models, tables, pack):
     raw = (tables / "67m.csv").read_bytes()
     reject("short table", "aggregate table", lambda: check_bytes("67m", raw[:-1]))
     reject("swapped table", "aggregate table", lambda: check_bytes("67f", raw))
+    reject("arm depth as girth", "aggregate table",
+           lambda: check_bytes("231f", (tables / "235f.csv").read_bytes()))
 
     chart = Chart(pack)
     path = models / "girl-5-stand.glb"
@@ -45,6 +47,8 @@ def check(models, tables, pack):
         (("person", "request"), "age_years", 3, "wrong subject"),
         (("person", "request"), "sex", "male", "wrong subject"),
         (("person", "request"), "mass_kg", 17, "wrong size"),
+        (("person", "request", "build"), "arms", 0.5, "wrong controls"),
+        (("person",), "height_source", "who_median24_to60_months", "wrong controls"),
         (("person",), "id", "unrelated", "mixed models"),
         (("fit",), "basis_sha256", "0" * 64, "different basis"),
     ):
@@ -54,6 +58,17 @@ def check(models, tables, pack):
             target = target[name]
         target[key] = value
         reject(key, reason, lambda: load(bad))
+
+    # Attack both sides of the identity comparison together, preserving the
+    # buffer layout, height, sex, request and GLB integrity check.
+    forged = deepcopy(report)
+    known = forged["person"]["id"].encode("ascii")
+    alternate = b"fp1_" + b"0"*64
+    assert known in blob and known != alternate
+    renamed = blob.replace(known, alternate)
+    forged["person"]["id"] = alternate.decode("ascii")
+    forged["sha256"] = sha256(renamed).hexdigest()
+    reject("relabelled request", "mixed models", lambda: load(forged, renamed))
 
     # Replacing the GLB and its checksum together must still fail on pose.
     raised = (models / "girl-5-raised.glb").read_bytes()
@@ -71,7 +86,16 @@ def check(models, tables, pack):
     reject("reversed forearm", "forearm not forward",
            lambda: verify_pose(controls.nodes, palette, "calipers"))
 
-    points = valid.skin(0, 0.)[0]
+    points, joints = valid.skin(0, 0.)
+    bad_axis = joints.copy()
+    shoulder = next(i for i, node in enumerate(valid.nodes) if node["name"] == "upperarm01.R")
+    bad_axis[shoulder] = joints[elbow]
+    reject("zero arm span", "invalid right upper arm axis",
+           lambda: chart.arm(points, valid.nodes, bad_axis))
+    other = points.copy()
+    other[chart.right_arm, 0] *= -1.
+    reject("left instead of right", "missing or ambiguous right upper arm section",
+           lambda: chart.arm(other, valid.nodes, joints))
     collapsed = points.copy()
     a, b, _ = chart.faces[0]
     collapsed[b] = points[a]

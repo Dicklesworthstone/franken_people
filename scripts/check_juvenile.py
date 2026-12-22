@@ -14,6 +14,7 @@ import sys
 import numpy as np
 
 from check_motion_surface import Export, volume
+from check_tapes import hull, perimeter, section
 from measure_growth import AGES, ratios, read
 
 
@@ -21,6 +22,20 @@ from measure_growth import AGES, ratios, read
 # synthetic fit. Neither the reference means nor an arbitrary GLB select it.
 SIZES = {3: (.97, 15), 5: (1.10, 18), 8: (1.28, 26),
          11: (1.44, 37), 14: (1.61, 52), 17: (1.70, 63)}
+
+
+def identity(age, sex, person):
+    # Repeat fp-core's ordered request/1 encoding for these twelve explicit
+    # decimal fixtures. The report itself must not supply the expected ID.
+    height, mass = SIZES[age]
+    fields = "arms shoulders chest waist hips thigh calf neck torso".split()
+    request = dict(sex=sex, age_years=float(age), height_m=height, mass_kg=float(mass),
+                   legs="average", body_fat_percent=None, muscularity=None,
+                   build=dict.fromkeys(fields, 0.0))
+    assert person["request"] == request and person["height_source"] == "supplied", "wrong controls"
+    value = ["frankenpeople.request/1", request, height, "supplied"]
+    data = json.dumps(value, separators=(",", ":")).encode("ascii")
+    return "fp1_" + sha256(data).hexdigest()
 
 
 class Chart:
@@ -61,6 +76,11 @@ class Chart:
                       np.isin(tags[self.edge], ["leg", "body"]).all(axis=1),
         }
         self.cap = (tags == "arm") & (p[:, 2] >= 1290)
+        # In the body chart the anatomical right arm is at negative X.
+        right = (tags == "arm") & (p[:, 0] < 0.)
+        faces = f[right[f].all(axis=1)]
+        self.right_arm = np.flatnonzero(right)
+        self.arm_faces = np.searchsorted(self.right_arm, faces).tolist()
         for keep in self.windows.values():
             assert x[keep].min() < 0 < x[keep].max(), "missing side of junction"
         # Centre of the lower chin, upper sternum, right outer hip.
@@ -90,6 +110,26 @@ class Chart:
                                   edge=self.edge[worst].tolist(),
                                   source_mm=self.midpoint_mm[worst].tolist())
         return report
+
+    def arm(self, surface, nodes, joints):
+        names = {node["name"]: i for i, node in enumerate(nodes)}
+        shoulder, elbow = (joints[names[name+".R"]] for name in ("upperarm01", "lowerarm01"))
+        axis = shoulder - elbow
+        length = np.linalg.norm(axis)
+        assert length > 0. and axis[1] > 0., "invalid right upper arm axis"
+        origin = (shoulder + elbow) / 2
+        points = surface[self.right_arm].tolist()
+
+        def cut(normal):
+            rings = section(points, self.arm_faces, dict(origin_m=origin, normal=normal))
+            assert len(rings) == 1, "missing or ambiguous right upper arm section"
+            return rings[0]
+
+        # Protocol 39 uses a tape perpendicular to the arm. Protocol 40
+        # uses a horizontal caliper at the same level. No pressure model.
+        tape = perimeter(hull(cut(axis/length)))
+        horizontal = cut([0., 1., 0.])
+        return dict(arm_circumference=tape, arm_depth=np.ptp(np.array(horizontal)[:, 1]))
 
     def measurements(self, standing, calipers):
         floor, crown = standing[:, 1].min(), standing[:, 1].max()
@@ -121,7 +161,8 @@ def decode(path, report, blob, chart, age, sex, study):
     assert request["height_m"] == person["height_m"], "inconsistent stature"
     model = Export(path, blob=blob)
     extras = model.doc["asset"]["extras"]
-    assert extras["id"] == person["id"] and extras["model"] == fit["model"], "mixed models"
+    assert extras["id"] == person["id"] == identity(age, sex, person), "mixed models"
+    assert extras["model"] == fit["model"], "mixed models"
     assert extras["shapeBasis"] == chart.digest == fit["basis_sha256"], "different basis"
     assert np.array_equal(model.faces, chart.faces), "different topology"
     verify_pose(model.nodes, model.transforms(0, 0.), study)
@@ -131,7 +172,7 @@ def decode(path, report, blob, chart, age, sex, study):
 def measure(root, chart, age, sex, reference):
     label = "girl" if sex == "female" else "boy"
     shared = bind = None
-    points, files, checks = {}, {}, {}
+    points, files, checks, arms = {}, {}, {}, {}
     for study in ("stand", "raised", "calipers"):
         path = root / f"{label}-{age}-{study}.glb"
         report = json.loads(path.with_suffix(".glb.json").read_bytes())
@@ -143,7 +184,9 @@ def measure(root, chart, age, sex, reference):
             shared, bind = (person, fit), model.vertices
             checks["bind"] = chart.angles(bind)
         assert shared == (person, fit) and np.array_equal(bind, model.vertices), "mixed fits"
-        points[study] = model.skin(0, 0.)[0]
+        points[study], joints = model.skin(0, 0.)
+        if study != "raised":
+            arms[study] = chart.arm(points[study], model.nodes, joints)
         checks[study] = chart.angles(points[study])
     assert abs(fit["height_error_m"]) < 1.e-10
     assert abs(fit["mass_error_kg"]) < 1.e-6
@@ -151,12 +194,13 @@ def measure(root, chart, age, sex, reference):
     assert abs(proxy-person["request"]["mass_kg"]) < .001, "bind mass mismatch"
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
     dimensions = chart.measurements(points["stand"], points["calipers"])
+    dimensions.update(arms["calipers"])
     observed = ratios(dimensions)
     residual = {k: observed[k]-reference["ratio"][k] for k in observed}
     return dict(age=age, sex=sex, files=files, person=person, fit=fit, edges=checks,
                 pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
                 marks=chart.marks, measured_m=dimensions, ratio=observed, reference=reference,
-                residual=residual, decoded_mass_kg=proxy)
+                residual=residual, arm_by_pose_m=arms, decoded_mass_kg=proxy)
 
 
 if __name__ == "__main__":

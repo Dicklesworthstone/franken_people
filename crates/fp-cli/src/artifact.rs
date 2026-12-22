@@ -111,11 +111,14 @@ pub(crate) fn output(
         Weights::Four
     };
     checkpoint(cx)?;
-    let bytes = match ext.as_str() {
-        "glb" if whole => body.person_glb(samples)?,
-        "glb" => body.glb(samples, weights)?,
-        "obj" if samples.len() == 1 => body.obj(&samples[0].frame)?.into_bytes(),
-        "json" => serde_json::to_vec_pretty(&document).map_err(Error::json)?,
+    let (bytes, sole_motion) = match ext.as_str() {
+        "glb" if whole => (body.person_glb(samples)?, None),
+        "glb" => body.glb_with_sole_motion(samples, weights)?,
+        "obj" if samples.len() == 1 => (body.obj(&samples[0].frame)?.into_bytes(), None),
+        "json" => (
+            serde_json::to_vec_pretty(&document).map_err(Error::json)?,
+            None,
+        ),
         _ => {
             return Err(Error::new(
                 "invalid_format",
@@ -124,5 +127,9 @@ pub(crate) fn output(
             ));
         }
     };
-    publish(cx, path, &bytes, dry)
+    let mut artifact = publish(cx, path, &bytes, dry)?;
+    if let Some(report) = sole_motion {
+        artifact["sole_motion"] = report;
+    }
+    Ok(artifact)
 }

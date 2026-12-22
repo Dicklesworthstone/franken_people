@@ -36,18 +36,32 @@ fn timed_keys_include_every_endpoint_and_refuse_bad_time_grids() {
     let mut clip = Clip::preset("squat", 2.5).unwrap();
     clip.keys[1].time_s = 0.327;
     clip.keys[2].time_s = 1.13;
-    for fps in [1, 13] {
-        let (samples, report) = clip.sample(&body, fps).unwrap();
-        assert_eq!(report.kind, "authored_kinematic");
-        assert_eq!(report.samples, samples.len());
-        assert_eq!(report.duration_s, 1.13);
-        for key in &clip.keys {
-            let mut at = samples.iter().filter(|s| s.time_s == key.time_s);
-            let frame = &at.next().unwrap().frame;
-            assert!(at.next().is_none());
-            assert_eq!(frame.heads(), body.pose(&key.pose).unwrap().heads());
+    for balance in [false, true] {
+        clip.balance = balance;
+        for fps in [1, 13] {
+            let (samples, report) = clip.sample(&body, fps).unwrap();
+            assert_eq!(report.kind, "authored_kinematic");
+            assert_eq!(report.samples, samples.len());
+            assert_eq!(report.duration_s, 1.13);
+            for key in &clip.keys {
+                let mut at = samples.iter().filter(|s| s.time_s == key.time_s);
+                let frame = &at.next().unwrap().frame;
+                assert!(at.next().is_none());
+                // Authored keys are exact. The optional balance solve acts
+                // after interpolation, including on both endpoints.
+                assert_eq!(clip.at(key.time_s).unwrap(), key.pose);
+                let resolved = clip.pose_at(&body, key.time_s).unwrap();
+                if !balance {
+                    assert_eq!(resolved, key.pose);
+                }
+                assert_eq!(frame.heads(), body.pose(&resolved).unwrap().heads());
+            }
+            assert!(samples.windows(2).all(|w| w[0].time_s < w[1].time_s));
+            assert_eq!(
+                samples[0].frame.heads(),
+                samples.last().unwrap().frame.heads()
+            );
         }
-        assert!(samples.windows(2).all(|w| w[0].time_s < w[1].time_s));
     }
     // At 1 fps even a clip shorter than a refresh period needs its two ends.
     let mut hold = clip.clone();

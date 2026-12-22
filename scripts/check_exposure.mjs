@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,radius=.15}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -29,7 +29,12 @@ async function row({boxes,lamps,sky,count,span,finish,slide}) {
   const {renderer}=await createStudio(canvas,new URLSearchParams('photo&staging=none'),e=>errors.push(e));
   const scene=new T.Scene();
   scene.background=new T.Color(0);
-  const material=finish?new T.MeshStandardMaterial({color:0x808080,roughness:.63}):new T.MeshLambertMaterial({color:0x808080});
+  const material=skin?new T.MeshPhysicalMaterial({color:0x808080,roughness:1,specularIntensity:0}):finish?new T.MeshStandardMaterial({color:0x808080,roughness:.63}):new T.MeshLambertMaterial({color:0x808080});
+  if(paint){
+    material.map=new T.DataTexture(new Uint8Array(paint),2,1);
+    material.map.colorSpace=T.SRGBColorSpace;
+    material.map.needsUpdate=true;
+  }
   const ground=new T.Mesh(new T.PlaneGeometry(2,2).rotateX(-Math.PI/2),material);
   ground.receiveShadow=true;
   scene.add(ground);
@@ -50,11 +55,13 @@ async function row({boxes,lamps,sky,count,span,finish,slide}) {
   camera.updateMatrixWorld();
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
-  if(finish==='bare')bare(scene);
-  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius:.15,reach:1.5,lamps,sky,count,pose});
+  if(finish==='bare'||skin)bare(scene);
+  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,
+    skins:skin==='spread'?[material]:[]});
   const light=await read();
   if(errors.length)throw Error(errors.join('\n'));
-  return {taken,albedo:material.color.g,light:Array.from({length:size},(_,i)=>light[4*(size/2*size+i)+1])};
+  const [red,green,blue]=[0,1,2].map(c=>Array.from({length:size},(_,i)=>light[4*(size/2*size+i)+c]));
+  return {taken,albedo:material.color.g,light:green,red,blue};
 }
 
 const results=[];
@@ -118,6 +125,36 @@ try {
   shot=await page.evaluate(row,{boxes:[-1,1].map(s=>({size:[wall,gap,z],at:[s*(wall+gap)/2,gap/2,0]})),lamps:[],
     sky:{...dark,lux:1},count:1024,span:.02});
   record('light at the bottom of a slot 10 mm deep and wide',centre(shot.light)/open,Math.sin(Math.atan(.5)),.05);
+  // The sharp shadow of a skin plate 20 mm above skin. Light from the bright side seeps under the edge.
+  // Expected is a step under Burley's profile: a photon that travels r in a random direction crosses the edge or not.
+  const seep=d=>{
+    const n=4000,r=Array.from({length:n},(_,i)=>{
+      let low=0,high=60*d;
+      for(let k=0;k<50;k++){const m=(low+high)/2;if(1-.25*Math.exp(-m/d)-.75*Math.exp(-m/3/d)<(i+.5)/n)low=m;else high=m;}
+      return low;
+    });
+    return x=>r.reduce((sum,q)=>sum+1-Math.acos(Math.max(-1,Math.min(1,x/q)))/Math.PI,0)/n;
+  };
+  const skin={boxes:[{size:[.02,.002,.04],at:[-.02,.019,0]}],lamps:[{...lamp,at:[-.5,1,1e-4],half:[5e-4,5e-4]}],sky:dark,count:64,span:.016,radius:.04};
+  const sharp=await page.evaluate(row,{...skin,skin:'dry'}),soft=await page.evaluate(row,{...skin,skin:'spread'});
+  for(const [colour,key,d] of [['red','red',.48],['green','light',.18],['blue','blue',.14]]){
+    const step=sharp[key],low=step.slice(0,60).reduce((a,b)=>a+b)/60,high=step.slice(-60).reduce((a,b)=>a+b)/60;
+    const edge=step.findLastIndex(v=>v<(low+high)/2)+.5,lit=seep(d);
+    const expected=step.map((_,i)=>lit(1000*skin.span*(i-edge)/step.length));
+    const error=row=>Math.sqrt(row.reduce((sum,v,i)=>sum+((v-low)/(high-low)-expected[i])**2,0)/row.length);
+    record(`error of the ${colour} light under the edge of a shadow on skin`,error(soft[key]),0,.015);
+    assert(error(step)>.03,'skin without scattering passed as skin');
+  }
+  // Light spreads, the colours of the skin do not. Under even light a brown patch keeps its sharp edge.
+  // The lamp is bright because frames pass the canvas in steps of 3 percent where they are darkest.
+  const painted={...skin,boxes:[],lamps:[{...skin.lamps[0],lux:16}],paint:[205,150,120,255,70,38,24,255]};
+  const before=await page.evaluate(row,{...painted,skin:'dry'}),after=await page.evaluate(row,{...painted,skin:'spread'});
+  for(const [colour,key] of [['red','red'],['green','light'],['blue','blue']]){
+    assert(before[key][100]>2*before[key][400],'the patch was not painted');
+    record(`largest change of ${colour} at the edge of a painted patch`,Math.max(...after[key].map((v,i)=>Math.abs(v/before[key][i]-1))),0,.01);
+  }
+  const mean=l=>l.slice(-60).reduce((a,b)=>a+b)/60;
+  record('light on open skin after spreading',mean(soft.light)/mean(sharp.light),1,.01);
   console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter:await page.evaluate(()=>window.study.first.adapter),results},null,2));
   assert(results.every(r=>r.ok));
 } finally {

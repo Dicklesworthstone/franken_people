@@ -56,6 +56,8 @@ Chin, brow ridge, slope of the forehead, bridge and tip of the nose, fullness of
 
 ## Photo and video comparison
 
+The [squat replay](squat.md) compares both synthetic fits with the two views below. It includes the front and side measurements, the limits of the comparison and an 8 Hz case where the exported sole moves too far between keys. The older table on this page describes the earlier prototype.
+
 [Squat woman](https://commons.wikimedia.org/wiki/File:Squat_woman.jpg), Em Bhoo, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), shows a front-facing barbell squat. At the photographed phase the knees separate, the hips sit back and the hands support a bar outside the shoulders. We use it to examine bilateral stance and arm clearance. A barbell grip and the front-held arm position in the demo are different tasks.
 
 [Kettlebell Racked Squats, side view](https://commons.wikimedia.org/wiki/File:Kettlebell_Racked_Squats_(side_view).webm) by Taco Fleur shows the hips descending and retreating, forward knee travel, bent elbows near the chest and a return to extension. In the initial prototype the hands hung too low. The revised clip uses raised shoulders and bent elbows. A side camera cannot establish actual foot contact in sand or 3D joint axes. The demonstrator is an adult. A child animation requires independent pediatric evidence.

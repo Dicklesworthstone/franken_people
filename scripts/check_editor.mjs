@@ -76,6 +76,49 @@ async function check(url) {
   assert.equal((await page.request.get(new URL('/person',url).href)).status(),404);
   assert.equal((await page.request.get(new URL('/Cargo.toml',url).href)).status(),404);
   await capture('initial');
+  assert(await page.locator('#support').isHidden());
+  await page.selectOption('#action','clip/squat');
+  await settle();
+  assert.equal(await page.inputValue('#rate'),'24');
+  const travel = [];
+  for (const fps of [8,12,24,48]) {
+    await page.selectOption('#rate',String(fps));
+    await settle();
+    const review = await inspect('support-'+fps);
+    assert.equal(review.fps,fps);
+    const bytes = await download('export','support-'+fps+'.glb');
+    const gltf = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+    const sole = gltf.asset.extras.soleMotion;
+    assert.deepEqual(sole,review.models[0].sole_motion);
+    const sides = [sole.L,sole.R];
+    assert(sides.every(s=>s.keys.samples===fps*2.5+1 && s.midpoints.samples===fps*2.5));
+    const halfway = Math.max(...sides.map(s=>s.midpoints.peak_displacement_m));
+    const lowest = Math.min(...sides.flatMap(s=>[s.midpoints.min_floor_m,s.keys.min_floor_m]));
+    const cells = await page.locator('#support td').allTextContents();
+    assert.equal(cells.length,4);
+    assert.equal(cells[1],(1000*halfway).toFixed(3));
+    assert.equal(cells[2],(1000*lowest).toFixed(3));
+    assert.equal(await page.locator('#support .drift').isVisible(),fps===8);
+    travel.push(halfway);
+    if (fps===8) {
+      const warning = await page.locator('#support .drift').textContent();
+      assert(warning.includes(cells[1]+' mm shift'));
+      assert(warning.includes((-1000*lowest).toFixed(3)+' mm below the floor'));
+      await page.locator('#time').fill('1.25');
+      await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
+      await page.locator('#inspect').evaluate(node=>node.scrollTo(0,0));
+      await capture('support-8');
+    }
+  }
+  assert(travel[0]>.002 && travel[2]<.002);
+  assert(travel.slice(1).every((d,i)=>d<travel[i]));
+  receipt.squat_shift_m = travel;
+  await page.selectOption('#rate','24');
+  await settle();
+  await page.selectOption('#action','pose/stand');
+  await settle();
+  assert.equal(await page.locator('#support td').count(),0);
+  assert(await page.locator('#support').isHidden());
   await page.selectOption('#preset','muscular');
   await settle();
   const study = await inspect('muscular');
@@ -117,6 +160,9 @@ async function check(url) {
   await page.locator('#time').fill('1.25');
   await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
   const mid = await inspect('squat');
+  assert.equal(mid.fps,24);
+  assert.equal(await page.locator('#support td').count(),8);
+  assert(mid.models.every(r=>r.sole_motion.L.keys.samples===61));
   assert.equal(mid.scene.position,1.25);
   assert.equal(mid.scene.weights.length,2);
   for (const row of mid.scene.weights) {
@@ -124,12 +170,14 @@ async function check(url) {
     assert(row.slice(0,4).every(x=>x>0));
     assert(row.slice(4).every(x=>x>0 && x<=1));
   }
+  await page.locator('#inspect').evaluate(node=>node.scrollTo(0,0));
   await capture('squat');
   const glb = await download('export','squat.glb');
   assert.equal(glb.toString('ascii',0,4),'glTF');
   assert.equal(glb.readUInt32LE(8),glb.length);
   const model = JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   assert.equal(model.asset.extras.id,mid.models[1].info.person.id);
+  assert.deepEqual(model.asset.extras.soleMotion,mid.models[1].sole_motion);
   assert.deepEqual(model.meshes[0].extras.targetNames,bends);
   assert(model.animations[0].channels.some(c=>c.target.path==='weights'));
   const saved = JSON.parse(await download('save','tall.json'));
@@ -142,6 +190,7 @@ async function check(url) {
   assert.equal(await page.locator('#play').getAttribute('aria-label'),'Play');
   await page.fill('#mass_kg','30');
   await settle('error');
+  assert.equal(await page.locator('#support td').count(),0);
   assert.equal(await page.locator('#currentPath').getAttribute('d'),'');
   await page.fill('#mass_kg','60');
   await page.fill('#height_m','170');
@@ -160,6 +209,8 @@ async function check(url) {
   await page.locator('#time').fill('2.2');
   await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='2.20 s');
   const stride = await inspect('walk');
+  assert.equal(stride.fps,24);
+  assert(await page.locator('#support').isHidden());
   // Both have covered more than two metres, and both are still on their own turntable.
   assert(stride.scene.travel_m.every(d=>d>2));
   assert(stride.scene.pelvis_m.every((p,i)=>Math.abs(p[0]-stride.scene.slots_m[i])<.05 && Math.abs(p[2])<.05));
@@ -182,6 +233,29 @@ async function check(url) {
   await page.selectOption('#preset','woman');
   await settle();
   await capture('mobile');
+  await page.selectOption('#action','clip/squat');
+  await settle();
+  await page.selectOption('#rate','8');
+  await settle();
+  await page.locator('#support').evaluate(node=>node.scrollIntoView({block:'end'}));
+  assert.equal(await page.locator('#support td').count(),4);
+  await capture('mobile-sampling');
+  // A delayed export at a previous rate must never replace the latest fit.
+  await page.selectOption('#rate','12');
+  await page.selectOption('#rate','48');
+  await settle();
+  assert.equal(await page.locator('#support .drift').count(),0);
+  const latest = await inspect('mobile-48');
+  assert.equal(latest.fps,48);
+  assert.equal(latest.models[0].sole_motion.R.midpoints.samples,120);
+  await page.setViewportSize({width:320,height:680});
+  await page.locator('#support').evaluate(node=>node.scrollIntoView({block:'end'}));
+  await capture('narrow-sampling');
+  await page.selectOption('#action','clip/walk');
+  await settle();
+  const restored = await inspect('mobile-walk');
+  assert.equal(restored.fps,24);
+  assert(await page.locator('#support').isHidden());
   assert.equal(external.size,0);
   assert.deepEqual(receipt.errors,[]);
   const blocked = await browser.newPage();

@@ -2,6 +2,7 @@
 // lamp and its shadow map. Their average has lamps of real size, a lens of real width and clean hair.
 import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
+import { createCoats, createSkin } from '/skin.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
 const HEADROOM = 256;
@@ -69,34 +70,36 @@ export async function createExposure(renderer, canvas) {
   spot.castShadow = true;
   spot.shadow.mapSize.set(2048, 2048);
   spot.shadow.bias = -1e-4;
-  let frame, sum, image, group;
+  const spreadLight = createSkin(device);
+  // All light in `sum`. The rest is for skin: light without its own colour, that colour, and where it is.
+  let frame, image, sum, shine, colour, place, groups, coats;
 
   function clear(width, height) {
     if (frame?.width !== width || frame.height !== height) {
-      for (const old of [frame, sum, image]) old?.destroy();
+      for (const old of [frame, image, sum, shine, colour, place]) old?.destroy();
       [screen.width, screen.height] = [width, height];
       const texture = usage => device.createTexture({size: [width, height], format: 'rgba16float',
         usage: usage | GPUTextureUsage.TEXTURE_BINDING});
       frame = texture(GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
       image = texture(GPUTextureUsage.STORAGE_BINDING);
-      sum = device.createBuffer({size: 16 * width * height,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
-      group = device.createBindGroup({layout, entries: [frame.createView(), {buffer: sum}, {buffer: info},
-        image.createView()].map((resource, binding) => ({binding, resource}))});
+      const buffers = [sum, shine, colour, place] = Array.from({length: 4}, () => device.createBuffer({size: 16 * width * height,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC}));
+      groups = new Map(buffers.map(buffer => [buffer, device.createBindGroup({layout, entries: [frame.createView(),
+        {buffer}, {buffer: info}, image.createView()].map((resource, binding) => ({binding, resource}))})]));
     }
     const encoder = device.createCommandEncoder();
-    encoder.clearBuffer(sum);
+    for (const buffer of groups.keys()) encoder.clearBuffer(buffer);
     device.queue.submit([encoder.finish()]);
   }
 
-  function run(pipeline, weight) {
+  function run(pipeline, buffer, weight) {
     const data = new DataView(new ArrayBuffer(8));
     data.setFloat32(0, weight, true);
     data.setUint32(4, frame.width, true);
     device.queue.writeBuffer(info, 0, data);
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
+    pass.setBindGroup(0, groups.get(buffer));
     pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -109,9 +112,10 @@ export async function createExposure(renderer, canvas) {
    * and the light they give there. The sky is {lux, above, below}: the light on level ground and
    * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
    * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the focus.
+   * Light spreads inside the materials in `skins`, which takes a second set of frames.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    pose, exposure = 1}) {
+    pose, exposure = 1, skins = []}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
     const background = scene.background, black = new T.Color(0);
@@ -124,6 +128,48 @@ export async function createExposure(renderer, canvas) {
     renderer.setScissor(0, 0, width + 1, height + 1);
     renderer.setScissorTest(true);
     clear(width, height);
+
+    /** Add frame n to some sums, each of its own scene. Every frame looks through another point of the lens. */
+    async function expose(n, weight, takes) {
+      if (pose) distance = pose(instant(n)[0]);
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      home.copy(camera.position);
+      across.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
+      const [a, b, e, f] = eye(n), [u, v] = disc(e, f);
+      camera.position.copy(home).addScaledVector(across, u * lens).addScaledVector(up, v * lens);
+      // Shift the picture so that whatever is in focus stays put, then by part of a pixel. The GPU shades hair
+      // in blocks of two by two pixels, which would show as a pattern of dots, so move the blocks as well.
+      const right = n & 1, down = n >> 1 & 1;
+      camera.setViewOffset(width, height, a - .5 - u * lens * pixels - right, b - .5 + v * lens * pixels - down,
+        canvas.width, canvas.height);
+      camera.updateMatrixWorld();
+      for (const [buffer, what, change] of takes) {
+        change?.();
+        await renderer.renderAsync(what, camera);
+        device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
+          [width, height]);
+        run(add, buffer, weight);
+      }
+      camera.position.copy(home);
+      if (n % 8 === 7) await renderer.waitForGPU();
+    }
+
+    const own = skins.map(m => ({m, color: m.color.clone(), through: m.attenuationColor.clone()}));
+    const bright = () => { for (const {m, color, through} of own) { m.color.copy(color); m.attenuationColor.copy(through); } };
+    const dull = () => { for (const {m} of own) { m.color.set(0); m.attenuationColor.set(0); } };
+    const takes = own.length ? [[sum, scene, bright], [shine, scene, dull]] : [[sum, scene]];
+    const pitch = 2 * Math.tan(camera.fov * Math.PI / 360) / height, deep = Math.max(.1, .75 * pitch * height * distance);
+    const near = distance - .8 * deep, far = distance + 1.2 * deep, plain = Math.min(count, 128);
+    if (own.length) {
+      coats ??= createCoats(scene, skins);
+      Object.assign(coats.place.fog, {near, far});
+      renderer.toneMappingExposure = 1;
+      for (let i = 0; i < plain; i++) await expose(i, 1 / plain, [[colour, coats.colour], [place, coats.place]]);
+      renderer.toneMappingExposure = 1 / HEADROOM;
+    }
     let n = 0;
     for (const [k, mine] of frames.entries()) for (let j = 0; j < mine; j++, n++) {
       const [s, t] = lamp(j), source = lamps[k];
@@ -152,36 +198,22 @@ export async function createExposure(renderer, canvas) {
       spot.shadow.camera.far = d + reach;
       // One and a half cells of the map, so that a surface which casts its near side does not shade itself.
       spot.shadow.normalBias = 3 * radius / spot.shadow.mapSize.x;
-      if (pose) distance = pose(instant(n)[0]);
-      camera.updateMatrixWorld();
-      home.copy(camera.position);
-      across.setFromMatrixColumn(camera.matrixWorld, 0);
-      up.setFromMatrixColumn(camera.matrixWorld, 1);
-      const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
-      const [a, b, e, f] = eye(n), [u, v] = disc(e, f);
-      camera.position.copy(home).addScaledVector(across, u * lens).addScaledVector(up, v * lens);
-      // Shift the picture so that whatever is in focus stays put, then by part of a pixel. The GPU shades hair
-      // in blocks of two by two pixels, which would show as a pattern of dots, so move the blocks as well.
-      const right = n & 1, down = n >> 1 & 1;
-      camera.setViewOffset(width, height, a - .5 - u * lens * pixels - right, b - .5 + v * lens * pixels - down,
-        canvas.width, canvas.height);
-      camera.updateMatrixWorld();
-      await renderer.renderAsync(scene, camera);
-      device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
-        [width, height]);
-      run(add, HEADROOM / mine);
-      camera.position.copy(home);
-      if (n % 8 === 7) await renderer.waitForGPU();
+      await expose(n, HEADROOM / mine, takes);
+    }
+    if (own.length) {
+      bright();
+      spreadLight({light: sum, shine, colour, place, width, height, pitch, near, far});
     }
     renderer.setScissorTest(false);
     scene.remove(spot, spot.target);
     scene.background = background;
     camera.clearViewOffset();
     camera.updateMatrixWorld();
-    run(show, 1);
+    run(show, sum, 1);
+
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();
-    return {frames, seconds: (performance.now() - began) / 1000};
+    return {frames, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
   /** The light in the last photograph before the tone curve: red, green, blue and a zero for each pixel. */

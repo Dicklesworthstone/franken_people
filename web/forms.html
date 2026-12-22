@@ -90,6 +90,17 @@
   <aside id="inspect">
     <div class="row"><h2>Compare</h2><button id="pin" class="bare" disabled>Pin current</button></div>
     <div class="legend"><span id="currentLabel">Editing</span><span id="pinLabel" hidden>Pinned</span></div>
+    <section id="support" aria-labelledby="supportTitle" hidden>
+      <div class="row">
+        <h3 id="supportTitle">Squat playback</h3>
+        <select id="rate" aria-label="Squat samples per second">
+          <option value="8">8 Hz</option><option value="12">12 Hz</option>
+          <option value="24" selected>24 Hz</option><option value="48">48 Hz</option>
+        </select>
+      </div>
+      <div id="soleReadings" aria-live="polite"></div>
+      <p>Peak shift from the start must stay below 2 mm at keys and midpoints. Each foot’s lowest point should stay within 1.5 mm of the floor. Negative values are below it.</p>
+    </section>
     <div id="modes" class="group">
       <button id="tapes" aria-pressed="true">Tapes</button>
       <button id="slice" aria-pressed="false">Slice</button>

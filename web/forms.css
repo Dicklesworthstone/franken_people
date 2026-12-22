@@ -81,6 +81,15 @@ canvas:active{cursor:grabbing}canvas:focus-visible{outline-offset:-4px}
 .legend{align-items:flex-start;flex-direction:column;gap:5px;font-size:12px}
 .legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:currentColor}
 #currentLabel{color:var(--accent)}#pinLabel{color:var(--compare)}
+#support{margin:14px 0;border-block:1px solid var(--rule);padding:12px 0}
+#support h3,#support select{margin:0}
+#support select{width:78px;font-size:13px}
+#support table{width:100%;border-collapse:collapse;line-height:1.7;margin:9px 0;font-size:12px}
+#support th,#support td{text-align:right;padding:0 2px;color:var(--accent)}
+#support th:first-child{text-align:left;font-weight:450;color:var(--muted)}
+#support .baseline{color:var(--compare)}
+#support p{font-size:12px;margin:6px 0 0}
+#support .drift{color:#803912;background:#fae8ce;padding:7px;border-radius:5px}
 #measurements button{display:grid;grid-template-columns:1fr 48px 48px;gap:8px;align-items:center;
   font-size:13px;font-weight:450;width:100%;border:none;text-align:left;padding:6px;margin:1px 0}
 #measurements button[aria-pressed=true]{background:#deebe3;color:#064f45;font-weight:620}

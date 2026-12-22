@@ -34,6 +34,30 @@ fn write_stdout(content: &str) -> Result<()> {
         Err(e) => Err(io_error(e)),
     }
 }
+
+fn playback_summary(report: &mut String, soles: &Value) {
+    report
+        .push_str("\nSole estimates in mm    Max shift from start    Floor height of lowest point");
+    for side in ["L", "R"] {
+        for (phase, label) in [("keys", "keys"), ("midpoints", "half steps")] {
+            let values = &soles[side][phase];
+            match (
+                values["peak_displacement_m"].as_f64(),
+                values["min_floor_m"].as_f64(),
+                values["max_floor_m"].as_f64(),
+            ) {
+                (Some(shift), Some(low), Some(high)) => report.push_str(&format!(
+                    "\n{side} {label:<10}            {:>12.3}            {:+.3} to {:+.3}",
+                    shift * 1000.,
+                    low * 1000.,
+                    high * 1000.
+                )),
+                _ => report.push_str(&format!("\n{side} {label}    unavailable")),
+            }
+        }
+    }
+}
+
 fn emit(verb: &str, data: Value, machine: bool, dry_run: bool) -> Result<()> {
     if machine {
         let value =
@@ -61,6 +85,9 @@ fn emit(verb: &str, data: Value, machine: bool, dry_run: bool) -> Result<()> {
                 "\nKinematic motion    {} frames over {} s",
                 m["samples"], m["duration_s"]
             ));
+        }
+        if let Some(soles) = data.pointer("/artifact/sole_motion") {
+            playback_summary(&mut report, soles);
         }
         if let Some(pose) = data.get("pose") {
             report.push_str(&format!("\nPose    {}", pose["angles_deg"]));

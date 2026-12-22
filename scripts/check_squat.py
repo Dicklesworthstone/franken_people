@@ -140,6 +140,18 @@ def compare_side(seq, bottom, side):
                 minus_reference=reference)
 
 
+def compare_front(seq, bottom):
+    """Frontal separation in metres. The barbell photo has no metric scale."""
+    result = {}
+    for label, name in (("ankle", "foot"), ("knee", "lowerleg01"), ("wrist", "wrist")):
+        def span(p):
+            return p[name+".L"][0] - p[name+".R"][0]
+        widths = [span(points) for _, points in seq]
+        result[label] = dict(start_m=widths[0], bottom_m=span(bottom), end_m=widths[-1],
+                             min_m=min(widths), max_m=max(widths))
+    return result
+
+
 def support(path, blob, seq, trace=None):
     """Track fixed material points. Reselecting the lowest vertices hides slip."""
     if not __debug__:
@@ -253,6 +265,7 @@ def measure(path, blob, soles=False, *, trace=None):
                   high=high,low=low,
                   minus_parallel={k:v-angles(VIDEO["parallel"])[k] for k,v in low.items()})
     record["sides"] = {side: compare_side(seq, bottom, side) for side in ("L", "R")}
+    record["front"] = compare_front(seq, bottom)
     record["retrace_m"] = max(math.dist(p[name], q[name])
                               for (_, p), (_, q) in zip(seq, reversed(seq)) for name in p)
     record["reverse_time_error_s"] = max(abs(a+b-seq[-1][0])

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Check that a capture says what the renderer did, with one person drawn four ways.
+/** Check that a capture says what the renderer did, with one person drawn in several ways.
  * FRANKEN_THREED=PATH node scripts/check_receipts.mjs PERSON.glb
  * Install playwright-core under out/vis. Use CHROMIUM_PATH for a different browser.
  */
@@ -53,12 +53,13 @@ try {
     'studio.mjs':['renderer.shadowMap.enabled=true','renderer.shadowMap.enabled=false']});
   // No room to deform the meshes on the pipeline that scatters light.
   const refused=await draw(url,{'scene.mjs':['maxDeformationBytes:512*1024*1024','maxDeformationBytes:1024']});
-  // A photograph, and one in which the renderer leaves out the light inside the skin.
+  // A photograph, one in which the renderer leaves out the light through the skin, and one without the light inside it.
   const still=new URL(url);
   still.searchParams.set('photo','32');
   const photo=await draw(still.href);
-  const dry=await draw(still.href,{'scene.mjs':['skinScattering:photo','skinScattering:false']});
-  for(const [name,r] of Object.entries({whole,plain,unlit,photo,dry}))
+  const dry=await draw(still.href,{'scene.mjs':["skinScattering:photo?'through':undefined",'skinScattering:false']});
+  const hard=await draw(still.href,{'studio.mjs':['skins:[...skins]','skins:[]']});
+  for(const [name,r] of Object.entries({whole,plain,unlit,photo,dry,hard}))
     console.log(JSON.stringify({name,missing:r.missing,features:r.features,draws:r.draws,deformed:r.deformedMeshes,gpuMs:r.gpuMs}));
   assert.deepEqual(whole.missing,[]);
   assert.ok(Object.values(whole.features).every(f=>f.requested&&f.ran));
@@ -69,7 +70,8 @@ try {
   assert.ok(!unlit.picture.equals(whole.picture),'The head looks the same without shadows');
   assert.deepEqual(photo.missing,[]);
   assert.deepEqual(dry.missing,['scattering']);
-  assert.ok(!dry.picture.equals(photo.picture),'The photograph looks the same without scattering');
+  assert.deepEqual(hard.missing,['scattering']);
+  for(const other of [dry,hard])assert.ok(!other.picture.equals(photo.picture),'The photograph looks the same without scattering');
   assert.match(refused.refusal,/ANIMATION_GPU_LIMIT/);
 } finally {
   await browser?.close();

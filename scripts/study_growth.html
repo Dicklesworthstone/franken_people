@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>Growth and proportions · FrankenPeople</title>
+<style>
+:root{color-scheme:dark;--paper:#0c171f;--panel:#152630;--line:#30434f;--ink:#f3f9fa;--dim:#a9bec8;--a:#72ebd6;--b:#ffc478}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1420px;padding:22px clamp(15px,3.8vw,54px) 44px;margin:auto}
+header,.title,.bar,.options,.picker,.measure,.fit,.key{display:flex;align-items:center;gap:9px}
+header,.title,.bar,.picker,.measure,.key{justify-content:space-between}
+.brand{display:flex;align-items:center;gap:10px;font-weight:660;letter-spacing:.015em}
+svg{color:var(--a);width:23px;height:27px}
+h1,h2,p,figure{margin:0}
+.title{margin:20px 0;gap:15px;align-items:end}
+h1{font-size:clamp(27px,3.1vw,41px);line-height:1.1;letter-spacing:-.045em;font-weight:590}
+h2{font-size:18px;font-weight:560;line-height:1.25;letter-spacing:-.016em}
+p,small,summary,details{color:var(--dim)}
+small{font-size:13px}
+p{margin-top:7px}
+.label,code,.mark,.count{font:12px/1.4 ui-monospace,SFMono-Regular,monospace}
+.label,.count{color:var(--dim)}
+.options{border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px;background:var(--panel)}
+button,select{background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:14px;font-weight:540;min-height:44px;border-radius:8px;border:1px solid transparent;padding:0 12px}
+button:hover,select:hover{background:#243b48}
+select{max-width:100%;background:#213744;border-color:#365161;padding:0 6px}
+button[aria-pressed=true]{background:#d2f8f2;color:#102328}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+.bar{flex-wrap:wrap;margin-bottom:14px}
+.main{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(342px,1fr);gap:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:1px}
+.pair,.numbers{background:var(--line);border-radius:15px;overflow:hidden;border:1px solid var(--line)}
+.pair{align-self:start}
+figure{background:var(--panel);min-width:0}
+.picker{padding:12px 16px}
+.mark{font-weight:700;background:#1b3f42;border-radius:7px;padding:6px 9px;color:var(--a)}
+.b .mark,.mark.b{background:#40362d;color:var(--b)}
+.caption{padding:0 16px 13px;font-size:16px;font-weight:580}
+.stage{height:auto;aspect-ratio:610/704;position:relative;overflow:hidden;background:#556974}
+.stage img{display:block;position:absolute;left:50%;transform:translateX(-50%);width:100%}
+.camera{position:absolute;top:10px;left:12px;font-size:12px;color:#f2f7fa}
+.line{position:absolute;left:0;right:0;height:1px;background:#d3e6ed77;pointer-events:none}
+.line span{position:absolute;left:6px;bottom:1px;font:11px/1.4 ui-monospace,monospace;letter-spacing:.03em}
+.foot{padding:11px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:13px;display:flex;flex-wrap:wrap;gap:7px 14px;justify-content:space-between}
+.foot strong{font-weight:520;color:var(--ink)}
+.foot b{font-size:12px;font-weight:550;color:var(--ink)}
+.foot span{white-space:nowrap}
+.sources{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:15px 0}
+a{color:var(--a);text-underline-offset:3px}
+.numbers{background:var(--panel);padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.key{font-size:13px;color:var(--dim);margin:6px 0;flex-wrap:wrap}
+.key span{display:flex;align-items:center;gap:6px}
+.key i{width:9px;height:9px;background:var(--a);border-radius:50%}.key .b{background:var(--b);border-radius:1px}
+#comparison{display:grid;flex:1}
+.measure{border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap;gap:8px}
+.measure b{font-size:14px;font-weight:525}
+.chart{display:grid;grid-template-columns:1fr 1fr;gap:13px;width:100%}
+.vals{display:flex;gap:5px;align-items:baseline;justify-content:space-between}
+.vals strong{font-size:16px;font-weight:550;color:var(--a)}
+.b .vals strong{color:var(--b)}
+.vals span{font-size:12px;color:var(--dim)}
+.track{position:relative;height:5px;background:#29404d;margin:7px 1px 3px;border-radius:3px}
+.track i{height:100%;background:var(--a);border-radius:3px;display:block}
+.b .track i{background:var(--b)}
+.track em{position:absolute;bottom:-3px;background:#fff;width:2px;height:11px}
+.tail{font-size:13px;margin-top:13px;max-width:93ch}
+details{margin-top:22px;border-top:1px solid var(--line);padding:16px 0;font-size:14px}
+summary{font-weight:550;color:#d6ebef;cursor:pointer;min-height:40px}
+details p{max-width:89ch;margin:0 0 11px}
+code{white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;max-width:840px;border-collapse:collapse;margin:15px 0}
+th,td{text-align:right;padding:8px 0;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--ink)}
+#failure{padding:12px;background:#51291f;color:#fff}
+@media(max-width:1020px){
+ .main{display:flex;flex-direction:column}.pair{width:100%}
+ #comparison{grid-template-columns:1fr 1fr;column-gap:23px}
+ .title{flex-wrap:wrap}
+}
+@media(max-width:720px){
+ main{padding-top:14px}.title{margin:14px 0}.title p{font-size:14px}.label{font-size:11px}
+ .bar{gap:7px;margin-bottom:10px}.options{flex:1;gap:2px}.options button{flex:1;white-space:nowrap;padding:0 7px;font-size:13px}
+ .picker{padding:9px;gap:6px}.fit{gap:4px;flex:1;flex-wrap:wrap}
+ .fit select{font-size:13px;padding:0 2px;flex:1;min-width:0}
+ .mark{padding:5px;font-size:12px}.caption{padding:0 10px 10px;font-size:14px}
+ .camera{top:6px;left:7px;font-size:10px}.line span{font-size:9px}
+ .foot{display:block;font-size:12px;padding:8px 10px}.foot span{display:block}
+ #comparison{grid-template-columns:1fr}.numbers{padding:15px;gap:6px}
+ .main{gap:11px}.count{display:none}.key{font-size:12px;gap:4px 9px}
+ table{font-size:12px}.measure{padding:9px 0}.title .options{width:100%;flex:auto}
+}
+@media(max-width:440px){.picker{align-items:start}.fit select{flex-basis:100%}.mark{margin-top:9px}}
+@media(max-width:360px){.label{display:none}.vals span{font-size:11px}.numbers{padding:12px}.chart{gap:10px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <span class="brand"><svg viewBox="0 0 26 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 5 8 15l10 12M8 15h14"/><circle cx="18" cy="5" r="3.1" fill="#0c171f"/><circle cx="8" cy="15" r="3.1" fill="#0c171f"/><circle cx="18" cy="27" r="3.1" fill="#0c171f"/></svg>FrankenPeople</span>
+ <span class="label">Growth study · <span id="frames"></span> views</span>
+</header>
+<div class="title">
+ <div><h1>How proportions change with age</h1><p>Compare two synthetic fits at the same scale, or match their heights to see differences in shape.</p></div>
+ <div class="options" role="group" aria-label="Display scale" id="scale">
+  <button aria-pressed="true">Same scale</button><button aria-pressed="false">Match heights</button>
+ </div>
+</div>
+<div class="bar">
+ <div class="options" id="angle" role="group" aria-label="Camera">
+  <button aria-pressed="true">Front</button><button aria-pressed="false">Left</button>
+  <button aria-pressed="false">Back</button><button aria-pressed="false">Right</button>
+ </div>
+ <div class="options" id="pose" role="group" aria-label="Posture">
+  <button aria-pressed="true">Standing</button><button aria-pressed="false">Arms raised</button>
+ </div>
+</div>
+<div id="failure" role="alert" hidden></div>
+<div class="main">
+ <div class="pair" id="pair"></div>
+ <section class="numbers">
+  <div><h2>Share of standing height</h2><p><small>Each bar shows a model measurement. The white tick marks its survey comparison.</small></p></div>
+  <div class="key"><span><i></i>Fit A</span><span><i class="b"></i>Fit B</span><span>Difference in points</span></div>
+  <div id="comparison"></div>
+ </section>
+</div>
+<p class="tail" id="tip"></p>
+<details>
+ <summary>Measurements and source files</summary>
+ <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
+ <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. Shoulder breadth spans the arms held at the sides, elbows bent. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The same measurements remain visible when you turn the camera or raise the arms.</p>
+ <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
+ <div class="sources">
+  <a id="download" download="frankenpeople-growth.json">Save measurements for all fits</a>
+  <a href="https://math.nist.gov/~SRessler/anthrokids/datatoc77.htm" rel="noreferrer">Survey tables</a>
+  <a href="https://math.nist.gov/~SRessler/anthrokids/data1977/descrip.htm" rel="noreferrer">Measurement methods</a>
+ </div>
+ <p>The JSON file includes each survey sample count, model dimensions in metres, ratios, signed differences as fractions of height, edge measurements and the source digests.</p>
+ <table><thead><tr><th>Measure</th><th>A (cm)</th><th>Survey (cm)</th><th>B (cm)</th><th>Survey (cm)</th></tr></thead><tbody id="values"></tbody></table>
+ <p>FrankenThreeD rendered these original matte surfaces with window lighting, the environment active and shadows and scattering off. The four cameras share the same centre, radius and 11° vertical field of view for each fit. Each panel lists the sharpest angle between adjacent faces in the armpit and pelvis windows for that pose.</p>
+ <code id="source"></code>
+</details>
+<noscript>Enable JavaScript to compare the recorded views.</noscript>
+</main>
+<script type="application/json" id="data">__GROWTH_JSON__</script>
+<script>
+'use strict';
+const rows=JSON.parse(document.getElementById('data').textContent);
+const el=id=>document.getElementById(id);
+// Keep the complete verification data in the download without duplicating the PNGs.
+const measurements=JSON.stringify(rows,(key,value)=>key==='images'?undefined:value,2);
+el('download').href=URL.createObjectURL(new Blob([measurements+'\n'],{type:'application/json'}));
+const ages=[...new Set(rows.map(r=>r.age))];
+const parts=[['Head height','head'],['Shoulder breadth','shoulders'],['Trunk length','trunk'],['Leg length','leg'],['Upper arm circumference','arm_circumference'],['Upper arm depth','arm_depth']];
+function element(tag,parent,text,cls){
+ const e=document.createElement(tag);
+ if(text!==undefined)e.textContent=text;
+ if(cls)e.className=cls;
+ parent.append(e);return e;
+}
+const state={pose:0,angle:0,scale:0};
+const slots=['A','B'].map((label,i)=>{
+ const fig=element('figure',el('pair'),undefined,i?'b':'a');
+ const p=element('div',fig,undefined,'picker');
+ element('span',p,label,'mark');
+ const picks=element('div',p,undefined,'fit');
+ function select(name,options,idx){
+  const control=element('select',picks);
+  control.id=name+label;
+  control.setAttribute('aria-label','Fit '+label+' '+name);
+  for(const [value,title] of options)control.add(new Option(title,value));
+  control.selectedIndex=idx;
+  control.onchange=render;
+  return control;
+ }
+ const age=select('age',ages.map(a=>[a,a+' years']),i?ages.length-1:0);
+ const sex=select('sex',[['female','Female'],['male','Male']],i);
+ const caption=element('figcaption',fig,undefined,'caption');
+ const stage=element('div',fig,undefined,'stage');
+ const img=element('img',stage);
+ const camera=element('span',stage,undefined,'camera');
+ const line=element('div',stage,undefined,'line');
+ const zero=element('span',line,'0 m');
+ const foot=element('div',fig,undefined,'foot');
+ return {label,age,sex,caption,stage,img,camera,line,zero,foot};
+});
+el('frames').textContent=rows.length*8;
+for(const group of Object.keys(state)){
+ const list=el(group).querySelectorAll('button');
+ list.forEach((btn,i)=>btn.onclick=()=>{
+  list.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+  state[group]=i;render();
+ });
+}
+const pct=x=>(x*100).toFixed(1)+'%';
+const signed=x=>(x<0?'−':'+')+Math.abs(x*100).toFixed(2);
+function numbers(pair){
+ const rows=el('comparison'),table=el('values');
+ rows.replaceChildren();table.replaceChildren();
+ for(const [label,key] of parts){
+  const block=element('div',rows,undefined,'measure');
+  element('b',block,label);
+  const graph=element('div',block,undefined,'chart');
+  const tr=element('tr',table);element('td',tr,label);
+  for(const [i,r] of pair.entries()){
+   const value=r.ratio[key],ref=r.reference.ratio[key];
+   const half=element('div',graph,undefined,i?'b':'a');
+   const vals=element('div',half,undefined,'vals');
+   element('strong',vals,pct(value));element('span',vals,signed(value-ref)+' pp');
+   const track=element('div',half,undefined,'track');
+   element('i',track).style.width=value/.6*100+'%';
+   element('em',track).style.left=ref/.6*100+'%';
+   half.title='Survey '+pct(ref)+' of height';
+   const cm=m=>key==='trunk'?m.suprasternale-m.trochanter:key==='leg'?m.trochanter:m[key];
+   for(const data of [r.measured_m,r.reference.mean_m])element('td',tr,(cm(data)*100).toFixed(1));
+  }
+ }
+}
+let ticket=0;
+async function render(){
+ const seq=++ticket,view=state.angle,matched=state.scale,pose=state.pose?'raised':'stand';
+ const selected=slots.map(s=>rows.find(r=>r.age===Number(s.age.value)&&r.sex===s.sex.value));
+ const records=selected.map(r=>r.views[pose]);
+ const tallest=Math.max(...records.map(r=>r.field_m));
+ const floor=Math.max(...records.map(r=>r.ground));
+ const images=records.map(record=>{const image=new Image();image.src='data:image/png;base64,'+record.images[view];return image});
+ try{await Promise.all(images.map(i=>i.decode()))}
+ catch{if(seq===ticket){el('failure').textContent='Cannot decode the recorded body views.';el('failure').hidden=false}return}
+ if(seq!==ticket)return;
+ el('failure').hidden=true;
+ const source=[];
+ for(const [i,s] of slots.entries()){
+  const r=selected[i],rec=records[i],scale=matched?1:rec.field_m/tallest;
+  const name=(r.sex==='female'?'girl':'boy')+'-'+r.age+'-'+pose+'.glb';
+  const img=images[i];
+  const direction=['Front','Left','Back','Right'][view];
+  img.alt=direction+' view of synthetic '+r.sex+' fit at '+r.age+' years, '+(state.pose?'arms raised':'standing');
+  img.style.width=scale*100+'%';
+  img.style.top=(floor-rec.ground*scale)*100+'%';
+  s.img.replaceWith(img);s.img=img;
+  s.line.style.top=floor*100+'%';
+  s.caption.textContent=Math.round(r.person.height_m*100)+' cm   ·   '+r.person.request.mass_kg+' kg';
+  s.camera.textContent=direction;
+  s.foot.replaceChildren();
+  element('b',s.foot,'Max edge turn');
+  for(const [key,label] of [['axilla','Armpit'],['pelvis','Pelvis']]){
+   const part=element('span',s.foot,label+' ');
+   element('strong',part,r.edges[pose][key].max_deg.toFixed(1)+'°');
+  }
+  source.push([s.label+'   '+name,'Request '+r.person.id,'GLB '+r.files[name],'Capture '+rec.sha256].join('\n'));
+ }
+ numbers(selected);
+ el('tip').textContent=(matched?'The images are scaled to match heights.':'Both images use the same number of pixels per metre at the focus plane.')+' The chart compares measurements as a share of standing height. Differences are in percentage points (pp).';
+ el('source').textContent=[selected[0].fit.model,'Body '+selected[0].fit.basis_sha256,'Renderer '+records[0].runtime,...source].join('\n');
+ document.body.dataset.view=selected.map(r=>r.age+'-'+r.sex).join('_')+'_'+pose+'_'+view+'_'+matched;
+}
+render();
+</script>
+</body>
+</html>

@@ -30,11 +30,11 @@ def challenge_receipt(path, result):
         (("R", "midpoints", "min_floor_m"), 0., "sole estimate disagrees"),
     ):
         damaged = deepcopy(result)
-        target, *rest = ["embedded", *keys]
+        path_keys = ("embedded", *keys)
         slot = damaged
-        for key in rest:
-            slot, target = slot[target], key
-        slot[target] = value
+        for key in path_keys[:-1]:
+            slot = slot[key]
+        slot[path_keys[-1]] = value
         try:
             verify(damaged, require_report=True)
         except ValueError as error:

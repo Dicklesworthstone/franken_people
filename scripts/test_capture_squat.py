@@ -38,6 +38,7 @@ def exercise(folder):
         (("setup",), "overcast"),
         (("lights", 0, 1), 0.0),
         (("rust", "enabled"), False),
+        (("rust", "implementationOwner"), "different-runtime"),
         (("rust", "wasmCalls"), 0),
         (("errors",), ["missing data"]),
         (("executed", "missing"), ["environment"]),
@@ -55,7 +56,7 @@ def exercise(folder):
         entry[keys[-1]] = value
         try:
             replay(receipt)
-        except AssertionError:
+        except (AssertionError, ValueError):
             print(json.dumps({"rejected": keys}))
             continue
         raise AssertionError(f"accepted altered {keys}")

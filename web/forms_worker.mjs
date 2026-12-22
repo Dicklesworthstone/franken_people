@@ -21,7 +21,7 @@ function slice({cut, revision, pose, fraction, ids}) {
   postMessage({cut, revision, sections});
 }
 
-function evaluate({revision, requests, action}) {
+function evaluate({revision, requests, action, fps}) {
   const active = new Map();
   const [mode, name] = action.split('/');
   const results = [];
@@ -44,10 +44,10 @@ function evaluate({revision, requests, action}) {
       }
       active.set(key, item);
       const {model, info, measures} = item;
-      const bytes = mode === 'clip' ? model.animate(name, 2.5, 24) : model.pose(name);
+      const bytes = mode === 'clip' ? model.animate(name, 2.5, fps) : model.pose(name);
       results.push({info, measures, bytes});
     }
-    postMessage({revision, results}, results.map(r => r.bytes.buffer));
+    postMessage({revision, results, fps}, results.map(r => r.bytes.buffer));
   } finally {
     for (const [key, item] of cache) {
       if (!active.has(key)) item.model.free();

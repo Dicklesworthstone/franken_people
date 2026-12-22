@@ -1,0 +1,141 @@
+/** Check the offline viewer against its measured fits and every embedded camera view. */
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const {chromium}=createRequire(new URL('../out/vis/package.json',import.meta.url))('playwright-core');
+const [source,output]=process.argv.slice(2);
+assert(source && output,'expected STUDY.html and NEW_DIR');
+await mkdir(output);
+const browser=await chromium.launch({
+    executablePath:process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    headless:true,args:['--no-first-run','--mute-audio']
+});
+const results=[];
+try {
+    for (const mobile of [false,true]) {
+        const viewport=mobile?{width:390,height:844}:{width:1400,height:950};
+        const name=mobile?'phone':'desktop';
+        const context=await browser.newContext({
+            offline:true,viewport,isMobile:mobile,hasTouch:mobile,
+            reducedMotion:mobile?'reduce':'no-preference'
+        });
+        const page=await context.newPage();
+        const errors=[];
+        page.on('pageerror',error=>errors.push(String(error)));
+        page.on('console',line=>{if(line.type()==='error')errors.push(line.text())});
+        page.on('request',request=>{if(!/^(file|data):/.test(request.url()))errors.push('external request')});
+        await page.goto(pathToFileURL(path.resolve(source)).href);
+        await page.waitForSelector('body[data-view]');
+        const ages=await page.locator('#ageA option').evaluateAll(opts=>opts.map(o=>o.value));
+        assert(ages.length>=2);
+        const expected={A:[ages[0],'female'],B:[ages.at(-1),'male'],pose:'stand',angle:0,scale:0};
+        let checks=0;
+        const verify=async()=>{
+            const target=[expected.A.join('-'),expected.B.join('-'),expected.pose,expected.angle,expected.scale].join('_');
+            await page.waitForFunction(key=>document.body.dataset.view===key,target);
+            const check=await page.evaluate(p=>{
+                const all=selector=>Array.from(document.querySelectorAll(selector));
+                const source=JSON.parse(document.getElementById('data').textContent);
+                const images=all('.stage img');
+                const values=all('.vals strong');
+                const differences=all('.vals span');
+                const angles=all('.foot strong');
+                const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
+                const views=pair.map(r=>r.views[p.pose]);
+                const widths=images.map(img=>img.getBoundingClientRect().width);
+                const ratio=widths[0]/widths[1];
+                const margin=Math.abs(ratio-(p.scale?1:views[0].field_m/views[1].field_m));
+                const floors=all('.line').map(l=>l.getBoundingClientRect().top);
+                return {
+                    images:images.length===2 && images.every((im,i)=>im.complete && im.naturalWidth===610 &&
+                        im.naturalHeight===704 && im.src==='data:image/png;base64,'+views[i].images[p.angle]),
+                    width:document.documentElement.scrollWidth<=window.innerWidth,
+                    ratio:margin<.006, floor:Math.abs(floors[0]-floors[1])<1,
+                    screen:document.getElementById('failure').hidden,
+                    edges:angles.length===4 && angles.every((v,j)=>{
+                        const name=j%2?'pelvis':'axilla';
+                        return v.textContent===pair[Math.floor(j/2)].edges[p.pose][name].max_deg.toFixed(1)+'°';
+                    }),
+                    residuals:differences.length===12 && differences.every((v,j)=>{
+                        const key=['head','shoulders','trunk','leg','arm_circumference','arm_depth'][Math.floor(j/2)];
+                        const diff=pair[j%2].residual[key];
+                        return v.textContent===(diff<0?'−':'+')+(100*Math.abs(diff)).toFixed(2)+' pp';
+                    }),
+                    numbers:values.length===12 && values.every((v,j)=>{
+                        const key=['head','shoulders','trunk','leg','arm_circumference','arm_depth'][Math.floor(j/2)];
+                        return v.textContent===(100*pair[j%2].ratio[key]).toFixed(1)+'%';
+                    })
+                };
+            },expected);
+            assert(Object.values(check).every(Boolean),target+' '+JSON.stringify(check));
+            checks++;
+        };
+        const shot=async label=>page.screenshot({path:path.join(output,name+'-'+label+'.png'),fullPage:true});
+        const press=async(id,index)=>{
+            const button=page.locator('#'+id+' button').nth(index);
+            if(mobile)await button.tap();else await button.click();
+            expected[id]=id==='pose'?['stand','raised'][index]:index;
+        };
+        await verify();
+        await shot('initial');
+        await press('scale',1);
+        await press('pose',1);
+        await verify();
+        await shot('raised');
+        await press('angle',1);
+        await press('scale',0);
+        await verify();
+        if (!mobile) {
+            for(const age of ages)for(const sex of ['female','male']){
+                await page.selectOption('#ageA',age);
+                await page.selectOption('#sexA',sex);
+                expected.A=[age,sex];
+                for(const pose of [0,1]){
+                    await press('pose',pose);
+                    for(let side=0;side<4;side++){
+                        await press('angle',side);
+                        await verify();
+                    }
+                }
+            }
+        }
+        await page.selectOption('#ageB',ages[0]);
+        await page.selectOption('#sexB','female');
+        expected.B=[ages[0],'female'];
+        await verify();
+        await page.locator('summary').click();
+        await shot('detail');
+        assert.equal(await page.locator('#values tr').count(),6);
+        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
+        assert.equal(download.suggestedFilename(),'frankenpeople-growth.json');
+        let text='';
+        for await(const chunk of await download.createReadStream())text+=chunk.toString('utf8');
+        const saved=JSON.parse(text);
+        assert.equal(saved.length,2*ages.length);
+        assert.deepEqual(saved,await page.evaluate(()=>{
+            const fits=JSON.parse(document.getElementById('data').textContent);
+            for(const r of fits)for(const record of Object.values(r.views))delete record.images;
+            return fits;
+        }));
+        for(const fit of saved){
+            assert.equal(Object.keys(fit.residual).length,6);
+            assert.equal(Object.keys(fit.reference.n).length,7);
+            assert(Object.values(fit.reference.n).every(n=>Number.isSafeInteger(n) && n>0));
+        }
+        if(mobile){
+            for(const [width,height] of [[320,640],[844,390]]){
+                await page.setViewportSize({width,height});
+                await verify();
+                await shot(String(width));
+            }
+        }
+        assert.deepEqual(errors,[]);
+        results.push({name,checks,ages:ages.length,downloaded:saved.length,errors,version:browser.version()});
+        console.log(JSON.stringify(results.at(-1)));
+        await context.close();
+    }
+} finally {await browser.close()}
+await writeFile(path.join(output,'checks.json'),JSON.stringify(results),{flag:'wx'});

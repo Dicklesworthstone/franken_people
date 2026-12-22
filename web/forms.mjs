@@ -79,6 +79,7 @@ function pump() {
 
 function fit(delay=0) {
   if (fatal) return;
+  el('support').hidden = el('action').value!=='clip/squat';
   el('notice').textContent = '';
   clearTimeout(timer);
   revision++;
@@ -88,7 +89,9 @@ function fit(delay=0) {
   if (invalid) return status('error', invalid.name+' needs a value between '+invalid.number.min+' and '+invalid.number.max+'.');
   status('loading','Fitting surface…');
   timer = setTimeout(() => {
-    queued = {revision, requests:baseline ? [baseline,request] : [request],action:el('action').value};
+    const action = el('action').value;
+    const fps = action==='clip/squat' ? Number(el('rate').value) : 24;
+    queued = {revision, requests:baseline ? [baseline,request] : [request], action, fps};
     pump();
   },delay);
 }
@@ -114,7 +117,7 @@ async function receive({data}) {
     const result = data.results.at(-1);
     const action = el('action').value;
     if (!await view.show(data.results,action,current) || !current()) return;
-    displayed = {action,results:data.results,active:result};
+    displayed = {action,results:data.results,active:result,fps:data.fps};
     status('ready');
     const {fit,person} = result.info;
     el('facts').textContent = [
@@ -213,9 +216,64 @@ function contour(row) {
   });
 }
 
+function soleReadings(current,prior) {
+  const panel = el('soleReadings');
+  panel.replaceChildren();
+  if (displayed?.action!=='clip/squat') return;
+  const columns = prior ? [current,prior] : [current];
+  const values = columns.map(({sole_motion:report})=>{
+    if (report?.kind!=='kinematic_before_f32_rounding' || report.travel_origin!=='first_key') return;
+    if (![report.L,report.R].every(s=>Number.isInteger(s?.vertices) && s.vertices>0)) return;
+    const keys = [report.L.keys,report.R.keys], mid = [report.L.midpoints,report.R.midpoints];
+    const all = [...keys,...mid];
+    if (!all.every(s=>Number.isInteger(s?.samples) && s.samples>0 &&
+      [s.peak_displacement_m,s.min_floor_m,s.max_floor_m].every(Number.isFinite) &&
+      s.peak_displacement_m>=0 && s.min_floor_m<=s.max_floor_m)) return;
+    const peak = rows => Math.max(...rows.map(s=>s.peak_displacement_m));
+    return [peak(keys),peak(mid),Math.min(...all.map(s=>s.min_floor_m)),Math.max(...all.map(s=>s.max_floor_m))];
+  });
+  if (values.some(v=>!v)) {
+    panel.textContent = 'Sole measurements unavailable for this export.';
+    return;
+  }
+  const table = document.createElement('table');
+  const row = (name,cells,header=false) => {
+    const tr = table.insertRow();
+    const label = document.createElement('th');
+    label.scope = 'row';
+    label.textContent = name;
+    tr.append(label);
+    cells.forEach((text,i)=>{
+      const cell = document.createElement(header?'th':'td');
+      if (header) cell.scope = 'col';
+      if (i) cell.className = 'baseline';
+      cell.textContent = text;
+      tr.append(cell);
+    });
+  };
+  row('Soles · mm',['Editing','Pinned'].slice(0,columns.length),true);
+  const mm = v=>v!==0 && Math.abs(v)<.0000005 ? '≈0' : (v*1000).toFixed(3);
+  ['Shift at keys','Between keys','Floor min','Floor max'].forEach((name,i)=>row(name,values.map(v=>mm(v[i]))));
+  panel.append(table);
+  values.forEach(([a,b,lo,hi],i)=>{
+    const faults = [];
+    if (Math.max(a,b)>=.002) faults.push(mm(Math.max(a,b))+' mm shift');
+    if (lo<-.0015) faults.push(mm(-lo)+' mm below the floor');
+    if (hi>.0015) faults.push(mm(hi)+' mm above the floor');
+    if (!faults.length) return;
+    const warning = document.createElement('p');
+    warning.className = 'drift';
+    const which = columns.length===1 ? '' : (i?'Pinned · ':'Editing · ');
+    const action = displayed.fps<48 ? ' Try a higher rate.' : ' Check the pose and fit.';
+    warning.textContent = which+faults.join(' · ')+'.'+action;
+    panel.append(warning);
+  });
+}
+
 function updateMeasure() {
   const current = displayed?.active;
   const prior = baseline && displayed?.results[0];
+  soleReadings(current,prior);
   el('currentLabel').textContent = current ? 'Editing · '+subjectName(current.info.person) : 'Editing';
   el('pinLabel').hidden = !prior;
   if (prior) el('pinLabel').textContent = 'Pinned · '+subjectName(prior.info.person);
@@ -321,7 +379,8 @@ function save(kind) {
   const name = 'people-'+active.info.person.id.slice(4,14);
   if (kind==='export') return download(active.bytes,'model/gltf-binary',name+'-'+action.split('/')[1]+'.glb');
   const report = kind==='save' ? active.info.person.request : {
-    action,scene:view.record(),models:results.map(({info,measures},i)=>({info,measures,section:sectionsShown?.[i]}))
+    action,fps:action.startsWith('clip/')?displayed.fps:undefined,scene:view.record(),
+    models:results.map(({info,measures,sole_motion},i)=>({info,measures,sole_motion,section:sectionsShown?.[i]}))
   };
   download(JSON.stringify(report,null,2)+'\n','application/json',name+(kind==='record'?'-inspection':'')+'.json');
 }
@@ -363,6 +422,7 @@ async function boot() {
     view?.seek(0);
     fit();
   };
+  el('rate').onchange = () => fit();
   el('slice').onclick = () => mode(true);
   el('tapes').onclick = () => mode(false);
   el('level').oninput = () => {
