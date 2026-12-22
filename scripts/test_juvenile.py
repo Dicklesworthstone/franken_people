@@ -41,6 +41,9 @@ def check(models, tables, pack):
         return decode(path, meta, data, chart, 5, "female", "stand")
 
     valid = load()
+    reject("missing reference", "missing reference", lambda: measure(models, chart, 5, "female", None))
+    reject("borrowed reference", "unexpected reference",
+           lambda: measure(models, chart, 4, "female", refs[5, "female"]))
     reject("damaged payload", "changed GLB", lambda: load(data=blob[:-4]))
     for field, key, value, reason in (
         ((), "study", "raised", "incorrect study"),
@@ -50,6 +53,9 @@ def check(models, tables, pack):
         (("person", "request", "build"), "arms", 0.5, "wrong controls"),
         (("person",), "height_source", "who_median24_to60_months", "wrong controls"),
         (("person",), "id", "unrelated", "mixed models"),
+        (("fit",), "density_assumption_kg_m3", 1000., "wrong density"),
+        (("fit",), "mass_proxy_kg", 19., "wrong fitted mass"),
+        (("fit",), "height_m", 1.11, "wrong fitted height"),
         (("fit",), "basis_sha256", "0" * 64, "different basis"),
     ):
         bad = deepcopy(report)

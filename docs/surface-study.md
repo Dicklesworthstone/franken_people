@@ -124,6 +124,8 @@ In deep flexion a skin that covers the tibia can cut through adductor magnus. Mo
 
 ### Short thighs and shanks
 
+Use the [growth study](growth-study.md) to inspect the underlying shoulder and pelvis shapes across ages. The following checks add the internal muscle surfaces and bend one joint at a time or both together.
+
 ```bash
 node scripts/juvenile.cjs out/js/fp_wasm.js out/knees --check-bends
 node scripts/juvenile.cjs out/js/fp_wasm.js out/hips --check-hips

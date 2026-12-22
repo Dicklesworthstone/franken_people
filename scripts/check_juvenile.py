@@ -1,15 +1,16 @@
 """Measure adjacent face angles, standing proportions and pose on real GLBs.
 
 python3 scripts/check_juvenile.py out/growth out/measurements
+python3 scripts/check_juvenile.py out/transitions --transitions
 
 The chart is indexed in millimetres on the source body. GLB coordinates
 are in metres, X left, Y up and Z forward. Surface marks are proxies.
 """
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
 import struct
-import sys
 
 import numpy as np
 
@@ -18,16 +19,29 @@ from check_tapes import hull, perimeter, section
 from measure_growth import AGES, ratios, read
 
 
-# Independently check that each of the twelve requests is the documented
+# Independently check that each request is the documented
 # synthetic fit. Neither the reference means nor an arbitrary GLB select it.
 SIZES = {3: (.97, 15), 5: (1.10, 18), 8: (1.28, 26),
          11: (1.44, 37), 14: (1.61, 52), 17: (1.70, 63)}
+# Extra ages and adult controls exercise the geometry only. No reference
+# ratio is interpolated from neighbouring age bands.
+TRANSITIONS = {
+    2: (.87, 12), 2.5: (.92, 13.5), 3.5: (1.0025, 15.75), 4: (1.035, 16.5),
+    6: (1.16, 20), 7: (1.22, 23), 9: (1.34, 30), 10: (1.39, 33),
+    10.5: (1.415, 35), 12: (1.50, 42), 13: (1.55, 47), 15: (1.64, 56),
+    16: (1.67, 59), 17.5: (1.7075, 64.125), 18: (1.715, 65.25),
+    18.5: (1.7225, 66.375), 19: (1.73, 67.5), 19.5: (1.7375, 68.625),
+    20: (1.745, 69.75), 20.5: (1.7525, 70.875), 21: (1.76, 72),
+    28: (1.71, 64), 34: (1.80, 84), 42: (1.76, 72), 60: (1.76, 72),
+    86: (1.76, 72), 110: (1.76, 72),
+}
+ALL_SIZES = SIZES | TRANSITIONS
 
 
 def identity(age, sex, person):
-    # Repeat fp-core's ordered request/1 encoding for these twelve explicit
+    # Repeat fp-core's ordered request/1 encoding for these explicit
     # decimal fixtures. The report itself must not supply the expected ID.
-    height, mass = SIZES[age]
+    height, mass = ALL_SIZES[age]
     fields = "arms shoulders chest waist hips thigh calf neck torso".split()
     request = dict(sex=sex, age_years=float(age), height_m=height, mass_kg=float(mass),
                    legs="average", body_fat_percent=None, muscularity=None,
@@ -157,8 +171,12 @@ def decode(path, report, blob, chart, age, sex, study):
     assert report["file"] == path.name and report["study"] == study, "incorrect study"
     assert sha256(blob).hexdigest() == report["sha256"], "changed GLB"
     assert (request["age_years"], request["sex"]) == (age, sex), "wrong subject"
-    assert (request["height_m"], request["mass_kg"]) == SIZES[age], "wrong size"
+    height, mass = ALL_SIZES[age]
+    assert (request["height_m"], request["mass_kg"]) == (height, mass), "wrong size"
     assert request["height_m"] == person["height_m"], "inconsistent stature"
+    assert fit["density_assumption_kg_m3"] == 980., "wrong density"
+    assert abs(fit["height_m"]-height) < 1.e-10, "wrong fitted height"
+    assert abs(fit["mass_proxy_kg"]-mass) < 1.e-6, "wrong fitted mass"
     model = Export(path, blob=blob)
     extras = model.doc["asset"]["extras"]
     assert extras["id"] == person["id"] == identity(age, sex, person), "mixed models"
@@ -170,7 +188,12 @@ def decode(path, report, blob, chart, age, sex, study):
 
 
 def measure(root, chart, age, sex, reference):
-    label = "girl" if sex == "female" else "boy"
+    if age in TRANSITIONS:
+        assert reference is None, "unexpected reference for a transition"
+        label = sex
+    else:
+        assert reference is not None, "missing reference"
+        label = "girl" if sex == "female" else "boy"
     shared = bind = None
     points, files, checks, arms = {}, {}, {}, {}
     for study in ("stand", "raised", "calipers"):
@@ -196,24 +219,45 @@ def measure(root, chart, age, sex, reference):
     dimensions = chart.measurements(points["stand"], points["calipers"])
     dimensions.update(arms["calipers"])
     observed = ratios(dimensions)
-    residual = {k: observed[k]-reference["ratio"][k] for k in observed}
+    residual = None if reference is None else {k: observed[k]-reference["ratio"][k] for k in observed}
     return dict(age=age, sex=sex, files=files, person=person, fit=fit, edges=checks,
                 pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
                 marks=chart.marks, measured_m=dimensions, ratio=observed, reference=reference,
                 residual=residual, arm_by_pose_m=arms, decoded_mass_kg=proxy)
 
 
-if __name__ == "__main__":
+def main(pack):
     if not __debug__:
         raise RuntimeError("enable assertions for these checks")
-    models, tables = map(Path, sys.argv[1:])
-    refs = read(tables)
-    basis = Chart(Path(__file__).resolve().parents[1] / "assets/body.fpsolid")
-    passed = True
-    for year in AGES:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("models", type=Path)
+    parser.add_argument("tables", type=Path, nargs="?")
+    parser.add_argument("--transitions", action="store_true",
+                        help="check the 54 additional fits without survey comparisons")
+    args = parser.parse_args()
+    if args.transitions == (args.tables is not None):
+        parser.error("supply either the aggregate tables directory or --transitions")
+    refs = {} if args.transitions else read(args.tables)
+    basis = Chart(pack)
+    failed = []
+    ages = TRANSITIONS if args.transitions else AGES
+    for year in ages:
         for group in ("female", "male"):
-            row = measure(models, basis, year, group, refs[year, group])
-            print(json.dumps(row, allow_nan=False), flush=True)
-            passed &= row["pass_angles"]
-    if not passed:
-        raise SystemExit("edge angles exceed 60 degrees")
+            try:
+                row = measure(args.models, basis, year, group, refs.get((year, group)))
+                report = json.dumps(row, allow_nan=False)
+            except (AssertionError, ValueError) as error:
+                # A missing ring must fail the run without hiding later fits.
+                failed.append((year, group))
+                print(json.dumps(dict(age=year, sex=group, basis=basis.digest,
+                                      error=str(error) or type(error).__name__)), flush=True)
+                continue
+            print(report, flush=True)
+            if not row["pass_angles"]:
+                failed.append((year, group))
+    if failed:
+        raise SystemExit(f"invalid exports or edge angles over 60 degrees: {failed}")
+
+
+if __name__ == "__main__":
+    main(Path(__file__).resolve().parents[1] / "assets/body.fpsolid")
