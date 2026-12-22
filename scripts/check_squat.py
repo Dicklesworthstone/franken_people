@@ -3,6 +3,7 @@
 Run with one or more *.glb files. Pass --soles for the skinned foot check
 at every key and halfway between keys (requires NumPy). Use --require-sole-report
 to also reject pre-report exports. Only reads the known, trusted exporter dialect.
+Every clip gets a JSON line. Any failed clip makes the whole run fail.
 The video reference, phase selection and uncertainty are in docs/references.md.
 """
 import argparse
@@ -284,36 +285,59 @@ def measure(path, blob, soles=False, *, trace=None):
     return record
 
 
-def verify(record, *, require_report=False):
+def violations(record, *, require_report=False):
+    """Keep the floor, displacement and receipt checks independent of each other."""
+    failures = []
     seq_end = record["duration_s"]
     t = record["bottom_s"]
     if not (0 < t < seq_end and record["drop_m"]>0 and record["retreat_m"]>0
             and record["knee_forward_m"]>0 and record["peak_foot_drift_m"]<0.002
             and record["endpoint_error_m"]<1e-6 and record["length_drift_m"]<1e-6):
-        raise ValueError(f"inconsistent exported squat in {record['file']}")
+        failures.append(f"inconsistent exported squat in {record['file']}")
     for side, result in record["sides"].items():
         if not all(result["per_standing_shank"][key] > 0 for key in ("drop", "retreat", "knee_forward")):
-            raise ValueError("incorrect squat direction: " + side)
+            failures.append("incorrect squat direction: " + side)
     if "support" in record:
         if record["retrace_m"] >= 1e-6 or record["reverse_time_error_s"] >= 1e-6:
-            raise ValueError("squat preset fails to retrace")
+            failures.append("squat preset fails to retrace")
         for side in ("L", "R"):
             for phase in ("keys", "midpoints"):
                 row = record["support"][side][phase]
                 if row["min_floor_m"] < -.0015 or row["max_floor_m"] > .0015:
-                    raise ValueError(f"sole outside contact band: {side} {phase}")
+                    failures.append(f"sole outside contact band: {side} {phase}")
                 if row["peak_displacement_m"] >= .002:
-                    raise ValueError(f"displaced sole: {side} {phase}")
-    if require_report and "support" not in record:
-        raise ValueError("missing independent sole measurement")
+                    failures.append(f"displaced sole: {side} {phase}")
     if require_report or record.get("embedded") is not None:
-        compare_report(record["support"], record["embedded"])
+        if "support" not in record:
+            failures.append("missing independent sole measurement")
+        else:
+            try:
+                compare_report(record["support"], record.get("embedded"))
+            except ValueError as error:
+                failures.append(str(error))
+    return failures
+
+
+def verify(record, *, require_report=False):
+    failures = violations(record, require_report=require_report)
+    if failures:
+        raise ValueError(", ".join(failures))
 
 
 def independent(path, soles=False, require_report=False):
-    record = measure(path, Path(path).read_bytes(), soles or require_report)
-    print(json.dumps(record, allow_nan=False))
-    verify(record, require_report=require_report)
+    file = Path(path)
+    blob = None
+    try:
+        blob = file.read_bytes()
+        record = measure(file, blob, soles or require_report)
+        failures = violations(record, require_report=require_report)
+        line = json.dumps(dict(record, passed=not failures, failures=failures), allow_nan=False)
+    except (OSError, ValueError, AssertionError, KeyError, IndexError, TypeError, struct.error) as error:
+        failures = [str(error) or type(error).__name__]
+        digest = sha256(blob).hexdigest() if blob is not None else None
+        line = json.dumps(dict(file=file.name, sha256=digest, passed=False, failures=failures))
+    print(line, flush=True)
+    return not failures
 
 
 if __name__ == "__main__":
@@ -322,10 +346,14 @@ if __name__ == "__main__":
     cli.add_argument("--soles", action="store_true")
     cli.add_argument("--require-sole-report", action="store_true")
     args = cli.parse_args()
+    if not args.files and (args.soles or args.require_sole_report):
+        cli.error("supply one or more clips to check the soles")
     for label,obs in VIDEO.items():
         points = [[(x+i,y+j) for i,j in product([-8,8],repeat=2)] for x,y in obs]
         candidates = [angles(row) for row in product(*points)]
         limits = {k:[min(c[k] for c in candidates),max(c[k] for c in candidates)] for k in angles(obs)}
         print(json.dumps(dict(reference=label,estimates=angles(obs),corner_sensitivity=limits)))
-    for file in args.files:
-        independent(file, args.soles, args.require_sole_report)
+    failed = [file.name for file in args.files
+              if not independent(file, args.soles, args.require_sole_report)]
+    if failed:
+        raise SystemExit(f"{len(failed)} of {len(args.files)} squat clips failed: " + ", ".join(failed))

@@ -7,13 +7,14 @@ import json
 import math
 from pathlib import Path
 import struct
+import subprocess
 import sys
 from copy import deepcopy
 
 import numpy as np
 
 from check_motion_surface import Export
-from check_squat import compare_report, measure, quat, verify
+from check_squat import compare_report, measure, quat, verify, violations
 
 
 def challenge_receipt(path, result):
@@ -45,6 +46,47 @@ def challenge_receipt(path, result):
             continue
         raise AssertionError(f"accepted falsified sole record {keys}")
     print(json.dumps(dict(file=path.name, worst_sole_estimate_error_m=worst)))
+
+    # A floor failure cannot mask drift on either side, a second failing
+    # interval, or a missing report. Keep the pass thresholds unchanged.
+    damaged = deepcopy(result)
+    damaged["embedded"] = None
+    reasons = {"missing sole report"}
+    for side in ("L", "R"):
+        for phase in ("keys", "midpoints"):
+            row = damaged["support"][side][phase]
+            row["min_floor_m"] = -.00151
+            row["peak_displacement_m"] = .002
+            reasons.add(f"sole outside contact band: {side} {phase}")
+            reasons.add(f"displaced sole: {side} {phase}")
+    failures = violations(damaged, require_report=True)
+    assert len(failures) == len(reasons) and set(failures) == reasons
+    print(json.dumps(dict(file=path.name, damage="combined sole failures",
+                          rejected=True, failures=failures)))
+
+
+def check_batch(path):
+    # A directory cannot be read as a clip. The real second input must
+    # still produce its measurements. The process must return nonzero.
+    command = [sys.executable, "-B", str(Path(__file__).with_name("check_squat.py")),
+               "--require-sole-report"]
+    run = subprocess.run([*command, path.parent, path], text=True, capture_output=True, timeout=300)
+    assert run.returncode == 1 and "1 of 2 squat clips failed" in run.stderr, run.stderr
+    rows = []
+    for number, line in enumerate(run.stdout.splitlines(), 1):
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError as error:
+            raise AssertionError(f"invalid check_squat.py output on line {number}") from error
+    failure, success = [r for r in rows if "file" in r]
+    assert failure["passed"] is False and failure["sha256"] is None and failure["failures"]
+    assert success["passed"] is True and not success["failures"]
+    assert success["sha256"] == sha256(path.read_bytes()).hexdigest()
+    assert success["frames"] == 61 and success["support"]["R"]["midpoints"]["samples"] == 60
+    empty = subprocess.run(command, text=True, capture_output=True, timeout=60)
+    assert empty.returncode == 2 and "supply one or more clips" in empty.stderr
+    print(json.dumps(dict(batch=["unreadable", path.name], exit=run.returncode,
+                          reports=2, empty_exit=empty.returncode)))
 
 
 def check(path):
@@ -139,3 +181,4 @@ if __name__ == "__main__":
         raise SystemExit("supply one or more squat exports with assertions enabled")
     for file in sys.argv[1:]:
         check(Path(file))
+    check_batch(Path(sys.argv[1]))

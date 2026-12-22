@@ -86,7 +86,7 @@ The reader logs differences from both the parallel and deeper frames for both si
 
 ### A failure at 8 Hz
 
-The measured maximum travel at half steps changes sharply with sampling rate. Re-run the export loop at each rate, keeping duration fixed and using a new directory. Use `scripts/check_squat.py --soles` on each clip separately. It prints the measurements before returning an error for a failed limit.
+The measured maximum travel at half steps changes sharply with sampling rate. Re-run the export loop at each rate, keeping duration fixed and using a new directory. Pass all clips to `scripts/check_squat.py --require-sole-report` in one invocation. The three reference rows precede one JSON line per input. Read `passed` and `failures` alongside each measurement. A single clip can fail both the floor and displacement checks on each side. The checker keeps going after an unreadable file or failed measurement, then exits nonzero if any clip failed.
 
 | Hz | Keys | Adult, mm | Preschool, mm |
 | ---: | ---: | ---: | ---: |
