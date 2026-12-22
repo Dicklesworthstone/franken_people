@@ -282,6 +282,7 @@ Each key is a complete pose and unspecified angles are zero. Times start at zero
 | [franken-people](crates/franken-people) | Fitting, rig, motion, contact, mechanics, anatomy and interchange |
 | [fp-cli](crates/fp-cli) | The `people` command, file publication and local storage |
 | [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node: bodies, motion, joints, measurements, probes and anatomy. The mechanics experiments and storage are CLI only. |
+| [fp-mbd](crates/fp-mbd) | Optional. A fitted person as a 15-link model for FrankenSim's articulated solver, [built on its own](docs/build.md#frankensim-solver-bridge) |
 
 [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math and the [local WebGPU viewer](docs/build.md#viewer). [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.
 

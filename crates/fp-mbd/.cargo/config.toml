@@ -1,0 +1,3 @@
+# FrankenSim's fs-la refuses to build without a name for the set of dependency features.
+[env]
+FRANKENSIM_DEPGRAPH_SALT = "frankenpeople-fp-mbd"

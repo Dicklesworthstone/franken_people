@@ -2,6 +2,8 @@
 resolver = "3"
 members = ["crates/fp-core", "crates/franken-people", "crates/fp-cli", "crates/fp-wasm"]
 default-members = ["crates/fp-cli", "crates/franken-people", "crates/fp-core"]
+# Its solver brings in about fifty crates. Build it with `cd crates/fp-mbd && cargo test`.
+exclude = ["crates/fp-mbd"]
 
 [workspace.package]
 version = "0.1.0"

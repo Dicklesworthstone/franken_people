@@ -53,6 +53,22 @@ node scripts/check_registration.mjs out/body.glb
 
 Verify the packed bytes against two independent source-only builds with `python3 scripts/rebuild.py out/verify`. For all four example bodies, run `python3 scripts/qualification.py target/release/people out/check --poses stand a-pose t-pose seated squat reach drive piano violin plie`. Each output has a log and verified hash. Run `blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/mesh_overlap.py -- out/check/*.obj` to inspect triangle intersections using Blender's independent BVH. This check reads coordinates only. Zero intersections at those poses cannot establish collision freedom throughout motion.
 
+## FrankenSim solver bridge
+
+[fp-mbd](../crates/fp-mbd) turns a fitted person into a rigid tree for FrankenSim's articulated solver. It has its own lockfile and stays outside the workspace, because the solver needs 48 FrankenSim crates. Cargo also reads the manifests of full `asupersync`, `frankentorch`, `franken_numpy` and `franken_networkx` checkouts next to this one. The first build takes several minutes.
+
+```bash
+cd crates/fp-mbd
+cargo test --locked
+cargo run --locked -- "28y man 178cm 78kg" left.thigh=13 right.thigh=9
+```
+
+The second command prints the links, the controls that are kept with their axes and limits, the controls that are dropped, and the distance from the rig in every named pose. It exits with 1 if mass, centre of mass or inertia differ by more than 1e-9. It was tested against FrankenSim `cc946af504109cf9b29eea98585b0060b5f97f7d` and Asupersync `9aa6ac6978cebfc14c1867c3719515368e871f93`.
+
+The pelvis is a free root. Elbows, knees and ankles are hinges, and the solver refuses angles outside their limits. The spine, neck, shoulders, wrists and hips are ball joints. Their limits are listed and the solver does not enforce them.
+
+The solver has 15 links where the rig has 107 joints. In four people and ten poses the pelvis and legs matched exactly, the trunk was within 1.5 mm and the head within 6 mm. Raised arms were up to 71 mm off, because the solver has no collarbones. A forearm misses half the turn of the palm, up to 37 degrees. The centre of mass of the whole person was up to 6 mm off.
+
 ## Viewer
 
 Use a complete sibling checkout of FrankenThreeD with its Three.js r186 tree and built `out/browser-probe/f3d_runtime.js` and Wasm module. Node serves a single model on a loopback URL. The viewer requires WebGPU. Headless checks also need Playwright Core and Chrome. Set `CHROMIUM_PATH` outside macOS.

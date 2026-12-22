@@ -1,0 +1,32 @@
+# Built on its own, because the solver brings in about fifty local crates:
+#   cd crates/fp-mbd && cargo test
+[package]
+name = "fp-mbd"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+authors = ["FrankenPeople Contributors"]
+publish = false
+description = "A fitted person as a rigid tree for FrankenSim's articulated solver."
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+franken-people = { path = "../franken-people" }
+fs-ga = { path = "../../../frankensim/crates/fs-ga" }
+fs-mbd = { path = "../../../frankensim/crates/fs-mbd" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

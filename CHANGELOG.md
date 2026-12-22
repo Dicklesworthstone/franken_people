@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- An optional crate, [`fp-mbd`](crates/fp-mbd), hands a fitted person to FrankenSim's articulated solver as 15 links with a free pelvis. Mass, centre of mass and inertia survive to 1e-9 in a person with different weights on each side. The solver has no collarbones, so raised arms are up to 71 mm off ([details](docs/build.md#frankensim-solver-bridge)). Nothing in `people` uses it yet.
 - Arms, legs, neck, hips, waist and seat now have the size that surveyed people of the same sex, height and weight have. In ten ordinary adults hip breadth is within 2 percent and waist breadth within 4 percent of the survey. Hips used to be 7 to 20 percent too broad in nine of eleven. The seat is rounder with a fold beneath it, and a woman's chest is no longer a slab. The [sources](docs/references.md#size-of-the-body-at-each-site) are listed.
 - An adult's shoulders slope down from the neck. Shoulder tips and hanging wrists used to be 25 to 30 mm too high at a stature of 1.8 m and now lie as high as the survey has them. The collarbone, shoulder blade and arm moved with the skin.
 - A detailed adult has twenty nails with their own colour and shine, pale palms and soles, and redder skin over knuckles, knees and elbows. Deep skin no longer glows pink where light passes through it.
