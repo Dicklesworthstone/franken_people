@@ -182,6 +182,11 @@ try {
   const enters=16*2*Math.PI*(1-Math.sqrt(1-.8**2))/(4*Math.PI*.8**2);
   record('first reflection inside a matte ball',both.light.reduce((sum,v,i)=>sum+v-direct.light[i],0)/512/(open*direct.albedo*enters),1,.03);
 
+  // Skin is drawn twice, once without its colour. It must still send light back in that colour.
+  const flesh={...ball,skin:'spread'};
+  const [plain,warm]=[await page.evaluate(row,flesh),await page.evaluate(row,{...flesh,bounce:512})];
+  record('the same inside a ball of skin',warm.light.reduce((sum,v,i)=>sum+v-plain.light[i],0)/512/(open*plain.albedo*enters),1,.03);
+
   // Nothing comes back from a black room, whatever shines in it.
   const night={boxes:[{size:[.02,.02,.02],at:[0,.01,0]}],lamps:[{...lamp,lux:16}],sky:{...dark,lux:1},count:32,span:.1,finish:'bare',black:true};
   const [silent,asked]=[await page.evaluate(row,night),await page.evaluate(row,{...night,bounce:64})];

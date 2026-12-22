@@ -182,9 +182,10 @@ async function boot() {
   /** Where the camera stands for one view of the person as they are posed now. */
   function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0,bodyFocusZM=focus.z},time) {
     // The other views count from the soles, which a head study does not have.
-    if(view==='face'&&height<.6)view='portrait';
+    if(height<.6)view={face:'portrait',eye:'iris'}[view]??view;
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
+    if (!study&&height<.6&&view!=='body') throw Error(`A head study has no ${view} to show`);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
       targets[view]?limb(view):

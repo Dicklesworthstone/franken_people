@@ -260,6 +260,8 @@ export async function createExposure(renderer, canvas) {
       if (pose) distance = pose(.5);
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
+      // The last frame has left the skin without its colour, and black skin reflects nothing.
+      bright();
       const cast = createTracer(scene), chance = spread(7), area = cosine => 2 * Math.PI * (1 - cosine);
       const view = camera.getWorldDirection(new T.Vector3()).multiplyScalar(distance).add(camera.position);
       const close = Math.min(.75 * pitch * height * distance, radius);
