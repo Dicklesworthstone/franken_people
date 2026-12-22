@@ -3,9 +3,8 @@
 import * as T from 'three/webgpu';
 
 /** How far red, green and blue spread, in metres: the d of Burley's profile. Light leaves 2.5 d away on average.
- * From 1/e depths of 1.78, 0.64 and 0.5 mm in living skin (Tseng et al. 2009; blood and blue are estimates)
- * and the fit of Christensen and Burley (2015). */
-export const SPREAD = [.48e-3, .18e-3, .14e-3];
+ * Found by scripts/skin_light.py, which walks photons through skin. */
+export const SPREAD = [.51e-3, .23e-3, .18e-3];
 
 /**
  * Two plain scenes with everything in `scene`, in whatever pose it takes. `colour` shows the skin's own colour

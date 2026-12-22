@@ -25,6 +25,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 ### Delivered capability
 
 - Skin in photographs scatters light. FrankenThreeD left this out of its forward pipeline, and the capture record wrongly said it ran. A 3 mm ear now passes about a tenth of the red light and hardly any green, as diffusion theory gives for living skin ([sources](docs/build.md#photographs)), and a head passes none.
+- Shadows on skin have soft, red edges in photographs, because light now spreads inside the skin. [`check_exposure.mjs`](scripts/check_exposure.mjs) finds the light under a shadow's edge within 1.2 percent of the theory. A photograph takes about twice as long as before.
 - Eyes run from grey-blue to dark brown, by skin tone and by face. They used to be pale blue-green in everyone.
 - `scripts/studio.mjs --film 24` saves a motion as frames and a video, with a camera that moves between shots. Together with `--photo` it has true motion blur ([details](docs/build.md#film)).
 - `scripts/studio.mjs --photo 512` takes a still with lamps of real size, soft shadows, lens blur and clean hair. It adds up that many FrankenThreeD frames in linear light. [`check_exposure.mjs`](scripts/check_exposure.mjs) compares the result with geometry ([details](docs/build.md#photographs)).
