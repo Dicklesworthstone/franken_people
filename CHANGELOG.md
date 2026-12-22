@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- Collarbones, the notch of the throat, neck muscles, shoulder blades and the edge of the ribs show through the skin of adults. They stand out on lean people and sink in on heavy ones. The straight line under a man's chest is now the curved border of the muscle.
 - The chest tape goes around the chest again. On developed adults it ran around both upper arms as well, and [`accept.py`](scripts/accept.py) failed. The armpit now arches up between arm and trunk. Where no tape can pass, `measure` gives the reason `chest_includes_arm` and no number.
 - Skin has veins, creases, moles, freckles, pores, stubble and age lines that never repeat, painted on one sheet for the head and one for the body. Skin tones follow published colour measurements, and deep skin no longer has red patches. [`check_sheet.py`](scripts/check_sheet.py) checks the scale and the cuts from exported files ([details](docs/portrait.md#where-to-change-the-geometry)).
 - [`check_commit.py`](scripts/check_commit.py) tests a commit in a clean checkout of its own, so a file that nobody committed can no longer hide a broken one. It names each failure in a line or two, and can run before every push ([usage](docs/build.md#check-a-commit)).

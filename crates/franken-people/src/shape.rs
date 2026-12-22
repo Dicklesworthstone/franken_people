@@ -31,6 +31,8 @@ pub(crate) struct Shape {
     adipose: f64,
     senior: f64,
     pub(crate) transverse: f64,
+    /// How clearly bones show through the skin.
+    lean: f64,
     girth: Girth,
     pub(crate) face: Face,
 }
@@ -93,6 +95,12 @@ impl Shape {
             adipose,
             senior: smooth(age, 42., 86.),
             transverse: 1.,
+            lean: adult
+                * 1.1
+                * smooth(scaled_mass, 122., 62.)
+                * (1. - 0.2 * female)
+                * (1. - 0.35 * developed)
+                * (1. - 0.55 * adipose).max(0.2),
             girth: Girth::new(r.sex == Sex::Female, age, adult, scaled_mass, developed),
             face: Face::AUTHORED,
         };
@@ -230,15 +238,9 @@ impl Shape {
         for h in [1112., 1172., 1230.] {
             rectus *= 1. - 0.53 * bump(z, h - 0.003 * x * x + 0.024 * x, 9.5);
         }
-        let clavicle =
-            bump(z, 1462. + 0.126 * r - 6.2 * bump(r, 54., 39.), 8.1) * bump(r, 84., 70.);
-        let fold = 1304. + 0.0019 * (r - 63.).powi(2);
-        let pectoral = bump(z, fold - 8., 9.9) * bump(r, 84., 66.) * (1. - f);
         let navel = bump(z, 1110., 7.3) * bump(r, 0., 8.);
         let xy = tone
-            * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique) - 2.81 * raphe + 6.2 * clavicle
-                - 3.86 * pectoral
-                - 3.57 * groin)
+            * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique) - 2.81 * raphe - 3.57 * groin)
             - self.adult * (7.7 * navel + 4.05 * bump(r, 0., 13.) * bump(z, 1454., 22.));
         [
             x.signum() * tone * ((13. - 5. * f) * flank - 3.88 * lateral * bump(z, 1084., 59.)),
@@ -625,6 +627,9 @@ impl Shape {
         let mut lo = generate(scale_min);
         let mut hi = generate(scale_max);
         self.junction_relief(b, &mut lo, &mut hi, scale_min, scale_max);
+        let unit = self.height / 1800.;
+        let heights = [self.lean, self.adult * (1. - self.female)].map(|g| g * unit);
+        crate::landmarks::apply(b, &mut lo, &mut hi, [scale_min, scale_max], heights);
         let at = |t| {
             lo.iter()
                 .zip(&hi)

@@ -23,6 +23,7 @@ mod skeleton;
 pub use document::{CLI_SCHEMA, Document, MOTION_SCHEMA, SUBJECT_SCHEMA};
 mod collider;
 pub use collider::{Collider, Contact, Containment};
+mod landmarks;
 mod math;
 mod measure;
 pub use basis::{BASIS_SHA256, FACES, Influence, JOINTS, VERTICES, verify_basis};
