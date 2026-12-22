@@ -124,6 +124,7 @@ async function boot() {
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
   const whole=height>=.6&&options.get('stage')!=='off';
+  let backdrop;
   if(whole){
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.
     const sun=scene.getObjectByProperty('isDirectionalLight',true);
@@ -131,7 +132,7 @@ async function boot() {
       model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       sun.castShadow=renderer.shadowMap.enabled=true;
     }
-    stage(scene,focus,box.min.y,height,path);
+    backdrop=stage(scene,focus,box.min.y,height,path);
   }
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
   async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1,fov=26,roll=0}={}) {
@@ -147,11 +148,24 @@ async function boot() {
     // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
     camera.near=Math.max(.008,d-1.2*height);
     camera.far=d+1.2*height+path.length();
-    camera.updateProjectionMatrix();
     const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
     camera.lookAt(c);
     camera.rotateZ(roll*Math.PI/180);
+    camera.updateProjectionMatrix();
+    if(backdrop){
+      // End the range where the backdrop does, which depends on where the camera looks.
+      camera.updateMatrixWorld();
+      const ray=new T.Raycaster(),ahead=camera.getWorldDirection(new T.Vector3());
+      let far=0;
+      for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+        ray.setFromCamera(new T.Vector2(i/2,j/2),camera);
+        const hit=ray.intersectObject(backdrop)[0];
+        far=Math.max(far,hit?hit.point.sub(camera.position).dot(ahead):camera.far);
+      }
+      camera.far=1.02*far;
+      camera.updateProjectionMatrix();
+    }
     for(let i=0;i<settle;i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
