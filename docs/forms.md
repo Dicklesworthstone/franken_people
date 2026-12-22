@@ -25,6 +25,12 @@ node scripts/studio.mjs --forms out/web --pair adult,muscular --light window
 
 Open the printed loopback URL in a WebGPU browser. The left fit stays pinned. Choose a different preset on the right or edit one control at a time. Select a common cut height to compare the actual section loops. Check the torso from the front and side, then inspect the backs of the shoulders in reach and the knees in a squat. Use **Unpin** to return to one body. Save the request to reopen an edit. Export the GLB separately to replay the selected pose or clip.
 
+Use **Tapes** for the [16 reference measurements](measurements.md). Select **Torso**, **Left** or **Right**. Sides belong to the person. Switching sides keeps the same limb site selected. The solid contour follows the skin and the dashed tape spans hollows. The grid is 5 cm in the cut plane, even on a sloping arm. A dash in the table means the measurement is unavailable.
+
+**Show tape in reference pose** stops motion and displays the taut loop on each available fit. The guide is projected over the body so the back of the loop remains visible. Changing pose clears the guide. Use **Slice** to examine a pose at a fraction of standing height. **Save inspection** records the camera, fit, raw metre values, paths and selected tape or slice.
+
+Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to exercise the editor and save screenshots, inspections and GLBs.
+
 The five preset names are `adult`, `woman`, `short`, `tall` and `muscular`. The request accepts nine regional values from −1 to 1. Zero selects the base proportion.
 
 | Controls | Where to look |

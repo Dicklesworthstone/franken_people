@@ -1,0 +1,80 @@
+# Measuring the fitted body
+
+Use the same request and body revision for a garment, an instrument and a motion study. Keep the subject `id`, `model`, `basis_sha256`, `posture` and measurement method with every result. A subject ID identifies inputs. A new model can give the same subject different dimensions.
+
+```sh
+people measure --example adult --json
+people measure --example child --paths --json
+people joints --example child --bind --json
+people measure --example adult --section 0,0,1.0 --normal 0,0,1 --preset seated --paths --json
+```
+
+The first two commands return `frankenpeople.measurements/1` inside the CLI's `data` object. Named measurements always use the unposed fit (`fitted_bind`), even when a saved document includes a pose. The third command returns the matching landmark heads and tails. The fourth cuts the **posed** skin horizontally one metre above the origin. It returns every closed ring in descending order of area and counts open components. Omit `--preset` for a bind cut or use `--preset saved` for a document's pose.
+
+Coordinates are metres in right-handed body space. Positive X points to the subject's left, negative Y forward and positive Z up. Areas are square metres and mass is in kilograms. Convert a glTF position `[x,y,z]` back to body space as `[x,-z,y]`.
+
+## Three ways to measure a waist
+
+| Field | What it follows |
+|---|---|
+| `values.waist_loop_m` | The closed chain of 160 fitted vertices in `waist_vertex_indices` order. The chain can vary in height. |
+| `sections` entry named `waist_m`, then `ring.contour_m` | The intersection of the fitted triangles with a horizontal plane through the mean position of those vertices. The path follows hollows. |
+| `values.waist_m`, also `ring.tape_m` | The convex hull of that intersection. A taut tape spans hollows without compressing the surface. |
+
+All named circumferences use this last convention. With `--paths`, `path_m` lists the skin polygon and `taut_m` lists its hull. Close each polygon from the last point back to the first. The reported lengths already include this edge. The [editor](forms.md#edit-two-fits-in-the-browser) displays centimetres rounded to one decimal place. Use the unrounded metres for calculations.
+
+## Where the planes pass
+
+Trunk planes face up. Each limb plane is perpendicular to the line joining the two indicated joint heads, with its normal pointing toward the first. A percentage gives distance from the first endpoint toward the second. The centres are fitted rig landmarks and carry modelling uncertainty.
+
+| Site | Plane origin |
+|---|---|
+| `neck_m` | 38% from `neck02` to `neck03` |
+| `chest_m` | 60% from the waist mean to the midpoint of the shoulders |
+| `waist_m` | Waist mean |
+| `hips_m` | Midpoint of the hips |
+| `thigh_m` | 38% from hip to knee |
+| `calf_m` | 32% from knee to ankle |
+| `ankle_m` | 90% from knee to ankle |
+| `upper_arm_m` | 52% from shoulder to elbow |
+| `forearm_m` | 30% from elbow to wrist |
+| `wrist_m` | 94% from elbow to wrist |
+
+Prefix each of the last six names with `left.` or `right.`. Each section records its plane, side, method and number of closed loops enclosing the origin. Other disconnected loops can belong to separate limbs. The cutter joins triangle intersections by shared edge index. It assigns vertices exactly on the plane to the nonnegative side.
+
+### When to withhold a number
+
+Use the reason alongside a null value and null ring. Keep the missing state through comparisons and exports. A missing tape has no numeric length. The last two reasons apply only to builds that check both upper-arm axes.
+
+| Reason | Interpretation |
+|---|---|
+| `open_contour` | A cut component failed to close. |
+| `no_enclosing_contour` | No loop surrounds the plane origin. |
+| `multiple_enclosing_contours` | The origin lies inside more than one loop. |
+| `chest_includes_arm` | The chest tape also encloses an upper-arm axis. |
+| `upper_arm_axis_unavailable` | The chest plane cannot be checked against both upper-arm axes. |
+
+A single closed loop can include an arm where the upper arm touches the torso. The [independent check](../scripts/check_tapes.py) tests where each shoulder-to-elbow segment crosses the plane. Some earlier fits return a number for a joined chest and arm. Reject that result even if its perimeter agrees with the triangle cut. The check cannot establish clearance at other heights.
+
+## Lengths and landmarks
+
+- `height_m` spans the vertical extent of the fitted skin. `hip_height_m` and `shoulder_height_m` use the Z coordinates of the corresponding midpoints. `torso_m` joins those midpoints. The breadths join the left and right joint heads.
+- On each side, `femoral_span_m` and `shank_span_m` join hip to knee and knee to ankle. `leg_m` averages the two side sums. `knee_height_m` and `ankle_height_m` use the corresponding head's Z coordinate.
+- `upper_arm_span_m` and `forearm_span_m` join shoulder to elbow and elbow to wrist. `arm_m` sums these spans. `hand_span_m` joins the wrist to the tail of `finger3-3` on that side. The tail comes from the bind landmark report. The glTF joint matrices alone cannot recover it.
+- `mass_proxy_kg` uses the volume of the closed fitted surface at a uniform 980 kg/m³. This assumption supplies no tissue composition, strength, compression, garment ease or allowance for motion.
+
+These sites describe one synthetic surface at specific stations. The model does not search for maximum calf or chest girth. It supplies no population error bars, fit guarantee or clinical interpretation.
+
+## Reproduce the independent check
+
+Use a fresh output directory and a release CLI from the same checkout as the solid. Keep Python assertions enabled. The first command records the raw CLI events, GLBs and paths. The second repeats the audit without fitting again. The third deliberately damages copies of real records.
+
+```sh
+python3 scripts/check_measurements.py out/tapes --export target/release/people
+python3 scripts/check_measurements.py out/tapes
+python3 scripts/test_measurements.py out/tapes
+```
+
+The seven synthetic fits are adult, woman, muscular, child, boy, short and tall. Each supplies a GLB, a compact report, a report with paths and a bind skeleton. The audit checks all 107 pivots, the ordered waist indices, the length fields and 16 sections per fit. It reconstructs cuts from raw GLB positions and triangles, then compares both perimeters and both paths. Missing sites fail this example set and remain visible in the JSON output.
+
+The allowed differences for this file round trip are below 0.01 mm for paths, perimeters and the waist chain, 0.001 mm for other lengths and joint centres, and 0.001 kg for the volume-derived mass. These limits describe numerical agreement with exported coordinates. They say nothing about how closely the model fits a person.
