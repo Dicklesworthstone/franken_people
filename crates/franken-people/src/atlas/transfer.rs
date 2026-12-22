@@ -8,7 +8,7 @@ use crate::shape::smooth;
 use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*, skeleton::Skeleton};
 use serde::Serialize;
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/5";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/6";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -27,6 +27,24 @@ pub struct Binding {
     pub rest_m: Point,
     pub joints: [u8; 4],
     pub weights: [f64; 4],
+    pub(super) calf: Option<Calf>,
+}
+
+/// Anterior shear of the calf belly as the thigh and calf approach.
+/// A geometric posing field only. Both ends of the authored muscle
+/// and its entire rest shape remain fixed.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Calf {
+    knee: usize,
+    pub(super) travel_m: f64,
+}
+
+impl Calf {
+    pub(super) fn weight(self, frame: &Frame) -> f64 {
+        let q = frame.local[self.knee];
+        let terminal = crate::flexion::knee_weights((q.x * q.w.signum()).max(0.))[2];
+        terminal * (2. - terminal)
+    }
 }
 impl Binding {
     fn rigid(rest_m: Point, j: usize) -> Self {
@@ -34,6 +52,7 @@ impl Binding {
             rest_m,
             joints: [j as u8, 0, 0, 0],
             weights: [1., 0., 0., 0.],
+            calf: None,
         }
     }
     fn blend(a: Self, b: Self, t: f64) -> Self {
@@ -86,10 +105,14 @@ impl Binding {
         out
     }
     pub(crate) fn at(&self, b: &Body, f: &Frame) -> Point {
+        let mut rest = self.rest_m;
+        if let Some(calf) = self.calf {
+            rest[1] -= calf.travel_m * calf.weight(f);
+        }
         let mut p = [0.; 3];
         for (&j, &w) in self.joints.iter().zip(&self.weights) {
             if w > 0. {
-                p = add(p, mul(f.transform(b, j as usize, self.rest_m), w));
+                p = add(p, mul(f.transform(b, j as usize, rest), w));
             }
         }
         p
@@ -301,6 +324,29 @@ impl<'b> Registration<'b> {
     }
 
     pub fn bind(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
+        let mut rows = self.bind_rows(part, mesh);
+        // Move whole transverse sections in the authored leg chart.
+        // The shorter juvenile calf needs more travel relative to stature.
+        if part.layer == "muscle"
+            && matches!(
+                part.concept.as_str(),
+                "GASTROCNEMIUS_MEDIAL_HEAD" | "GASTROCNEMIUS_LATERAL_HEAD" | "SOLEUS"
+            )
+        {
+            let knee = usize::from(part.span.map_or(part.main_joint, |(j, _)| j));
+            let amount =
+                (11. + 8. * (1. - self.body.shape.adult)) * self.body.person.height_m / 1800.;
+            for (row, &[_, _, z]) in rows.iter_mut().zip(&mesh.vertices) {
+                let travel_m = amount * smooth(z, 0.435, 0.386) * smooth(z, 0.282, 0.338);
+                if travel_m > 0. {
+                    row.calf = Some(Calf { knee, travel_m });
+                }
+            }
+        }
+        rows
+    }
+
+    fn bind_rows(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
         let at = |p, j: u8| Binding::rigid(self.place(p, j), usize::from(j));
         let Some((last, [a, b])) = part.span else {
             let map = match part.layer.as_str() {

@@ -1,12 +1,13 @@
 // Exercise the published checker on one passing muscle export and damaged copies.
-// node scripts/test_registration.mjs MUSCLE_GLB NEW_DIRECTORY
+// node scripts/test_registration.mjs MUSCLE_GLB NEW_DIRECTORY [--calf]
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 
-const [source,directory]=process.argv.slice(2);
+const [source,directory,...options]=process.argv.slice(2);
+assert(!options.length || (options.length===1 && options[0]==="--calf"));
 const raw=readFileSync(source), size=raw.readUInt32LE(12);
 const original=JSON.parse(raw.subarray(20,20+size));
 const checker=fileURLToPath(new URL("./check_registration.mjs",import.meta.url));
@@ -40,25 +41,58 @@ damage("disconnected",({accessors},_,p)=>{ accessors[p.indices].count-=3; });
 damage("short-view",({accessors,bufferViews},_,p)=>{
     bufferViews[accessors[p.attributes.POSITION].bufferView].byteLength=4;
 });
+const malformed=bad.slice();
 const escape=join(directory,"outside.glb");
 damage("outside",({accessors,bufferViews},_,p,bytes)=>{
     const a=accessors[p.attributes.POSITION];
     const start=(bufferViews[a.bufferView].byteOffset??0)+(a.byteOffset??0);
     bytes.writeFloatLE(bytes.readFloatLE(start)+2,start);
 });
+const moved=[];
+if(options.length) {
+    // At a unilateral terminal bend, dropping only the calf targets
+    // must expose tissue on that side. Keep the fitted shell untouched.
+    damage("fixed-calf",({meshes},nodes)=>{
+        for(const node of nodes) {
+            const mesh=meshes[node.mesh];
+            if(!mesh.primitives[0].targets) continue;
+            assert.deepEqual(mesh.extras.targetNames,["Calf"]);
+            assert.deepEqual(mesh.weights,[1]);
+            assert.equal(node.weights,undefined);
+            moved.push(node.name.split(" ")[0]);
+            mesh.weights=[0];
+        }
+        assert.equal(moved.length,3);
+        const side=moved[0].at(-1);
+        assert(["L","R"].includes(side));
+        const muscles=["GASTROCNEMIUS_MEDIAL_HEAD","GASTROCNEMIUS_LATERAL_HEAD","SOLEUS"];
+        assert.deepEqual(moved.sort(),muscles.map(id=>id+"_"+side).sort());
+    });
+}
 // End with the valid input. None of the failures should hide later rows.
 const run=spawnSync(process.execPath,[checker,"--muscles",...bad,source],{encoding:"utf8"});
 assert.ifError(run.error);
 assert.equal(run.status,1,run.stderr);
 const lines=stream=>stream.trim().split("\n").map(line=>JSON.parse(line));
 const errors=lines(run.stderr), reports=lines(run.stdout);
-assert.deepEqual(errors.map(r=>r.file),bad.slice(0,-1));
+assert.deepEqual(errors.map(r=>r.file),malformed);
 assert(errors.every(r=>r.error));
-assert.deepEqual(reports.map(r=>r.file),[escape,source]);
-const [escaped,clean]=reports;
+assert.deepEqual(reports.map(r=>r.file),[...bad.slice(malformed.length),source]);
+const escaped=reports[0], clean=reports.at(-1);
+assert.equal(escaped.file,escape);
 assert.equal(clean.outside+clean.ambiguous,0);
 assert.equal(escaped.tested,clean.tested);
 assert.equal(escaped.outside,1);
 assert.equal(escaped.ambiguous,0);
+if(options.length) {
+    const fixed=reports[1];
+    assert.equal(fixed.tested,clean.tested);
+    assert.equal(fixed.ambiguous,0);
+    assert(fixed.outside>0);
+    for(const row of fixed.records) {
+        if(row.outside) assert(moved.includes(row.name.split(" ")[0]));
+    }
+}
 console.log(JSON.stringify({source,sha256:clean.sha256,structures:clean.count,
-    tested:clean.tested,malformed:errors.length,outside:escaped.outside,rejected:bad.length}));
+    tested:clean.tested,malformed:errors.length,outside:escaped.outside,rejected:bad.length,
+    ...(options.length ? {fixedCalfOutside:reports[1].outside} : {})}));

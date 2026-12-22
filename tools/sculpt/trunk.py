@@ -99,6 +99,9 @@ def leg(sign):
             lateral=4.4*bell(u,.91,.32)*bell(z,562,62)
             dr=(posterior*between(v,.03,.74)+lateral*between(v,-.15,.25))
             dr*=between(z,488,539)*between(z,812,742)
+            # Round the upper calf below the hollow of the knee.
+            cap=between(z,490.,450.)*between(z,332.,385.)
+            dr+=2.1*bell(z,429.,47.)*cap*between(y,0.,31.)
             x+=u*dr
             y+=v*dr
             x+=(4.31*bell(y,16.,15.7)*bell(z,66.,18.3)*between(u,.46,.9)

@@ -92,8 +92,22 @@ pub(super) fn fit(body: &Body) -> Pair {
         let saddle = bump(r, 0., 72.) * bump(y, 21., 99.) * bump(z, 840., 140.);
         let seat = smooth(y, 21., 88.) * bump(r, 53., 51.) * bump(z, 843., 126.);
         lift -= band * ((5. * transverse - 4. * young) * flank + 25. * transverse * saddle);
-        depth -= band * transverse * (83. * flank + 13. * saddle);
+        // On fuller bodies the abdomen already extends past the pelvic
+        // rim. Giving it the full extra depth buckles the waist halfway
+        // through the descent, even if the final pose looks clear.
+        let support = 83. - 34. * body.shape.stocky * smooth(z, 790., 985.);
+        depth -= band * transverse * (support * flank + 13. * saddle);
         depth += band * (4.5 + 13.5 * young) * seat;
+        // Allow the front of the thigh to travel up into the crease.
+        // The outside of each quadriceps has to follow the femur as
+        // well, even when the trunk has very little forward lean.
+        let quadriceps = smooth(y, -31., -74.) * smooth(z, 570., 682.) * bump(r, 78., 90.);
+        // A fuller lower abdomen needs to travel with the thigh during
+        // the transition to full flexion, above the main thigh correction.
+        let abdomen = 5. * body.shape.stocky * bump(z, 1005., 78.);
+        lift += quadriceps * ((10. + 13. * body.shape.stocky) * smooth(z, 976., 830.) + abdomen);
+        // Keep depth at the proximal end of the shorter, younger thigh.
+        depth -= 2.5 * young * quadriceps * bump(z, 882., 60.);
         // Each local rotation is about X. Its weighted 2 by 2 block is
         // [c, -s; s, c]. The reference arcs span less than a half turn.
         let delta = mul(

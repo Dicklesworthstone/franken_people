@@ -2,6 +2,7 @@
 use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math::Q};
 use serde_json::{Value, json};
 mod flexion;
+mod shading;
 mod weights;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -248,6 +249,19 @@ pub(crate) fn joint_nodes(b: &Body, start: &Frame) -> Vec<Value> {
         if !children[i].is_empty(){node["children"]=json!(children[i]);}
         node
     }).collect()
+}
+
+pub(crate) fn weight_channel(doc: &mut Value, node: usize, output: usize) {
+    // The joint and displacement channels share a single time grid.
+    let motion = &mut doc["animations"][0];
+    let time = motion["samplers"][0]["input"].clone();
+    let samplers = motion["samplers"].as_array_mut().expect("joint samplers");
+    let index = samplers.len();
+    samplers.push(json!({"input":time,"output":output,"interpolation":"LINEAR"}));
+    motion["channels"]
+        .as_array_mut()
+        .expect("joint channels")
+        .push(json!({"sampler":index,"target":{"node":node,"path":"weights"}}));
 }
 
 pub(crate) fn animation(data: &mut Buffer, samples: &[Sample]) -> Value {

@@ -10,8 +10,8 @@ from .engine import bell,between,insert_sheet,mix,profile
 
 def lip_line(x):
     r=hypot(x,1.32)
-    return (1618.89+.68*bell(r,9.4,6.3)-.49*bell(x,.5,4.74)
-            -.00229*r*r+.017*x+.52*bell(x,17.1,7.3)-.26*bell(x,-15.,6.7))
+    return (1618.89+.62*bell(r,9.4,6.3)-.49*bell(x,.5,4.74)
+            -.0006*r*r+.011*x+.41*bell(x,17.1,7.3)-.21*bell(x,-15.,6.7))
 
 
 # Each station along a meridian gives depth behind the roll and height
@@ -49,9 +49,11 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
     for j in cols:
         x=solid.points[mid*n+j][0]
         z=lip_line(x)
+        # Sample both peaks at fixed offsets from the curved fissure.
+        # Choosing the nearest ring produces visible lateral steps.
+        depths=[(zs[i],solid.points[i*n+j][1]) for i in rows]
         def depth(offset):
-            k=min(rows,key=lambda i:abs(zs[i]-z-offset))
-            return solid.points[k*n+j][1]
+            return profile(depths,z+offset)[0]
         anchors[j]=x,z,depth(-2.5),depth(2.4)
     design=[]
     recess={}
@@ -102,9 +104,12 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
             # have different setbacks. Bend both at the same *physical*
             # depth. A shear in that coordinate preserves their order
             # and closes the view from above without joining the lips.
-            roll_zone=between(r,16.,20.4)*between(r,23.86,22.52)*between(abs(q),6.3,3.52)
+            roll_zone=between(r,16.,20.4)*between(r,24.83,22.36)*between(abs(q),6.3,3.52)
             distance=y-(low+high)*.5
-            height-=.92*roll_zone*tanh((distance-2.3)/.84)*between(distance,14.,5.)
+            side=between(r,20.76,22.45)
+            pivot=2.3-.62*side
+            width=.84-.2*side
+            height-=.92*roll_zone*tanh((distance-pivot)/width)*between(distance,14.,5.)
             if w:
                 # A point on the inner roof has different attachment from
                 # a nearby point on the mobile lip. Preserve its chart.
@@ -118,7 +123,14 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
                 # opposite directions when the jaw opens.
                 weight=between(r,23.3,16.5)*between(abs(q),8.1,2.7)
                 lining[k]=(roll+(arch-roll)*blend,max(weight,fold*blend))
-            design.append(mix(p,(x,y,z+height),w))
+            # At the end of the slit, taper the return on both lips
+            # together. The forward margin rolls back into the cheek.
+            u,v,h=mix(p,(x,y,z+height),w)
+            outer=between(r,15.7,21.3)*between(r,24.45,22.24)
+            h-=.56*outer*between(abs(h-1618.65),8.4,2.2)*between(distance,5.,2.39)
+            tip=between(r,22.3,23.91)*between(r,28.,23.91)
+            h+=.23*tip*between(abs(q),7.,4.1)*between(distance,3.8,1.7)
+            design.append((u,v,h))
             amount=w*between(behind,1.48,6.4)*between(r,22.6,18.2)
             if amount>.001:recess[k]=amount
     insert_sheet(studio,'oral_folds','vestibule',solid,rows,cols,n,design)

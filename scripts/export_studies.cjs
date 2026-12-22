@@ -1,5 +1,5 @@
 // Export discrete jaw, knee and hip studies. Keep every GLB for independent checks.
-// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis|--muscles]
+// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis|--muscles|--calves]
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,9 +9,10 @@ const {createHash} = require('node:crypto');
 const [modulePath, requests, dir, ...options] = process.argv.slice(2);
 const thighs = options[0] === '--thighs', asymmetric = options[0] === '--asymmetric';
 const squats = options[0] === '--squats', pelvis = options[0] === '--pelvis';
-const allMuscles = options[0] === '--muscles';
+const calves = options[0] === '--calves';
+const allMuscles = options[0] === '--muscles' || calves;
 assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis || allMuscles)),
-    'Expected --thighs, --asymmetric, --squats, --pelvis or --muscles after the output directory');
+    'Expected --thighs, --asymmetric, --squats, --pelvis, --muscles or --calves after the output directory');
 const fp = require(path.resolve(modulePath));
 const atlas = squats ? null : fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid'));
 const deep = require('../crates/franken-people/tests/deep-squat.json');
@@ -56,6 +57,20 @@ for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', ...Object.key
             assert.equal(person.id, original.person.id);
             assert.equal(fit.model, original.fit.model);
             assert.equal(fit.basis_sha256, original.fit.basis_sha256);
+        }
+        if (calves) {
+            // Keep the opposite knee on the first knot. Include every muscle,
+            // since moving the calf can expose the thigh across the crease.
+            const standing = deep.keys[0].pose.angles_deg;
+            for (const angle of [116, 116.01, 118, 120, 123, 125, 127, 129, 129.99, 130]) {
+                for (const [left, right] of [[angle, 60], [60, angle]]) {
+                    const pose = JSON.stringify({angles_deg:{...standing,
+                        'left.knee':left, 'right.knee':right}});
+                    const query = JSON.stringify({overlay:true, layers:['muscle'], pose});
+                    save(`calf-${name}-${left}-${right}.glb`, model.anatomy(atlas, query), person.id, pose);
+                }
+            }
+            continue;
         }
         if (pelvis || allMuscles) {
             const study = pelvis ? 'pelvis' : 'muscles';

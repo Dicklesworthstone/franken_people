@@ -50,8 +50,8 @@ def mouth(x,z):
     fissure=(3.21+1.57*between(r,10,23))*bell(d,.12,.93)
     groove=1.56*bell(d,-12.03+.0052*r*r,4.68)
     philtrum=bell(z,1630.75,7.59)*(.63*bell(r,4.47+.06*(1626-z),2.96)-.78*bell(x,0,3.))
-    corner=1.74*bell(r,26.5,4.01)*bell(d,-.44,1.83)
-    lower_arch=1.73*bell(d,-4.-.47*(r-25),4.62)*bell(r,25.8,6.26)
+    corner=1.28*bell(r,26.6,4.88)*bell(d,-.2,1.68)
+    lower_arch=1.4*bell(d,-4.-.22*(r-25),4.87)*bell(r,25.8,6.96)
     fold=.74*bell(d,1.19,1.32)*bell(r,1.1,4.27)
     muzzle=2.09*bell(d,7.6,12.47)*bell(r,20.25,13.18)
     return (upper+lower-fissure-groove+fold)*w+philtrum-corner+lower_arch+muzzle
@@ -111,9 +111,9 @@ def face(x,z,y,inspection=False):
               -1.68*bell(r,27.9,8.7)*bell(z,1599,11.2)
               +3.11*bell(r,42.,13.2)*bell(z,1604.,17.3))
     fold=21.35+.64*(1647.-z)-.0108*(1638.-z)**2+.020*x
-    smile=(1.19*bell(r,fold,2.34)-3.64*bell(r,fold+6.11,9.48))*bell(z,1631.,17.96)
+    smile=(1.09*bell(r,fold,2.61)-3.09*bell(r,fold+6.11,10.41))*bell(z,1631.,17.96)
     smile+=.49*bell(r,34.9+.16*(z-1618),3.5)*bell(z,1610,12.91)
-    smile+=.37*bell(r,32.24+.22*(z-1618),1.92)*bell(z,1614,8.37)
+    smile+=.19*bell(r,32.24+.22*(z-1618),2.02)*bell(z,1614,8.37)
     y-=cheek+brow-orbit_depth+mandible+nose(x,z)+mouth(x,z)-smile
     if 1664<z<1714 and r<56:
         y=orbit(x,z,y,inspection)

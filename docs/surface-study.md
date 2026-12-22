@@ -28,13 +28,13 @@ for subject in adult woman muscular short tall child boy; do
   for pose in stand seated reach; do
     node scripts/studio.mjs "out/exports/$subject-$pose.glb" \
       --capture "out/$subject-$pose-views" --width 610 --height 704 \
-      --preset studio --light window --staging none \
+      --preset studio --light window --staging none --stage off \
       --shots body:0:0:0:1.18:11,body:90:0:0:1.18:11
   done
 done
 ```
 
-Inspect all 42 front and side views with their capture records. Compare the shoulder seam, the shape of the seated fold and the support of both feet. `fitted_bind` tests identity. `stand` includes the rotations of the standing pose.
+Inspect all 42 front and side views with their capture records. Compare the shoulder seam, the shape of the seated fold and the support of both feet. Repeat the seated view in a fresh directory without `--stage off` to distinguish a shadow cast by the hand from a crease in the knee. `fitted_bind` tests identity. `stand` includes the rotations of the standing pose.
 
 ## Check the four-weight export
 
@@ -81,6 +81,13 @@ node scripts/check_registration.mjs --pelvis out/pelvis/pelvis-*.glb
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/muscles --muscles
 node scripts/check_registration.mjs --muscles out/muscles/muscles-*.glb
 node scripts/test_registration.mjs out/muscles/muscles-adult-stand.glb out/bad-draws
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/calves --calves
+node scripts/check_registration.mjs --muscles out/calves/calf-*.glb
+node scripts/test_registration.mjs out/calves/calf-child-130-60.glb out/bad-left --calf
+node scripts/test_registration.mjs out/calves/calf-child-60-130.glb out/bad-right --calf
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
+  --python scripts/check_motion_surface.py -- --overlay out/calves/calf-*.glb
+python3 scripts/check_shading.py --overlay --outward out/calves/calf-*.glb
 python3 scripts/check_lids.py out/joints/portrait-*-0.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_portrait.py -- out/joints/portrait-*.glb
@@ -101,8 +108,13 @@ The [registration check](../scripts/check_registration.mjs) applies serialized d
 | `--asymmetric` | 224 | All seven structures per side, with the two knees moving in opposite directions |
 | `--pelvis` | 120 | Two hip bones, both sets of acetabular cartilage, acetabular labrum and sacroiliac cartilage, and the shared pubic symphysis |
 | `--muscles` | 50 | Every pair in the muscle layer, currently 26 pairs |
+| `--muscles` on the `--calves` export | 200 | All 52 muscles, including both sides of the thigh and calf |
 
 The muscle sweep uses the same ten fits as the pelvis study. It compares standing, seated, squat, deep squat and reach, for 468,000 points in the current pack. Keep both squat depths. The deep bend can expose a muscle belly even when all the bones are inside. The [negative check](../scripts/test_registration.mjs) takes a passing standing export, saves eight malformed copies and moves one point outside in a ninth. It checks that the run rejects all nine and still measures the original. Use a new directory for each run.
+
+The calf study holds one knee at 60° while the other bends through 116°, 116.01°, 118°, 120°, 123°, 125°, 127°, 129°, 129.99° and 130°. Repeat with the legs exchanged. Ten subjects give 1,872,000 vertex tests. Check the thigh at the same time as the calf. Shifting the fold can cover the inner head of the gastrocnemius while exposing the adductor magnus across the crease.
+
+Above 116° the skin moves around the joint and a separate `Calf` target shifts transverse sections of the soleus and both gastrocnemius heads towards the front of the shank. Each side follows its own knee. The two ends of each muscle stay on their original bindings. This is a posing correction. It provides no material law, attachment measurements or contact forces. The extra `--calf` case disables just those three targets in a copy of the indicated child pose. The resulting escapes must be confined to the altered structures. The Blender `--overlay` check separately looks for intersections of the surrounding skin.
 
 For the pelvis, the exporter adds three adult builds to make ten. Each gets twelve poses including the fitted bind, a seated bend and both squats. The [hip correction](../crates/franken-people/src/flexion/hip.rs) measures the angle relative to the pelvis. It fills the front of the fold around the rim and preserves tissue under the seat. Check the femoral neck as well as the pelvis when adjusting the fold. Sliding the skin along the thigh alone can cover the pelvis and leave the femur outside.
 
@@ -120,11 +132,19 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/squats --squats
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_motion_surface.py -- --midpoints out/squats/*.glb
+python3 scripts/check_shading.py --midpoints --outward out/squats/*.glb
+python3 scripts/test_shading.py out/squats/short-deep-motion.glb
 ```
 
 Keep the squat preset and the [deep squat](../crates/franken-people/tests/deep-squat.json) as separate cases. At 1.25 s the deep clip flexes the hips 111°, knees 116° and shoulders 118°. Each fit has two static OBJ and GLB pairs and two 2.5 s clips sampled at 24 Hz. With midpoints that gives 1,708 frames in 28 GLBs. Inspect the shoulder as well as the seat. A clear pelvic mesh does not imply a clear raised arm.
 
 The [motion reader](../scripts/check_motion_surface.py) uses Blender's NumPy and bounding volume tree. It reads the actual exported triangles, morphs and joint transforms. It checks each key and, with `--midpoints`, one sample halfway to the next key. It records joint length drift, signed volume change, ground height and nonadjacent intersections. For a static GLB with an OBJ of the same stem it reports the vertex discrepancy after the axis conversion. Inspect the values even when the command succeeds. Use `--stride` only for diagnosis and retain the omitted count. Passing sampled frames does not cover the interval between them. Arbitrary angle sets can produce crossings. In particular, a pose with all joint angles at zero is different from `stand` and can drive a hand into the thigh.
+
+## Check the shading through a bend
+
+Blending joint rotations alone misses the change in direction of the skin across a fold. The [exporter](../crates/franken-people/src/gltf/shading.rs) computes the area-weighted normals of a posed reference mesh and solves for their directions before skinning. At each later knee angle it stores only the difference still needed after the earlier channels have contributed. This keeps the position and normal changes on the same glTF weight channel.
+
+The [shading check](../scripts/check_shading.py) independently applies the exported normal targets and joint palette. It measures angular error against the normals of the deformed triangles. `--outward` rejects a tangent or inward-pointing normal anywhere. `--knees` restricts that test to material points within 7.5% of bind height around the two knee pivots. Without either option the report retains all frames for diagnosis. Read the magnitude of the errors as well as the counts. Outward normals can still give an unnatural highlight. The damage test zeros the corrections on each side in turn while keeping the posed positions identical.
 
 ## Inspect the renders
 

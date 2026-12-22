@@ -132,9 +132,14 @@ def _influence(tag,p,lip):
         # A tilted head shortens the throat and lengthens the back of the neck.
         t=z+26*between(-y,43,90)
         w=fade([(1529,100),(1558,101),(1585,102),(1610,103)],t)
-        # Distribute the compression over the front of the throat. A narrow
-        # horizontal cutoff folds the underside of the chin into the neck.
-        jaw=.76*between(z,1632,1599)*between(-y,13,99)*between(z,1532,1570)
+        # Below the mouth, share rotation with a broader band of throat.
+        # A steep front-to-back gradient pinches the underside of the chin
+        # against the neck at full opening on short, broad fits. Fade back
+        # to the cheek field before the mobile lip margins.
+        cheek=between(-y,13,99)
+        under=between(-y,-18,102)
+        share=cheek+(under-cheek)*between(z,1612,1588)
+        jaw=.76*between(z,1632,1599)*share*between(z,1532,1570)
         jaw=mandible(p,jaw)
         if lip is not None:
             target,fraction=lip

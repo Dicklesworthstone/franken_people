@@ -103,9 +103,17 @@ struct Scene {
     meshes: Vec<Value>,
     materials: Vec<Value>,
     slots: BTreeMap<String, usize>,
+    motions: Vec<(usize, usize)>,
 }
 impl Scene {
-    fn push(&mut self, part: &Element, mut mesh: Mesh, bindings: Option<&[Binding]>, shell: bool) {
+    fn push(
+        &mut self,
+        part: &Element,
+        mut mesh: Mesh,
+        bindings: Option<&[Binding]>,
+        shell: bool,
+        samples: &[Sample],
+    ) {
         let mut attributes = json!({});
         if let Some(items) = bindings {
             let mut joints = Vec::with_capacity(items.len() * 4);
@@ -130,6 +138,40 @@ impl Scene {
                     .floats(mesh.vertices.iter().copied().map(y_up), "VEC3", true, true)
             );
         let normals = face_normals(&mesh.vertices, &mesh.triangles);
+        let calf = bindings.and_then(|items| {
+            let field = items.iter().find_map(|b| b.calf)?;
+            let weights: Vec<_> = samples.iter().map(|s| field.weight(&s.frame)).collect();
+            if !weights.iter().any(|&w| w > 0.) {
+                return None;
+            }
+            let shifts = items
+                .iter()
+                .map(|b| [0., -b.calf.map_or(0., |m| m.travel_m), 0.]);
+            let moved: Vec<_> = mesh
+                .vertices
+                .iter()
+                .copied()
+                .zip(shifts.clone())
+                .map(|(p, d)| add(p, d))
+                .collect();
+            let n = items.len();
+            let positions = self.data.sparse_delta(shifts, n, true);
+            let directions = self.data.sparse_delta(
+                face_normals(&moved, &mesh.triangles)
+                    .into_iter()
+                    .zip(&normals)
+                    .map(|(a, &b)| sub(a, b)),
+                n,
+                false,
+            );
+            if weights.windows(2).any(|w| w[0] != w[1]) {
+                let output = self
+                    .data
+                    .floats(weights.iter().map(|&w| [w]), "SCALAR", false, false);
+                self.motions.push((self.nodes.len(), output));
+            }
+            Some((positions, directions, weights[0]))
+        });
         attributes["NORMAL"] =
             json!(
                 self.data
@@ -162,6 +204,12 @@ impl Scene {
             node["skin"] = json!(0);
         }
         self.meshes.push(json!({"name":name,"primitives":[{"attributes":attributes,"indices":indices,"material":slot}]}));
+        if let Some((positions, directions, weight)) = calf {
+            let draw = self.meshes.last_mut().expect("just appended mesh");
+            draw["primitives"][0]["targets"] = json!([{"POSITION":positions,"NORMAL":directions}]);
+            draw["extras"]["targetNames"] = json!(["Calf"]);
+            draw["weights"] = json!([weight]);
+        }
         self.roots.push(self.nodes.len());
         self.nodes.push(node);
     }
@@ -194,6 +242,7 @@ impl Scene {
                 let (joints, weights) = w.compact();
                 Binding {
                     rest_m,
+                    calf: None,
                     weights,
                     joints,
                 }
@@ -207,6 +256,7 @@ impl Scene {
             },
             Some(&bindings),
             true,
+            &[],
         );
     }
 }
@@ -292,6 +342,7 @@ impl Atlas<'_> {
             meshes: vec![],
             materials: vec![],
             slots: BTreeMap::new(),
+            motions: Vec::new(),
         };
         let mut doc = json!({"asset":{"version":"2.0","generator":"FrankenPeople","copyright":CREDIT,"extras":{
             "license":LICENSE,"source":SOURCE,"digest":ATLAS_SHA256,"edition":"Sculta 2",
@@ -319,7 +370,16 @@ impl Atlas<'_> {
             checkpoint()?;
             let m = self.mesh(&p.id)?;
             let bindings = registration.as_ref().map(|r| r.bind(p, &m));
-            scene.push(p, m, bindings.as_deref(), false);
+            scene.push(
+                p,
+                m,
+                bindings.as_deref(),
+                false,
+                fitted.map_or(&[], |(_, frames)| frames),
+            );
+        }
+        for (node, output) in scene.motions {
+            crate::gltf::weight_channel(&mut doc, node, output);
         }
         doc["scenes"] = json!([{"nodes":scene.roots}]);
         doc["nodes"] = Value::Array(scene.nodes);
@@ -336,6 +396,149 @@ impl Atlas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn final_knee_bend_moves_only_the_corresponding_calf_bellies() {
+        use crate::{EXAMPLE_CHILD, Pose, parse};
+        use ::gltf::animation::util::ReadOutputs;
+        let atlas = Atlas::open(include_bytes!("../../../../assets/anatomy.fpsolid")).unwrap();
+        let body = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
+        let parts = [
+            "SOLEUS_L",
+            "GASTROCNEMIUS_LATERAL_HEAD_L",
+            "GASTROCNEMIUS_MEDIAL_HEAD_L",
+            "SOLEUS_R",
+            "GASTROCNEMIUS_LATERAL_HEAD_R",
+            "GASTROCNEMIUS_MEDIAL_HEAD_R",
+            "TIBIA_L",
+        ]
+        .map(|id| atlas.element(id).unwrap());
+        let registration = Registration::new(&body);
+        let sample = |time_s, left, right| {
+            let mut pose = Pose::preset("stand").unwrap();
+            pose.set("left.knee", left).unwrap();
+            pose.set("right.knee", right).unwrap();
+            Sample {
+                time_s,
+                frame: body.pose(&pose).unwrap(),
+            }
+        };
+        let samples = [
+            sample(0., 116., 60.),
+            sample(0.5, 130., 60.),
+            sample(1., 125., 130.),
+            sample(1.5, 60., 116.),
+        ];
+        let export = |frames: &[Sample], overlay| {
+            let bytes = atlas
+                .glb(&parts, Some((&body, frames)), overlay, || Ok(()))
+                .unwrap();
+            ::gltf::Gltf::from_slice(&bytes).unwrap()
+        };
+        let inactive = export(&samples[..1], false);
+        assert!(inactive.meshes().all(|m| m.weights().is_none()));
+        // An isolated key is a new clip. The same shape at a nonzero
+        // start time must still be rejected by the ordinary clip guard.
+        assert_eq!(
+            atlas
+                .glb(&parts, Some((&body, &samples[1..2])), false, || Ok(()))
+                .unwrap_err()
+                .code,
+            "invalid_clip"
+        );
+        let single = export(&[sample(0., 130., 60.)], false);
+        for (i, m) in single.meshes().enumerate() {
+            assert_eq!(m.weights(), if i < 3 { Some(&[1.][..]) } else { None });
+        }
+        let moving = export(&samples, true);
+        let blob = moving.blob.as_deref().unwrap();
+        let source = |_: ::gltf::Buffer| Some(blob);
+        let animation = moving.animations().next().unwrap();
+        // Mesh zero is the fitted envelope. The animation must also reach
+        // each muscle draw at its own node, without touching the tibia.
+        for (i, part) in parts.into_iter().enumerate() {
+            let mesh = moving.meshes().nth(i + 1).unwrap();
+            let primitive = mesh.primitives().next().unwrap();
+            let reader = primitive.reader(source);
+            let mut morphs = reader.read_morph_targets();
+            let mut channels = animation.channels().filter(|channel| {
+                channel
+                    .target()
+                    .node()
+                    .mesh()
+                    .is_some_and(|m| m.index() == mesh.index())
+            });
+            if part.layer == "bone" {
+                assert!(channels.next().is_none() && morphs.next().is_none());
+                continue;
+            }
+            let (delta, normal, _) = morphs.next().unwrap();
+            assert!(morphs.next().is_none());
+            assert!(normal.unwrap().any(|v| v != [0.; 3]));
+            let delta: Vec<_> = delta.unwrap().collect();
+            let channel = channels.next().unwrap();
+            assert!(channels.next().is_none());
+            let ReadOutputs::MorphTargetWeights(values) =
+                channel.reader(source).read_outputs().unwrap()
+            else {
+                panic!("expected calf channel")
+            };
+            let keys: Vec<f32> = values.into_f32().collect();
+            assert_eq!(keys.len(), samples.len());
+            assert_eq!(keys[0], 0.);
+            assert_eq!(keys[3], 0.);
+            if i < 3 {
+                assert_eq!(keys[1], 1.);
+                assert!(keys[2] > 0. && keys[2] < 1.);
+            } else {
+                assert_eq!(keys[1], 0.);
+                assert_eq!(keys[2], 1.);
+            }
+            let original = atlas.mesh(&part.id).unwrap();
+            let bindings = registration.bind(part, &original);
+            assert_eq!(original.vertices.len(), delta.len());
+            let mut moved = 0;
+            for (&p, &d) in original.vertices.iter().zip(&delta) {
+                if !(0.282..0.435).contains(&p[2]) {
+                    assert_eq!(d, [0.; 3]);
+                }
+                if d != [0.; 3] {
+                    assert!(d[0] == 0. && d[1] == 0. && d[2] > 0.);
+                    moved += 1;
+                }
+            }
+            assert!(moved > 0 && moved < delta.len());
+            for (sample, w) in samples.iter().zip(keys) {
+                let posed = registration.pose(&bindings, &sample.frame).unwrap();
+                let records = reader
+                    .read_positions()
+                    .unwrap()
+                    .zip(reader.read_joints(0).unwrap().into_u16())
+                    .zip(reader.read_weights(0).unwrap().into_f32());
+                for (((([x, y, z], joints), weights), &d), expected) in
+                    records.zip(&delta).zip(posed)
+                {
+                    let p = [f64::from(x), -f64::from(z + w * d[2]), f64::from(y)];
+                    let mut actual = [0.; 3];
+                    for (joint, weight) in joints.into_iter().zip(weights) {
+                        actual = add(
+                            actual,
+                            mul(
+                                sample.frame.transform(&body, usize::from(joint), p),
+                                weight.into(),
+                            ),
+                        );
+                    }
+                    assert!(
+                        dist(actual, expected) < 2e-6,
+                        "{} at {} s",
+                        part.id,
+                        sample.time_s
+                    );
+                }
+            }
+        }
+    }
 
     /// Some corners of this cube touch one triangle of a side and some touch two.
     #[test]

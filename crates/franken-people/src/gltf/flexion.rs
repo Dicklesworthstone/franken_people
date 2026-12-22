@@ -1,15 +1,11 @@
 //! Serialize the fitted pose correction before skinning, using standard
 //! glTF sparse morph targets. Omit channels that never engage in the clip.
 use super::{Buffer, y_up};
-use crate::{
-    Body, JOINTS, Point, Sample,
-    flexion::NAMES,
-    math::{normals, sub},
-};
+use crate::{Body, JOINTS, Point, Sample, flexion::NAMES, math::sub};
 use serde_json::{Value, json};
 
 impl Buffer {
-    fn sparse_delta(
+    pub(crate) fn sparse_delta(
         &mut self,
         deltas: impl Iterator<Item = Point>,
         count: usize,
@@ -73,8 +69,15 @@ impl Body {
         if active.is_empty() {
             return;
         }
-        let base = self.rest_normals();
-        let count = order.map_or(base.len(), <[_]>::len);
+        let count = order.map_or(self.vertices.len(), <[_]>::len);
+        let mut directions = [None; NAMES.len()];
+        self.normal_targets(&active, |channel, field| {
+            let delta = |k: usize| match order {
+                Some(from) => from[k].map_or([0.; 3], |i| field[i]),
+                None => field[k],
+            };
+            directions[channel] = Some(data.sparse_delta((0..count).map(delta), count, false));
+        });
         let gap = |k: usize, a: &[Point], b: &[Point]| match order {
             Some(from) => from[k].map_or([0.; 3], |i| sub(a[i], b[i])),
             None => sub(a[k], b[k]),
@@ -85,14 +88,12 @@ impl Body {
             let mut basis = [0.; NAMES.len()];
             basis[i] = 1.;
             let bent = self.envelope_bind(basis);
-            let shading = normals(&bent, self.triangles());
             let positions = data.sparse_delta(
                 (0..count).map(|k| gap(k, &bent, &self.vertices)),
                 count,
                 true,
             );
-            let directions =
-                data.sparse_delta((0..count).map(|k| gap(k, &shading, &base)), count, false);
+            let directions = directions[i].expect("normal field for each active position target");
             targets.push(json!({"POSITION":positions,"NORMAL":directions}));
             names.push(NAMES[i]);
         }
@@ -109,16 +110,7 @@ impl Body {
                 false,
                 false,
             );
-            // The joint and displacement channels share a single time grid.
-            let motion = &mut doc["animations"][0];
-            let time = motion["samplers"][0]["input"].clone();
-            let samplers = motion["samplers"].as_array_mut().expect("joint samplers");
-            let index = samplers.len();
-            samplers.push(json!({"input":time,"output":output,"interpolation":"LINEAR"}));
-            motion["channels"]
-                .as_array_mut()
-                .expect("joint channels")
-                .push(json!({"sampler":index,"target":{"node":JOINTS,"path":"weights"}}));
+            super::weight_channel(doc, JOINTS, output);
         }
     }
 }

@@ -20,11 +20,11 @@
     },
     "format": "SCLFORM1",
     "recipe_sha256": "d9e8e16299298969cbf6f6a12f9a75c684a3c50d3abb0d1dbf5c313aeac8ec94",
-    "sha256": "f55c9435bc84706d0ffb4c09bbc6740248f0daae5af845bd6381355d8d0b35e2"
+    "sha256": "b2bf3d82b88396786491f09d3c8ae2d76b9ee036ad39d6f69f910edc852db46a"
   },
   "jobs": {
     "base_of_nose": {
-      "obj": "a2ff87927d116d79d18016c54ece1725bf5793c5db340959452e1188945fbe61",
+      "obj": "418ba9e1cf4834bfee389b3df1b67f4e35620a7862cdf6f9bb83739c18dcc61a",
       "parts": {
         "alar": [
           9798,
@@ -32,7 +32,7 @@
           1
         ]
       },
-      "source": "e0b03b55b86c61351a6b1692d4fa0904579f6c5c2420bcf77020696dd93f51ea"
+      "source": "611bd56b6753db9a117190d87bef674acfde39f4701f98bf175159a5ded165bd"
     },
     "feet": {
       "obj": "5951cec0e6df3d7c39ce5617b5e504622dd93bbcfda059507c48f8d83350dbd4",
@@ -219,7 +219,7 @@
       "source": "06890d6ae7d5b98e18e705db7a1930ca3d32f7bd914df162ff83d65f2f6e8261"
     },
     "oral_folds": {
-      "obj": "af22d699a11cb8e307778bdef6417dac44c7725a0ec8b239b9c3684856d8ddaf",
+      "obj": "9c04e42a74730ddb3f72d87f0bf202e8c3da1b6ba8bb2b43fe0f9af35797d81a",
       "parts": {
         "vestibule": [
           9894,
@@ -227,10 +227,10 @@
           1
         ]
       },
-      "source": "28b9f8fd4cf2e23c900fbf7894084e0976c86360e80698d95bf19cb49a020ecc"
+      "source": "a35083ebfe59059991be540b6b7f09dee035a89a753cf0cb7cd1bbebd32ac7ae"
     },
     "skull": {
-      "obj": "f4bc0eaf12cd7e8076ee6ab5c1e6e7c44b045887c0dc5b34915a1bd4cd131e22",
+      "obj": "ae48f749b039fb20cd8aded90e79c181c52f1a581af9736577eb7aeff6cc0d7c",
       "parts": {
         "ear_L": [
           1406,
@@ -248,10 +248,10 @@
           1
         ]
       },
-      "source": "c2eb05498e7d54087d57e9e471d19fe79c9d52ff62daca6e6377f7962e6b4c17"
+      "source": "93d73c38f37dca1a93d0a0724ba8f98bf7f593d5c44d7bb4ac9852d945ca4f05"
     },
     "torso": {
-      "obj": "f4c0afa60d1c2e87e00c0902cdca46638cdcb9136b41157f0fe0407ee5ecfdfd",
+      "obj": "7e2068836a3d6bc4301221b162f730526ae8739cce042f055bc6c709d8ccc444",
       "parts": {
         "thigh_shank_L": [
           12480,
@@ -269,13 +269,13 @@
           1
         ]
       },
-      "source": "912aa45c290dad843c846d033166b08d3eb3df649bc7ca567332f17be57b1e37"
+      "source": "fb19735314f4cd1b828dab05f83a44536b17986417151dd0f4054122b0a67a3c"
     }
   },
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "d21897f24ee290c9624d1c726b6fa1688c6e137a610223f195589ce9844624da",
-  "triangles": 325550,
-  "vertices": 162777
+  "sha256": "d78db9184d9ec15dae4fca4db4a852c549a1e39b9a1f5acbc338e4016e27dbdf",
+  "triangles": 325754,
+  "vertices": 162879
 }

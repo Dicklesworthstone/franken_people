@@ -15,9 +15,9 @@ def aperture(u,side,*,pad=False):
     s=.5*(d+hypot(d,.28)) if pad else max(0.,d)
     # The upper margin peaks medially. The low point of the lower arc
     # lies further out, then rises into the lateral canthus.
-    tilt=.066*u-.96*t*t+.29*side
-    upper=tilt+(3.45-.18*side)*s**.82*(1-.37*t)-.41*bell(t,.68,.31)*s
-    lower=tilt-(3.79+.12*side)*s**.76*(1+.24*t)+.28*bell(t,-.76,.21)*s
+    tilt=.064*u-.95*t*t+.27*side
+    upper=tilt+(3.56-.18*side)*s**.74*(1-.31*t)-.27*bell(t,.68,.36)*s
+    lower=tilt-(3.71+.12*side)*s**.7*(1+.23*t)+.28*bell(t,-.76,.21)*s
     return upper,lower
 
 
@@ -35,7 +35,9 @@ def orbit(x,z,y,inspection=False):
     v=z-EYE[2]
     superior,inferior=aperture(u,side)
     d=abs(u)
-    margin=max(v-superior,inferior-v,(d-14.18)*.83)
+    bank=max(v-superior,inferior-v)
+    tip=(d-14.24)*.92
+    margin=.5*(bank+tip+hypot(bank-tip,.44))
     if margin>17 or d>25:return y
     superior,inferior=aperture(u,side,pad=True)
     edge=.5*(inferior-superior+hypot(2.*v-superior-inferior,1.38))
@@ -54,18 +56,24 @@ def orbit(x,z,y,inspection=False):
     lift=.5*(inferior-v+hypot(inferior-v,1.09))
     lid=globe-(1.13+.35*top+.25*bell(edge,1.,1.23))*along
     lid-=lift*(.60-.009*u)*between(lift,13.8,5.1)
-    arc=superior+1.77+.55*bell(u,-6,9)-.043*u
-    crease=.83*bell(v,arc,.97)
-    hood=(3.04+1.51*bell(u,5,10))*bell(v,arc+2.26,4.15)
-    roll=.78*bell(v,inferior-1.68,2.29)
-    rim=.35*bell(edge,.76,.81)
-    bag=.36*bell(v,inferior-4.33+.004*u*u-.064*u,1.34)*bell(u,1,13.)
+    arc=superior+1.94+.39*bell(u,-7,8)-.054*u+.1*side
+    crease=1.19*bell(v,arc,.85)
+    hood=(3.13+1.45*bell(u,5,10))*bell(v,arc+2.53,4.09)
+    roll=.96*bell(v,inferior-1.73,2.48)
+    rim=.39*bell(edge,.78,.82)
+    bag=.39*bell(v,inferior-4.13+.003*u*u-.082*u,1.19)*bell(u,1,13.)
     fold=(crease+bag-roll-rim-hood)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
     well=4.15*between(margin,.69,-.94)
     weight=between(edge,12.6-4.2*top,-.82)*between(d,22.4,10.7)
     surface=y+(lid-y)*weight+fold
+    # Turn the flexible upper fold down to the temporal corner.
+    # It becomes a thin second crease just beyond the canthus.
+    pad=between(u,-16.,-4.)*between(u,20.,9.)*between(edge,.48,1.61)
+    surface-=.6*bell(v,arc+1.28,1.18)*pad
+    surface+=.32*bell(v,arc-.37,.85)*bell(u,10.,6.2)*pad
+    surface-=.82*bell(u,8.7,7.4)*bell(v,-6.6+.18*u,4.2)*between(edge,.8,3.)
     # The lateral lid is continuous with a smooth pad under the brow.
     surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
     surface-=1.87*bell(u,14.7,6.8)*bell(v,-5.2,6.1)

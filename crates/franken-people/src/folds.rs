@@ -58,8 +58,10 @@ impl Influence {
 }
 
 impl Shape {
-    /// Continue the broad scapular attachment into the extra thickness
-    /// behind a developed shoulder. The two weights retain their sum.
+    /// A broader shoulder carries part of the back of the arm. On a
+    /// slender limb, taper the clavicle's influence before the elbow.
+    /// Otherwise bending the arm can pull its inner surface inside out.
+    /// Preserve the sum and leave the forearm weights alone.
     fn shoulder_attachment(&self, [x, y, z]: Point, binding: &mut Influence) -> crate::Result<()> {
         let amount = 0.24
             * self.developed
@@ -67,7 +69,8 @@ impl Shape {
             * smooth(z, 1190., 1290.)
             * smooth(x.abs(), 193., 221.)
             * smooth(x.abs(), 324., 286.);
-        if amount == 0. {
+        let taper = 0.32 * self.slender * smooth(z, 1300., 1200.);
+        if amount == 0. && taper == 0. {
             return Ok(());
         }
         let collar = if x > 0. { 48 } else { 74 };
@@ -77,7 +80,8 @@ impl Shape {
         };
         let total = binding.weights[a] + binding.weights[b];
         let h = z - 0.60 * (x.abs() - 187.);
-        let moved = amount * (total * smooth(h, 990., 1660.) - binding.weights[a]);
+        let broadened = amount * (total * smooth(h, 990., 1660.) - binding.weights[a]);
+        let moved = broadened - taper * (binding.weights[a] + broadened);
         binding.weights[a] += moved;
         binding.weights[b] -= moved;
         let mut row = std::array::from_fn::<_, 9, _>(|k| (binding.joints[k], binding.weights[k]));
@@ -99,7 +103,7 @@ impl Shape {
         for (i, binding) in skin.iter_mut().enumerate() {
             let [x, y, z] = basis.points[i].map(|v| v * 1000.);
             let region = basis.regions[i];
-            if region == Region::Arm && self.developed > 0. {
+            if region == Region::Arm && (self.developed > 0. || self.slender > 0.) {
                 self.shoulder_attachment([x, y, z], binding)?;
                 continue;
             }

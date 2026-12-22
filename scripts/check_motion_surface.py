@@ -1,7 +1,8 @@
 """Decode the exported skeleton and evaluate the actual skinned triangles in Blender.
 
 blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_motion_surface.py -- *.glb
-Use a Blender build with NumPy. Accept only the packed single-body GLBs from people.
+Use a Blender build with NumPy. Accept packed single-body GLBs from people.
+With --overlay inspect just the fitted skin in a static atlas export.
 """
 import argparse
 import hashlib
@@ -226,7 +227,9 @@ def volume(points, faces):
 
 
 def verify(path, args):
-    model = Export(path)
+    model = Export(path, shared_meshes=["FP · Fitted envelope"] if args.overlay else None)
+    if args.overlay:
+        assert not model.channels, "expected a static atlas overlay"
     rest = volume(model.vertices,model.faces)
     assert rest>0.
     reference = path.with_suffix(".obj")
@@ -283,6 +286,7 @@ if __name__=="__main__":
     parser.add_argument("glb", type=Path, nargs="+")
     parser.add_argument("--stride", type=int,default=1)
     parser.add_argument("--midpoints",action="store_true")
+    parser.add_argument("--overlay",action="store_true",help="check the static fitted envelope")
     options = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
     if options.stride<1:
         parser.error("Stride must be positive.")

@@ -13,13 +13,13 @@ pub(crate) struct Knees {
     sides: [Vec<(u32, [Point; 3])>; 2],
 }
 
-fn knots() -> [f64; 3] {
+pub(crate) fn knots() -> [f64; 3] {
     [0.5, 58_f64.to_radians().sin(), 65_f64.to_radians().sin()]
 }
 
 // The first target is proportional to sin(theta/2) throughout. Additional
 // targets interpolate the residual at 116 and 130 degrees on the same scale.
-pub(super) fn weights(s: f64) -> [f64; 3] {
+pub(crate) fn weights(s: f64) -> [f64; 3] {
     let [a, b, c] = knots();
     // The sine in the local quaternion and the constant-folded sine at
     // the same angle can be adjacent floats on Wasm. Give that shared
@@ -73,9 +73,17 @@ impl Section {
         // the proximal tibia and fibula. Carry depth across both heads.
         let flexion = self.sin * self.sin;
         let cushion = self.cushion * posterior * flexion * bump(d, -21., 116.);
+        let [_, mid, deep] = knots();
+        // At the last bend the shank comes up against the thigh. Carry
+        // the back of the joint around both heads and move the adjoining
+        // banks together. Adding depth to the calf alone pinches the fold.
+        let terminal = smooth(self.sin, mid, deep) * smooth(y, -12., 33.);
+        let crown = 16. * terminal * bump(d, 0., 130.) * bump(u, -6., 77.);
+        let carry = (3.5 - 1.5 * self.stocky) * terminal * bump(d, -36., 109.) * bump(u, -15., 60.);
         let radial = self.depth * (1. + self.outer * side) * band * smooth(y, -18., 36.)
             + unwind * relative[2]
-            + cushion;
+            + cushion
+            + crown;
         let axial = relative[2] * c + relative[1] * (r - unwind);
         let need = self.gap * (d.abs() / 41.).tanh() - d.signum() * axial;
         let open = 0.5
@@ -90,7 +98,6 @@ impl Section {
         // A full medial thigh needs more room near the adductors. Carry
         // the opposite surface with it, then separate the outer contacts
         // farther from the hinge where the two bulges meet at full bend.
-        let [_, mid, deep] = knots();
         let medial = 5.25 * flexion * bump(u, -28., 34.) * bump(d, 0., 292.);
         let clearance = 3.
             * smooth(self.sin, mid, deep)
@@ -98,8 +105,18 @@ impl Section {
             * d.signum()
             * bump(d.abs(), 197., 63.)
             * bump(u, 8., 52.);
-        let lift =
-            open - unwind * relative[1] - slide + self.stocky * posterior * (clearance - medial);
+        // The calf approaches the fold as the shank flexes. Ease off
+        // near the last knot, where the two banks are already close.
+        let calf = (10.5 * bump(d, -69., 77.5) + 4.2 * bump(d, 3., 63.))
+            * (1. + 0.45 * self.stocky)
+            * flexion
+            * posterior
+            * bump(u, -2., 51.)
+            * (1. - smooth(self.sin, mid, deep));
+        let lift = open - unwind * relative[1] - slide
+            + calf
+            + carry
+            + self.stocky * posterior * (clearance - medial);
         // Invert the local 2 by 2 blend [c, -r; r, c]. Even at the last
         // knot the determinant is at least cos(65 degrees)^2.
         let det = c * c + r * r;

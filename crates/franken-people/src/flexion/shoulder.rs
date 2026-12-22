@@ -5,7 +5,7 @@ use super::Pair;
 use crate::{
     Body, Frame, Point, Side,
     basis::Region,
-    math::{add, arc, axis, compose, cross, dot, mix, mul, rot, sub, unit},
+    math::{Q, add, arc, axis, compose, cross, dot, mix, mul, rot, sub, unit},
     rig::{collar, inverse},
     shape::smooth,
 };
@@ -64,18 +64,26 @@ impl Sample {
     }
 }
 
+/// Chest-to-clavicle inverse and upper arm rotation for a reach knot.
+pub(crate) fn reference(body: &Body, side: Side, key: usize) -> (Q, Q) {
+    let joint = side.arm();
+    let lift = REACH[key].0;
+    let (shrug, _) = collar(lift.hypot(OUT_DEG));
+    let lateral = [0., -side.sign(), 0.];
+    let rest = inverse(axis(lateral, shrug));
+    let upper = compose(axis(BASIS[0], -lift), axis(lateral, OUT_DEG));
+    let relative = compose(compose(rest, upper), arc(direction(body, joint), DOWN));
+    (rest, relative)
+}
+
 pub(super) fn fit(body: &Body, key: usize) -> Pair {
-    let (lift, roundness) = REACH[key];
+    let roundness = REACH[key].1;
     let mut pair = Pair::default();
     for (side, rows) in [Side::Left, Side::Right].into_iter().zip(&mut pair.0) {
         let joint = side.arm();
         let shoulder = body.joints[joint].head_m;
         let offset = sub(shoulder, body.joints[joint - 2].head_m);
-        let (shrug, _) = collar(lift.hypot(OUT_DEG));
-        let lateral = [0., -side.sign(), 0.];
-        let rest = inverse(axis(lateral, shrug));
-        let upper = compose(axis(BASIS[0], -lift), axis(lateral, OUT_DEG));
-        let relative = compose(compose(rest, upper), arc(direction(body, joint), DOWN));
+        let (rest, relative) = reference(body, side, key);
         let spin = [relative.x, relative.y, relative.z];
         let turn = 2. * relative.w.clamp(-1., 1.).acos().to_degrees();
         let arm = BASIS.map(|v| rot(relative, v));
@@ -105,9 +113,9 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
             // The arm and trunk meet in a single sewn ring. Follow the
             // original oblique arm axis across both sides of the join.
             let r = x.abs();
-            let front = 0.8
+            let front = 0.74
                 * smooth(r, 95., 195.)
-                * smooth(r, 300., 237.)
+                * smooth(r, 354., 224.)
                 * smooth(z, 1145., 1315.)
                 * smooth(y, 87., 40.);
             let height = z - (r - 187.);
@@ -117,7 +125,7 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
             let raised = rot(relative, p);
             let chord = mix(raised, p, share);
             let curve = rot(axis(spin, (1. - share) * turn), p);
-            let outward = roundness * smooth(r, 165., 217.);
+            let outward = roundness * smooth(r, 193., 246.);
             let shift = if old == share && (old == 1. || old == 0.) {
                 [0.; 3]
             } else {

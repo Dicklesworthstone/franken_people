@@ -14,6 +14,8 @@ mod hip;
 mod knee;
 mod shoulder;
 use knee::Knees;
+pub(crate) use knee::{knots as knee_knots, weights as knee_weights};
+pub(crate) use shoulder::reference as reach_reference;
 
 pub(crate) const NAMES: [&str; 16] = [
     "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R", "Groin.L",

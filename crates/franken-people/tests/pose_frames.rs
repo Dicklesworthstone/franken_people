@@ -94,3 +94,67 @@ fn hip_and_knee_have_opposite_sagittal_signs() {
         }
     }
 }
+
+/// Intersect the skinned surface with sagittal planes on both sides. A
+/// chin can fold through the throat while every joint is still in range.
+/// The separate exported-mesh check covers triangles between these planes.
+#[test]
+fn wide_jaw_opening_keeps_the_submandibular_sections_simple() {
+    fn side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    }
+    for request in ["36y man 160cm 100kg 38% body fat", EXAMPLE_CHILD] {
+        let body = Body::fit(&parse(request).unwrap()).unwrap();
+        let jaw = body.index("jaw").unwrap() as u8;
+        let moving: Vec<_> = body
+            .skin()
+            .iter()
+            .map(|row| {
+                row.joints
+                    .iter()
+                    .zip(row.weights)
+                    .any(|(&j, w)| j == jaw && w > 0.)
+            })
+            .collect();
+        let triangles: Vec<_> = body
+            .triangles()
+            .iter()
+            .copied()
+            .filter(|f| f.iter().any(|&i| moving[i as usize]))
+            .collect();
+        for degrees in [0., 15., 24., 28., 30., 31., 32.] {
+            let mut pose = Pose::default();
+            pose.set("jaw", degrees).unwrap();
+            let points = body.skin_frame(&body.pose(&pose).unwrap()).unwrap();
+            for x in [-0.020, -0.012, -0.002, 0.002, 0.012, 0.020] {
+                let mut segments = Vec::new();
+                for &f in &triangles {
+                    let [a, b, c] = f.map(|i| points[i as usize]);
+                    let mut cuts = [(a, b), (b, c), (c, a)]
+                        .into_iter()
+                        .filter(|(p, q)| (p[0] > x) != (q[0] > x))
+                        .map(|(p, q)| {
+                            let t = (x - p[0]) / (q[0] - p[0]);
+                            [p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])]
+                        });
+                    if let (Some(p), Some(q)) = (cuts.next(), cuts.next()) {
+                        segments.push((f, p, q));
+                    }
+                }
+                assert!(!segments.is_empty(), "{request} x={x}");
+                for (i, &(f, a, b)) in segments.iter().enumerate() {
+                    for &(g, c, d) in &segments[..i] {
+                        if side(a, b, c) * side(a, b, d) < 0. && side(c, d, a) * side(c, d, b) < 0.
+                        {
+                            // Neighbours share an endpoint up to interpolation roundoff.
+                            assert!(
+                                f.iter().any(|j| g.contains(j)),
+                                "{request} jaw={degrees} x={x} crossing {f:?} {g:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
