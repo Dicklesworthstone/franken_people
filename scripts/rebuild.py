@@ -11,7 +11,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 RECIPES=['build_basis.py','build_atlas.py','build_portrait.py','sculpt/sections.json','sculpt/forms.py']+[
     'sculpt/'+k+'.py' for k in ('engine','join','trunk','face','extremities','skeleton',
-                                'lower','axial','solids','cranial','ocular','auricle','temple','planes','nasal','oral','dentition')]
+                                'lower','pelvis','axial','solids','cranial','ocular','auricle','temple','planes','nasal','oral','dentition')]
 TARGETS={'body':'build_basis.py','anatomy':'build_atlas.py','portrait':'build_portrait.py'}
 
 
