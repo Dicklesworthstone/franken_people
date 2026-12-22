@@ -2,7 +2,7 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
-import { createStudio, illuminate, journey } from '/scene.mjs';
+import { createStudio, illuminate, journey, stage } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -123,6 +123,16 @@ async function boot() {
   };
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
+  const whole=height>=.6&&options.get('stage')!=='off';
+  if(whole){
+    // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.
+    const sun=scene.getObjectByProperty('isDirectionalLight',true);
+    if(sun){
+      model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
+      sun.castShadow=renderer.shadowMap.enabled=true;
+    }
+    stage(scene,focus,box.min.y,height,path);
+  }
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
   async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1,fov=26,roll=0}={}) {
     const study=Object.hasOwn(studies,view);
@@ -136,7 +146,7 @@ async function boot() {
     const d=size*(study?mm:height)*.5/Math.tan(camera.fov*Math.PI/360)*scale;
     // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
     camera.near=Math.max(.008,d-1.2*height);
-    camera.far=d+1.2*height;
+    camera.far=d+1.2*height+path.length();
     camera.updateProjectionMatrix();
     const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));

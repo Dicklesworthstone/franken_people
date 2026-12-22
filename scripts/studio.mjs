@@ -13,12 +13,13 @@ const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},light:{type:'string'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
+  staging:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
+  console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
   process.exit(opt.help?0:2);
@@ -27,6 +28,7 @@ opt.staging??=editing?'none':'full';
 opt.light??=editing?'window':'daylight';
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
 if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
+if(!['on','off'].includes(opt.stage))throw Error('Unknown stage');
 if(!['daylight','window','rim','overcast','softbox'].includes(opt.light))throw Error('Unknown light');
 const forms=['adult','woman','short','tall','muscular'];
 if(opt.pair!==undefined && (opt.pair.split(',').length!==2 || !opt.pair.split(',').every(name=>forms.includes(name))))
@@ -83,7 +85,7 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
-  '&staging='+opt.staging+'&light='+opt.light+(opt.forward?'&forward':'')+(opt.pair?'&pair='+opt.pair:'');
+  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.pair?'&pair='+opt.pair:'');
 if (!opt.capture)console.log(url);
 else {
   let browser;

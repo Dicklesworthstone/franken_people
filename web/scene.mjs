@@ -14,6 +14,8 @@ export async function createStudio(canvas,options,onError) {
     visualPreset:preset, forwardStudio:options.has('forward'),
     visualStaging:options.get('staging')??undefined,
     loadRustCore, requireRustWasm:true,
+    // Long hair and a deep pose with several shape corrections pass the default 128 MiB.
+    scene:{maxDeformationBytes:512*1024*1024},
   });
   const renderer = new Renderer({canvas, antialias:true, alpha:false});
   await renderer.init();
@@ -49,4 +51,42 @@ export function illuminate(scene,setup,level) {
   }[setup];
   for (const args of lights) light(...args);
   return lights;
+}
+
+/** A floor that curves up into a wall on every side, so that people stand on something and darken it.
+ * It faces inwards only: the camera looks through the near side. It follows the whole path of a walk. */
+export function stage(scene,{x,z},floor,height,path) {
+  const reach=1.12*height,bend=.42*height,sides=48;
+  const profile=[[0,0],[.25,0],[.5,0]].map(([r])=>[r*reach,0,0,1]);
+  for(let i=0;i<=10;i++){
+    const a=i*Math.PI/20;
+    profile.push([reach-bend+bend*Math.sin(a),bend-bend*Math.cos(a),-Math.sin(a),Math.cos(a)]);
+  }
+  profile.push([reach,2.4*height,-1,0]);
+  const forward=path.lengthSq()>0?path.clone().normalize():new T.Vector3(0,0,1);
+  const start=Math.atan2(forward.x,forward.z)-Math.PI/2;
+  const position=[],normal=[],index=[];
+  // Half the columns turn about the end of the path and half about its start.
+  const columns=Array.from({length:sides+2},(_,i)=>i<=sides/2?[i,1]:[i-1,0]);
+  for(const [step,end] of columns) {
+    const u=start+step*2*Math.PI/sides,dx=Math.sin(u),dz=Math.cos(u);
+    for(const [r,y,across,up] of profile) {
+      position.push(x+end*path.x+r*dx,floor+y,z+end*path.z+r*dz);
+      normal.push(across*dx,up,across*dz);
+    }
+  }
+  const rows=profile.length;
+  for(let c=0;c<columns.length;c++) for(let r=0;r+1<rows;r++) {
+    const a=c*rows+r,b=((c+1)%columns.length)*rows+r;
+    index.push(a,a+1,b,b,a+1,b+1);
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute('position',new T.Float32BufferAttribute(position,3));
+  shape.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+  shape.setIndex(index);
+  const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({name:'Backdrop',color:0x6f777b,roughness:.93,
+    emissive:0x1d2123}));
+  mesh.receiveShadow=true;
+  scene.add(mesh);
+  return mesh;
 }
