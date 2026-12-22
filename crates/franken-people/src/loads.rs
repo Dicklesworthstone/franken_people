@@ -347,6 +347,13 @@ impl Body {
                 "Use --carry left=5 --carry right=5.",
             ));
         }
+        if clip.keys.iter().any(|k| k.pose.rotation_xyzw.is_some()) {
+            return Err(Error::new(
+                "outside_model",
+                "Loads count only the ground under the feet, and this clip turns the whole body",
+                "Leave out rotation_xyzw. For a fall, read the report of fp-mbd --fall.",
+            ));
+        }
         let end = clip.keys.last().map_or(0., |k| k.time_s);
         if clip.easing == Easing::Linear
             && clip

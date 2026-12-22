@@ -47,6 +47,10 @@ pub(crate) fn axis(v: Point, deg: f64) -> Q {
 pub(crate) fn compose(mut a: Q, b: Q) -> Q {
     *a.multiply(&b).normalize()
 }
+/// A turn given as x, y, z, w.
+pub(crate) fn turn(xyzw: [f64; 4]) -> Q {
+    *Q::from_array(xyzw).normalize()
+}
 pub(crate) fn arc(from: Point, to: Point) -> Q {
     *Q::identity().set_from_unit_vectors(
         &Vector3::from_array(unit(from)),

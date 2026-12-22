@@ -164,6 +164,9 @@ pub(crate) fn animate(cx: &Cx, export: &Export, time: &Timeline, dry: bool) -> R
     if let Some(gait) = m.gait {
         data["gait"] = json!(gait);
     }
+    if let Some(note) = &m.clip.note {
+        data["note"] = json!(note);
+    }
     Ok(data)
 }
 

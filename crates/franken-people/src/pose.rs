@@ -117,6 +117,10 @@ pub struct Pose {
     pub angles_deg: BTreeMap<String, f64>,
     pub support: Support,
     pub translation_m: Point,
+    /// Turn of the whole body about its root joint, as a unit quaternion. This lays a person
+    /// down. It needs free support, because planted feet already place the body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation_xyzw: Option<[f64; 4]>,
 }
 
 impl Pose {
@@ -186,6 +190,24 @@ impl Pose {
         }
         for v in self.translation_m {
             bounded("translation_m", v, -1000., 1000.)?;
+        }
+        if let Some(q) = self.rotation_xyzw {
+            let size = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+            // Written so that a missing number fails too.
+            if size.is_nan() || (size - 1.).abs() >= 1e-3 {
+                return Err(Error::new(
+                    "invalid_rotation",
+                    format!("rotation_xyzw has length {size}"),
+                    "Give a unit quaternion, such as [-0.7071, 0, 0, 0.7071] to lie on the back.",
+                ));
+            }
+            if self.support != Support::Free {
+                return Err(Error::new(
+                    "invalid_support",
+                    "Planted feet leave no freedom to turn the whole body",
+                    "Set support to free, or remove rotation_xyzw.",
+                ));
+            }
         }
         if self.support == Support::Turnout
             && (self.angle("left.turnout") != self.angle("right.turnout")

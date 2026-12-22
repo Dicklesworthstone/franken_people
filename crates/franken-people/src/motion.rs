@@ -1,7 +1,7 @@
 //! Deterministic, bounded clips with a continuous time API and explicit endpoints.
 use crate::{
     Body, Error, Frame, Goal, Point, Pose, Result, Side, Support, bounded,
-    math::{dist, mix},
+    math::{Q, dist, mix, turn},
     reach::validate_goals,
 };
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,8 @@ pub const CLIPS: &[&str] = &[
 ];
 pub const MAX_SAMPLES: usize = 1801;
 pub const MAX_KEYS: usize = 256;
+/// Longest note of a clip in bytes.
+const MAX_NOTE: usize = 2000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +63,9 @@ pub struct Clip {
     /// Lean from the ankles and hips to keep the weight over both planted feet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub balance: bool,
+    /// Where the clip comes from and what it does not claim. Exports carry it along.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A trace is deliberately small enough to keep velocities and contact statistics together.
@@ -110,7 +115,18 @@ fn pose_between(a: &Pose, b: &Pose, t: f64) -> Pose {
         angles_deg: angles,
         support: a.support,
         translation_m: mix(a.translation_m, b.translation_m, t),
+        rotation_xyzw: turn_between(a.rotation_xyzw, b.rotation_xyzw, t),
     }
+}
+
+/// The shorter way round between two turns of the whole body, at a constant rate.
+fn turn_between(a: Option<[f64; 4]>, b: Option<[f64; 4]>, t: f64) -> Option<[f64; 4]> {
+    if a.is_none() && b.is_none() {
+        return None;
+    }
+    let of = |q: Option<[f64; 4]>| q.map_or_else(Q::identity, turn);
+    let mut q = of(a);
+    Some(q.slerp(&of(b), t).to_array())
 }
 
 /// Skin inside this band above the ground counts as touching it.
@@ -419,6 +435,13 @@ impl Clip {
                 }
             }
         }
+        if self.note.as_ref().is_some_and(|n| n.len() > MAX_NOTE) {
+            return Err(Error::new(
+                "invalid_clip",
+                format!("The note exceeds {MAX_NOTE} bytes"),
+                "Shorten the note.",
+            ));
+        }
         if self.balance && self.keys[0].pose.support != Support::Both {
             return Err(Error::new(
                 "invalid_clip",
@@ -687,6 +710,7 @@ mod tests {
             easing: Easing::Smooth,
             holds: vec![],
             balance: false,
+            note: None,
             keys: vec![
                 Key {
                     time_s: 0.,

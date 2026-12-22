@@ -46,8 +46,10 @@ pub use loads::{Carry, FootLoad, GRAVITY_M_S2, JointLoad, LoadReport, LoadSample
 mod walk;
 pub use walk::Gait;
 mod gltf;
+mod note;
 mod surface;
 pub use gltf::Weights;
+pub use note::annotate;
 pub mod atlas;
 pub mod biomechanics;
 pub mod pulse;

@@ -19,8 +19,15 @@ use fs_mbd::articulated::{
 };
 use serde::Serialize;
 
+mod clip;
 mod cross;
+mod fall;
+mod limbs;
+mod passive;
+pub use clip::Gap;
 pub use cross::{Comparison, Left, Moment};
+pub use fall::{Fall, Instant, Plan, QUALIFICATION, Reach, Start, loose_stand};
+pub use passive::{SOURCES, Source};
 
 /// Segment, parent segment, the rig joint that carries it, and its controls. The first control
 /// locates the pivot. A hinge has one control.

@@ -65,6 +65,7 @@ pub(crate) fn schema(kind: Schema) -> Value {
     let pose = json!({"type":"object","additionalProperties":false,"properties":{
         "support":{"enum":["both","turnout","left","right","free"]},
         "translation_m":{"type":"array","minItems":3,"maxItems":3,"items":number(-1000.,1000.)},
+        "rotation_xyzw":{"type":"array","minItems":4,"maxItems":4,"items":number(-1.,1.)},
         "angles_deg":{"type":"object","additionalProperties":false,"properties":props}
     }});
     let mut shape = serde_json::Map::new();
@@ -112,7 +113,7 @@ pub(crate) fn schema(kind: Schema) -> Value {
                 "type":"object","additionalProperties":false,"required":["goals"],
                 "properties":{"goals":{"type":"array","minItems":1,"maxItems":2,"items":goal},
                     "from_s":number(0.,120.),"to_s":optional(0.,120.),"blend_s":number(0.,120.)}
-            }},"balance":{"type":"boolean"}},
+            }},"balance":{"type":"boolean"},"note":{"type":"string","maxLength":2000}},
             "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose. Smooth easing stops at every key. A hold keeps hands on fixed targets and eases onto them over blend_s. Balance leans the ankles, hips and trunk to keep the weight over both planted feet."})
         }
     };

@@ -180,7 +180,7 @@ impl Person<'_> {
         Ok(())
     }
 
-    fn link(&self, name: &str) -> Result<usize> {
+    pub(crate) fn link(&self, name: &str) -> Result<usize> {
         self.model
             .links()
             .iter()

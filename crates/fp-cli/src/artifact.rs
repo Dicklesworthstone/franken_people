@@ -127,6 +127,10 @@ pub(crate) fn output(
             ));
         }
     };
+    let bytes = match document["clip"]["note"].as_str() {
+        Some(note) if ext == "glb" => annotate(&bytes, note)?,
+        _ => bytes,
+    };
     let mut artifact = publish(cx, path, &bytes, dry)?;
     if let Some(report) = sole_motion {
         artifact["sole_motion"] = report;

@@ -93,6 +93,35 @@ It prints the peak moment at 14 joints three times: from `loads`, from the solve
 - The total ground force agreed to 0.0001 percent of body weight in the squat and the wave. In the walks at 24 frames per second it differed by 2 to 3 percent where a foot lands or leaves, because both sides differentiate the frames in their own way. At 96 frames per second the three people tried were within 0.6 percent.
 - With 15 links the legs keep these values. The wrists were within 2 percent, the elbows 3, the neck 4, the shoulders 6 and the waist 10.
 
+### Let gravity act
+
+```bash
+cargo build --locked --release
+target/release/fp-mbd "28y man 178cm 78kg" --fall slump --clip slump.json > slump-report.json
+people animate "28y man 178cm 78kg" --clip slump.json -o slump.glb
+```
+
+| Start | What happens |
+|---|---|
+| `--fall slump` | A standing person is let go. No muscle holds them |
+| `--fall drop` | The same from half a metre up. `--height 1.2` changes that |
+| `--fall stand` | Springs at the ankles, knees, hips, trunk and neck hold them up |
+
+FrankenSim moves the 15 links and solves contact with friction. This crate adds what relaxed joints do ([sources](references.md#relaxed-joints)), stops at the ends of their ranges, contact points fitted to the skin within 0.8 mm, and round bars that keep one limb out of another. A step that ends more than 1 mm deep or gains more than 0.02 J is repeated in halves.
+
+The report lists energy, momentum, the push of the ground, depth, the use of every joint's range and the push of its stop. The program exits with 1 if anything sinks more than 2 mm, if one step gains more than 0.1 J, or if a joint passes the end of its range. A run of 3.5 seconds usually takes under a minute. One of 24 took eight, because the contact solver kept refusing its steps.
+
+A man, a woman, a girl of eight and a heavy man were dropped, let go and held up, each with steps of 1 and 0.5 ms:
+
+- Nothing sank more than 1.05 mm into the ground or 1.01 mm into a limb. No joint used more than 98.3 percent of its range.
+- No step gained more than 0.018 J, and energy never rose above the start. The highest start had 1,617 J.
+- At rest the ground carried 99.86 to 100.10 percent of body weight.
+- With half the step, the four drops landed within 0.16 percent of the same time. A free fall differs from the closed form by 0.03 mm in 1.2 m, and that difference halves with the step.
+- The four dropped people, the woman and the girl came to rest flat on their backs. The two men who were let go sat down and folded over their legs. Half the step gave the same poses, with the centre of mass within 3 mm in height and 68 mm along the floor.
+- The saved clip puts every limb within 90 mm of the solver. Skin goes up to 23 mm into the ground, because flesh does not flatten here.
+
+**What it does not show.** Small changes can decide whether someone ends up on their back or folded over. Floor and flesh are rigid, so the push of an impact is only given as a mean over 10 ms, and none of these numbers predicts an injury. The clip says this in short in its `note`, and an exported GLB keeps that in `asset.extras.note`.
+
 ## Viewer
 
 Use a complete sibling checkout of FrankenThreeD with its Three.js r186 tree and built `out/browser-probe/f3d_runtime.js` and Wasm module. Node serves a single model on a loopback URL. The viewer requires WebGPU. Headless checks also need Playwright Core and Chrome. Set `CHROMIUM_PATH` outside macOS.

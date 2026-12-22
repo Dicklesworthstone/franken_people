@@ -55,6 +55,22 @@ The turn of the thumb follows from its other two angles, as [Halilaj and others]
 
 A finger that bends alone points at the scaphoid bone at the base of the thumb. Fingers that bend together stay more parallel. The angles at which pinches start are authored habits. We found no value for the turn of the little finger's metacarpal, so the model has none. The thumb's knuckle does not twist either, though it does in life.
 
+## Relaxed joints
+
+[`fp-mbd --fall`](build.md#let-gravity-act) needs the pull of tissue in a joint that no muscle moves. These are means of small groups of adults. They are not fitted to a person's age, size or strength.
+
+| Joint | Pull back toward rest | Damping |
+|---|---|---|
+| Hip, knee, ankle | Curves of Riener and Edrich, 1999, for 10 adults, as [printed by Nakamura and others](https://www.jstage.jst.go.jp/article/mej/advpub/0/advpub_18-00006/_pdf). The original was not read. The other two joints of the leg are held at hip 30°, knee 45° and ankle 0° | Hip 2.2 N m s/rad, read off a chart in [Minetti and others, 2020](https://arxiv.org/pdf/2011.04230). Knee 0.18, [Casabona and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC3544505/). Ankle 0.34, [Lee and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC4696764/) |
+| Trunk | McGill and others, 1994, for 37 adults, from the tables of a [review](https://pmc.ncbi.nlm.nih.gov/articles/PMC9293810/) | Chosen |
+| Neck | Six adults lying down, mean of three zones, from a [study of 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11247060/) | Chosen |
+| Shoulder | Chosen, 1 N m/rad | 0.4 N m s/rad, from the same chart as the hip |
+| Elbow | About 2.4 N m/rad. Lin, 2005, for 192 adults, cited by a [later study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10099160/) | Chosen |
+| Wrist and forearm | [Formica and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC3424077/), 10 adults | Chosen |
+| Hip sideways and turnout | Chosen, 5 N m/rad | As the hip |
+
+The stops at the ends of the ranges, the springs that hold a standing person and the friction of 0.5 between skin and floor are chosen as well. We found no measurement of a whole body sliding on a dry floor.
+
 ## Size of the head and face
 
 The [NIOSH survey of 2003](https://data.cdc.gov/d/c2hx-eeis) measured 3,997 US workers who wear respirators. We use the 3,987 complete records in its table of measurements, not its head scans. No record is stored here, only averages, spreads and correlations.

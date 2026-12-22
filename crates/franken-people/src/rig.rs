@@ -220,6 +220,9 @@ impl Body {
             axis(Y, p.angle("pelvis_list")),
             axis(X, p.angle("pelvis")),
         ]);
+        if let Some(q) = p.rotation_xyzw {
+            local[0] = compose(turn(q), local[0]);
+        }
         for (i, share) in TRUNK {
             local[i] = product(&[
                 axis(Z, p.angle("twist") * share),

@@ -36,7 +36,7 @@ Builds run without a model repository or texture library. Photographs, video and
 | Appearance | A closed skin for ages 2 to 110. Skin color, eyes, teeth and hair with `--detail person` | The body has less detail than the head, and both still look synthetic | Facial expression and speech | `people create --example woman --detail person -o woman.glb --dry-run --json` |
 | Anatomy | 113 of an adult's 206 bones: spine, ribs, pelvis, legs and feet. 23 discs and 35 cartilages | 52 muscles, 10 tendons and 10 ligaments, only in the hips and legs | The other 93 bones: 29 of the skull, jaw, ears and throat, 2 collarbones, 2 shoulder blades and 60 of the arms and hands. Muscles above the hips. Organs, vessels and nerves | `people anatomy --layer bone --json` |
 | Movement | 107 joints, 79 controls, 10 poses and 9 motions. Hands reach for a target and pinch | As an arm rises, the collarbone lifts in place of the shoulder blade, and further than a real one | Keeping one part of the body out of another. A pose or clip can still make them cross | `people limits --json` |
-| Mechanics | Weight and inertia of 15 segments, balance, and the ground force under a motion | Joint moments, which come out well above measured ones [in a walk](#limitations). FrankenSim drives only the fingertip and the lip and lung examples | Muscle forces, flesh that gives way under load, and injury | `people loads --example adult --motion squat --json` |
+| Mechanics | Weight and inertia of 15 segments, balance, and the ground force under a motion | Joint moments, which come out well above measured ones [in a walk](#limitations). FrankenSim drives the fingertip and the lip and lung examples. An optional program lets a person [fall, slump or stand](docs/build.md#let-gravity-act) | Muscle forces, flesh that gives way under load, and injury | `people loads --example adult --motion squat --json` |
 
 Leave out `--dry-run` to write the file. A [test](crates/fp-cli/tests/readme.rs) runs these commands and compares the numbers.
 
@@ -263,6 +263,8 @@ Add `"easing":"linear"` for dense keys that should not slow down at each one. Ad
 
 Each key is a complete pose and unspecified angles are zero. Times start at zero and increase by at least 1 ms. A clip needs 2 to 256 keys and can run for up to 120 seconds and 1,801 samples.
 
+To lay a person down, turn the whole body: `{"support":"free","rotation_xyzw":[-0.7071,0,0,0.7071]}` puts them on their back. `translation_m` then sets the height. A `note` of up to 2,000 bytes next to `keys` stays with the clip and with a GLB made from it.
+
 ## Architecture
 
 ```text
@@ -342,7 +344,7 @@ fn main() -> Result<()> {
 
 ## Limitations
 
-- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. `loads` reports what a motion needs but never changes it. With default settings, the walks of the adult, child and woman examples need the centre of pressure outside the feet in at most 1 of 61 samples, by 1 cm or less. Near the top speed the joint ranges win, and `unsupported_samples` grows. The walk's joint moments are still well above measured walking. For the adult example they peak at about 3.0 N m per kg at the hip and 2.5 at the ankle, where gait laboratories report roughly 1 to 1.5. Do not rely on them.
+- **Motion is kinematic.** The piano, violin and driving clips have no instrument or vehicle in them. The walk follows authored foot paths and is not simulated. Only [falls](docs/build.md#let-gravity-act) are. `loads` reports what a motion needs but never changes it. With default settings, the walks of the adult, child and woman examples need the centre of pressure outside the feet in at most 1 of 61 samples, by 1 cm or less. Near the top speed the joint ranges win, and `unsupported_samples` grows. The walk's joint moments are still well above measured walking. For the adult example they peak at about 3.0 N m per kg at the hip and 2.5 at the ankle, where gait laboratories report roughly 1 to 1.5. Do not rely on them.
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** The [table above](#what-the-body-has-and-lacks) lists the missing parts. The skin folds around the bent hip and knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.

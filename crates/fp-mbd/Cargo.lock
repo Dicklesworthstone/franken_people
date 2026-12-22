@@ -521,6 +521,7 @@ name = "fp-mbd"
 version = "0.1.0"
 dependencies = [
  "franken-people",
+ "fs-contact",
  "fs-ga",
  "fs-mbd",
  "serde",

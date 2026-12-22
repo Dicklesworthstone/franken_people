@@ -20,6 +20,7 @@ all = "warn"
 
 [dependencies]
 franken-people = { path = "../franken-people" }
+fs-contact = { path = "../../../frankensim/crates/fs-contact" }
 fs-ga = { path = "../../../frankensim/crates/fs-ga" }
 fs-mbd = { path = "../../../frankensim/crates/fs-mbd" }
 serde = { version = "1", features = ["derive"] }
@@ -33,4 +34,20 @@ debug = 0
 
 # Posing a detailed body takes most of the time of a comparison.
 [profile.dev.package.franken-people]
+opt-level = 2
+
+# A fall takes thousands of solver steps.
+[profile.dev.package.fp-mbd]
+opt-level = 1
+[profile.dev.package.fs-mbd]
+opt-level = 2
+[profile.dev.package.fs-contact]
+opt-level = 2
+[profile.dev.package.fs-solver]
+opt-level = 2
+[profile.dev.package.fs-ga]
+opt-level = 2
+[profile.dev.package.fs-la]
+opt-level = 2
+[profile.dev.package.fs-math]
 opt-level = 2
