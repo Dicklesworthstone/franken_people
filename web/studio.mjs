@@ -145,7 +145,7 @@ async function boot() {
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
-    still={...rig(setup,whole?1.5*height:1),count:photo,reach:whole?3*height+path.length():undefined};
+    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,reach:whole?3*height+path.length():undefined};
     lights=still.lamps;
   }else if(whole){
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.

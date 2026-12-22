@@ -36,12 +36,13 @@ export function journey(clip) {
 }
 
 /** The same setups for a photograph, with lamps of real size. `at` and `half` are in metres for a head
- * and grow with `scale` for a whole person. See exposure.mjs. */
-export function rig(setup,scale) {
-  const panel=(color,lux,at,half)=>({color,lux,at:at.map(v=>v*scale),half:half.map(v=>v*scale)});
+ * and grow with `scale` for a whole person. `turn` walks the lamps around them. See exposure.mjs. */
+export function rig(setup,scale,turn=0) {
+  const around=at=>new T.Vector3(...at).applyAxisAngle(T.Object3D.DEFAULT_UP,turn*Math.PI/180);
+  const panel=(color,lux,at,half)=>({color,lux,at:around(at).multiplyScalar(scale).toArray(),half:half.map(v=>v*scale)});
   // The sun is half a degree wide.
   const sun=(color,lux,...at)=>{
-    const away=new T.Vector3(...at).setLength(12);
+    const away=around(at).setLength(12);
     return {color,lux,at:away.toArray(),half:[.056,.056],round:true};
   };
   const sky=(lux,above,below)=>({lux,above,below});
