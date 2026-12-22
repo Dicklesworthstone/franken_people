@@ -56,6 +56,16 @@ Every edit refits the complete surface to the requested mass at the model's assu
 
 [The runtime](../crates/franken-people/src/form.rs) interpolates a displacement in the common section chart. It fades the displacement toward the axis and at the ends of each region. The adult sections enter progressively between ages 18 and 21. The [shape map](../crates/franken-people/src/shape.rs) also moves the joint stations. Developmental proportions remain unvalidated.
 
-Run `python3 scripts/check_sections.py out/skin` after [rebuilding the solids](../assets/README.md). This separately checks the recipe digest, the two OBJ exports, the packed section record and all 18,432 radial samples. Halfway between rays the check reports cubic interpolation differences separately. Agreement at the samples cannot establish agreement between samples or fit to a real person.
+After [rebuilding the solids](../assets/README.md), keep the original OBJ files with the pack. For a two-pass rebuild the checker reads the matching control tables from each pass and checks their digests. For a single build, point it at the output directory, for example `python3 scripts/check_sections.py out/skin`. Use `--spec` to select a different copy of `sections.json` alongside its `trunk.py` and `extremities.py`.
+
+```bash
+python3 scripts/check_sections.py out/replay/first/body
+python3 scripts/check_sections.py out/replay/second/body
+python3 scripts/test_sections.py out/replay/first/body
+```
+
+The checker reconstructs the reference centre from literal control points without running the authoring code. It cuts the trunk, left leg and left arm lofts in `torso.obj` and `hands.obj`, then intersects each ray with the chord between its two neighbouring vertices. It checks the target against the adult controls and the separate male and female solids. The adult pack has 18,432 rays. A pack with childhood sections adds 25,024, including 2,496 on a separate shoulder chart.
+
+Each row reports errors in millimetres. `origin_components` counts the two centre coordinates per station. `reference`, `packed` and `band` compare each packed field with its source. `half_ray` reports the difference halfway between target rays. A small packing error at the knots can coexist with a larger interpolation error between them. Neither measures agreement with a real person.
 
 See [surface checks](surface-study.md) for CLI, Wasm, rigid structures and moving skin. See [portrait checks](portrait.md) for the finer head.
