@@ -25,7 +25,8 @@ fn materials(hair: f64, glow: Point) -> Value {
           "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
           "normalTexture":{"index":1,"scale":0.76},
           "extensions":{"KHR_materials_ior":{"ior":1.397}},
-          "extras":{"fpThicknessM":0.0025,"fpAttenuationM":0.013,"fpAttenuationColor":glow}},
+          // Red light fades to 1/e in 1.8 mm of skin. Without a shadow map a body counts as thick.
+          "extras":{"fpThicknessM":0.1,"fpAttenuationM":0.0018,"fpAttenuationColor":glow}},
         {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.19},
           "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.31,"clearcoatRoughnessFactor":0.15}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},

@@ -163,15 +163,16 @@ pub(super) fn digit(p: Point) -> Option<Place> {
     }
 }
 
-/// Colour of light that has passed through thin skin. The renderer adds it without regard to
-/// the surface colour, so it carries the pigment that the light has crossed. Each darker tone
-/// lets through its own colour as a share of the lightest.
+/// Colour of light that has passed through thin skin, before it fades with depth. The lightest is
+/// fitted to diffusion through 2 to 3 mm, where 11 to 20 percent of red light and 0.5 to 2 percent
+/// of green come out. The renderer adds it without regard to the surface colour, so it carries the
+/// pigment that the light has crossed. Each darker tone lets through its own share.
 pub(super) fn glow(tone: Tone) -> Point {
     match tone {
-        Tone::Light => [1., 0.31, 0.19],
-        Tone::Warm => [0.8, 0.206, 0.104],
-        Tone::Brown => [0.42, 0.083, 0.033],
-        Tone::Deep => [0.17, 0.031, 0.015],
+        Tone::Light => [0.24, 0.018, 0.01],
+        Tone::Warm => [0.19, 0.012, 0.0055],
+        Tone::Brown => [0.1, 0.0048, 0.0017],
+        Tone::Deep => [0.041, 0.0018, 0.0008],
     }
 }
 
