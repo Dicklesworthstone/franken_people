@@ -7,10 +7,10 @@ import sys
 import numpy as np
 
 from check_motion_surface import Export
-from check_weights import check_streams, digest
+from check_weights import check_artifact, check_streams
 
 
-def test(directory):
+def check(directory):
     stem = "muscular-deep"
     files = [directory/(stem+suffix) for suffix in (".glb", "-all.glb")]
     a, b = map(Export, files)
@@ -20,7 +20,7 @@ def test(directory):
         name = row["argv"][row["argv"].index("-o")+1]
         reports[name] = json.loads(row["stdout"])["data"]
     for file in files:
-        assert reports[file.name]["artifact"]["sha256"] == digest(file)
+        check_artifact(file, reports[file.name]["artifact"])
     data = reports[files[0].name]
     check_streams(a, b, data)
 
@@ -61,6 +61,14 @@ def test(directory):
     damaged.weights = b.weights.copy()
     damaged.weights[row, [0, 9]] += [-0.01, 0.01]
     reject("tenth influence", a, damaged)
+    damaged = copy(b)
+    damaged.indices = b.indices.copy()
+    damaged.indices[row, 1] = damaged.indices[row, 0]
+    reject("duplicate joint", a, damaged)
+    damaged = copy(b)
+    damaged.weights = b.weights.copy()
+    damaged.weights[row, [0, 1]] = damaged.weights[row, [1, 0]]
+    reject("unordered source", a, damaged)
     left, right = copy(a), copy(b)
     left.nodes = right.nodes = deepcopy(b.nodes)
     left.nodes[45]["rotation"] = [0., 1., 0., 0.]
@@ -72,4 +80,4 @@ def test(directory):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
-    test(Path(sys.argv[1]))
+    check(Path(sys.argv[1]))

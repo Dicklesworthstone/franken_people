@@ -2,6 +2,7 @@
 import argparse
 from copy import copy
 from hashlib import sha256
+from hmac import compare_digest
 import json
 from pathlib import Path
 import subprocess
@@ -28,6 +29,11 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+def check_artifact(path, artifact):
+    if not compare_digest(artifact["sha256"], digest(path)):
+        raise ValueError(f"CLI digest does not match {path.name}")
+
+
 def export(binary, directory):
     binary = binary.resolve(strict=True)
     directory.mkdir()
@@ -52,6 +58,10 @@ def projection(full):
     import numpy as np
 
     assert full.groups == 3 and not full.weights[:, 9:].any()
+    assert np.all(full.weights[:, 1:] <= full.weights[:, :-1]), "unordered influences"
+    active = np.where(full.weights > 0, full.indices.astype(int), -1)
+    ordered = np.sort(active, axis=1)
+    assert not np.any((ordered[:, 1:] == ordered[:, :-1]) & (ordered[:, 1:] >= 0)), "duplicate joint"
     palette = full.transforms(0, 0.) @ full.binds
     base = []
     for j in full.joints:
@@ -146,7 +156,7 @@ def check(directory):
                 response = json.loads(row["stdout"])
                 assert row["exit"] == 0 and not row["stderr"] and response["ok"]
                 data = response["data"]
-                assert data.pop("artifact")["sha256"] == digest(directory/file)
+                check_artifact(directory/file, data.pop("artifact"))
                 if first is None:
                     first = data
                 assert first == data, file
