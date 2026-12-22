@@ -45,6 +45,14 @@ The tape below each image follows the right upper arm in the displayed pose. Rai
 
 An enclosing midpoint ring can hide a crossing nearer the shoulder. The reader also tests the entire straight segment between the two animation pivots against the exported surface, including faces on both sides of the underarm seam. `arm_axis_faces` lists the zero-based triangle indices for each side and posture. Even a touch fails `pass_arm_axes` and the command. Two adjacent faces can share a single contact. The viewer flags the affected poses even when displaying a different view. This checks the placement of the rig. It cannot establish the position of a bone.
 
+The reader rejects triangles with disjoint bounding boxes. For each remaining triangle it expresses the decoded coordinates in a common binary unit, then clips the line using integer projections and exact fractions. Reversing the shaft cannot change the result at an endpoint. This precision applies to the decoded points. It cannot recover detail lost during export or skinning.
+
+The marks beneath an affected image run from shoulder to elbow. Read the pose and side above each line. For two point contacts the caption gives their separation along that line. This distance alone cannot tell us which part of the line lies outside the surface.
+
+The download gives the segment length and one entry per face under `arm_axis_contacts`. The two distances in `from_shoulder_m` coincide for a point contact. For a coplanar overlap they bound the part of that face along the axis. A shared edge can give the same distance for two faces. A degenerate or inconsistent hit remains a failure with `kind: "unresolved"` and no distance.
+
+These marks locate contacts. They do not establish which intervals lie outside the body. Use a signed surface probe to check an individual point.
+
 ### When an arm section is missing
 
 The perpendicular tape and the horizontal depth cut can fail independently. An open or ambiguous section fails the check. The log keeps the other measurements, including those from the opposite arm, and groups the reasons under `arm_errors` by pose, side and field. A missing circumference also leaves that side out of the corresponding `upper_arm_tape_m` and `arm_axis_clearance_m` entries. Affected values in `measured_m`, `ratio` and the comparison residuals are `null`. For example, if the standing cut fails but the caliper cut succeeds, the table still shows the caliper reading. The viewer omits the change from standing.

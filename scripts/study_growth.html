@@ -49,6 +49,11 @@ figure{background:var(--panel);min-width:0}
 .foot b{font-size:12px;font-weight:550;color:var(--ink)}
 .foot span{white-space:nowrap}
 .contact,.unavailable{padding:9px 14px;margin:0;background:#40281f;color:#ffcf9d;font-size:13px;overflow-wrap:anywhere}
+.shaft{display:block;margin:9px 0 13px;font-variant-numeric:tabular-nums}
+.shaft b{display:block;font-weight:600}
+.apart{display:inline-block}
+.rail{position:relative;display:block;margin:7px 2px;height:3px;background:#83604b;border-radius:2px}
+.rail i{position:absolute;top:-3px;min-width:2px;height:9px;background:#ffcf9d;transform:translateX(-1px)}
 .unavailable p{margin:4px 0}
 .unavailable b{font-weight:600}
 .unavailable>div+div{margin-top:10px}
@@ -139,7 +144,7 @@ th{color:var(--ink)}
  <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
  <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use the caliper pose for shoulder breadth and both arm measures.</p>
  <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses. A dash marks an unavailable reading. The survey tick stays visible when a model measurement is missing.</p>
- <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. A warning names any pose where the line touches or crosses a skin triangle, including poses used only for measurement. Check the affected side and triangle indices in the download. This test cannot locate a bone.</p>
+ <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. When the line touches skin, the marks below the image run from shoulder to elbow. Distances start at the shoulder. The warning names the affected pose even when another pose is on screen. Two faces can touch at the same point. The download keeps both face numbers. This test cannot locate a bone.</p>
  <p>Arm to trunk shows the smallest sideways gap at matching heights and depths on each side of the person. A negative gap means part of the arm reaches inside the width of the trunk. A separate surface warning covers this gap and any contacts between nonadjacent triangles near the armpits or pelvis. The download lists the affected poses and example triangle pairs.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
  <div class="sources">
@@ -170,6 +175,45 @@ if(incomplete.length){
  const note=el('incomplete');
  note.textContent='Incomplete measurements · '+incomplete.map(r=>r.age+' years, '+r.sex).join(' · ');
  note.hidden=false;
+}
+function contactReadings(box,row){
+ box.replaceChildren();
+ box.hidden=true;
+ for(const [pose,name] of Object.entries(poseNames)){
+  for(const side of ['left','right']){
+   const {length_m,hits}=row.arm_axis_contacts[pose][side];
+   if(!hits.length)continue;
+   if(box.hidden){
+    box.hidden=false;
+    element('b',box,'Arm axis meets skin');
+   }
+   const group=element('span',box,undefined,'shaft');
+   element('b',group,name[0].toUpperCase()+name.slice(1)+' · '+side+' arm');
+   const rail=element('span',group,undefined,'rail');
+   rail.setAttribute('aria-hidden','true');
+   const positions=[];
+   const mm=x=>(x*1000).toFixed(1);
+   const distance=hit=>hit.from_shoulder_m?.[0]??Infinity;
+   for(const hit of [...hits].sort((a,b)=>distance(a)-distance(b))){
+    if(hit.kind==='unresolved'){
+     positions.push('location unknown');
+     continue;
+    }
+    const [a,b]=hit.from_shoulder_m;
+    const mark=element('i',rail);
+    mark.style.left=100*a/length_m+'%';
+    mark.style.width=100*(b-a)/length_m+'%';
+    positions.push((hit.kind==='point'?mm(a):mm(a)+'–'+mm(b))+' mm');
+   }
+   const readings=element('span',group,positions.join(', ')+(rail.childElementCount?' from shoulder':''));
+   if(hits.length===2&&hits.every(h=>h.kind==='point')){
+    const separation=Math.abs(distance(hits[1])-distance(hits[0]));
+    const text=separation===0?'Same position on two faces':
+      (separation<.0001?'Under 0.1':mm(separation))+' mm apart';
+    element('span',readings,' · '+text,'apart');
+   }
+  }
+ }
 }
 function missingReadings(box,errors){
  box.replaceChildren();
@@ -331,9 +375,7 @@ async function render(){
    const part=element('span',s.gap,label+' ');
    element('strong',part,(gaps[side].gap_m*1000).toFixed(2)+' mm');
   }
-  const hits=Object.entries(r.arm_axis_faces).filter(([,sides])=>sides.left.length||sides.right.length);
-  s.contact.hidden=!hits.length;
-  s.contact.textContent=hits.length?'Arm axis meets skin · '+hits.map(([p])=>poseNames[p]).join(', '):'';
+  contactReadings(s.contact,r);
   const failed=Object.entries(r.surface_windows).filter(([,detail])=>!detail.clear);
   s.surface.hidden=!failed.length;
   s.surface.textContent=failed.length?'Surface check failed · '+failed.map(([p])=>poseNames[p]).join(', '):'';

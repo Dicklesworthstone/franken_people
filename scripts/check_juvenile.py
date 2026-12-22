@@ -15,7 +15,7 @@ import struct
 
 import numpy as np
 
-from arm_clearance import SurfaceWindows
+from arm_clearance import SurfaceWindows, axis_contacts
 from check_motion_surface import Export, volume
 from check_tapes import hull, perimeter, section
 from measure_growth import AGES, ratios, read
@@ -84,33 +84,7 @@ def segment_faces(points, faces, start, end):
     already crossed the medial wall twice. Include the trunk and all
     faces spanning the seam. Count faces, not distinct entry points.
     """
-    delta = end - start
-    assert np.isfinite([start, end]).all() and np.any(delta), "invalid arm segment"
-    # Reject disjoint boxes before projecting. Most triangles miss the
-    # narrow width or depth of the arm in these three postures.
-    ids = np.arange(len(faces))
-    for axis in np.argsort(np.abs(delta)):
-        lo, hi = sorted((start[axis], end[axis]))
-        coordinates = points[faces[ids], axis]
-        ids = ids[(coordinates.min(axis=1) <= hi) & (coordinates.max(axis=1) >= lo)]
-        if not ids.size:
-            return []
-    a, b, c = (points[faces[ids]] - start).transpose(1, 0, 2)
-    edges = (b-a, c-b, a-c)
-    normal = np.cross(b-a, c-a)
-
-    def overlaps(direction):
-        projected = np.array([np.einsum("ij,ij->i", d, direction) for d in (a, b, c)])
-        tip = direction @ delta
-        return ((projected.min(axis=0) <= np.maximum(0., tip))
-                & (projected.max(axis=0) >= np.minimum(0., tip)))
-
-    # Separating axes for the triangle and the segment, including the
-    # in-plane normals needed when both lie in the same plane.
-    touch = overlaps(normal) & overlaps(np.cross(normal, delta))
-    for edge in edges:
-        touch &= overlaps(np.cross(delta, edge)) & overlaps(np.cross(normal, edge))
-    return ids[touch].tolist()
+    return [hit["face"] for hit in axis_contacts(points, faces, start, end)["hits"]]
 
 
 class Chart:
@@ -302,6 +276,7 @@ def measure(root, chart, key, sex, reference):
     shared = bind = None
     points, files, checks = {}, {}, {}
     arms, gaps, tapes, contacts, surfaces = {}, {}, {}, {}, {}
+    locations = {}
     failures = {}
 
     def inspect_arms(name, surface, nodes, heads):
@@ -310,9 +285,12 @@ def measure(root, chart, key, sex, reference):
         gaps[name] = {}
         tapes[name] = {}
         contacts[name] = {}
+        locations[name] = {}
         for side in ("right", "left"):
             start, end = arm_endpoints(nodes, heads, side)
-            contacts[name][side] = segment_faces(surface, chart.faces, start, end)
+            axis = axis_contacts(surface, chart.faces, start, end)
+            contacts[name][side] = [hit["face"] for hit in axis["hits"]]
+            locations[name][side] = axis
             errors = {}
             dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered, errors=errors)
             if errors:
@@ -345,6 +323,7 @@ def measure(root, chart, key, sex, reference):
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
     row = dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
                arm_axis_faces=contacts, arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
+               arm_axis_contacts=locations,
                surface_windows=surfaces, pass_surface_windows=all(s["clear"] for s in surfaces.values()),
                pass_arm_axes=not failures and not any(
                    hits for pairs in contacts.values() for hits in pairs.values()),

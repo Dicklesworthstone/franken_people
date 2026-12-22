@@ -104,6 +104,7 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
             rows.append(row)
             print(json.dumps(dict(age=age, sex=sex, residual=row["residual"],
                                   arm_errors=row.get("arm_errors", {}),
+                                  arm_axis_contacts=row["arm_axis_contacts"],
                                   pass_arm_axes=row["pass_arm_axes"],
                                   pass_surface_windows=row["pass_surface_windows"],
                                   receipts=[r["sha256"] for r in records.values()])), flush=True)

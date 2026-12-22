@@ -96,11 +96,42 @@ try {
                     contacts:contacts.length===2 && contacts.every((v,i)=>{
                         const r=pair[i];
                         const names={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
-                        const poses=Object.keys(names).filter(key=>Object.values(r.arm_axis_faces[key])
-                            .some(group=>group.length>0));
-                        return r.pass_arm_axes===(!poses.length&&!r.arm_errors) && (v.hidden?
-                            !poses.length && !v.textContent:
-                            poses.length>0 && v.textContent==='Arm axis meets skin · '+poses.map(k=>names[k]).join(', '));
+                        const groups=Object.keys(names).flatMap(pose=>['left','right']
+                            .filter(side=>r.arm_axis_faces[pose][side].length).map(side=>[pose,side]));
+                        const shafts=Array.from(v.querySelectorAll('.shaft'));
+                        if(r.pass_arm_axes!==(!groups.length&&!r.arm_errors) ||
+                            v.hidden!==!groups.length || shafts.length!==groups.length)return false;
+                        if(v.hidden)return !v.textContent;
+                        return v.scrollWidth<=v.clientWidth && v.firstElementChild.textContent==='Arm axis meets skin' &&
+                            shafts.every((shaft,j)=>{
+                                const [pose,side]=groups[j];
+                                const {length_m,hits:raw}=r.arm_axis_contacts[pose][side];
+                                const hits=[...raw].sort((a,b)=>
+                                    (a.from_shoulder_m?.[0]??Infinity)-(b.from_shoulder_m?.[0]??Infinity));
+                                const title=shaft.querySelector('b').textContent.toLowerCase();
+                                const readings=hits.map(hit=>hit.kind==='unresolved'?'location unknown':
+                                    hit.from_shoulder_m.slice(0,hit.kind==='point'?1:2)
+                                        .map(x=>(x*1000).toFixed(1)).join('–')+' mm');
+                                const rail=shaft.querySelector('.rail');
+                                const marks=Array.from(rail.children);
+                                const located=hits.filter(hit=>hit.from_shoulder_m);
+                                let caption=readings.join(', ')+(located.length?' from shoulder':'');
+                                if(hits.length===2&&hits.every(h=>h.kind==='point')){
+                                    const gap=(hits[1].from_shoulder_m[0]-hits[0].from_shoulder_m[0])*1000;
+                                    caption+=gap===0?' · Same position on two faces':
+                                        ' · '+(gap<.1?'Under 0.1':gap.toFixed(1))+' mm apart';
+                                }
+                                return title===names[pose]+' · '+side+' arm' &&
+                                    shaft.lastElementChild.textContent===caption &&
+                                    rail.clientWidth>0 && marks.length===located.length && marks.every((mark,k)=>{
+                                        const [a,b]=located[k].from_shoulder_m;
+                                        const offset=100*mark.offsetLeft/rail.clientWidth;
+                                        const width=100*mark.offsetWidth/rail.clientWidth;
+                                        const pixel=100/rail.clientWidth;
+                                        return Math.abs(offset-100*a/length_m)<=pixel &&
+                                            Math.abs(width-Math.max(2*pixel,100*(b-a)/length_m))<=pixel;
+                                    });
+                            });
                     }),
                     gaps:gaps.length===2 && gaps.every((v,i)=>{
                         const m=pair[i].surface_windows[p.pose].lateral;
@@ -240,10 +271,27 @@ try {
                     Object.values(detail.lateral).every(g=>g.gap_m>0));
             }
             assert.equal(fit.pass_surface_windows,Object.values(fit.surface_windows).every(s=>s.clear));
-            for(const contact of Object.values(fit.arm_axis_faces)){
+            assert.deepEqual(Object.keys(fit.arm_axis_contacts).sort(),Object.keys(fit.arm_axis_faces).sort());
+            for(const [pose,contact] of Object.entries(fit.arm_axis_faces)){
                 assert.deepEqual(Object.keys(contact).sort(),['left','right']);
-                for(const group of Object.values(contact))
+                assert.deepEqual(Object.keys(fit.arm_axis_contacts[pose]).sort(),['left','right']);
+                for(const [side,group] of Object.entries(contact)){
                     assert(group.every(face=>Number.isSafeInteger(face) && face>=0 && face<fit.fit.triangles));
+                    const {length_m,hits}=fit.arm_axis_contacts[pose][side];
+                    assert(Number.isFinite(length_m) && length_m>0);
+                    assert.deepEqual(hits.map(h=>h.face),group);
+                    for(const hit of hits){
+                        assert.equal(fit.pass_arm_axes,false);
+                        if(hit.kind==='unresolved'){
+                            assert.equal(hit.from_shoulder_m,null);
+                            continue;
+                        }
+                        assert.equal(hit.from_shoulder_m.length,2);
+                        const [a,b]=hit.from_shoulder_m;
+                        assert(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&a<=b&&b<=length_m);
+                        assert.equal(hit.kind,a===b?'point':'overlap');
+                    }
+                }
             }
             assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
             for(const [pose,pair] of Object.entries(fit.upper_arm_tape_m)){

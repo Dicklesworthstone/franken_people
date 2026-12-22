@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from arm_clearance import clearance, self_contacts
+from arm_clearance import axis_contacts, clearance, contact_interval, self_contacts
 from check_juvenile import Chart, decode, identity, measure, segment_faces, verify_pose
 from measure_growth import check_bytes, ratios, read
 
@@ -39,11 +39,32 @@ def check_segment():
         ("coplanar inside", [.25, .25, 0.], [.375, .25, 0.], True),
         ("coplanar clear", [.5, .75, 0.], [.75, .5, 0.], False),
     ]:
+        interval = {"crossing": (.5, .5), "edge": (.5, .5), "vertex": (1., 1.),
+                    "coplanar across": (1/3, 7/12), "coplanar inside": (0., 1.)}.get(name)
         for points in (triangle, triangle[::-1]):
             for start, end in ((a, b), (b, a)):
                 result = segment_faces(points, np.array([[0, 1, 2]]), np.array(start), np.array(end))
                 assert result == ([0] if hit else []), (name, result)
+                clipped = contact_interval(points, start, end)
+                if hit:
+                    expected = interval if start is a else (1-interval[1], 1-interval[0])
+                    np.testing.assert_allclose(list(map(float, clipped)), expected, atol=1e-15, rtol=0)
+                else:
+                    assert clipped is None
         print(json.dumps(dict(segment=name, contact=hit, orientations=4)))
+    # A shared edge is two face contacts at one station. Keep both face
+    # identities. Even an unlocatable contact remains in the receipt.
+    square = np.vstack((triangle, [1., 1., 0.]))
+    faces = np.array([[0, 1, 2], [3, 2, 1], [0, 0, 3]])
+    start, end = np.array([.5, .5, -.25]), np.array([.5, .5, .75])
+    hits = axis_contacts(square, faces, start, end)
+    assert hits["length_m"] == 1.
+    assert hits["hits"] == [
+        dict(face=0, kind="point", from_shoulder_m=[.25, .25]),
+        dict(face=1, kind="point", from_shoulder_m=[.25, .25]),
+        dict(face=2, kind="unresolved", from_shoulder_m=None)]
+    along = axis_contacts(square, faces[:1], [-1., .25, 0.], [2., .25, 0.])
+    assert along["hits"] == [dict(face=0, kind="overlap", from_shoulder_m=[1., 1.75])]
 
 
 def check_surfaces():
@@ -180,6 +201,12 @@ def check(models, tables, pack):
     # halfway down. The midpoint test alone must still pass unchanged.
     p, q = joints[shoulder], joints[elbow]
     assert not segment_faces(points, chart.faces, p, q)
+    # Reversing a line with an endpoint on the mesh used to make the
+    # contact disappear. Sample the real skin at a fixed face stride.
+    for face in chart.faces[::3200]:
+        tip = points[face[0]]
+        for start, end in ((p, tip), (tip, p)):
+            assert segment_faces(points, face[None, :], start, end) == [0]
     before = chart.arm(points, valid.nodes, joints)
     centre = p + .32*(q-p)
     vertices = chart.arms["right"][0]
@@ -191,6 +218,10 @@ def check(models, tables, pack):
     assert chart.arm(damaged, valid.nodes, joints) == before
     hits = segment_faces(damaged, chart.faces, p, q)
     assert index in hits
+    locations = axis_contacts(damaged, chart.faces, p, q)
+    contact = locations["hits"][hits.index(index)]
+    assert contact["kind"] == "point" and contact["face"] == index
+    assert abs(contact["from_shoulder_m"][0]/locations["length_m"] - .32) < 1e-10
     print(json.dumps(dict(damage="crossing above mid-arm", rejected=True, faces=hits)))
     collapsed = points.copy()
     a, b, _ = chart.faces[0]
@@ -223,6 +254,8 @@ def check(models, tables, pack):
             assert len(gap["faces"]) == 2
     assert set(row["arm_axis_faces"]) == {"bind", "stand", "raised", "calipers"}
     assert all(pair == {"left": [], "right": []} for pair in row["arm_axis_faces"].values())
+    for pair in row["arm_axis_contacts"].values():
+        assert all(detail["length_m"] > 0 and not detail["hits"] for detail in pair.values())
     assert set(row["arm_axis_clearance_m"]) == {"bind", "stand", "raised", "calipers"}
     for pair in row["arm_axis_clearance_m"].values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.

@@ -1,9 +1,87 @@
-"""Measure arm-to-trunk separation along the lateral axis of a skinned GLB.
+"""Locate rig-to-surface contacts and measure lateral gaps in a skinned GLB.
 
 X is anatomical left. Compare points at the same height Y and depth Z.
 The two patches are fixed in the source chart, before posing the mesh.
 """
+from fractions import Fraction
+from math import dist
+
 import numpy as np
+
+
+def contact_interval(triangle, start, end):
+    """Clip a shaft to one triangle, retaining coplanar spans and endpoints.
+
+    Return a pair of parameters on [0, 1], or None for a miss. Use integer
+    coordinates in the finest binary unit among the five input points.
+    A floating point separating-axis test can reject even an exact vertex
+    contact when the segment ends there instead of starting there.
+    """
+    def sub(a, b):
+        return a[0]-b[0], a[1]-b[1], a[2]-b[2]
+
+    def dot(a, b):
+        return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+
+    def cross(a, b):
+        return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+
+    ratios = [[float(x).as_integer_ratio() for x in p] for p in (start, end, *triangle)]
+    scale = max(d for row in ratios for _, d in row)
+    origin, tip, a, b, c = (tuple(x*(scale//d) for x, d in row) for row in ratios)
+    delta = sub(tip, origin)
+    n = cross(sub(b, a), sub(c, a))
+    if not any(n):
+        raise ValueError("degenerate candidate face")
+    plane, slope = dot(n, sub(a, origin)), dot(n, delta)
+    if not min(0, slope) <= plane <= max(0, slope):
+        return None
+    # A transverse line has one candidate point. For a coplanar line
+    # intersect the segment with the three inward half-spaces.
+    if slope:
+        lower = upper = Fraction(plane, slope)
+    else:
+        lower, upper = 0, 1
+    for p, q in ((a, b), (b, c), (c, a)):
+        inward = cross(n, sub(q, p))
+        limit, step = dot(inward, sub(p, origin)), dot(inward, delta)
+        if step > 0:
+            lower = max(lower, Fraction(limit, step))
+        elif step < 0:
+            upper = min(upper, Fraction(limit, step))
+        elif limit > 0:
+            return None
+        if lower > upper:
+            return None
+    return lower, upper
+
+
+def axis_contacts(points, faces, start, end):
+    """Distances along the shoulder-to-elbow line in metres, one per face."""
+    length = dist(start, end)
+    assert length > 0 and np.isfinite(length), "invalid arm segment"
+    # Use comparisons only until disjoint boxes have been discarded.
+    # Count faces, including those at the seam and around a shared edge.
+    indices = np.arange(len(faces))
+    for axis in np.argsort(np.abs(np.subtract(end, start))):
+        lo, hi = sorted((start[axis], end[axis]))
+        coordinates = points[faces[indices], axis]
+        indices = indices[(coordinates.min(axis=1) <= hi) & (coordinates.max(axis=1) >= lo)]
+        if not indices.size:
+            break
+    hits = []
+    for index in indices.tolist():
+        try:
+            interval = contact_interval(points[faces[index]], start, end)
+        except ValueError:
+            # Keep a failure if the candidate triangle has no plane.
+            hits.append(dict(face=index, kind="unresolved", from_shoulder_m=None))
+            continue
+        if interval is not None:
+            lo, hi = interval
+            hits.append(dict(face=index, kind="point" if lo == hi else "overlap",
+                             from_shoulder_m=[float(lo)*length, float(hi)*length]))
+    return dict(length_m=length, hits=hits)
 
 
 def patches(chart, sign):
