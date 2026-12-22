@@ -56,10 +56,11 @@ pub(super) fn tangents(
                 };
                 t = unit(cross(seed, normal));
             }
+            // glTF counts v down the image, and the green of a normal map points up it.
             let s = if dot(cross(normal, t), ba[i]) < 0. {
-                -1.
-            } else {
                 1.
+            } else {
+                -1.
             };
             let [x, y, z] = y_up(t);
             [x, y, z, s]
@@ -201,4 +202,25 @@ pub(super) fn primitives<'a>(
         offset = end;
     }
     draws
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A viewer builds the third axis from the normal, the tangent and its sign. It has to point
+    /// up the image, or relief is lit as if it were turned inside out along that axis.
+    #[test]
+    fn relief_is_lit_from_the_side_that_the_light_is_on() {
+        let wall = [[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]];
+        let out = [[0., -1., 0.]; 4];
+        for mirror in [1., -1.] {
+            let coords = wall.map(|[x, _, z]| [mirror * x, -z]);
+            for [x, y, z, sign] in tangents(&wall, &out, &coords, &[[0, 1, 2], [0, 2, 3]]) {
+                let up = mul(cross(y_up(out[0]), [x, y, z]), sign);
+                let along = [mirror, 0., 0.];
+                assert!(dot([x, y, z], along) > 0.999 && up[1] > 0.999, "{up:?}");
+            }
+        }
+    }
 }
