@@ -36,7 +36,7 @@ function readConstruction(src) {
 }
 
 /** What the last frame drew, from the renderer's own allocations. The preset only says what was asked for. */
-function executed(renderer,scene,preset,staging,photo) {
+function executed(renderer,scene,preset,staging,photo,gpuMs) {
   // A frame drawn wholly by the plain Three.js path has no enhanced record at all.
   const d=renderer._dispatcher?.entry(scene)?.lastDiagnostics
     ??{drawCalls:0,deformedMeshCount:0,shadowBytes:0,environmentBytes:0};
@@ -49,13 +49,15 @@ function executed(renderer,scene,preset,staging,photo) {
   const asked=preset!=='parity';
   // Skin scattering and motion vectors exist only on the pipeline that owns the deformed vertices.
   const enhanced=skinned?d.deformedMeshCount===skinned:null;
+  const timed=gpuMs!==0;
   const features={
-    shadows:{requested:asked&&sun&&(photo||['full','shadows'].includes(staging)),ran:d.shadowBytes>0},
-    environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:d.environmentBytes>0},
-    scattering:{requested:asked&&scatters,ran:scatters&&enhanced!==false}
+    shadows:{requested:asked&&sun&&(photo||staging!=='none'),ran:timed&&d.shadowBytes>0},
+    environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:timed&&d.environmentBytes>0},
+    scattering:{requested:asked&&scatters,ran:timed&&scatters&&enhanced!==false}
   };
   return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
-    shadowBytes:d.shadowBytes,environmentBytes:d.environmentBytes,features,
+    shadowBytes:d.shadowBytes,shadow:d.shadowStats??null,environmentBytes:d.environmentBytes,
+    exposure:renderer.toneMappingExposure,gpuMs,features,
     missing:Object.keys(features).filter(k=>features[k].requested&&!features[k].ran)};
 }
 
@@ -230,11 +232,13 @@ async function boot() {
       await renderer.waitForGPU();
       await new Promise(requestAnimationFrame);
     }
+    // Undefined when the adapter cannot time its passes.
+    const gpuMs=photo?undefined:await renderer.resolveTimestampsAsync('render');
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
       optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov,roll},
-      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',photo>0),
+      requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',photo>0,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }

@@ -18,7 +18,8 @@ export async function createStudio(canvas,options,onError) {
     // Long hair and a deep pose with several shape corrections pass the default 128 MiB.
     scene:{maxDeformationBytes:512*1024*1024},
   });
-  const renderer = new Renderer({canvas, antialias:true, alpha:false, ...(photo?{outputType:T.HalfFloatType}:{})});
+  const renderer = new Renderer({canvas, antialias:true, alpha:false, trackTimestamp:!photo,
+    ...(photo?{outputType:T.HalfFloatType}:{})});
   await renderer.init();
   const device=renderer._device;
   if (!device || !renderer.info.f3d) throw Error('FrankenThreeD WebGPU unavailable.');
