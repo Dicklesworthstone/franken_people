@@ -30,3 +30,7 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Posing a detailed body takes most of the time of a comparison.
+[profile.dev.package.franken-people]
+opt-level = 2

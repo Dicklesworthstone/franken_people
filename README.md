@@ -176,7 +176,7 @@ Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up
 
 The ankles stay planted, so bent knees alone push the shins through the floor. `pose` and `balance` report that depth as `ground_penetration_m`. `balanced` is always false when it exceeds 6 mm.
 
-`loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
+`loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. `--history` lists the push on each foot like a force plate would, with its point and its twist about the vertical. FrankenSim finds [the same joint moments](docs/build.md#frankensim-solver-bridge). Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
 
 ### Anatomy and contact
 

@@ -19,6 +19,9 @@ use fs_mbd::articulated::{
 };
 use serde::Serialize;
 
+mod cross;
+pub use cross::{Comparison, Left, Moment};
+
 /// Segment, parent segment, the rig joint that carries it, and its controls. The first control
 /// locates the pivot. A hinge has one control.
 type Part = (
@@ -121,12 +124,16 @@ struct Bone {
     parent: Option<usize>,
     /// Orientation of the carrier in the zero pose.
     zero: So3,
+    /// Origin of the link in the zero pose.
+    pivot: Point,
     segment: Segment,
 }
 
 /// The solver model of one person, and the map from posed frames to its positions.
 pub struct Person<'a> {
     body: &'a Body,
+    /// The rig in the zero pose.
+    rest: Frame,
     bones: Vec<Bone>,
     pub model: ArticulatedModel,
     pub kept: Vec<Coordinate>,
@@ -263,6 +270,7 @@ impl<'a> Person<'a> {
                 carrier,
                 parent,
                 zero,
+                pivot,
                 segment: segment.clone(),
             };
             let from = parent.map_or([0.; 3], |p| pivots[p]);
@@ -295,6 +303,7 @@ impl<'a> Person<'a> {
             .collect();
         Ok(Self {
             body,
+            rest,
             bones,
             model: ArticulatedModel::new(links).map_err(refused)?,
             kept,

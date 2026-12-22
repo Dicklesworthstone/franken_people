@@ -63,11 +63,23 @@ cargo test --locked
 cargo run --locked -- "28y man 178cm 78kg" left.thigh=13 right.thigh=9
 ```
 
-The second command prints the links, the controls that are kept with their axes and limits, the controls that are dropped, and the distance from the rig in every named pose. It exits with 1 if mass, centre of mass or inertia differ by more than 1e-9. It was tested against FrankenSim `cc946af504109cf9b29eea98585b0060b5f97f7d` and Asupersync `9aa6ac6978cebfc14c1867c3719515368e871f93`.
+The second command prints the links, the controls that are kept with their axes and limits, the controls that are dropped, and the distance from the rig in every named pose. It exits with 1 if mass, centre of mass or inertia differ by more than 1e-9. It was tested against FrankenSim `cc946af504109cf9b29eea98585b0060b5f97f7d` and Asupersync `351d40b8714eb3f9704886c9c0043c00e022f91f`.
 
 The pelvis is a free root. Elbows, knees and ankles are hinges, and the solver refuses angles outside their limits. The spine, neck, shoulders, wrists and hips are ball joints. Their limits are listed and the solver does not enforce them.
 
 The solver has 15 links where the rig has 107 joints. In four people and ten poses the pelvis and legs matched exactly, the trunk was within 1.5 mm and the head within 6 mm. Raised arms were up to 71 mm off, because the solver has no collarbones. A forearm misses half the turn of the palm, up to 37 degrees. The centre of mass of the whole person was up to 6 mm off.
+
+The same program compares `people loads` with the solver:
+
+```bash
+cargo run --locked -- "28y man 178cm 78kg" --motion walk --fps 24 --carry left=8
+```
+
+It prints the peak moment at 14 joints three times: from `loads`, from the solver on exactly the same motion, and from the 15 links. It exits with 1 if the first two differ by more than 1 percent at any joint. Four people squatted, waved, walked, and walked with a tenth of their weight in the left hand:
+
+- On the same motion the largest difference at a joint was 0.41 percent in the walks and 0.003 percent in the other clips.
+- The total ground force agreed to 0.0001 percent of body weight in the squat and the wave. In the walks at 24 frames per second it differed by 2 to 3 percent where a foot lands or leaves, because both sides differentiate the frames in their own way. At 96 frames per second the three people tried were within 0.6 percent.
+- With 15 links the legs keep these values. The wrists were within 2 percent, the elbows 3, the neck 4, the shoulders 6 and the waist 10.
 
 ## Viewer
 
