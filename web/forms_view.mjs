@@ -5,6 +5,26 @@ import { createStudio, illuminate, journey } from './scene.mjs';
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const rad = Math.PI/180;
 
+// Only the 2.5 s squat has a uniform grid at all four editor rates.
+// Other movements can insert extra keys at phase boundaries.
+function checkSquat(clip, fps, report, vertices) {
+  const steps = 2.5*fps;
+  if (![8,12,24,48].includes(fps) || !clip.tracks.length ||
+      !clip.tracks.every(({times})=>times.length===steps+1 &&
+        times.every((time,i)=>time===Math.fround(i/fps))))
+    throw Error('Squat key times disagree with the selected rate.');
+  // An unmeasured foot is explicitly null. Never infer zero travel.
+  if (report==null) return;
+  const phase = (s,count) => s?.samples===count &&
+    [s.peak_displacement_m,s.peak_horizontal_m,s.peak_vertical_m].every(x=>Number.isFinite(x)&&x>=0) &&
+    Number.isFinite(s.min_floor_m) && Number.isFinite(s.max_floor_m) && s.min_floor_m<=s.max_floor_m;
+  if (report.kind!=='kinematic_before_f32_rounding' || report.travel_origin!=='first_key' ||
+      report.bind_band_m!==.004 || ![report.L,report.R].every(s=>s===null ||
+        (Number.isInteger(s?.vertices) && s.vertices>0 && s.vertices<=vertices &&
+         phase(s.keys,steps+1) && phase(s.midpoints,steps))))
+    throw Error('The sole measurements do not match the squat export.');
+}
+
 function release(row) {
   row.mixer?.stopAllAction();
   row.mixer?.uncacheRoot(row.root);
@@ -165,7 +185,7 @@ export async function createView(canvas, onError, onTime) {
     }
   }
 
-  async function show(results, action, current) {
+  async function show(results, action, fps, current) {
     const incoming = [];
     try {
       for (const result of results) {
@@ -186,6 +206,7 @@ export async function createView(canvas, onError, onTime) {
         if (extras?.id!==info.person.id || extras.model!==info.fit.model ||
             extras.shapeBasis!==info.fit.basis_sha256)
           throw Error('The displayed surface belongs to another fit.');
+        if (action==='clip/squat') checkSquat(clip,fps,extras.soleMotion,info.fit.vertices);
         if (clip) result.sole_motion = extras.soleMotion;
       }
     } catch (error) {

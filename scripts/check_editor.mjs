@@ -199,6 +199,85 @@ async function mismatches(page,settle) {
   return failures;
 }
 
+// Intercept a single reply, never the worker cache. The stale clip is an
+// actual 8 Hz export of the selected body with a 24 Hz response label.
+async function squatPackets(page,settle) {
+  const worker = page.workers().find(w=>w.url().endsWith('/forms_worker.mjs'));
+  const cells = () => page.locator('#support td').allTextContents();
+  assert.equal(await page.inputValue('#rate'),'24');
+  await page.click('#pin');
+  await settle();
+  const original = await cells();
+  assert.equal(original.length,8);
+  const rejected = {};
+  const faults = ['rate','action','missing fit','stale clip','interior time','keys','midpoints','band','negative'];
+  for (const [index,fault] of [...faults,'missing L','missing R'].entries()) {
+    const slot = index%2;
+    await worker.evaluate(({fault,slot})=>{
+      const handle = self.onmessage;
+      const send = self.postMessage;
+      self.onmessage = event=>{
+        self.onmessage = handle;
+        if (fault==='stale clip') event.data.fps = 8;
+        self.postMessage = function(packet,...args) {
+          self.postMessage = send;
+          if (fault==='rate') packet.fps = 8;
+          else if (fault==='action') packet.action = 'clip/wave';
+          else if (fault==='missing fit') packet.results.pop();
+          else if (fault==='stale clip') packet.fps = 24;
+          else {
+            const bytes = packet.results[slot].bytes;
+            const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+            const size = view.getUint32(12,true);
+            const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+size)));
+            if (fault==='interior time') {
+              const input = gltf.accessors[gltf.animations[0].samplers[0].input];
+              const buffer = gltf.bufferViews[input.bufferView];
+              const offset = 28+size+(buffer.byteOffset||0)+(input.byteOffset||0);
+              // Keep the key count, duration and ordering intact.
+              view.setFloat32(offset+4,1/32,true);
+            } else {
+              const sole = gltf.asset.extras.soleMotion;
+              if (fault==='keys') sole.L.keys.samples--;
+              if (fault==='midpoints') sole.R.midpoints.samples++;
+              if (fault==='band') sole.bind_band_m = .005;
+              if (fault==='negative') sole.R.midpoints.peak_displacement_m = -1;
+              if (fault==='missing L') sole.L = null;
+              if (fault==='missing R') sole.R = null;
+              const json = new TextEncoder().encode(JSON.stringify(gltf));
+              if (json.length>size) throw Error('Unexpected GLB header length.');
+              bytes.fill(32,20,20+size);
+              bytes.set(json,20);
+            }
+          }
+          send.call(self,packet,...args);
+        };
+        handle(event);
+      };
+    },{fault,slot});
+    await page.dispatchEvent('#rate','change');
+    if (index<faults.length) {
+      await settle('error');
+      rejected[fault] = await page.locator('#status').textContent();
+      assert.match(rejected[fault],/selected|sole measurements/);
+      for (const id of ['save','record','play','time']) assert(await page.locator('#'+id).isDisabled());
+      assert.deepEqual(await cells(),[]);
+    } else {
+      await settle();
+      // Results arrive pinned first, but the table puts the editing fit first.
+      assert.deepEqual(await cells(),original.map((v,i)=>i%2===1-slot?'—':v));
+      assert((await page.locator('#soleReadings').textContent()).includes(
+        (slot?'Editing':'Pinned')+' · Sole measurements unavailable'));
+    }
+  }
+  await page.dispatchEvent('#rate','change');
+  await settle();
+  assert.deepEqual(await cells(),original);
+  await page.click('#pin');
+  await settle();
+  return rejected;
+}
+
 async function check(url) {
   const page = await browser.newPage({viewport:{width:1440,height:920},reducedMotion:'reduce'});
   const external = new Set();
@@ -320,6 +399,7 @@ async function check(url) {
   receipt.squat_shift_m = travel;
   await page.selectOption('#rate','24');
   await settle();
+  receipt.squatMismatches = await squatPackets(page,settle);
   await page.selectOption('#action','pose/stand');
   await settle();
   assert.equal(await page.locator('#support td').count(),0);

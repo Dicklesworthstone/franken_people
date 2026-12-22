@@ -44,7 +44,7 @@ function evaluate({revision, requests, action, fps}) {
       const bytes = mode === 'clip' ? model.animate(name, 2.5, fps) : model.pose(name);
       results.push({info, measures, bytes});
     }
-    postMessage({revision, results, fps}, results.map(r => r.bytes.buffer));
+    postMessage({revision, results, action, fps}, results.map(r => r.bytes.buffer));
   } finally {
     for (const [key, item] of cache) {
       if (!active.has(key)) item.model.free();
