@@ -15,13 +15,14 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   'body-focus-z-m':{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},photo:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
+  staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
+  console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
   console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('--body-focus-z-m=Z reuses a body capture’s focus depth in glTF metres before root travel.');
@@ -35,6 +36,7 @@ if(depth!==undefined && (!opt.capture || !depth.trim() || !Number.isFinite(Numbe
   throw Error('Expected --body-focus-z-m with a finite depth in metres and a body capture');
 if(opt.photo!==undefined && !(Number.isInteger(+opt.photo) && +opt.photo>=16 && +opt.photo<=16384))throw Error('Expected --photo with 16 to 16384 frames');
 if(opt.photo!==undefined && (editing || opt.preset!=='studio' || opt.staging!==undefined))throw Error('--photo needs the studio preset and stages its own shadows');
+if(opt.bounce!==undefined && !(opt.photo && Number.isInteger(+opt.bounce) && +opt.bounce>=0 && +opt.bounce<=16384))throw Error('--bounce takes 0 to 16384 frames and needs --photo');
 if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Error('--turn takes degrees and needs --photo');
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
 if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
@@ -54,7 +56,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs'] : ['studio.mjs','exposure.mjs','skin.mjs'];
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs'];
 for (const name of ['scene.mjs', ...pages]) {
   routes.set('/'+name,path.join(repo,'web',name));
 }
@@ -117,7 +119,7 @@ function encode({fps,count},folder){
   return {command,video:'film.mp4'};
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
-  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'');
+  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'');
 if (!opt.capture)console.log(url);
 else {
   let browser;

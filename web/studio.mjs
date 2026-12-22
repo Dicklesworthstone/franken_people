@@ -152,7 +152,9 @@ async function boot() {
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
-    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,reach:whole?3*height+path.length():undefined};
+    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,bounce:q('bounce',0),reach:whole?3*height+path.length():undefined};
+    // The glow from below stands in for light off a floor. This floor reflects by itself.
+    if(backdrop && still.bounce)still.sky={...still.sky,below:0};
     lights=still.lamps;
   }else if(whole){
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.

@@ -1,0 +1,135 @@
+// Light that lands on skin, floor or wall goes on from there. This follows rays from the lamps to the places
+// where they land. A photograph then puts a small matte lamp at each place (Keller, Instant Radiosity, 1997).
+import * as T from 'three/webgpu';
+
+const GROUP = 128;
+
+/** Average colour of a texture, in linear light. */
+function average(map) {
+  if (!map?.image) return [1, 1, 1];
+  const {data, width, height} = map.image, sum = [0, 0, 0], c = new T.Color();
+  let pixels = data;
+  if (!pixels) {
+    const canvas = new OffscreenCanvas(64, 64), context = canvas.getContext('2d');
+    context.drawImage(map.image, 0, 0, 64, 64);
+    pixels = context.getImageData(0, 0, 64, 64).data;
+  }
+  const count = data ? width * height : 64 * 64;
+  for (let i = 0; i < count; i++) {
+    c.setRGB(pixels[4 * i] / 255, pixels[4 * i + 1] / 255, pixels[4 * i + 2] / 255, map.colorSpace || T.LinearSRGBColorSpace);
+    c.toArray().forEach((v, k) => { sum[k] += v / count; });
+  }
+  return sum;
+}
+
+/**
+ * Take every solid thing in `scene` that receives light, in the pose it has now.
+ * Returns cast(from, along), which gives the first place that a ray meets from outside, or null:
+ * the point, the normal of its triangle and the share of red, green and blue that it sends back.
+ */
+export function createTracer(scene) {
+  const parts = [], p = new T.Vector3();
+  scene.updateMatrixWorld(true);
+  scene.traverse(mesh => {
+    const m = mesh.material;
+    // Strands are too thin to hit fairly, and a clear film passes light on.
+    if (!mesh.isMesh || !mesh.receiveShadow || !m?.color || m.transparent || m.name === 'Hair') return;
+    const {position, color} = mesh.geometry.attributes, at = new Float32Array(3 * position.count);
+    for (let i = 0; i < position.count; i++) mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld).toArray(at, 3 * i);
+    const index = mesh.geometry.index?.array ?? Uint32Array.from({length: position.count}, (_, i) => i);
+    // Neighbours in the list are mostly neighbours on the skin, so a box around each group sorts out most of them.
+    const boxes = new Float32Array(6 * Math.ceil(index.length / 3 / GROUP));
+    for (let b = 0; 6 * b < boxes.length; b++) {
+      for (let a = 0; a < 3; a++) {
+        let low = Infinity, high = -Infinity;
+        for (let i = 3 * GROUP * b; i < Math.min(index.length, 3 * GROUP * (b + 1)); i++) {
+          const v = at[3 * index[i] + a];
+          if (v < low) low = v;
+          if (v > high) high = v;
+        }
+        boxes[6 * b + a] = low - 1e-6;
+        boxes[6 * b + 3 + a] = high + 1e-6;
+      }
+    }
+    const map = average(m.map), tint = m.color.toArray().map((v, k) => v * map[k]);
+    parts.push({at, index, boxes, tint, color: m.vertexColors ? color : null, both: m.side === T.DoubleSide});
+  });
+
+  return function cast(from, along) {
+    const o = from.toArray(), d = along.toArray(), over = d.map(v => 1 / v);
+    let best = Infinity, hit = null;
+    for (const part of parts) {
+      const {at, index, boxes, both} = part;
+      for (let b = 0; 6 * b < boxes.length; b++) {
+        let near = 0, far = best;
+        for (let a = 0; a < 3; a++) {
+          const s = (boxes[6 * b + a] - o[a]) * over[a], t = (boxes[6 * b + 3 + a] - o[a]) * over[a];
+          near = Math.max(near, Math.min(s, t));
+          far = Math.min(far, Math.max(s, t));
+        }
+        if (!(near <= far)) continue;
+        for (let i = 3 * GROUP * b; i < Math.min(index.length, 3 * GROUP * (b + 1)); i += 3) {
+          const A = 3 * index[i], B = 3 * index[i + 1], C = 3 * index[i + 2];
+          const ux = at[B] - at[A], uy = at[B + 1] - at[A + 1], uz = at[B + 2] - at[A + 2];
+          const vx = at[C] - at[A], vy = at[C + 1] - at[A + 1], vz = at[C + 2] - at[A + 2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const facing = nx * d[0] + ny * d[1] + nz * d[2];
+          // The side that is not drawn lets light through, as it does in the picture.
+          if (facing === 0 || (facing > 0 && !both)) continue;
+          const x = o[0] - at[A], y = o[1] - at[A + 1], z = o[2] - at[A + 2];
+          const t = -(nx * x + ny * y + nz * z) / facing;
+          if (!(t > 1e-5) || t >= best) continue;
+          const qx = y * d[2] - z * d[1], qy = z * d[0] - x * d[2], qz = x * d[1] - y * d[0];
+          const r = (vx * qx + vy * qy + vz * qz) / -facing, s = (ux * qx + uy * qy + uz * qz) / facing;
+          if (r < 0 || s < 0 || r + s > 1) continue;
+          best = t;
+          hit = {part, i, r, s, normal: [nx, ny, nz], turn: facing > 0 ? -1 : 1};
+        }
+      }
+    }
+    if (!hit) return null;
+    const {part: {index, color, tint}, i, r, s} = hit;
+    const share = tint.map((v, k) => {
+      if (!color) return v;
+      const [a, b, c] = [0, 1, 2].map(j => color.getComponent(index[i + j], k));
+      return v * (a + r * (b - a) + s * (c - a));
+    });
+    return {point: from.clone().addScaledVector(along, best), distance: best, share,
+      normal: new T.Vector3(...hit.normal).normalize().multiplyScalar(hit.turn)};
+  };
+}
+
+// A lamp with a hard edge would draw that edge on whatever it lights. So its light fades from an angle with cosine c
+// to one with cosine SOFT * c. This is how often each c must come up for the mean of many such lamps to be a cosine,
+// which is how a matte surface shines. It follows from setting that mean equal to a cosine.
+const SOFT = 3;
+const edges = (() => {
+  const k = 1 / ((SOFT ** 2 - 1) / 2 - SOFT * Math.log(SOFT)), size = 1024, sums = [0];
+  for (let i = 0; i < size; i++) {
+    const c = (i + .5) / size, v = SOFT * c, e = 1 - c;
+    const value = (SOFT + 1) * (v - 1) - (v * v - 1) / 2 - SOFT * Math.log(v);
+    const slope = SOFT * (SOFT + 1 - v - SOFT / v), bend = SOFT ** 2 * (SOFT / v ** 2 - 1);
+    sums.push(sums[i] + k * (v < 1 ? (SOFT - 1) ** 3 : e * e * bend + 2 * e * slope + 2 * value) / 6 / size);
+  }
+  return sums;
+})();
+
+/** Cosines of the outer and inner edge of one soft cone. Even numbers `t` from 0 to 1 give cones that add up to a cosine. */
+export function cone(t) {
+  const size = edges.length - 1, mark = t * edges[size];
+  let low = 0, high = size;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (edges[middle] <= mark) low = middle; else high = middle;
+  }
+  const outer = (low + (mark - edges[low]) / (edges[high] - edges[low])) / size;
+  return [outer, Math.min(1, SOFT * outer)];
+}
+
+/** A direction inside a cone about `axis`, spread evenly over its solid angle. */
+export function within(axis, cosine, u, v) {
+  const y = 1 - u * (1 - cosine), r = Math.sqrt(Math.max(0, 1 - y * y)), a = 2 * Math.PI * v;
+  const side = new T.Vector3(...(Math.abs(axis.y) < .9 ? [0, 1, 0] : [1, 0, 0])).cross(axis).normalize();
+  return axis.clone().multiplyScalar(y).addScaledVector(side, r * Math.cos(a))
+    .addScaledVector(axis.clone().cross(side), r * Math.sin(a));
+}

@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,black,room}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -35,11 +35,24 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     material.map.colorSpace=T.SRGBColorSpace;
     material.map.needsUpdate=true;
   }
-  const ground=new T.Mesh(new T.PlaneGeometry(2,2).rotateX(-Math.PI/2),material);
+  if(black)material.color.set(0);
+  if(skin==='oily'){
+    // Real skin has a map of its roughness.
+    Object.assign(material,{roughness:.6,specularIntensity:1,roughnessMap:new T.DataTexture(new Uint8Array([255,255,255,255]),1,1)});
+    material.roughnessMap.needsUpdate=true;
+  }
+  // In a scene of undivided panels the renderer would add reflections of its own.
+  const ground=new T.Mesh(new T.PlaneGeometry(2,2,7,7).rotateX(-Math.PI/2),material);
+  if(room){
+    // Stand inside a ball instead, whose faces and normals all point inwards.
+    ground.geometry=new T.SphereGeometry(room,256,128);
+    ground.geometry.index.array.reverse();
+    ground.geometry.attributes.normal.array.forEach((v,i,a)=>{a[i]=-v;});
+  }
   ground.receiveShadow=true;
   scene.add(ground);
-  for(const {size:[x,y,z],at} of boxes){
-    const box=new T.Mesh(new T.BoxGeometry(x,y,z),material);
+  for(const {size:[x,y,z],at,color} of boxes){
+    const box=new T.Mesh(new T.BoxGeometry(x,y,z,7,7,7),color===undefined?material:new T.MeshLambertMaterial({color}));
     box.position.set(...at);
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
@@ -67,7 +80,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,
+  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,
     skins:skin==='spread'?[material]:[]});
   const light=await read();
   if(errors.length)throw Error(errors.join('\n'));
@@ -146,6 +159,42 @@ try {
   shot=await page.evaluate(row,{boxes:[-1,1].map(s=>({size:[wall,gap,z],at:[s*(wall+gap)/2,gap/2,0]})),lamps:[],
     sky:{...dark,lux:1},count:1024,span:.02});
   record('light at the bottom of a slot 10 mm deep and wide',centre(shot.light)/open,Math.sin(Math.atan(.5)),.05);
+  // Light from the side falls on a wall and not on the ground. All that the ground gets comes from the wall.
+  // A point c in front of the middle of a wall a high and 2b wide sees it under a known form factor.
+  const a=.12,b=.15,stand=.05;
+  const seenBy=c=>(Math.atan(b/c)-c/Math.hypot(a,c)*Math.atan(b/Math.hypot(a,c)))/Math.PI;
+  const aside={boxes:[{size:[.01,a,2*b],at:[-stand-.005,a/2,0],color:0xffbcbc}],
+    // Just below the ground, which this lamp must not light.
+    lamps:[{at:[1,-.001,1e-4],half:[1e-5,1e-5],lux:256,color:0xffffff}],sky:dark,count:16,span:.08,radius:.3};
+  const [without,corner]=[await page.evaluate(row,aside),await page.evaluate(row,{...aside,bounce:1024})];
+  // The linear green of the wall's 0xbc. Light at the wall has come 1.05 m instead of 1 m.
+  const pale=((188/255+.055)/1.055)**2.4,falls=256/(1+stand)**2;
+  const ratio=(key,own)=>corner[key].reduce((sum,v,i)=>sum+(v-without[key][i])/(open*falls*own*seenBy(stand+aside.span*((i+.5)/512-.5))),0)/512;
+  record('light on the ground from a lit wall',ratio('light',pale),1,.03);
+  record('the same in red, of which this wall returns all',ratio('red',1),1,.03);
+  assert(Math.abs(ratio('light',1)-1)>.03,'a grey wall passed as a white one');
+  record('share of the light lost at the wall',corner.taken.reflected.lost,0,.03);
+
+  // Inside a matte ball reflected light is the same everywhere: what comes in, times the share returned, over the whole area.
+  // At any one spot 512 lamps scatter by about four percent around that. So compare the mean of a wide view.
+  const ball={boxes:[],lamps:[{at:[0,1,1e-4],half:[1e-4,1e-4],lux:16,color:0xffffff}],sky:dark,count:16,span:.6,room:.8,radius:1};
+  const [direct,both]=[await page.evaluate(row,ball),await page.evaluate(row,{...ball,bounce:512})];
+  const enters=16*2*Math.PI*(1-Math.sqrt(1-.8**2))/(4*Math.PI*.8**2);
+  record('first reflection inside a matte ball',both.light.reduce((sum,v,i)=>sum+v-direct.light[i],0)/512/(open*direct.albedo*enters),1,.03);
+
+  // Nothing comes back from a black room, whatever shines in it.
+  const night={boxes:[{size:[.02,.02,.02],at:[0,.01,0]}],lamps:[{...lamp,lux:16}],sky:{...dark,lux:1},count:32,span:.1,finish:'bare',black:true};
+  const [silent,asked]=[await page.evaluate(row,night),await page.evaluate(row,{...night,bounce:64})];
+  assert(silent.light.some(v=>v>0),'the black room shows no shine to compare');
+  record('change of a black room',Math.max(...asked.light.map((v,i)=>Math.abs(v-silent.light[i]))),0,0);
+
+  // A lamp that stands for a piece of wall must not glint in oily skin, which would shine brighter than the wall.
+  // The least trace counts, because at grazing angles it grows a hundredfold.
+  const oily={...aside,skin:'oily',black:true,lamps:[...aside.lamps,{...lamp,lux:16}]};
+  const [calm,beside]=[await page.evaluate(row,oily),await page.evaluate(row,{...oily,bounce:256})];
+  assert(calm.light.some(v=>v>0),'the oily skin shows no shine to compare');
+  record('glint of a lit wall in black oily skin',Math.max(...beside.light.map((v,i)=>Math.abs(v-calm.light[i])))/(falls*pale/Math.PI),0,0);
+
   // The sharp shadow of a skin plate 20 mm above skin. Light from the bright side seeps under the edge.
   // Expected is a step under Burley's profile: a photon that travels r in a random direction crosses the edge or not.
   const seep=d=>{
@@ -166,6 +215,12 @@ try {
     record(`error of the ${colour} light under the edge of a shadow on skin`,error(soft[key]),0,.015);
     assert(error(step)>.03,'skin without scattering passed as skin');
   }
+  // A white plate lies on black skin and both see only reflected light. There is nothing to spread, not even in the
+  // pixels along the edges that hold a little of both.
+  const plate={...aside,bounce:256,black:true,boxes:[...aside.boxes,{size:[.02,.0001,.3],at:[.0103,.00005,0],color:0xffffff}]};
+  const [bare,coated]=[await page.evaluate(row,{...plate,skin:'dry'}),await page.evaluate(row,{...plate,skin:'spread'})];
+  record('change at the edges of a white plate on black skin',
+    Math.max(...coated.light.map((v,i)=>Math.abs(v-bare.light[i])))/Math.max(...bare.light),0,.03);
   // Light spreads, the colours of the skin do not. Under even light a brown patch keeps its sharp edge.
   // The lamp is bright because frames pass the canvas in steps of 3 percent where they are darkest.
   // One percent of red remains. A second bounce inside rough skin takes its colour twice, which `colour` leaves out.

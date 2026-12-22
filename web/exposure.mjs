@@ -3,11 +3,14 @@
 import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin } from '/skin.mjs';
+import { cone, createTracer, within } from '/bounce.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
 const HEADROOM = 256;
 /** Distance of the sun and of the sky from the subject, in metres. */
 const FAR = 12;
+/** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
+const NEAREST = .1;
 
 /** Points that fill a cube of any dimension evenly, however many are taken (Roberts, 2018). */
 export function spread(dimensions) {
@@ -79,6 +82,19 @@ export async function createExposure(renderer, canvas) {
   // All light in `sum`. The rest is for skin: light without its own colour, that colour, and where it is.
   let frame, image, sum, shine, colour, place, groups, coats;
 
+  const mattes = new WeakMap();
+  /** The same material without any shine. Materials of other kinds stay as they are. */
+  function matte(m) {
+    if (!m?.isMeshStandardMaterial) return m;
+    if (!mattes.has(m)) mattes.set(m, new T.MeshLambertMaterial());
+    const plain = mattes.get(m);
+    for (const key of ['map', 'normalMap', 'vertexColors', 'side', 'shadowSide', 'transparent', 'opacity', 'alphaTest',
+      'depthWrite', 'visible']) plain[key] = m[key];
+    plain.color.copy(m.color);
+    plain.normalScale.copy(m.normalScale);
+    return plain;
+  }
+
   function clear(width, height) {
     if (frame?.width !== width || frame.height !== height) {
       for (const old of [frame, image, sum, shine, colour, place]) old?.destroy();
@@ -118,9 +134,10 @@ export async function createExposure(renderer, canvas) {
    * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
    * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the focus.
    * Light spreads inside the materials in `skins`, which takes a second set of frames.
+   * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    pose, exposure = 1, skins = []}) {
+    pose, exposure = 1, skins = [], bounce = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
     const background = scene.background, black = new T.Color(0);
@@ -134,8 +151,9 @@ export async function createExposure(renderer, canvas) {
     renderer.setScissorTest(true);
     clear(width, height);
 
-    /** Add frame n to some sums, each of its own scene. Every frame looks through another point of the lens. */
-    async function expose(n, weight, takes) {
+    /** Add frame n to some sums, each of its own scene. Every frame looks through another point of the lens.
+     * `zoom` draws a larger world from farther away, which gives the same picture. */
+    async function expose(n, weight, takes, zoom = 1) {
       if (pose) distance = pose(instant(n)[0]);
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -150,6 +168,17 @@ export async function createExposure(renderer, canvas) {
       const right = n & 1, down = n >> 1 & 1;
       camera.setViewOffset(width, height, a - .5 - u * lens * pixels - right, b - .5 + v * lens * pixels - down,
         canvas.width, canvas.height);
+      const {near, far} = camera, {normalBias} = spot.shadow;
+      if (zoom !== 1) {
+        scene.scale.setScalar(zoom);
+        scene.updateMatrixWorld(true);
+        camera.position.multiplyScalar(zoom);
+        [camera.near, camera.far] = [near * zoom, far * zoom];
+        spot.shadow.camera.near *= zoom;
+        spot.shadow.camera.far *= zoom;
+        spot.shadow.normalBias *= zoom;
+        camera.updateProjectionMatrix();
+      }
       camera.updateMatrixWorld();
       for (const [buffer, what, change] of takes) {
         change?.();
@@ -157,6 +186,13 @@ export async function createExposure(renderer, canvas) {
         device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
           [width, height]);
         run(add, buffer, weight);
+      }
+      if (zoom !== 1) {
+        scene.scale.setScalar(1);
+        // The next picture measures its distances in this scene.
+        scene.updateMatrixWorld(true);
+        [camera.near, camera.far] = [near, far];
+        spot.shadow.normalBias = normalBias;
       }
       camera.position.copy(home);
       if (n % 8 === 7) await renderer.waitForGPU();
@@ -189,9 +225,8 @@ export async function createExposure(renderer, canvas) {
       for (let i = 0; i < plain; i++) await expose(i, 1 / plain, [[colour, coats.colour], [place, coats.place]]);
       renderer.toneMappingExposure = 1 / HEADROOM;
     }
-    let n = 0;
-    for (const [k, mine] of frames.entries()) for (let j = 0; j < mine; j++, n++) {
-      const [s, t] = lamp(j), source = lamps[k];
+    /** Put the lamp at one point of a source. A sky has no source and its points climb from bottom to top. */
+    function kindle(source, s, t) {
       if (source) {
         const centre = new T.Vector3(...source.at), back = centre.clone().normalize();
         const side = new T.Vector3(0, 1, 0).cross(back).normalize(), top = back.clone().cross(side);
@@ -202,16 +237,11 @@ export async function createExposure(renderer, canvas) {
         const slant = centre.length() / spot.position.distanceTo(aim);
         spot.intensity = source.lux * centre.lengthSq() * slant;
       } else {
-        const y = 1 - 2 * (j + .5) / mine, r = Math.sqrt(1 - y * y), turn = 2 * Math.PI * s;
+        const y = 1 - 2 * t, r = Math.sqrt(1 - y * y), turn = 2 * Math.PI * s;
         spot.position.set(r * Math.cos(turn), y, r * Math.sin(turn)).multiplyScalar(FAR).add(aim);
         spot.color.set(y > 0 ? sky.above : sky.below);
         spot.intensity = 4 * sky.lux * FAR * FAR;
       }
-      const [w, h] = source ? source.half : [];
-      const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
-      widen(1.4 * Math.sqrt(solid / (mine * Math.PI)));
-      // The room itself is seen once, with the sky.
-      scene.background = source ? black : background;
       // The cone lights everything. The shadow map covers only what can throw a shadow.
       const d = spot.position.distanceTo(aim), half = size => Math.asin(Math.min(.99, size / d));
       spot.angle = Math.min(1.5, half(reach) * 1.02);
@@ -220,8 +250,111 @@ export async function createExposure(renderer, canvas) {
       spot.shadow.camera.far = d + reach;
       // One and a half cells of the map, so that a surface which casts its near side does not shade itself.
       spot.shadow.normalBias = 3 * radius / spot.shadow.mapSize.x;
+    }
+
+    /** Follow rays from the lamps to where they land and light the scene from there. Starts with frame `first`. */
+    async function reflect(first) {
+      // The renderer reflects light by itself in a room of flat panels. Do not count that light twice.
+      if (renderer.info.f3d.visualPreset?.surfaceLight) return {frames: 0, rays: 0, lost: 0, room: true};
+      if (pose) distance = pose(.5);
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      const cast = createTracer(scene), chance = spread(7), area = cosine => 2 * Math.PI * (1 - cosine);
+      const view = camera.getWorldDirection(new T.Vector3()).multiplyScalar(distance).add(camera.position);
+      const close = Math.min(.75 * pitch * height * distance, radius);
+      const sources = [...lamps, null], light = sources.map(l => l ? l.lux : 4 * sky.lux);
+      const total = light.reduce((a, b) => a + b, 0), landed = [];
+      let rays = 0;
+      // Many rays pass the person by. They count, but need no frame.
+      while (landed.length < bounce && rays < 16 * bounce) {
+        const [s, t, u, v, pick, edge, turn] = chance(rays++);
+        let k = 0, left = pick * total;
+        while (k < sources.length - 1 && left >= light[k]) left -= light[k++];
+        if (!light[k]) continue;
+        kindle(sources[k], s, t);
+        // Light from close by matters most. So aim at circles around what the picture shows, each twice as wide
+        // as the last, and at everything that the lamp lights. A ray counts for all the circles that hold it.
+        const from = spot.position, wide = Math.cos(spot.angle), axis = aim.clone().sub(from).normalize();
+        const ahead = view.clone().sub(from), away = ahead.length(), rings = [];
+        ahead.normalize();
+        for (let r = close; r < .99 * away; r *= 2) {
+          const cosine = Math.sqrt(1 - (r / away) ** 2);
+          if (cosine <= wide) break;
+          rings.push(cosine);
+        }
+        const chosen = Math.floor(left / light[k] * (rings.length + 1));
+        const along = chosen < rings.length ? within(ahead, rings[chosen], u, v) : within(axis, wide, u, v);
+        if (along.dot(axis) < wide) continue;
+        const density = rings.reduce((sum, c) => sum + (along.dot(ahead) >= c) / area(c), 1 / area(wide)) / (rings.length + 1);
+        const hit = cast(from, along);
+        if (!hit || Math.max(...hit.share) <= 0) continue;
+        const power = spot.intensity * total / light[k] / density / Math.PI;
+        const color = spot.color.toArray().map((c, i) => c * hit.share[i]), at = hit.point.addScaledVector(hit.normal, 1e-3);
+        // Each ray stands for a piece of the surface. One more ray finds what lies ahead of that piece.
+        const piece = hit.distance ** 2 / density / Math.max(.05, -along.dot(hit.normal));
+        const next = cast(at, within(hit.normal, 0, 1 - Math.sqrt(1 - turn), s));
+        landed.push({at, normal: hit.normal, color, power, edge, piece, ahead: next?.distance ?? Infinity});
+      }
+      // A lamp cannot stand for a piece of surface to things nearer than half its width, so there it grows no brighter.
+      // Count the light that this takes away.
+      let sent = 0, lost = 0;
+      for (const l of landed) {
+        l.limit = Math.max(.003, .5 * Math.sqrt(l.piece / rays));
+        const light = l.power * Math.max(...l.color);
+        sent += light;
+        lost += light * Math.max(0, 1 - (l.ahead / l.limit) ** 2);
+      }
+      // One lamp stands for a wide area, and in anything glossy it would show as a dot. So only matte light counts.
+      // FrankenThreeD keeps the shine at grazing angles even where `specularIntensity` is 0. So change the materials.
+      // The shadow map of a lamp so near does not show how thick a part is. Matte materials let nothing through either.
+      const worn = [];
+      scene.background = black;
+      scene.traverse(o => {
+        if (![o.material].flat().some(m => m?.isMeshStandardMaterial)) return;
+        worn.push([o, o.material]);
+        o.material = Array.isArray(o.material) ? o.material.map(matte) : matte(o.material);
+      });
+      const lit = () => { for (const {m, color} of own) matte(m).color.copy(color); };
+      const unlit = () => { for (const {m} of own) matte(m).color.set(0); };
+      // Hair and eyes reflect too. A pixel that they share with skin must know which light is theirs.
+      const both = own.length ? [[sum, scene, lit], [shine, scene, unlit]] : [[sum, scene]];
+      for (const [j, {at, normal, color, power, edge, limit}] of landed.entries()) {
+        const zoom = NEAREST / limit;
+        spot.position.copy(at);
+        spot.target.position.copy(at).add(normal);
+        spot.color.setRGB(...color);
+        spot.intensity = power * zoom * zoom;
+        // Together these soft cones shine with the cosine of the angle from the normal, as a matte surface does.
+        const [outer, inner] = cone(edge).map(Math.acos);
+        spot.angle = Math.max(.02, Math.min(1.5, outer));
+        spot.penumbra = Math.max(0, 1 - inner / spot.angle);
+        Object.assign(spot.shadow, {focus: 1, normalBias: 1e-3});
+        Object.assign(spot.shadow.camera, {near: 2e-3, far: 2 * reach});
+        // Nothing gets brighter than white paper as near as the limit. Draw the frame so dark that this still fits.
+        const dim = Math.max(HEADROOM, power * Math.max(...color) / limit ** 2 / Math.PI);
+        renderer.toneMappingExposure = 1 / dim;
+        await expose(first + j, dim / rays, both, zoom);
+      }
+      renderer.toneMappingExposure = 1 / HEADROOM;
+      for (const [o, material] of worn) o.material = material;
+      spot.penumbra = 0;
+      bright();
+      spot.target.position.copy(aim);
+      return {frames: landed.length, rays, lost: sent ? lost / sent : 0};
+    }
+
+    let n = 0;
+    for (const [k, mine] of frames.entries()) for (let j = 0; j < mine; j++, n++) {
+      const [s, t] = lamp(j), source = lamps[k];
+      kindle(source, s, source ? t : (j + .5) / mine);
+      const [w, h] = source ? source.half : [];
+      const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
+      widen(1.4 * Math.sqrt(solid / (mine * Math.PI)));
+      // The room itself is seen once, with the sky.
+      scene.background = source ? black : background;
       await expose(n, HEADROOM / mine, takes);
     }
+    const reflected = bounce ? await reflect(n) : undefined;
     if (own.length) {
       bright();
       spreadLight({light: sum, shine, colour, place, width, height, pitch, near, far});
@@ -236,7 +369,7 @@ export async function createExposure(renderer, canvas) {
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();
-    return {frames, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
+    return {frames, reflected, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
   /** The light in the last photograph before the tone curve: red, green, blue and a zero for each pixel. */
