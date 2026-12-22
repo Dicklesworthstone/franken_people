@@ -1,5 +1,6 @@
 //! Tape measurements on the fitted, indexed surface. Crossing edges share a
-//! topological key, so separate arms cannot be accidentally joined to the chest.
+//! topological key. A closed loop can still join the arms to the chest at
+//! the axilla, so check the taut chest tape against both upper-arm axes.
 use crate::{Body, Error, Frame, Point, Result, Side, math::*};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -238,6 +239,43 @@ pub(crate) fn slice(vertices: &[Point], faces: &[[u32; 3]], plane: Plane, paths:
 }
 
 impl Tape {
+    /// A plane above an axillary saddle can cut one closed loop around the
+    /// trunk and an arm. The origin test alone accepts that loop. Test the
+    /// actual taut tape against the shoulder-to-elbow lines in the bind fit.
+    fn chest(cut: Section, arms: [[Point; 2]; 2], paths: bool) -> Self {
+        let mut tape = Self::select("chest_m".into(), cut);
+        let Some(ring) = &mut tape.ring else {
+            return tape;
+        };
+        let n = tape.plane.normal;
+        for [shoulder, elbow] in arms {
+            let span = dot(sub(elbow, shoulder), n);
+            let offset = dot(sub(tape.plane.origin_m, shoulder), n);
+            if span == 0. || !(0.0..=1.0).contains(&(offset / span)) {
+                tape.ring = None;
+                tape.reason = Some("upper_arm_axis_unavailable");
+                return tape;
+            }
+            let point = mix(shoulder, elbow, offset / span);
+            // convex_hull emits counterclockwise edges in the plane basis.
+            let hull = &ring.taut_m;
+            if hull
+                .iter()
+                .zip(hull.iter().cycle().skip(1))
+                .all(|(&a, &b)| dot(cross(sub(b, a), sub(point, a)), n) >= 0.)
+            {
+                tape.ring = None;
+                tape.reason = Some("chest_includes_arm");
+                return tape;
+            }
+        }
+        if !paths {
+            ring.path_m = Vec::new();
+            ring.taut_m = Vec::new();
+        }
+        tape
+    }
+
     fn select(name: String, cut: Section) -> Self {
         let mut hits: Vec<_> = cut
             .rings
@@ -375,8 +413,13 @@ impl Body {
                 continue;
             }
             let plane = Plane::new(origin, normal)?;
-            let cut = slice(&self.vertices, self.triangles(), plane, paths);
-            let tape = Tape::select(name, cut);
+            let chest = name == "chest_m";
+            let cut = slice(&self.vertices, self.triangles(), plane, paths || chest);
+            let tape = if chest {
+                Tape::chest(cut, [[j(50), j(52)], [j(76), j(78)]], paths)
+            } else {
+                Tape::select(name, cut)
+            };
             out.values
                 .insert(tape.name.clone(), tape.ring.as_ref().map(|r| r.tape_m));
             out.sections.push(tape);
@@ -477,10 +520,41 @@ mod tests {
         assert!(ring.contains_origin);
     }
     #[test]
+    fn chest_rejects_an_arm_in_a_single_closed_contour() {
+        let cut = || {
+            let plane = Plane::new([0.; 3], Z).unwrap();
+            let path = vec![[-1., -1., 0.], [1., -1., 0.], [1., 1., 0.], [-1., 1., 0.]];
+            Section {
+                rings: vec![describe(&plane, path, true).unwrap()],
+                open_components: 0,
+                plane,
+            }
+        };
+        let arm = |x| [[x, 0., 1.], [2. * x, 0., -1.]];
+        for paths in [false, true] {
+            let valid = Tape::chest(cut(), [arm(0.8), arm(-0.8)], paths);
+            let ring = valid.ring.unwrap();
+            assert_eq!(ring.tape_m, 8.);
+            assert_eq!(!ring.path_m.is_empty(), paths);
+            assert_eq!(!ring.taut_m.is_empty(), paths);
+            for arms in [[arm(0.5), arm(-0.8)], [arm(0.8), arm(-0.5)]] {
+                let bad = Tape::chest(cut(), arms, paths);
+                assert_eq!(bad.candidates, 1);
+                assert_eq!(bad.reason, Some("chest_includes_arm"));
+                assert!(bad.ring.is_none());
+            }
+            let missing = Tape::chest(cut(), [arm(0.8), [[0.; 3]; 2]], paths);
+            assert_eq!(missing.reason, Some("upper_arm_axis_unavailable"));
+            assert!(missing.ring.is_none());
+        }
+    }
+
+    #[test]
     fn measurements_on_real_bodies() {
         for name in [
             crate::EXAMPLE_ADULT,
             crate::EXAMPLE_CHILD,
+            crate::EXAMPLE_MUSCULAR,
             "26y woman 165cm 60kg",
             "8y boy 128cm 26kg",
         ] {
@@ -496,6 +570,11 @@ mod tests {
                     .collect::<Vec<_>>()
             );
             assert_eq!(m.sections.len(), 16);
+            let chest = b.measure_fields(false, Some(&["chest_m".into()])).unwrap();
+            assert_eq!(chest.values["chest_m"], m.values["chest_m"]);
+            assert_eq!(chest.sections.len(), 1);
+            let ring = chest.sections[0].ring.as_ref().unwrap();
+            assert!(ring.path_m.is_empty() && ring.taut_m.is_empty());
             for t in &m.sections {
                 if let Some(r) = &t.ring {
                     assert!(r.tape_m <= r.contour_m + 1e-10 && r.area_m2 > 0. && r.tape_m > 0.);

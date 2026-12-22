@@ -578,6 +578,17 @@ impl Shape {
             }
         };
         let mut out = out;
+        // The shoulders of an adult hang lower than the form was authored, and the armpit went down
+        // with them until a level cut at the chest ran through the arms. Lift its arch again.
+        if matches!(region, Region::Body | Region::Arm) {
+            let [ax, ay, az] = authored;
+            let arch = smooth(ax.abs(), 104., 175.)
+                * smooth(ax.abs(), 265., 202.)
+                * smooth(az, 1210., 1343.)
+                * smooth(az, 1460., 1343.)
+                * bump(ay, 5., 64.);
+            out[2] += self.adult * 0.45 * SHOULDER_DROP * arch;
+        }
         if matches!(region, Region::Body | Region::Leg) {
             let level = smooth(z, 700., 890.) * smooth(z, 1040., 930.);
             let crest =

@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- The chest tape goes around the chest again. On developed adults it ran around both upper arms as well, and [`accept.py`](scripts/accept.py) failed. The armpit now arches up between arm and trunk. Where no tape can pass, `measure` gives the reason `chest_includes_arm` and no number.
 - Skin has veins, creases, moles, freckles, pores, stubble and age lines that never repeat, painted on one sheet for the head and one for the body. Skin tones follow published colour measurements, and deep skin no longer has red patches. [`check_sheet.py`](scripts/check_sheet.py) checks the scale and the cuts from exported files ([details](docs/portrait.md#where-to-change-the-geometry)).
 - [`check_commit.py`](scripts/check_commit.py) tests a commit in a clean checkout of its own, so a file that nobody committed can no longer hide a broken one. It names each failure in a line or two, and can run before every push ([usage](docs/build.md#check-a-commit)).
 - Wet eyes in photographs mirror a window or the sky as a whole. Before, each of the separate lamps that stand for it showed as a dot. [`check_exposure.mjs`](scripts/check_exposure.mjs) photographs a wet ball under an even sky and finds its reflection 5 percent uneven, against more than 30 percent without the fix.
