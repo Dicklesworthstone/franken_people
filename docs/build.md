@@ -64,7 +64,7 @@ npm install --prefix out/vis --ignore-scripts playwright-core
 node scripts/studio.mjs out/check/adult.glb --capture out/review --shots body,body:45:0:1.25,face:30
 ```
 
-Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face` and `hand` are framed for a whole body. For a `people portrait` export, use `portrait`, `bust` or `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
+Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, `fingertip`, `thumb`, `foot` and `toes` are framed for a whole body. For a `people portrait` export, use `portrait`, `bust` or `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
 
 A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use.
 

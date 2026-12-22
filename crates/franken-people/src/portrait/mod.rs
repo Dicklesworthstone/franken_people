@@ -1,6 +1,7 @@
 //! Close-up study of the same neutral Sculta head, with original PBR maps.
 //! Mouth, eye, ear and eyelid motion remain subject to separate validation.
 mod hair;
+mod limbs;
 mod mesh;
 mod micro;
 mod pack;
@@ -9,7 +10,7 @@ mod pigment;
 mod sway;
 
 use crate::{
-    Body, JOINTS, Result, Sample,
+    Body, JOINTS, Point, Result, Sample,
     gltf::{Buffer, animation, joint_nodes, validate_samples},
 };
 pub use pack::PORTRAIT_SHA256;
@@ -18,13 +19,13 @@ use serde_json::{Value, json};
 /// Index of the hair in the list below.
 const HAIR: usize = 5;
 
-fn materials(hair: f64) -> Value {
+fn materials(hair: f64, glow: Point) -> Value {
     json!([
         {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":0},
           "metallicRoughnessTexture":{"index":2},"metallicFactor":0.,"roughnessFactor":1.},
           "normalTexture":{"index":1,"scale":0.76},
           "extensions":{"KHR_materials_ior":{"ior":1.397}},
-          "extras":{"fpThicknessM":0.0025,"fpAttenuationM":0.013,"fpAttenuationColor":[1.,0.31,0.19]}},
+          "extras":{"fpThicknessM":0.0025,"fpAttenuationM":0.013,"fpAttenuationColor":glow}},
         {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":3},"metallicFactor":0.,"roughnessFactor":0.19},
           "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.31,"clearcoatRoughnessFactor":0.15}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
@@ -76,6 +77,11 @@ impl Body {
             roots.push(nodes.len());
             nodes.push(json!({"name":"FrankenPeople / surface","skin":0,"mesh":0}));
             meshes.push(json!({"name":"body","primitives":[primitive]}));
+            if let Some(primitive) = weld.nails(self, face, &mut b) {
+                roots.push(nodes.len());
+                nodes.push(json!({"name":"FrankenPeople / nails","skin":0,"mesh":meshes.len()}));
+                meshes.push(json!({"name":"nails","primitives":[primitive]}));
+            }
         }
         for part in parts {
             for (name, primitive) in
@@ -125,12 +131,12 @@ impl Body {
             "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,
             "skins":skins,
             "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
-            "materials":materials(growth.roughness())
+            "materials":materials(growth.roughness(), limbs::glow(self.appearance.tone))
         });
-        if whole && person::neutral(self) {
+        if whole {
             let list = doc["materials"].as_array_mut().unwrap();
-            debug_assert_eq!(list.len(), person::NEUTRAL);
-            list.push(crate::gltf::study_material());
+            debug_assert_eq!(list.len(), person::LAST);
+            list.push(person::last_material(self));
         }
         if let Some(clip) = clip {
             doc["animations"] = json!([clip]);

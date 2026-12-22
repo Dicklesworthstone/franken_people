@@ -94,6 +94,7 @@ async function boot() {
   const views={
     body:[0,.50,0,1.13], face:[0,.934,.013,.194], eye:[.0177,.935,.05,.053],
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],
+    fingertip:[.24,.43,.02,.052], thumb:[.24,.45,.04,.044], toes:[.056,.01,.1,.082],
     knee:[.054,.292,.008,.154], torso:[0,.702,0,.495], neck:[0,.839,0,.34]
   };
   // Loaders may strip the dot when sanitising animation track names.
@@ -108,7 +109,10 @@ async function boot() {
   const targets={
     hand:joint('finger3-1'),
     knee:joint('lowerleg01'),
-    foot:joint('foot')
+    foot:joint('foot'),
+    fingertip:joint('finger3-3'),
+    thumb:joint('finger1-3'),
+    toes:joint('toe2-3')
   };
   function limb(view) {
     const p=vertex(targets[view]);

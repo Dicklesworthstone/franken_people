@@ -35,6 +35,7 @@ The azimuth and elevation are in degrees. Record the input SHA-256 and keep the 
 - The [ear](../tools/sculpt/auricle.py) meets an opening in the [temple](../tools/sculpt/temple.py). Both ears and the face form one continuous skin. The exporter gives them three draw names and shares normals and skin weights across their joins.
 - The [twelve anterior crowns](../tools/sculpt/dentition.py) form two rigid rows. Six follow the head and six follow the jaw. They have no roots, dental age model or contact solve.
 - The [pigment map](../crates/franken-people/src/portrait/pigment.rs) uses the original lip and lid coordinates, including recess depth. The [microrelief and iris](../crates/franken-people/src/portrait/micro.rs) are procedural. All of these inputs travel with the skin. Pigment alone adds no fibres.
+- On a whole adult, the [limb colours](../crates/franken-people/src/portrait/limbs.rs) lighten the palms and soles and redden the knuckles, knees, elbows and fingertips. The nails reuse the outlines that the [hand and foot construction](../tools/sculpt/extremities.py) raises. The skin is cut along each outline, so a plate has its own colour and shine and shares every edge point with the skin around it. If you move a nail in one file, move it in the other. A test finds all twenty on the packed body.
 
 ## What the checks establish
 

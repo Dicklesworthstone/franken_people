@@ -1,6 +1,7 @@
 //! One figure in one file: the posable body, with the detailed head welded to it at the base
 //! of the neck. Both were authored in the same rest frame and follow the same rig.
 use super::{
+    limbs::{Limbs, digit},
     mesh::{fitted, tangents},
     micro::{TILE_MM, noise},
     pack::{Landmark, Part},
@@ -9,10 +10,11 @@ use super::{
 use crate::{
     Body, Point,
     gltf::{Buffer, y_up},
-    math::{add, cross, mix, mul, normals, sub},
+    math::{add, cross, mix, mul, normals, sub, unit},
     shape::smooth,
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// Both surfaces carry a level ring at this rest height. The head is drawn from it upward.
 pub(super) const CUT_MM: f64 = 1542.;
@@ -24,8 +26,17 @@ const FREE_MM: f64 = 1588.;
 const AXIS_MM: f64 = 14.5;
 const LEVEL_MM: f64 = 0.01;
 
-/// Index of the matte study material, after those of the head.
-pub(super) const NEUTRAL: usize = 6;
+/// Index of one more material after those of the head: the nails of an adult, or the matte study
+/// surface of a younger body.
+pub(super) const LAST: usize = 6;
+
+pub(super) fn last_material(body: &Body) -> Value {
+    if neutral(body) {
+        return crate::gltf::study_material();
+    }
+    json!({"name":"Nail plate","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.36},
+        "extensions":{"KHR_materials_ior":{"ior":1.51}}})
+}
 
 /// Bodies under 18 keep the matte study surface below the neck.
 pub(super) fn neutral(body: &Body) -> bool {
@@ -87,15 +98,56 @@ fn band(lower: &[(f64, usize)], upper: &[(f64, usize)]) -> Vec<[u32; 3]> {
     out
 }
 
-/// The joined surface. Head points follow the body points in one numbering.
+/// A point where the outline of a nail crosses an edge, as a share of the edge's length.
+type Crossing = ([u32; 2], f64);
+
+/// Part the triangles along the line where a value changes sign: the negative side first, then
+/// the positive. Both use the same new points on the line, which are numbered from `first`.
+fn part_along(
+    faces: &[[u32; 3]],
+    value: impl Fn(u32) -> f64,
+    first: u32,
+) -> ([Vec<[u32; 3]>; 2], Vec<Crossing>) {
+    let mut sides = [Vec::with_capacity(faces.len()), Vec::new()];
+    let mut crossings: Vec<Crossing> = Vec::new();
+    let mut known = BTreeMap::new();
+    for t in faces {
+        let inside = t.map(|i| value(i) > 0.);
+        let differs = |k: usize, n: usize| inside[k] != inside[(k + n) % 3];
+        // The corner that is alone on its side of the line.
+        let Some(k) = (0..3).find(|&k| differs(k, 1) && differs(k, 2)) else {
+            sides[usize::from(inside[0])].push(*t);
+            continue;
+        };
+        let mut meet = |p: u32, q: u32| {
+            let ends = [p.min(q), p.max(q)];
+            *known.entry(ends).or_insert_with(|| {
+                let [s, e] = ends.map(&value);
+                crossings.push((ends, (s / (s - e)).clamp(0.04, 0.96)));
+                first + crossings.len() as u32 - 1
+            })
+        };
+        let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+        let (p, q) = (meet(a, b), meet(a, c));
+        let alone = usize::from(inside[k]);
+        sides[alone].push([a, p, q]);
+        sides[1 - alone].extend([[p, b, c], [p, c, q]]);
+    }
+    (sides, crossings)
+}
+
+/// The joined surface. Head points follow the body points in one numbering, and the points on
+/// the outlines of the nails follow both.
 pub(super) struct Weld {
     /// Fitted head points in millimetres, moved onto the body's neck near the cut.
     pub points: Vec<Point>,
     /// Normals of the joined surface at the head points.
     pub normals: Vec<Point>,
     body_normals: Vec<Point>,
-    /// The body below the cut and the band that joins it to the head.
+    /// The body below the cut and the band that joins it to the head, without the nails.
     faces: Vec<[u32; 3]>,
+    nails: Vec<[u32; 3]>,
+    outlines: Vec<Crossing>,
 }
 
 impl Weld {
@@ -144,11 +196,23 @@ impl Weld {
         );
         let mut body_normals = normals(&all, &closed);
         let normals = body_normals.split_off(base);
+        let mut nails = Vec::new();
+        let mut outlines = Vec::new();
+        if !neutral(body) {
+            let plate = |i: u32| {
+                let p = body.basis.points.get(i as usize);
+                p.and_then(|&p| digit(mul(p, 1000.)))
+                    .map_or(-1., |place| place.plate())
+            };
+            ([faces, nails], outlines) = part_along(&faces, plate, all.len() as u32);
+        }
         Self {
             points,
             normals,
             body_normals,
             faces,
+            nails,
+            outlines,
         }
     }
 
@@ -162,13 +226,10 @@ impl Weld {
         data: &mut Buffer,
     ) -> (Value, Vec<Option<usize>>) {
         let base = body.vertices.len();
-        let rest = |i: usize| match i.checked_sub(base) {
-            None => mul(body.basis.points[i], 1000.),
-            Some(k) => face.rest_mm[k],
-        };
+        let rest = |i: usize| self.rest(body, face, i);
         // Lay the pore field on each side of the body. A point where two sides meet appears
         // once for each.
-        let mut slots = vec![[u32::MAX; 3]; base + self.points.len()];
+        let mut slots = vec![[u32::MAX; 3]; base + self.points.len() + self.outlines.len()];
         let mut sources = Vec::new();
         let mut coords = Vec::new();
         let mut faces = Vec::with_capacity(self.faces.len());
@@ -186,67 +247,147 @@ impl Weld {
                 slots[i][side]
             }));
         }
-        let point = |i: usize| match i.checked_sub(base) {
-            None => mul(body.vertices[i], 1000.),
-            Some(k) => self.points[k],
-        };
-        let points: Vec<_> = sources.iter().map(|&i| point(i)).collect();
-        let ns: Vec<_> = sources
-            .iter()
-            .map(|&i| match i.checked_sub(base) {
-                None => self.body_normals[i],
-                Some(k) => self.normals[k],
-            })
-            .collect();
-        let mut joints = Vec::with_capacity(4 * sources.len());
-        let mut weights = Vec::with_capacity(sources.len());
-        for &i in &sources {
-            if let Some(k) = i.checked_sub(base) {
-                joints.extend_from_slice(&face.joints[4 * k..4 * k + 4]);
-                weights.push(face.weights[k]);
-            } else {
-                let row = &body.skin()[i];
-                let sum: f64 = row.weights[..4].iter().sum();
-                let four = [0, 1, 2, 3].map(|k| row.weights[k] / sum);
-                joints.extend([0, 1, 2, 3].map(|k| if four[k] > 0. { row.joints[k] } else { 0 }));
-                weights.push(four);
-            }
-        }
+        let points: Vec<_> = sources.iter().map(|&i| self.place(body, i)).collect();
+        let ns: Vec<_> = sources.iter().map(|&i| self.normal(i)).collect();
         // Far from the lips, on a surface that has none.
         let plain = Landmark {
             height_mm: -20.,
             recess: 0.,
         };
-        let colours = sources.iter().map(|&i| {
-            let mark = i.checked_sub(base).map_or(plain, |k| face.landmarks[k]);
-            skin.at(Surface::Face, rest(i), mark)
+        let limbs = Limbs::new(body);
+        let colours = sources.iter().zip(&ns).map(|(&i, &n)| {
+            let mark = i.checked_sub(base).and_then(|k| face.landmarks.get(k));
+            let even = skin.at(Surface::Face, rest(i), *mark.unwrap_or(&plain));
+            limbs.skin(even, rest(i), n)
         });
-        let count = sources.len();
+        let mut attributes = self.attributes(body, face, &sources, data);
+        let turned = tangents(&points, &ns, &coords, &faces);
+        attributes["TANGENT"] = json!(data.floats(turned, "VEC4", true, false));
+        attributes["TEXCOORD_0"] = json!(data.floats(coords.iter().copied(), "VEC2", true, false));
+        let mut material = LAST;
+        if !neutral(body) {
+            attributes["COLOR_0"] = json!(data.floats(colours, "VEC3", true, false));
+            material = Surface::Face.material();
+        }
         let indices: Vec<u8> = faces
             .iter()
             .flatten()
             .flat_map(|i| i.to_le_bytes())
             .collect();
-        let mut primitive = json!({
-            "attributes":{
-                "POSITION":data.floats(points.iter().map(|&p|y_up(mul(p,0.001))),"VEC3",true,true),
-                "NORMAL":data.floats(ns.iter().map(|&n|y_up(n)),"VEC3",true,false),
-                "TANGENT":data.floats(tangents(&points,&ns,&coords,&faces),"VEC4",true,false),
-                "TEXCOORD_0":data.floats(coords.iter().copied(),"VEC2",true,false),
-                "JOINTS_0":data.write(&joints,"VEC4",5121,count,Some(34962)),
-                "WEIGHTS_0":data.floats(weights,"VEC4",true,false),
-            },
+        let primitive = json!({
+            "attributes":attributes,
             "indices":data.write(&indices,"SCALAR",5125,indices.len()/4,Some(34963)),
-            "material":Surface::Face.material(),
+            "material":material,
             "extras":{"part":"body"}
         });
-        if neutral(body) {
-            primitive["material"] = json!(NEUTRAL);
-        } else {
-            primitive["attributes"]["COLOR_0"] = json!(data.floats(colours, "VEC3", true, false));
-        }
         let order = sources.iter().map(|&i| (i < base).then_some(i)).collect();
         (primitive, order)
+    }
+
+    /// The twenty nail plates. A young body has none, because its surface is left plain.
+    pub(super) fn nails(&self, body: &Body, face: &Part, data: &mut Buffer) -> Option<Value> {
+        if self.nails.is_empty() {
+            return None;
+        }
+        let mut slots = BTreeMap::new();
+        let mut from = Vec::new();
+        let mut indices = Vec::with_capacity(12 * self.nails.len());
+        for &i in self.nails.iter().flatten() {
+            let slot = *slots.entry(i).or_insert_with(|| {
+                from.push(i as usize);
+                from.len() as u32 - 1
+            });
+            indices.extend(slot.to_le_bytes());
+        }
+        let limbs = Limbs::new(body);
+        let mut attributes = self.attributes(body, face, &from, data);
+        let colours = from.iter().map(|&i| limbs.nail(self.rest(body, face, i)));
+        attributes["COLOR_0"] = json!(data.floats(colours, "VEC3", true, false));
+        Some(json!({
+            "attributes":attributes,
+            "indices":data.write(&indices,"SCALAR",5125,indices.len()/4,Some(34963)),
+            "material":LAST,
+            "extras":{"part":"nails"}
+        }))
+    }
+
+    /// A value at any point of the joined surface, from its values on the body and the head.
+    fn value(
+        &self,
+        i: usize,
+        body: &dyn Fn(usize) -> Point,
+        head: &dyn Fn(usize) -> Point,
+    ) -> Point {
+        let base = self.body_normals.len();
+        let outlines = base + self.points.len();
+        if i < base {
+            body(i)
+        } else if i < outlines {
+            head(i - base)
+        } else {
+            let (ends, at) = self.outlines[i - outlines];
+            let [a, b] = ends.map(|k| self.value(k as usize, body, head));
+            mix(a, b, at)
+        }
+    }
+
+    fn rest(&self, body: &Body, face: &Part, i: usize) -> Point {
+        self.value(i, &|k| mul(body.basis.points[k], 1000.), &|k| {
+            face.rest_mm[k]
+        })
+    }
+
+    fn place(&self, body: &Body, i: usize) -> Point {
+        self.value(i, &|k| mul(body.vertices[k], 1000.), &|k| self.points[k])
+    }
+
+    fn normal(&self, i: usize) -> Point {
+        unit(self.value(i, &|k| self.body_normals[k], &|k| self.normals[k]))
+    }
+
+    /// The four strongest joints of a point and their shares.
+    fn rig(&self, body: &Body, face: &Part, i: usize) -> ([u8; 4], [f64; 4]) {
+        const FOUR: [usize; 4] = [0, 1, 2, 3];
+        let base = self.body_normals.len();
+        if i < base {
+            let row = &body.skin()[i];
+            let sum: f64 = row.weights[..4].iter().sum();
+            let four = FOUR.map(|k| row.weights[k] / sum);
+            return (
+                FOUR.map(|k| if four[k] > 0. { row.joints[k] } else { 0 }),
+                four,
+            );
+        }
+        let k = i - base;
+        if k < self.points.len() {
+            return (FOUR.map(|n| face.joints[4 * k + n]), face.weights[k]);
+        }
+        let (ends, at) = self.outlines[k - self.points.len()];
+        let mut shares = BTreeMap::new();
+        for (end, share) in ends.into_iter().zip([1. - at, at]) {
+            let (joints, weights) = self.rig(body, face, end as usize);
+            for (j, w) in joints.into_iter().zip(weights) {
+                *shares.entry(j).or_insert(0.) += share * w;
+            }
+        }
+        let mut shares: Vec<(u8, f64)> = shares.into_iter().filter(|s| s.1 > 0.).collect();
+        shares.sort_by(|a, b| b.1.total_cmp(&a.1));
+        shares.resize(4, (0, 0.));
+        let sum: f64 = shares.iter().map(|s| s.1).sum();
+        (FOUR.map(|k| shares[k].0), FOUR.map(|k| shares[k].1 / sum))
+    }
+
+    /// The attributes that every draw of this surface has.
+    fn attributes(&self, body: &Body, face: &Part, from: &[usize], data: &mut Buffer) -> Value {
+        let (joints, weights): (Vec<_>, Vec<_>) =
+            from.iter().map(|&i| self.rig(body, face, i)).unzip();
+        let places = from.iter().map(|&i| y_up(mul(self.place(body, i), 0.001)));
+        json!({
+            "POSITION":data.floats(places,"VEC3",true,true),
+            "NORMAL":data.floats(from.iter().map(|&i|y_up(self.normal(i))),"VEC3",true,false),
+            "JOINTS_0":data.write(joints.as_flattened(),"VEC4",5121,from.len(),Some(34962)),
+            "WEIGHTS_0":data.floats(weights,"VEC4",true,false),
+        })
     }
 }
 
@@ -261,7 +402,6 @@ pub(super) fn drawn(face: &Part, triangle: &[u32]) -> bool {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, Pose, Sample, parse, portrait::pack};
-    use std::collections::BTreeMap;
 
     fn face() -> &'static Part {
         &pack::parts().unwrap()[2]
@@ -280,6 +420,7 @@ mod tests {
                 .faces
                 .iter()
                 .copied()
+                .chain(weld.nails.iter().copied())
                 .chain(head.map(|t| t.map(|i| i + base)))
                 .collect();
             // Every edge is used once in each direction, so there is no gap and no flap.
@@ -354,6 +495,11 @@ mod tests {
             assert_eq!(material["name"], name);
             let painted = primitive["attributes"].get("COLOR_0").is_some();
             assert_eq!(painted, name == "Epidermis");
+            let nails = doc["meshes"][1]["name"] == "nails";
+            assert_eq!(nails, painted);
+            let list = doc["materials"].as_array().unwrap();
+            let last = if nails { "Nail plate" } else { name };
+            assert_eq!(list[LAST]["name"], last);
         }
     }
 
