@@ -207,9 +207,11 @@ impl<'a> Atlas<'a> {
                 ids.insert(&self.elements()[i].id);
                 continue;
             }
+            // Anatomical terms are often only in the ID, such as ACETABULAR_LABRUM_L.
+            let id = key.replace([' ', '-'], "_");
             let mut found = false;
             for p in self.elements() {
-                if p.concept == key || p.name.to_lowercase().contains(&q) {
+                if p.concept == key || p.name.to_lowercase().contains(&q) || p.id.contains(&id) {
                     ids.insert(&p.id);
                     found = true;
                 }
@@ -301,6 +303,9 @@ mod tests {
         assert_eq!(a.select(&["bone"], &["femur"]).unwrap().len(), 2);
         assert_eq!(a.element("FEMUR_L").unwrap().laterality(), Some("left"));
         assert!(a.select(&[], &["femur", "phantom part"]).is_err());
+        for term in ["acetabular labrum", "ACETABULAR_LABRUM", "socket rim"] {
+            assert_eq!(a.select(&[], &[term]).unwrap().len(), 2, "{term}");
+        }
         assert_eq!(a.select(&[], &["ribs", "ribs"]).unwrap().len(), 24);
         let [low, high] = a.mesh("FEMUR_L").unwrap().bounds_m();
         assert!(
