@@ -1,8 +1,28 @@
 """Validate original body captures before displaying measurements next to them."""
 from base64 import b64encode
 from hashlib import sha256
+import json
 import math
+import re
 import struct
+
+
+def renderer_sha256(hashes):
+    """Identify everything served to the studio except the GLB under test."""
+    resources = {route: digest for route, digest in hashes.items() if route != "/person"}
+    required = {"/", "/scene.mjs", "/studio.mjs", "/ingest/three_renderer.mjs",
+                "/runtime/f3d_runtime.js", "/runtime/f3d_runtime_bg.wasm"}
+    assert required <= resources.keys(), "incomplete renderer hashes"
+    for route, digest in resources.items():
+        assert isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest), route
+    # Module requests can arrive in different orders, even on one machine.
+    payload = json.dumps(resources, sort_keys=True, separators=(",", ":"))
+    return sha256(payload.encode("ascii")).hexdigest()
+
+
+def check_renderer(reference, capture):
+    assert capture["renderer_sha256"] == reference["renderer_sha256"], "renderer files changed"
+    assert capture["lights"] == reference["lights"], "lights changed"
 
 
 def body_views(folder, record, image_hash, samples, size, scale):
@@ -12,8 +32,8 @@ def body_views(folder, record, image_hash, samples, size, scale):
     assert record["hashes"]["/person"] == image_hash, "wrong GLB"
     assert not record["warnings"] and len(shots) == len(samples) == len(list(folder.glob("*.png")))
     assert record["viewport"] == {"width": size[0], "height": size[1]}
+    renderer = renderer_sha256(record["hashes"])
     runtime = record["hashes"]["/runtime/f3d_runtime_bg.wasm"]
-    assert len(runtime) == 64 and all(c in "0123456789abcdef" for c in runtime)
     cameras, images = {}, []
     for j, (item, (angle, expected)) in enumerate(zip(shots, samples, strict=True)):
         name = f"{j:03d}-body.png"
@@ -59,6 +79,6 @@ def body_views(folder, record, image_hash, samples, size, scale):
         assert {k for k, v in flags.items() if v["ran"]} == {"environment"}
         images.append(b64encode(raw).decode("ascii"))
     info = shots[0]["result"]
-    return images, cameras, dict(runtime=runtime, lights=info["lights"],
+    return images, cameras, dict(runtime=runtime, renderer_sha256=renderer, lights=info["lights"],
                                  browser=record["version"], adapter=info["adapter"],
                                  frames=len(shots))

@@ -209,7 +209,8 @@ function plot(){
  const {report:r,basis,model,identity,logs}=data[who];
  const n=r.support.L.vertices+r.support.R.vertices;
  el('method').textContent='This fit tracks '+n.toLocaleString('en-US')+' points on both soles within 4 mm of the ground at bind. Displacement is the largest 3D distance any one point has moved from its starting position. The lowest point gives the signed floor residual. Hip drop and retreat use the left hip. Knee flexion and forward trunk lean use line segments projected into the side view.';
- el('source').textContent=model+'\nRequest '+identity+'\nBody '+basis+'\nGLB '+r.sha256+'\nRenderer '+logs['0-0'].runtime+'\n'+Object.values(logs).map(v=>'Capture '+v.sha256).join('\n');
+ el('source').textContent=model+'\nRequest '+identity+'\nBody '+basis+'\nGLB '+r.sha256+'\nRenderer '+logs['0-0'].runtime+
+   '\nStudio files '+logs['0-0'].renderer_sha256+'\n'+Object.values(logs).map(v=>'Capture '+v.sha256).join('\n');
  el('comparison').replaceChildren();
  for(const [name,key] of [['Trunk lean','trunk_deg'],['Shank lean','shank_deg'],['Knee flexion','knee_flexion_deg']]){
   const value=r.low[key], d=r.minus_parallel[key];

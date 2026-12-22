@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import subprocess
 
-from body_views import body_views
+from body_views import body_views, check_renderer
 from check_juvenile import Chart, measure
 from check_motion_surface import Export
 from measure_growth import AGES, read
@@ -128,7 +128,7 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
     assert len({r["person"]["id"] for r in rows}) == len(rows)
     for row in rows:
         for shot in row["views"].values():
-            assert shot["runtime"] == baseline["runtime"] and shot["lights"] == baseline["lights"]
+            check_renderer(baseline, shot)
     page = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     marker = "__GROWTH_JSON__"
     assert page.count(marker) == 1
@@ -137,6 +137,7 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
         out.write(page.replace(marker, data))
     print(json.dumps(dict(file=output.name, subjects=len(rows), views=len(rows)*len(poses)*len(ANGLES),
                           basis=chart.digest, runtime=baseline["runtime"],
+                          renderer_sha256=baseline["renderer_sha256"],
                           incomplete=incomplete,
                           sha256=sha256(output.read_bytes()).hexdigest())))
     if incomplete:

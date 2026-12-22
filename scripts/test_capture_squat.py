@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 
+from body_views import check_renderer
 from study_squat import check_capture
 
 
@@ -15,14 +16,17 @@ def exercise(folder):
 
     def replay(receipt):
         trace = [{"time_s": i/48} for i in range(121)]
-        check_capture(folder, receipt, glb, 0, range(0, 121, 2), trace)
+        log = check_capture(folder, receipt, glb, 0, range(0, 121, 2), trace)
         assert all(("front" in row) == (i % 2 == 0) for i, row in enumerate(trace))
+        return log
 
-    replay(json.loads(source))
+    original = replay(json.loads(source))
     # Alter a single field at a time. Include the executed state of the camera
     # and renderer, which can differ from what the command line requested.
     cases = [
         (("hashes", "/person"), "0"*64),
+        (("hashes", "/studio.mjs"), "0"*64),
+        (("hashes", "/runtime/f3d_runtime_bg.wasm"), "0"*64),
         (("warnings",), ["draw failed"]),
         (("viewport", "height"), 623),
         (("shots", 1, "file"), "000-body.png"),
@@ -55,7 +59,7 @@ def exercise(folder):
         assert entry[keys[-1]] != value
         entry[keys[-1]] = value
         try:
-            replay(receipt)
+            check_renderer(original, replay(receipt))
         except (AssertionError, ValueError):
             print(json.dumps({"rejected": keys}))
             continue

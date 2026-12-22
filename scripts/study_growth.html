@@ -400,7 +400,8 @@ async function render(){
  }
  numbers(selected);
  el('tip').textContent=(matched?'The images are scaled to match heights.':'Both images use the same number of pixels per metre at the focus plane.')+' The chart compares measurements as a share of standing height. Differences are in percentage points (pp).';
- el('source').textContent=[selected[0].fit.model,'Body '+selected[0].fit.basis_sha256,'Renderer '+records[0].runtime,...source].join('\n');
+ el('source').textContent=[selected[0].fit.model,'Body '+selected[0].fit.basis_sha256,'Renderer '+records[0].runtime,
+   'Studio files '+records[0].renderer_sha256,...source].join('\n');
  document.body.dataset.view=selected.map(r=>r.age+'-'+r.sex).join('_')+'_'+pose+'_'+view+'_'+matched;
 }
 render();

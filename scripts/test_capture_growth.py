@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+from body_views import check_renderer
 from study_growth import check_views, standing_focus, views
 
 
@@ -26,7 +27,8 @@ def check(models, root, pose="stand", depth=None):
 
     def reject(label, record, model=digest, h=height):
         try:
-            check_views(folder, record, model, h, depth, target=target)
+            actual = check_views(folder, record, model, h, depth, target=target)
+            check_renderer(example, actual)
         except (AssertionError, ValueError):
             print(json.dumps(dict(pose=pose, rejected=label)))
             return
@@ -37,6 +39,26 @@ def check(models, root, pose="stand", depth=None):
     assert other != digest
     reject("wrong pose", json.loads(raw), other)
     reject("wrong stature", json.loads(raw), h=1.28)
+    # A renderer module changed between real captures while the Wasm stayed
+    # identical. Reordering the requests alone must leave the comparison valid.
+    changed = json.loads(raw)
+    changed["hashes"] = dict(reversed(changed["hashes"].items()))
+    assert check_views(folder, changed, digest, height, depth, target=target) == {
+        key: value for key, value in example.items() if key != "sha256"
+    }
+    changed = json.loads(raw)
+    changed["hashes"]["/ingest/three_node_scene_capture.mjs"] = sha256(b"other module").hexdigest()
+    reject("changed module with same Wasm", changed)
+    changed = json.loads(raw)
+    changed["hashes"].pop("/scene.mjs")
+    reject("missing scene", changed)
+    changed = json.loads(raw)
+    changed["hashes"]["/runtime/f3d_runtime.js"] = "g"*64
+    reject("invalid runtime script digest", changed)
+    changed = json.loads(raw)
+    for item in changed["shots"]:
+        item["result"]["lights"][0][1] += 1
+    reject("lighting changed for every view", changed)
     changed = json.loads(raw)
     changed["shots"].pop()
     reject("lost camera", changed)

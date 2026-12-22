@@ -102,6 +102,8 @@ Open the offline comparison and inspect both sexes at each age from the front, b
 
 The studio uses a 610 × 704 frame, an 11° field of view, scale 1.18, window light and no floor. Inspect the runtime hash, camera, lights and executed features in each `capture.json`. To check a saved set again, omit `--render` and choose a new HTML filename. These untextured surface views support geometric review. They cannot establish photographic realism, contact accuracy or behaviour under load.
 
+The growth and squat readers check that every capture uses the same studio files and lights. A viewer module can change while the Wasm stays the same. The **Studio files** line gives the SHA-256 of the receipt’s `hashes` object after excluding the separately checked GLB at `/person`. The reader sorts the resource paths and uses compact JSON with ASCII escapes. The growth download calls this value `renderer_sha256`. If it changes, compare the paths and digests in the original receipts before repeating a capture.
+
 ### Include the measurement pose
 
 Add `--calipers` to inspect the very pose used for shoulder breadth and the two arm measurements. This produces 144 views. The additional 48 show the upper arms hanging down, elbows bent, with the forearms pointing forwards. Compare the displayed right arm tape in **Calipers** with the circumference in the table. Switch to **Standing** or **Arms raised** to see how the tape moves while the table stays fixed.

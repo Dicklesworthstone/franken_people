@@ -268,7 +268,11 @@ try {
         }));
         for(const fit of saved){
             assert.deepEqual(Object.keys(fit.views),poses);
-            for(const pose of poses)assert.deepEqual(fit.views[pose].cameras,fit.views.stand.cameras);
+            for(const pose of poses){
+                assert.deepEqual(fit.views[pose].cameras,fit.views.stand.cameras);
+                assert.match(fit.views[pose].renderer_sha256,/^[a-f0-9]{64}$/);
+                assert.equal(fit.views[pose].renderer_sha256,saved[0].views.stand.renderer_sha256);
+            }
             assert.deepEqual(Object.keys(fit.arm_axis_faces).sort(),['bind','calipers','raised','stand']);
             assert.deepEqual(Object.keys(fit.surface_windows).sort(),['bind','calipers','raised','stand']);
             for(const [pose,detail] of Object.entries(fit.surface_windows)){

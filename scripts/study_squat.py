@@ -14,7 +14,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from body_views import body_views
+from body_views import body_views, check_renderer
 from check_squat import measure, verify
 
 
@@ -84,9 +84,9 @@ def study(root, keys, between, output, capture):
                               peak_s=peak["time_s"], peak_m=peak["sole_m"], captures=logs)), flush=True)
         study_data[name] = dict(frames=trace, report=report, logs=logs, basis=meta["shapeBasis"],
                                 model=meta["model"], identity=identity)
-    assert len({v["runtime"] for s in study_data.values() for v in s["logs"].values()}) == 1
-    assert all(v["lights"] == study_data["adult"]["logs"]["0-0"]["lights"]
-               for s in study_data.values() for v in s["logs"].values())
+    for subject in study_data.values():
+        for capture_log in subject["logs"].values():
+            check_renderer(study_data["adult"]["logs"]["0-0"], capture_log)
     assert len({(s["basis"], s["model"]) for s in study_data.values()}) == 1
     page = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     marker = "__STUDY_JSON__"
