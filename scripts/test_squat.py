@@ -9,12 +9,14 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import numpy as np
 
 from check_motion_surface import Export
-from check_squat import compare_report, measure, quat, verify, violations
+from check_squat import (FLOOR_LIMIT_M, SOLE_TRAVEL_LIMIT_M, compare_report, measure,
+                         quat, verify, violations)
+from sole_bounds import SoleIntervals, angular_rates, curvature, envelope
 
 
 def challenge_receipt(path, result):
@@ -89,7 +91,99 @@ def check_batch(path):
                           reports=2, empty_exit=empty.returncode)))
 
 
-def check(path):
+def challenge_intervals(path, model, result):
+    audit = result["intervals"]
+    assert audit["key_intervals"] == 60
+    assert all(row["bounded"] == audit["pieces"] for row in audit["sides"].values())
+    for field in ("unresolved", "violated"):
+        bad = deepcopy(result)
+        row = bad["intervals"]["sides"]["R"]
+        row[field] = 1
+        row["bounded"] -= 1
+        assert violations(bad) == ["sole intervals "+field+": R 1"]
+    bad = deepcopy(result)
+    bad["intervals"]["pieces"] -= 1
+    assert "incomplete sole intervals" in violations(bad)
+    for field, damage in (("upper_displacement_m", SOLE_TRAVEL_LIMIT_M), ("lower_floor_m", math.nan)):
+        bad = deepcopy(result)
+        bad["intervals"]["sides"]["L"][field] = damage
+        assert violations(bad) == ["invalid interval bounds: L"]
+
+    # Check the curvature inequality on actual material points between
+    # the knots. These extra samples are independent of adaptive decisions.
+    m = copy(model)
+    keep = m.vertices[:, 1] < .004
+    m.vertices, m.weights, m.indices = m.vertices[keep], m.weights[keep], m.indices[keep]
+    m.targets = [target[keep] for target in m.targets]
+    bound = curvature(m)
+    start, _ = m.skin(0, 0.)
+    a = start
+    count = 0
+    for k, limit in enumerate(bound):
+        b, _ = m.skin(k+1, 0.)
+        for t in (.125, .25, .375, .625, .75, .875):
+            p, _ = m.skin(k, t)
+            err = np.linalg.norm(p-((1-t)*a+t*b), axis=1).max()
+            assert err <= limit*t*(1-t)/2 + 1e-12, (k, t, err, limit)
+            for side, mask in (("L", m.vertices[:, 0]>0), ("R", m.vertices[:, 0]<0)):
+                row = audit["sides"][side]
+                assert row["lower_floor_m"] <= p[mask, 1].min() <= row["upper_floor_m"]
+                assert np.linalg.norm(p[mask]-start[mask], axis=1).max() <= row["upper_displacement_m"]
+            count += 1
+        a = b
+    print(json.dumps(dict(file=path.name, interior_samples=count, sites=len(start),
+                          pieces=audit["pieces"], extra_samples=audit["subdivisions"])))
+
+    for why, changes in [
+        ("sole point affected by morph", dict(targets=[np.ones_like(m.vertices)])),
+        ("moving local offset", dict(channels={**m.channels, (1, "translation"):np.zeros((61, 3))})),
+        ("expected unit rotation", dict(channels={**m.channels, (0, "rotation"):np.zeros((61, 4))})),
+    ]:
+        changed = copy(m)
+        vars(changed).update(changes)
+        try:
+            curvature(changed)
+        except ValueError as error:
+            assert why in str(error)
+        else:
+            raise AssertionError("accepted "+why)
+
+
+def challenge_gap(model):
+    # Two fixed points switch places at constant velocity. Their minimum
+    # height at either endpoint is zero, but the sole lifts 1.75 mm.
+    a = np.array([[0., 0., 0.], [0., .0035, 0.]])
+    sample, outer = envelope(a, a[::-1], a, 0.)
+    assert sample[1] == 0. and outer[1] >= .00175 > FLOOR_LIMIT_M
+
+    # An analytic one-joint control using the actual reader's skin method.
+    # Each site follows a 1 mm arc with its low point at fraction 1/4.
+    m = copy(model)
+    m.joints, m.parents, m.nodes = [0], [None], [dict(translation=[0., -.00055, 0.])]
+    m.times, m.targets = np.array([0., 1.]), []
+    m.binds = np.eye(4)[None, :, :]
+    m.vertices = np.array([[.1, -.001, 0.], [-.1, -.001, 0.]])
+    m.indices, m.weights = np.zeros((2, 1), dtype=int), np.ones((2, 1))
+    keys = np.array([[math.sin(r/2), 0., 0., math.cos(r/2)] for r in (-.45, 1.35)])
+    m.channels = {(0, "rotation"):keys}
+    assert angular_rates(np.array([keys[0], -keys[0]])).item() == 0.
+    masks = {"L":np.array([True, False]), "R":np.array([False, True])}
+    for depth, state in [(1, "unresolved"), (8, "violated")]:
+        audit = SoleIntervals(m, masks, FLOOR_LIMIT_M, SOLE_TRAVEL_LIMIT_M, depth)
+        for step, t in enumerate((0., .5, 1.)):
+            points, _ = m.skin(0, t)
+            audit.observe(step, points)
+            assert points[:, 1].min() > -FLOOR_LIMIT_M
+            assert np.linalg.norm(points-audit.start, axis=1).max() < SOLE_TRAVEL_LIMIT_M
+        for row in audit.summary["sides"].values():
+            assert row[state] and row["bounded"] != audit.summary["pieces"]
+            if state == "violated":
+                first = row["first_violated"]
+                assert .25 in first["fractions"] and abs(first["min_floor_m"]+.00155) < 1e-12
+        print(json.dumps(dict(quarter_arc=state, pieces=audit.summary["pieces"])))
+
+
+def check(path, first):
     raw = path.read_bytes()
     model = Export(path, blob=raw)
     doc = model.doc
@@ -169,9 +263,12 @@ def check(path):
     verify(measure(path, bad))
     reject("sole bound to pelvis", bad, "sole", True)
 
-    result = measure(path, raw, True)
+    result = measure(path, raw, True, intervals=True)
     verify(result, require_report=True)
     challenge_receipt(path, result)
+    challenge_intervals(path, model, result)
+    if first:
+        challenge_gap(model)
     assert path.read_bytes() == raw
     print(json.dumps(dict(file=path.name, sha256=sha256(raw).hexdigest(), unaltered=True)))
 
@@ -179,6 +276,6 @@ def check(path):
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) < 2:
         raise SystemExit("supply one or more squat exports with assertions enabled")
-    for file in sys.argv[1:]:
-        check(Path(file))
+    for index, file in enumerate(sys.argv[1:]):
+        check(Path(file), index == 0)
     check_batch(Path(sys.argv[1]))

@@ -28,6 +28,28 @@ The [exporter](../crates/franken-people/src/gltf/support.rs) uses the requested 
 
 The preset check requires ankle and first toe travel below 2 mm, endpoint and limb length error below 0.001 mm, descent, retreat, forward knee travel and a return along the same path. With the surface check, each foot's lowest point must stay within 1.5 mm of the floor and every tracked point must stay within 2 mm of its initial position. These are discrete checks. They cannot bound the whole interval, establish pressure, or determine balance, friction, muscle force or physical feasibility.
 
+## Check the gaps between samples
+
+```bash
+python3 scripts/check_squat.py --require-sole-report --intervals out/bend/*.glb
+```
+
+The extra `intervals` record covers the [independent reader's](../scripts/check_motion_surface.py) interpolation of the packed file. The embedded report and the viewer still use keys and midpoints. The extra check tracks the same vertices with the same floor and travel limits. It requires a linearly moving root, fixed child offsets and no corrective morph on a tracked point.
+
+Read `observed_displacement_m` for the largest value actually sampled on a side. The three bounds enclose the possible peak displacement and the range of the lowest point's height. A loose bound can far exceed the observed motion. Each piece gets one result per side.
+
+| Result | Meaning |
+| --- | --- |
+| `bounded` | Both limits hold throughout the piece under this interpolation model. |
+| `violated` | At least one evaluated point in time fails a limit. |
+| `unresolved` | The bound still crosses a limit after subdivision down to 1/256 of the key interval. |
+
+Either of the last two outcomes fails the run. The first example of each includes the starting key index, fractions within that key interval, chord error bound and observed values. A piece count depends on how often the reader subdivided. It does not measure the duration of a violation.
+
+The [calculation](../scripts/sole_bounds.py) uses the product rule along each joint chain to bound the second derivative of each material point with respect to the key fraction. If this bound is `M`, the greatest deviation from the straight chord over a fraction `h` is at most `M h²/8`. For lift, take the larger endpoint height of **each** point before taking the minimum across points. Reversing those operations could hide a lift as support shifts from heel to toe.
+
+This is a floating-point calculation without directed rounding. Other player interpolation rules, the rest of the mesh, forces and physical contact require separate checks.
+
 ## Reproduce the comparison
 
 Use the [build and viewer instructions](build.md), Python with NumPy and assertions enabled, and new output directories. These two example names, poses and camera settings define this particular replay. The general reader also accepts the seven squat exports in the [surface study](surface-study.md). Use `--soles` when comparing an older clip that predates the embedded report.

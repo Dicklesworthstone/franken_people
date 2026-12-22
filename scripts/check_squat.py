@@ -2,7 +2,8 @@
 
 Run with one or more *.glb files. Pass --soles for the skinned foot check
 at every key and halfway between keys (requires NumPy). Use --require-sole-report
-to also reject pre-report exports. Only reads the known, trusted exporter dialect.
+to also reject pre-report exports. --intervals bounds motion between samples.
+Only reads the known, trusted exporter dialect.
 Every clip gets a JSON line. Any failed clip makes the whole run fail.
 The video reference, phase selection and uncertainty are in docs/references.md.
 """
@@ -13,6 +14,9 @@ import json
 import math
 from pathlib import Path
 import struct
+
+FLOOR_LIMIT_M = .0015
+SOLE_TRAVEL_LIMIT_M = .002
 
 # Hand-marked approximate projected hip, knee, ankle, shoulder. Left-facing.
 # Contact sheet cells are 640 by 480. These are points on a silhouette.
@@ -153,7 +157,7 @@ def compare_front(seq, bottom):
     return result
 
 
-def support(path, blob, seq, trace=None):
+def support(path, blob, seq, trace=None, *, bounds=None):
     """Track fixed material points. Reselecting the lowest vertices hides slip."""
     if not __debug__:
         raise RuntimeError("enable assertions to check the skinned surface")
@@ -187,10 +191,15 @@ def support(path, blob, seq, trace=None):
                                        peak_vertical_m=0.)
     start = None
     start_hip = None
+    if bounds is not None:
+        from sole_bounds import SoleIntervals
+        audit = SoleIntervals(model, masks, FLOOR_LIMIT_M, SOLE_TRAVEL_LIMIT_M)
     for j in range(2*len(seq)-1):
         k, half = divmod(j, 2)
         phase = "midpoints" if half else "keys"
         points, joints = model.skin(k, half * .5)
+        if bounds is not None:
+            audit.observe(j, points)
         if not half:
             original = np.array([seq[k][1][name] for name in names])
             if np.linalg.norm(joints-original, axis=1).max() >= 1e-6:
@@ -217,6 +226,8 @@ def support(path, blob, seq, trace=None):
                                 ("peak_horizontal_m", delta[:, [0, 2]]),
                                 ("peak_vertical_m", delta[:, 1:2])):
                 row[key] = max(row[key], float(np.linalg.norm(values, axis=1).max()))
+    if bounds is not None:
+        bounds.update(audit.summary)
     return report, model.doc["asset"]["extras"].get("soleMotion")
 
 
@@ -253,7 +264,7 @@ def compare_report(measured, embedded):
     return peak
 
 
-def measure(path, blob, soles=False, *, trace=None):
+def measure(path, blob, soles=False, *, trace=None, intervals=False):
     seq = list(frames(blob))
     first, last = seq[0][1], seq[-1][1]
     foot = ["foot.L","toe1-1.L","foot.R","toe1-1.R"]
@@ -280,8 +291,11 @@ def measure(path, blob, soles=False, *, trace=None):
                               for (_, p), (_, q) in zip(seq, reversed(seq)) for name in p)
     record["reverse_time_error_s"] = max(abs(a+b-seq[-1][0])
                                          for (a, _), (b, _) in zip(seq, reversed(seq)))
-    if soles or trace is not None:
-        record["support"], record["embedded"] = support(path, blob, seq, trace)
+    if soles or trace is not None or intervals:
+        bounds = {} if intervals else None
+        record["support"], record["embedded"] = support(path, blob, seq, trace, bounds=bounds)
+        if intervals:
+            record["intervals"] = bounds
     return record
 
 
@@ -303,10 +317,26 @@ def violations(record, *, require_report=False):
         for side in ("L", "R"):
             for phase in ("keys", "midpoints"):
                 row = record["support"][side][phase]
-                if row["min_floor_m"] < -.0015 or row["max_floor_m"] > .0015:
+                if row["min_floor_m"] < -FLOOR_LIMIT_M or row["max_floor_m"] > FLOOR_LIMIT_M:
                     failures.append(f"sole outside contact band: {side} {phase}")
-                if row["peak_displacement_m"] >= .002:
+                if row["peak_displacement_m"] >= SOLE_TRAVEL_LIMIT_M:
                     failures.append(f"displaced sole: {side} {phase}")
+    if "intervals" in record:
+        audit = record["intervals"]
+        if (audit["key_intervals"] != record["frames"]-1 or
+                audit["pieces"] != 2*audit["key_intervals"] + audit["subdivisions"]):
+            failures.append("incomplete sole intervals")
+        for side in ("L", "R"):
+            row = audit["sides"][side]
+            if row["bounded"] + row["violated"] + row["unresolved"] != audit["pieces"]:
+                failures.append(f"incomplete interval count: {side}")
+            for state in ("violated", "unresolved"):
+                if row[state]:
+                    failures.append(f"sole intervals {state}: {side} {row[state]}")
+            if row["bounded"] == audit["pieces"] and not (
+                    -FLOOR_LIMIT_M <= row["lower_floor_m"] <= row["upper_floor_m"] <= FLOOR_LIMIT_M
+                    and 0 <= row["observed_displacement_m"] <= row["upper_displacement_m"] < SOLE_TRAVEL_LIMIT_M):
+                failures.append(f"invalid interval bounds: {side}")
     if require_report or record.get("embedded") is not None:
         if "support" not in record:
             failures.append("missing independent sole measurement")
@@ -324,12 +354,12 @@ def verify(record, *, require_report=False):
         raise ValueError(", ".join(failures))
 
 
-def independent(path, soles=False, require_report=False):
+def independent(path, soles=False, require_report=False, intervals=False):
     file = Path(path)
     blob = None
     try:
         blob = file.read_bytes()
-        record = measure(file, blob, soles or require_report)
+        record = measure(file, blob, soles or require_report, intervals=intervals)
         failures = violations(record, require_report=require_report)
         line = json.dumps(dict(record, passed=not failures, failures=failures), allow_nan=False)
     except (OSError, ValueError, AssertionError, KeyError, IndexError, TypeError, struct.error) as error:
@@ -345,8 +375,10 @@ if __name__ == "__main__":
     cli.add_argument("files", nargs="*", type=Path)
     cli.add_argument("--soles", action="store_true")
     cli.add_argument("--require-sole-report", action="store_true")
+    cli.add_argument("--intervals", action="store_true",
+                     help="check motion between key and midpoint samples as well")
     args = cli.parse_args()
-    if not args.files and (args.soles or args.require_sole_report):
+    if not args.files and (args.soles or args.require_sole_report or args.intervals):
         cli.error("supply one or more clips to check the soles")
     for label,obs in VIDEO.items():
         points = [[(x+i,y+j) for i,j in product([-8,8],repeat=2)] for x,y in obs]
@@ -354,6 +386,6 @@ if __name__ == "__main__":
         limits = {k:[min(c[k] for c in candidates),max(c[k] for c in candidates)] for k in angles(obs)}
         print(json.dumps(dict(reference=label,estimates=angles(obs),corner_sensitivity=limits)))
     failed = [file.name for file in args.files
-              if not independent(file, args.soles, args.require_sole_report)]
+              if not independent(file, args.soles, args.require_sole_report, args.intervals)]
     if failed:
         raise SystemExit(f"{len(failed)} of {len(args.files)} squat clips failed: " + ", ".join(failed))
