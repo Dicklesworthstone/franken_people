@@ -94,13 +94,13 @@ node scripts/studio.mjs out/check/adult.glb --capture out/review --shots body,bo
 
 Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, `fingertip`, `thumb`, `foot` and `toes` are framed for a whole body. For a `people portrait` export, use `portrait`, `bust` or `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
 
-`executed` in `capture.json` says what the renderer did, apart from what was asked: draws, shadow casters, exposure, GPU time in milliseconds and the features that ran. A capture exits with an error when a requested feature did not run. `node scripts/check_receipts.mjs PERSON.glb` tests this record with planted faults.
+`executed` also holds the shadow casters, the exposure and the GPU time of the last frame in milliseconds. Photographs have no GPU time. `node scripts/check_receipts.mjs PERSON.glb` tests this record with planted faults.
 
 A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use.
 
 ### Photographs
 
-`--photo 512` takes a still by adding light. The studio draws that many ordinary FrankenThreeD frames, each with one lamp and its shadow map at a different point of a softbox, a window, the sun or the sky, and averages them before the tone curve. Shadows soften with distance as they do under a lamp of that size, light fades in folds and under the chin, hair comes out clean and the lens blurs what is out of focus.
+`--photo 512` takes a still by adding light. The studio draws that many ordinary FrankenThreeD frames, each with one lamp and its shadow map at a different point of a softbox, a window, the sun or the sky, and averages them before the tone curve. Shadows soften with distance as they do under a lamp of that size, light fades in folds and under the chin, hair comes out clean and the lens blurs what is out of focus. The lens is sharp on the skin in the middle of the view.
 
 ```bash
 node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --capture out/stills --shots body:20,face:15,hand:15

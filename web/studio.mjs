@@ -187,9 +187,9 @@ async function boot() {
     seek(time);
     const later=keys.findIndex(k=>k.time>time);
     const from=keys.at(later<0?-1:Math.max(0,later-1)),to=later>0?keys[later]:null;
-    const at=framing(from,time);
+    const at=framing(from,time),s=to?T.MathUtils.smoothstep(time,from.time,to.time):0;
     if(to){
-      const end=framing(to,time),s=T.MathUtils.smoothstep(time,from.time,to.time);
+      const end=framing(to,time);
       at.c.lerp(end.c,s);
       at.d*=(end.d/at.d)**s;
       for(const k of ['azimuth','elevation','fov','roll'])at[k]+=(end[k]-at[k])*s;
@@ -217,15 +217,36 @@ async function boot() {
       camera.far=1.02*far;
       camera.updateProjectionMatrix();
     }
-    return at;
+    return Object.assign(at,{from,to,s});
+  }
+  /** How far the skin in the middle of a view lies in front of the point the camera looks at. */
+  const fronts=new Map();
+  function front(key) {
+    const id=JSON.stringify(key);
+    if(!fronts.has(id)){
+      const {d}=place([key],key.time),ray=new T.Raycaster(),solid=[];
+      camera.updateMatrixWorld();
+      model.scene.updateMatrixWorld(true);
+      model.scene.traverse(node=>{if(node.isMesh&&node.material.name!=='Hair')solid.push(node);});
+      ray.setFromCamera(new T.Vector2(),camera);
+      const hit=ray.intersectObjects(solid,false)[0];
+      fronts.set(id,hit?d-hit.distance:0);
+    }
+    return fronts.get(id);
+  }
+  /** Pose person and camera, and return the distance at which the skin is sharp. */
+  function focusing(keys,time) {
+    const {d,from,to,s}=place(keys,time);
+    return d-T.MathUtils.lerp(front(from),to?front(to):0,s);
   }
   /** One view, or one frame of a film along `keys`, whose shutter stays open for `open` seconds. */
   async function shot({time=0,settle=3,open=0,keys,...one}={}) {
     keys??=[{...one,time}];
-    const {c,d}=place(keys,time),{view='body',roll=0}=keys[0];
+    if(photo)keys.forEach(front);
+    const {c}=place(keys,time),{view='body',roll=0}=keys[0],sharp=photo?focusing(keys,time):undefined;
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const taken=photo?await exposing.photograph({...still,scene,camera,lens:.0035,distance:d,exposure:1,
-      pose:open?s=>place(keys,time+s*open).d:undefined,
+    const taken=photo?await exposing.photograph({...still,scene,camera,lens:.0035,distance:sharp,exposure:1,
+      pose:open?s=>focusing(keys,time+s*open):undefined,
       aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
@@ -237,7 +258,7 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
-      optical:{mm,focus:c.toArray(),position:camera.position.toArray(),fov:camera.fov,roll},
+      optical:{mm,focus:c.toArray(),sharp,position:camera.position.toArray(),fov:camera.fov,roll},
       requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',photo>0,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
