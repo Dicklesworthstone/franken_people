@@ -135,6 +135,7 @@ th{color:var(--ink)}
  <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use the caliper pose for shoulder breadth and both arm measures.</p>
  <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses.</p>
  <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. A warning names any pose where the line touches or crosses a skin triangle, including poses used only for measurement. Check the affected side and triangle indices in the download. This test cannot locate a bone.</p>
+ <p>Arm to trunk shows the smallest sideways gap at matching heights and depths on each side of the person. A negative gap means part of the arm reaches inside the width of the trunk. A separate surface warning covers this gap and any contacts between nonadjacent triangles near the armpits or pelvis. The download lists the affected poses and example triangle pairs.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
  <div class="sources">
   <a id="download" download="frankenpeople-growth.json">Save measurements for all fits</a>
@@ -189,12 +190,16 @@ const slots=['A','B'].map((label,i)=>{
  const camera=element('span',stage,undefined,'camera');
  const line=element('div',stage,undefined,'line');
  const zero=element('span',line,'0 m');
- const foot=element('div',fig,undefined,'foot');
+ const foot=element('div',fig,undefined,'foot angles');
  const tape=element('div',fig,undefined,'foot tape');
+ const gap=element('div',fig,undefined,'foot gap');
  const contact=element('p',fig,undefined,'contact');
  contact.setAttribute('role','status');
  contact.hidden=true;
- return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape,contact};
+ const surface=element('p',fig,undefined,'contact surface');
+ surface.setAttribute('role','status');
+ surface.hidden=true;
+ return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape,gap,contact,surface};
 });
 if(rows.every(r=>r.views.calipers)){
  postures.push('calipers');
@@ -272,9 +277,20 @@ async function render(){
   element('b',s.tape,'Right arm tape');
   element('strong',s.tape,(length*100).toFixed(1)+' cm');
   element('span',s.tape,state.pose?(change>0?'+':'')+change.toFixed(1)+' mm vs standing':'Standing');
+  const gaps=r.surface_windows[pose].lateral;
+  s.gap.replaceChildren();
+  element('b',s.gap,'Arm to trunk');
+  if(pose==='raised')element('span',s.gap,'Lower arms to measure');
+  else for(const [side,label] of [['left','Left'],['right','Right']]){
+   const part=element('span',s.gap,label+' ');
+   element('strong',part,(gaps[side].gap_m*1000).toFixed(2)+' mm');
+  }
   const hits=Object.entries(r.arm_axis_faces).filter(([,sides])=>sides.left.length||sides.right.length);
   s.contact.hidden=!hits.length;
   s.contact.textContent=hits.length?'Arm axis meets skin · '+hits.map(([p])=>poseNames[p]).join(', '):'';
+  const failed=Object.entries(r.surface_windows).filter(([,detail])=>!detail.clear);
+  s.surface.hidden=!failed.length;
+  s.surface.textContent=failed.length?'Surface check failed · '+failed.map(([p])=>poseNames[p]).join(', '):'';
   source.push([s.label+'   '+name,'Request '+r.person.id,'GLB '+r.files[name],'Capture '+rec.sha256].join('\n'));
  }
  numbers(selected);

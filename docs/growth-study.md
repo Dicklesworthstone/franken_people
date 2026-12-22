@@ -47,6 +47,18 @@ An enclosing midpoint ring can hide a crossing nearer the shoulder. The reader a
 
 Both runs check adjacent face normals on the bind surface and in all three poses. A turn over 60° at the armpits or pelvis fails the check. The logs identify the worst edge and its midpoint in the millimetre authoring chart. The separate triangle-intersection pass uses Blender's bounding volume hierarchy for geometry only. The [short-limb sweeps](surface-study.md#short-thighs-and-shanks) test registered muscle containment under flexion.
 
+## Checking the gap between arm and trunk
+
+An arm can enclose its pivots and still cut into the ribs. [The surface check](../scripts/arm_clearance.py) uses the same triangles as the export. The `surface_windows` record keeps the following results separate from the rig checks.
+
+- In all four frames, including bind, the reader checks the triangles on either side of each edge in the armpit and pelvis windows. It uses separating axes to detect contact between faces that share no vertex. This includes folds within a single patch of skin.
+- In standing and calipers it also measures the gap from each arm to the trunk along X. For each pair of overlapping projections it compares points at the same height and depth, including where two edges cross in projection. `lateral.left` and `lateral.right` record the minimum in metres, the two zero-based face indices and the number of projected pairs. The sign follows the outward direction on each side. Zero means contact. A negative value means the arm passed inside the lateral extent of the trunk at that location. Its magnitude depends on the direction of measurement.
+- `contact_pairs` counts distinct touching pairs per frame. Each window records its own total and up to four examples. A pair can occur in both the armpit and lateral windows. The reader counts that pair once in the combined total.
+
+Any contact or nonpositive lateral gap fails `pass_surface_windows` and the command. An empty comparison or an unresolved pair of edge-on projections also fails the run. The gap applies to the two selected patches in those postures. Keep the full-mesh Blender check for other locations and motion.
+
+The viewer shows both gaps in millimetres under each standing or caliper view. A surface warning names every affected pose, including poses outside the current view. Study generation keeps the warnings visible so a failed fit can still be inspected. Use the measurement command's exit status for qualification.
+
 ## Adult arm controls
 
 Run the following commands separately and record all three exit codes. This sweep includes requests outside the fit range. An infeasible volume produces an error record and a nonzero exit. The exporter continues to the next subject. The reader reports each failure and still checks the remaining fits. Keep the original controls and the rejected requests in the count.

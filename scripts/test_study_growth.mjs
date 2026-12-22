@@ -46,9 +46,11 @@ try {
                 const images=all('.stage img');
                 const values=all('.vals strong');
                 const differences=all('.vals span');
-                const angles=all('.foot:not(.tape) strong');
+                const angles=all('.angles strong');
                 const tapes=all('.tape');
-                const contacts=all('.contact');
+                const contacts=all('.contact:not(.surface)');
+                const gaps=all('.gap');
+                const surfaces=all('.surface');
                 const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
                 const views=pair.map(r=>r.views[p.pose]);
                 const sourceText=document.getElementById('source').textContent;
@@ -74,6 +76,22 @@ try {
                         return v.hidden===r.pass_arm_axes && (v.hidden?
                             !poses.length && !v.textContent:
                             poses.length>0 && v.textContent==='Arm axis meets skin · '+poses.map(k=>names[k]).join(', '));
+                    }),
+                    gaps:gaps.length===2 && gaps.every((v,i)=>{
+                        const m=pair[i].surface_windows[p.pose].lateral;
+                        const expected=p.pose==='raised'?['Lower arms to measure']:
+                            ['Left '+(1000*m.left.gap_m).toFixed(2)+' mm',
+                             'Right '+(1000*m.right.gap_m).toFixed(2)+' mm'];
+                        const readings=Array.from(v.querySelectorAll('span'));
+                        return v.scrollWidth<=v.clientWidth && readings.length===expected.length &&
+                            readings.every((span,j)=>span.textContent===expected[j]);
+                    }),
+                    surfaces:surfaces.length===2 && surfaces.every((v,i)=>{
+                        const names={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
+                        const failed=Object.entries(pair[i].surface_windows).filter(([,m])=>!m.clear);
+                        return v.hidden===pair[i].pass_surface_windows &&
+                            v.textContent===(failed.length?'Surface check failed · '+
+                                failed.map(([k])=>names[k]).join(', '):'');
                     }),
                     tapes:tapes.length===2 && tapes.every((v,i)=>{
                         const r=pair[i],length=r.upper_arm_tape_m[p.pose].right;
@@ -159,6 +177,23 @@ try {
             assert.deepEqual(Object.keys(fit.views),poses);
             for(const pose of poses)assert.deepEqual(fit.views[pose].cameras,fit.views.stand.cameras);
             assert.deepEqual(Object.keys(fit.arm_axis_faces).sort(),['bind','calipers','raised','stand']);
+            assert.deepEqual(Object.keys(fit.surface_windows).sort(),['bind','calipers','raised','stand']);
+            for(const [pose,detail] of Object.entries(fit.surface_windows)){
+                const sides=['stand','calipers'].includes(pose)?['left','right']:[];
+                assert.deepEqual(Object.keys(detail.lateral).sort(),sides);
+                const validFace=id=>Number.isSafeInteger(id)&&id>=0&&id<fit.fit.triangles;
+                for(const g of Object.values(detail.lateral)){
+                    assert(Number.isFinite(g.gap_m)&&g.projected_pairs>0);
+                    assert(g.faces.length===2&&g.faces.every(validFace));
+                }
+                for(const window of Object.values(detail.windows)){
+                    assert.equal(window.examples.length,Math.min(4,window.count));
+                    for(const pair of window.examples)assert(pair.length===2&&pair.every(validFace));
+                }
+                assert.equal(detail.clear,detail.contact_pairs===0&&
+                    Object.values(detail.lateral).every(g=>g.gap_m>0));
+            }
+            assert.equal(fit.pass_surface_windows,Object.values(fit.surface_windows).every(s=>s.clear));
             for(const contact of Object.values(fit.arm_axis_faces)){
                 assert.deepEqual(Object.keys(contact).sort(),['left','right']);
                 for(const group of Object.values(contact))

@@ -100,6 +100,8 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
             row["views"] = records
             rows.append(row)
             print(json.dumps(dict(age=age, sex=sex, residual=row["residual"],
+                                  pass_arm_axes=row["pass_arm_axes"],
+                                  pass_surface_windows=row["pass_surface_windows"],
                                   receipts=[r["sha256"] for r in records.values()])), flush=True)
     baseline = rows[0]["views"]["stand"]
     assert len(rows) == len(ages)*2

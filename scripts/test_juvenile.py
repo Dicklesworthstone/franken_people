@@ -10,6 +10,7 @@ import sys
 
 import numpy as np
 
+from arm_clearance import clearance, self_contacts
 from check_juvenile import Chart, decode, identity, measure, segment_faces, verify_pose
 from measure_growth import check_bytes, read
 
@@ -45,8 +46,49 @@ def check_segment():
         print(json.dumps(dict(segment=name, contact=hit, orientations=4)))
 
 
+def check_surfaces():
+    # Test closed contact, an inverted gap with no contact, and projected
+    # triangles crossing only at edges. No vertex lies in the other triangle
+    # in the last case, so sampling arm vertices alone misses the overlap.
+    faces = np.arange(6).reshape(2, 3)
+    ids = np.array([0, 1])
+    outer = np.array([[1., 0., 0.], [1., 3., 0.], [1., 0., 3.]])
+    inner = np.array([[0., .5, .5], [0., 1., .5], [0., .5, 1.]])
+    across = np.array([[-2., -2., -.5], [2., 2., -.5], [2., 2., .5]])
+    through = np.array([[0., -.5, -2.], [0., -.5, 2.], [0., .5, 2.]])
+    for label, arm, wall, minimum, hit in [
+        ("arm outside", outer, inner, 1., False),
+        ("arm inside", outer, inner+[1.25, 0., 0.], -.25, False),
+        ("coplanar overlap", outer, inner+[1., 0., 0.], 0., True),
+        ("vertex contact", outer, outer+[0., -3., 0.], 0., True),
+        ("edge contact", outer, outer*[1., -1., 1.], 0., True),
+        ("crossed edges", across, through, -.5, True),
+    ]:
+        for sign in (-1, 1):
+            pts = np.vstack((arm, wall))*[sign, 1, 1]
+            for triangles in (faces, faces[:, ::-1]):
+                gap, pairs = clearance(pts, triangles, ids[:1], ids[1:], sign)
+                assert gap["gap_m"] == minimum and gap["faces"] == [0, 1], label
+                assert pairs.tolist() == ([[0, 1]] if hit else []), label
+                assert np.array_equal(self_contacts(pts, triangles, ids), pairs), label
+        print(json.dumps(dict(surface=label, gap_m=minimum, contact=hit, orientations=4)))
+
+    # Disjoint projections with overlapping boxes, including a common X.
+    separated = np.vstack((outer, inner+[1., 1.5, 1.5]))
+    assert not len(self_contacts(separated, faces, ids))
+    reject("disjoint arm", "do not overlap",
+           lambda: clearance(separated, faces, ids[:1], ids[1:], 1))
+    flat = outer[:, [1, 0, 2]]
+    reject("edge-on pair", "project edge-on",
+           lambda: clearance(np.vstack((flat, flat)), faces, ids[:1], ids[1:], 1))
+    # A joint edge is shared topology, not a collision.
+    joined = np.array([[0, 1, 2], [1, 0, 3]])
+    assert not len(self_contacts(np.vstack((outer, inner)), joined, ids))
+
+
 def check(models, tables, pack):
     check_segment()
+    check_surfaces()
     refs = read(tables)
     raw = (tables / "67m.csv").read_bytes()
     reject("short table", "aggregate table", lambda: check_bytes("67m", raw[:-1]))
@@ -168,6 +210,17 @@ def check(models, tables, pack):
             print(json.dumps(dict(damage=window, side=side, rejected=True)))
     row = measure(models, chart, 5, "female", refs[5, "female"])
     assert row["pass_angles"] and row["pass_arm_axes"]
+    assert row["pass_surface_windows"]
+    assert set(row["surface_windows"]) == {"bind", "stand", "raised", "calipers"}
+    for pose, detail in row["surface_windows"].items():
+        sides = {"left", "right"} if pose in ("stand", "calipers") else set()
+        assert set(detail["windows"]) == {"axilla", "pelvis"} | sides
+        assert detail["clear"] and detail["contact_pairs"] == 0
+        assert all(not r["count"] and not r["examples"] for r in detail["windows"].values())
+        assert set(detail["lateral"]) == sides
+        for gap in detail["lateral"].values():
+            assert gap["gap_m"] > 0. and gap["projected_pairs"] > 0
+            assert len(gap["faces"]) == 2
     assert set(row["arm_axis_faces"]) == {"bind", "stand", "raised", "calipers"}
     assert all(pair == {"left": [], "right": []} for pair in row["arm_axis_faces"].values())
     assert set(row["arm_axis_clearance_m"]) == {"bind", "stand", "raised", "calipers"}
@@ -178,6 +231,21 @@ def check(models, tables, pack):
     for pair in tapes.values():
         assert set(pair) == {"left", "right"} and min(pair.values()) > 0.
     assert tapes["calipers"]["right"] == row["measured_m"]["arm_circumference"]
+    # Slide one arm and its pivots together into the trunk. The arm tape
+    # and the centre of its ring still agree. Only the right gap changes.
+    bent, pivots = controls.skin(0, 0.)
+    gaps = row["surface_windows"]["calipers"]["lateral"]
+    shift = 2.*gaps["right"]["gap_m"]
+    bent[chart.arms["right"][0], 0] += shift
+    pivots[[shoulder, elbow, wrist], 0] += shift
+    shifted = chart.arm(bent, controls.nodes, pivots)
+    assert abs(shifted["arm_circumference"]-tapes["calipers"]["right"]) < 1.e-9
+    moved = chart.surface.measure(bent, "calipers")
+    assert not moved["clear"] and moved["windows"]["right"]["count"] > 0
+    assert moved["lateral"]["left"] == gaps["left"]
+    assert abs(moved["lateral"]["right"]["gap_m"]+gaps["right"]["gap_m"]) < 1.e-10
+    print(json.dumps(dict(damage="arm through ribs", rejected=True, shift_m=shift,
+                          contacts=moved["windows"]["right"]["count"])))
     # Break the right arm patch at the measured plane. The complete
     # surface (and thus the shaft test) is unchanged. The other arm must
     # still be measured and the incomplete result must fail.

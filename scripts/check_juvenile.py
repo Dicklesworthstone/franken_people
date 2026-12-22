@@ -15,6 +15,7 @@ import struct
 
 import numpy as np
 
+from arm_clearance import SurfaceWindows
 from check_motion_surface import Export, volume
 from check_tapes import hull, perimeter, section
 from measure_growth import AGES, ratios, read
@@ -160,6 +161,7 @@ class Chart:
             self.arms[side] = indices, np.searchsorted(indices, faces).tolist()
         for keep in self.windows.values():
             assert x[keep].min() < 0 < x[keep].max(), "missing side of junction"
+        self.surface = SurfaceWindows(self)
         # Centre of the lower chin, upper sternum, right outer hip.
         self.marks = {}
         for name, tag, target in [("chin", "skull", [0, -64.2, 1571.5]),
@@ -281,10 +283,11 @@ def measure(root, chart, key, sex, reference):
             raise ValueError(f"{error['code']}: {error['message']}")
     shared = bind = None
     points, files, checks = {}, {}, {}
-    arms, gaps, tapes, contacts = {}, {}, {}, {}
+    arms, gaps, tapes, contacts, surfaces = {}, {}, {}, {}, {}
     failures = []
 
     def inspect_arms(name, surface, nodes, heads):
+        surfaces[name] = chart.surface.measure(surface, name)
         lowered = name in ("stand", "calipers")
         gaps[name] = {}
         tapes[name] = {}
@@ -324,6 +327,7 @@ def measure(root, chart, key, sex, reference):
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
     row = dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
                arm_axis_faces=contacts, arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
+               surface_windows=surfaces, pass_surface_windows=all(s["clear"] for s in surfaces.values()),
                pass_arm_axes=not failures and not any(
                    hits for pairs in contacts.values() for hits in pairs.values()),
                pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
@@ -367,10 +371,11 @@ def main(pack):
                                       error=str(error) or type(error).__name__)), flush=True)
                 continue
             print(report, flush=True)
-            if "error" in row or not row["pass_angles"] or not row["pass_arm_axes"]:
+            if ("error" in row or not row["pass_angles"] or not row["pass_arm_axes"]
+                    or not row["pass_surface_windows"]):
                 failed.append((key, group))
     if failed:
-        raise SystemExit(f"invalid exports, edge turns over 60 degrees or arm axis contact: {failed}")
+        raise SystemExit(f"invalid exports, edge turns over 60 degrees, arm axis or surface failures: {failed}")
 
 
 if __name__ == "__main__":
