@@ -48,6 +48,7 @@ struct Section {
     front: f64,
     slide: f64,
     cushion: f64,
+    stocky: f64,
 }
 
 impl Section {
@@ -86,7 +87,19 @@ impl Section {
         // Translate both banks of the fold towards the calf together.
         // Compressing just one bank can reverse the order of the rows.
         let slide = self.slide * back * flexion * bump(d, 0., 233.);
-        let lift = open - unwind * relative[1] - slide;
+        // A full medial thigh needs more room near the adductors. Carry
+        // the opposite surface with it, then separate the outer contacts
+        // farther from the hinge where the two bulges meet at full bend.
+        let [_, mid, deep] = knots();
+        let medial = 5.25 * flexion * bump(u, -28., 34.) * bump(d, 0., 292.);
+        let clearance = 3.
+            * smooth(self.sin, mid, deep)
+            * smooth(d.abs(), 50., 135.)
+            * d.signum()
+            * bump(d.abs(), 197., 63.)
+            * bump(u, 8., 52.);
+        let lift =
+            open - unwind * relative[1] - slide + self.stocky * posterior * (clearance - medial);
         // Invert the local 2 by 2 blend [c, -r; r, c]. Even at the last
         // knot the determinant is at least cos(65 degrees)^2.
         let det = c * c + r * r;
@@ -115,6 +128,7 @@ impl Knees {
             front,
             slide: 14. + 13. * body.shape.stocky + 6. * young,
             cushion: 12. + 9. * body.shape.stocky,
+            stocky: body.shape.stocky,
         };
         let cuts = [
             section(a, 9.6, 0.60, 100., 3., 2., 2.6 * young),

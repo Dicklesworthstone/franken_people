@@ -1,5 +1,5 @@
-//! Check the posterior thigh and both ends of each bone reaching the knee. A bend of the ankle
-//! can uncover the distal fibula even when the head is inside the skin.
+//! Check the pelvis, posterior thigh and both ends of each bone reaching the knee.
+//! A bend of the ankle can uncover the distal fibula even when the head is covered.
 //! This does not assert bone separation or resolve joint contact.
 #![forbid(unsafe_code)]
 use franken_people::{
@@ -46,6 +46,10 @@ fn articulated_knees_keep_the_registered_surfaces_inside() {
                 "ADDUCTOR_MAGNUS",
                 "BICEPS_FEMORIS_LONG_HEAD",
                 "BICEPS_FEMORIS_SHORT_HEAD",
+                "HIP_BONE",
+                "ACETABULAR_CARTILAGE",
+                "ACETABULAR_LABRUM",
+                "SACROILIAC_CARTILAGE",
             ] {
                 let id = format!("{part}_{side}");
                 let element = atlas.element(&id).unwrap();
@@ -56,6 +60,12 @@ fn articulated_knees_keep_the_registered_surfaces_inside() {
                 parts.push((id, rows));
             }
         }
+        let id = "PUBIC_SYMPHYSIS";
+        let element = atlas.element(id).unwrap();
+        let midline = registration.bind(element, &atlas.mesh(id).unwrap());
+        assert!(!midline.is_empty());
+        assert_eq!(midline.len(), element.vertices);
+        parts.push((id.to_owned(), midline));
         let mut asymmetric = Pose::preset("stand").unwrap();
         asymmetric.set("left.knee", 130.).unwrap();
         asymmetric.set("right.knee", 60.).unwrap();
