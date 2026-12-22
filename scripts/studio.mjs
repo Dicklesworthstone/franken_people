@@ -13,7 +13,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
-  'body-focus-z-m':{type:'string'},
+  'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
@@ -26,13 +26,15 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('--body-focus-z-m=Z reuses a body capture’s focus depth in glTF metres before root travel.');
+  console.log('--body-midline keeps a body capture centred on glTF X = 0 before root travel.');
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
   process.exit(opt.help?0:2);
 }
 const depth=opt['body-focus-z-m'];
-if(depth!==undefined && (!opt.capture || !depth.trim() || !Number.isFinite(Number(depth)) ||
-    !(opt.shots??'body').split(',').some(s=>s.split(':')[0]==='body')))
+const bodyCapture=opt.capture && (opt.shots??'body').split(',').some(s=>s.split(':')[0]==='body');
+if(opt['body-midline'] && !bodyCapture)throw Error('Expected --body-midline with a body capture');
+if(depth!==undefined && (!bodyCapture || !depth.trim() || !Number.isFinite(Number(depth))))
   throw Error('Expected --body-focus-z-m with a finite depth in metres and a body capture');
 if(opt.photo!==undefined && !(Number.isInteger(+opt.photo) && +opt.photo>=16 && +opt.photo<=16384))throw Error('Expected --photo with 16 to 16384 frames');
 if(opt.photo!==undefined && (editing || opt.preset!=='studio' || opt.staging!==undefined))throw Error('--photo needs the studio preset and stages its own shadows');
@@ -146,6 +148,7 @@ else {
       if(extra.length || !Object.values(shot).slice(1).every(Number.isFinite)
         || shot.fov<1 || shot.fov>120 || shot.scale<=0) throw Error('Invalid shot '+spec);
       if(view==='body' && depth!==undefined)shot.bodyFocusZM=Number(depth);
+      if(view==='body' && opt['body-midline'])shot.bodyMidline=true;
       return shot;
     });
     let frames=views,film;

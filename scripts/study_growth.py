@@ -30,7 +30,8 @@ def capture(model, folder, depth=None):
     subprocess.run(["node", "scripts/studio.mjs", str(model.resolve()), "--capture",
                     str(folder.resolve()), "--width", str(SIZE[0]), "--height", str(SIZE[1]),
                     "--light", "window", "--preset", "studio", "--staging", "none",
-                    "--stage", "off", "--shots", shots, *focus], cwd=ROOT, timeout=180, check=True)
+                    "--stage", "off", "--body-midline", "--shots", shots, *focus],
+                   cwd=ROOT, timeout=180, check=True)
 
 
 def standing_focus(file, digest):
@@ -51,12 +52,23 @@ def views(folder, digest, height, depth=None, *, target=None):
 def check_views(folder, receipt, digest, height, depth=None, *, target=None):
     pngs, cameras, info = body_views(folder, receipt, digest, [(a, 0.) for a in ANGLES], SIZE, SCALE)
     centre, eye = cameras[0]
+    # The hands can reach different distances on either side. With a lock
+    # the target follows the sagittal plane, independent of that span.
+    # Earlier captures aimed at the box centre and still have to match it.
+    locked = "bodyMidline" in receipt["shots"][0]["shot"]
     for item in receipt["shots"]:
-        assert item["shot"].get("bodyFocusZM") == depth, "wrong requested focus depth"
+        shot = item["shot"]
+        assert ("bodyMidline" in shot) == locked, "inconsistent midline lock"
+        if locked:
+            assert shot["bodyMidline"] is True, "invalid midline lock"
+        assert shot.get("bodyFocusZM") == depth, "wrong requested focus depth"
+    if locked:
+        assert centre[0] == 0., "camera missed the midline"
     if depth is not None:
         assert centre[2] == depth, "camera missed the standing depth"
     if target is not None:
-        assert math.dist(centre, target) < 1e-6, "camera missed the standing centre"
+        expected = [0., *target[1:]] if locked else target
+        assert math.dist(centre, expected) < 1e-6, "camera missed the standing centre"
     radius = math.dist(centre, eye)
     for focus, position in cameras.values():
         assert focus == centre and abs(math.dist(focus, position)-radius) < 1e-7
@@ -66,7 +78,7 @@ def check_views(folder, receipt, digest, height, depth=None, *, target=None):
     field = 2. * radius * math.tan(math.radians(11.) / 2.)
     ground = .5 + centre[1] / field
     assert .5 < ground < 1. and ground - height/field > 0.
-    return dict(images=pngs, cameras=cameras, field_m=field, ground=ground, **info)
+    return dict(images=pngs, cameras=cameras, field_m=field, ground=ground, midline=locked, **info)
 
 
 def build(root, tables, captures, output, *, render=False, calipers=False, ages=AGES,
@@ -100,11 +112,14 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
                 records[pose] = views(folder, row["files"][file.name], row["person"]["height_m"],
                                       depth, target=target)
                 assert records[pose]["cameras"] == records["stand"]["cameras"]
+                assert records[pose]["midline"] == records["stand"]["midline"]
             row["views"] = records
             rows.append(row)
             print(json.dumps(dict(age=age, sex=sex, residual=row["residual"],
                                   arm_errors=row.get("arm_errors", {}),
                                   arm_axis_contacts=row["arm_axis_contacts"],
+                                  upper_arm_area_m2=row["upper_arm_area_m2"],
+                                  pose_weights=row["pose_weights"],
                                   pass_arm_axes=row["pass_arm_axes"],
                                   pass_surface_windows=row["pass_surface_windows"],
                                   receipts=[r["sha256"] for r in records.values()])), flush=True)

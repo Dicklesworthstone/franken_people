@@ -180,7 +180,7 @@ async function boot() {
     }
   }
   /** Where the camera stands for one view of the person as they are posed now. */
-  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0,bodyFocusZM=focus.z},time) {
+  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0,bodyFocusZM=focus.z,bodyMidline=false},time) {
     // The other views count from the soles, which a head study does not have.
     if(height<.6)view={face:'portrait',eye:'iris'}[view]??view;
     const study=Object.hasOwn(studies,view);
@@ -191,7 +191,7 @@ async function boot() {
       targets[view]?limb(view):
       // Forward arms change the depth of the box. Paired captures can
       // keep the standing depth without moving the mesh or the lights.
-      (view==='body'?new T.Vector3(focus.x,focus.y,bodyFocusZM):
+      (view==='body'?new T.Vector3(bodyMidline?0:focus.x,focus.y,bodyFocusZM):
         new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
     return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
   }

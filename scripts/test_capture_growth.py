@@ -32,13 +32,30 @@ def check(models, root, pose="stand", depth=None):
             return
         raise AssertionError("accepted " + label)
 
-    other = sha256((models / "girl-5-raised.glb").read_bytes()).hexdigest()
+    other_pose = "stand" if pose == "raised" else "raised"
+    other = sha256((models / f"girl-5-{other_pose}.glb").read_bytes()).hexdigest()
     assert other != digest
     reject("wrong pose", json.loads(raw), other)
     reject("wrong stature", json.loads(raw), h=1.28)
     changed = json.loads(raw)
     changed["shots"].pop()
     reject("lost camera", changed)
+    changed = json.loads(raw)
+    if example["midline"]:
+        changed["shots"][1]["shot"].pop("bodyMidline")
+    else:
+        changed["shots"][1]["shot"]["bodyMidline"] = True
+    reject("inconsistent midline lock", changed)
+    changed = json.loads(raw)
+    for item in changed["shots"]:
+        item["shot"]["bodyMidline"] = False
+    reject("invalid midline lock", changed)
+    if example["midline"]:
+        changed = json.loads(raw)
+        for item in changed["shots"]:
+            for field in ("focus", "position"):
+                item["result"]["optical"][field][0] += 5e-7
+        reject("submicrometre drift from midline", changed)
     for i, row in enumerate(json.loads(raw)["shots"]):
         changed = json.loads(raw)
         following = changed["shots"][(i+1) % 4]
@@ -87,5 +104,6 @@ if __name__ == "__main__":
         raise SystemExit("supply the growth and capture directories with assertions enabled")
     models, root = map(Path, sys.argv[1:])
     standing = check(models, root)
+    assert check(models, root, "raised") == standing
     if (root / "girl-5-calipers").exists():
         assert check(models, root, "calipers", standing[0][0][2]) == standing
