@@ -3,6 +3,7 @@
 python3 scripts/study_growth.py out/growth out/measurements out/views out/growth.html --render
 Omit --render to verify and reuse an existing set of frames.
 Add --calipers to include four views of each measurement posture.
+An incomplete arm cut leaves a diagnostic page and fails the command.
 """
 import argparse
 from hashlib import sha256
@@ -76,12 +77,14 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
     if render:
         captures.mkdir(parents=True, exist_ok=False)
     poses = ("stand", "raised", "calipers") if calipers else ("stand", "raised")
-    rows = []
+    rows, incomplete = [], []
     for age in ages:
         for sex, label in (("female", "girl"), ("male", "boy")):
             row = measure(root, chart, age, sex, refs[age, sex])
             if "error" in row:
-                raise ValueError(f"{age} {sex}: {row['error']}")
+                if not row.get("arm_errors"):
+                    raise ValueError(f"{age} {sex}: {row['error']}")
+                incomplete.append((age, sex))
             assert row["pass_angles"], (age, sex, "edge over 60 degrees")
             records = {}
             standing = f"{label}-{age}-stand.glb"
@@ -100,6 +103,7 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
             row["views"] = records
             rows.append(row)
             print(json.dumps(dict(age=age, sex=sex, residual=row["residual"],
+                                  arm_errors=row.get("arm_errors", {}),
                                   pass_arm_axes=row["pass_arm_axes"],
                                   pass_surface_windows=row["pass_surface_windows"],
                                   receipts=[r["sha256"] for r in records.values()])), flush=True)
@@ -117,7 +121,10 @@ def build(root, tables, captures, output, *, render=False, calipers=False, ages=
         out.write(page.replace(marker, data))
     print(json.dumps(dict(file=output.name, subjects=len(rows), views=len(rows)*len(poses)*len(ANGLES),
                           basis=chart.digest, runtime=baseline["runtime"],
+                          incomplete=incomplete,
                           sha256=sha256(output.read_bytes()).hexdigest())))
+    if incomplete:
+        raise ValueError(f"saved diagnostic page {output.name} with missing arm readings for {incomplete}")
 
 
 if __name__ == "__main__":

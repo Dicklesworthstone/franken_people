@@ -190,12 +190,20 @@ class Chart:
                                   source_mm=self.midpoint_mm[worst].tolist())
         return report
 
-    def arm(self, surface, nodes, joints, side="right", *, lowered=True):
+    def arm(self, surface, nodes, joints, side="right", *, lowered=True, errors=None):
+        """With an error ledger, retain independent readings from the other plane."""
         indices, faces = self.arms[side]
         shoulder, elbow = arm_endpoints(nodes, joints, side)
         axis = shoulder - elbow
         length = np.linalg.norm(axis)
-        assert length > 0. and (not lowered or axis[1] > 0.), f"invalid {side} upper arm axis"
+        if not (length > 0. and (not lowered or axis[1] > 0.)):
+            reason = f"invalid {side} upper arm axis"
+            if errors is None:
+                raise AssertionError(reason)
+            errors["arm_circumference"] = reason
+            if lowered:
+                errors["arm_depth"] = reason
+            return {}
         origin = (shoulder + elbow) / 2
         points = surface[indices].tolist()
 
@@ -209,21 +217,31 @@ class Chart:
             assert len(rings) == 1, f"missing or ambiguous {side} upper arm section"
             return rings[0]
 
-        # Check the actual segments, including the closing segment. Testing
-        # only the nearest vertex overestimates clearance on a coarse ring.
-        ring = cut(axis/length)
-        p = np.asarray(ring)
-        d = np.roll(p, -1, axis=0) - p
-        dd = np.sum(d*d, axis=1)
-        t = np.divide(-np.sum(p*d, axis=1), dd, out=np.zeros_like(dd), where=dd > 0.)
-        clearance = np.linalg.norm(p + np.clip(t, 0., 1.)[:, None]*d, axis=1).min()
-        assert clearance > 0., f"{side} upper arm touches axis"
-        result = dict(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)))
         # Protocol 39 uses a tape perpendicular to the arm. Protocol 40
         # uses a horizontal caliper at the same level. No pressure model.
+        result = {}
+        planes = [("arm_circumference", axis/length)]
         if lowered:
-            horizontal = cut([0., 1., 0.])
-            result["arm_depth"] = np.ptp(np.array(horizontal)[:, 1])
+            planes.append(("arm_depth", [0., 1., 0.]))
+        for field, normal in planes:
+            try:
+                ring = cut(normal)
+                if field == "arm_depth":
+                    result[field] = np.ptp(np.array(ring)[:, 1])
+                    continue
+                # Check every segment, including the closing segment. A
+                # nearest vertex alone overestimates clearance on coarse rings.
+                p = np.asarray(ring)
+                d = np.roll(p, -1, axis=0) - p
+                dd = np.sum(d*d, axis=1)
+                t = np.divide(-np.sum(p*d, axis=1), dd, out=np.zeros_like(dd), where=dd > 0.)
+                clearance = np.linalg.norm(p + np.clip(t, 0., 1.)[:, None]*d, axis=1).min()
+                assert clearance > 0., f"{side} upper arm touches axis"
+                result.update(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)))
+            except AssertionError as error:
+                if errors is None:
+                    raise
+                errors[field] = str(error) or f"invalid {side} upper arm section"
         return result
 
     def measurements(self, standing, calipers):
@@ -284,7 +302,7 @@ def measure(root, chart, key, sex, reference):
     shared = bind = None
     points, files, checks = {}, {}, {}
     arms, gaps, tapes, contacts, surfaces = {}, {}, {}, {}, {}
-    failures = []
+    failures = {}
 
     def inspect_arms(name, surface, nodes, heads):
         surfaces[name] = chart.surface.measure(surface, name)
@@ -295,15 +313,15 @@ def measure(root, chart, key, sex, reference):
         for side in ("right", "left"):
             start, end = arm_endpoints(nodes, heads, side)
             contacts[name][side] = segment_faces(surface, chart.faces, start, end)
-            try:
-                dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered)
-            except AssertionError as error:
-                failures.append(f"{name}: {str(error) or side}")
-                continue
-            gaps[name][side] = dimensions.pop("axis_clearance")
-            tapes[name][side] = dimensions["arm_circumference"]
+            errors = {}
+            dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered, errors=errors)
+            if errors:
+                failures.setdefault(name, {})[side] = errors
+            if "arm_circumference" in dimensions:
+                gaps[name][side] = dimensions.pop("axis_clearance")
+                tapes[name][side] = dimensions["arm_circumference"]
             if lowered and side == "right":
-                arms[name] = dimensions
+                arms[name] = {k: dimensions.get(k) for k in ("arm_circumference", "arm_depth")}
 
     for study in ("stand", "raised", "calipers"):
         path = root / f"{label}-{key}-{study}.glb"
@@ -333,11 +351,14 @@ def measure(root, chart, key, sex, reference):
                pass_angles=all(v["over_60"] == 0 for q in checks.values() for v in q.values()),
                marks=chart.marks, reference=reference, decoded_mass_kg=proxy)
     if failures:
-        return dict(row, error=", ".join(failures), basis=chart.digest)
+        reasons = [f"{pose}: {reason} ({field})" for pose, pair in failures.items()
+                   for side in pair.values() for field, reason in side.items()]
+        row.update(error=", ".join(reasons), arm_errors=failures, basis=chart.digest)
     dimensions = chart.measurements(points["stand"], points["calipers"])
     dimensions.update(arms["calipers"])
-    observed = ratios(dimensions)
-    residual = None if reference is None else {k: observed[k]-reference["ratio"][k] for k in observed}
+    observed = ratios(dimensions, allow_missing_arm=bool(failures))
+    residual = None if reference is None else {
+        k: None if value is None else value-reference["ratio"][k] for k, value in observed.items()}
     return dict(row, measured_m=dimensions, ratio=observed, residual=residual, arm_by_pose_m=arms)
 
 

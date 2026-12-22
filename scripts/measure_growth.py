@@ -56,14 +56,23 @@ def fetch(directory):
             out.write(raw)
 
 
-def ratios(values):
+def ratios(values, *, allow_missing_arm=False):
     stature = values["stature"]
+
+    def arm(key):
+        value = values[key]
+        if value is None:
+            if allow_missing_arm:
+                return None
+            raise ValueError(f"missing {key}")
+        return value / stature
+
     return dict(head=values["head"] / stature,
                 shoulders=values["shoulders"] / stature,
                 trunk=(values["suprasternale"]-values["trochanter"]) / stature,
                 leg=values["trochanter"] / stature,
-                arm_circumference=values["arm_circumference"] / stature,
-                arm_depth=values["arm_depth"] / stature)
+                arm_circumference=arm("arm_circumference"),
+                arm_depth=arm("arm_depth"))
 
 
 def read(directory):

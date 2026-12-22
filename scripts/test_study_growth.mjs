@@ -6,8 +6,9 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const {chromium}=createRequire(new URL('../out/vis/package.json',import.meta.url))('playwright-core');
-const [source,output]=process.argv.slice(2);
+const [source,output,diagnostic]=process.argv.slice(2);
 assert(source && output,'expected STUDY.html and NEW_DIR');
+assert(!diagnostic || diagnostic==='--expect-incomplete','unknown viewer test option');
 await mkdir(output);
 const browser=await chromium.launch({
     executablePath:process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -30,6 +31,9 @@ try {
         await page.goto(pathToFileURL(path.resolve(source)).href);
         await page.waitForSelector('body[data-view]');
         const ages=await page.locator('#ageA option').evaluateAll(opts=>opts.map(o=>o.value));
+        const failed=await page.evaluate(()=>JSON.parse(document.getElementById('data').textContent)
+            .filter(r=>r.arm_errors).map(r=>[String(r.age),r.sex]));
+        assert.equal(Boolean(failed.length),Boolean(diagnostic),'unexpected measurement status');
         assert(ages.length>=2);
         const poses=await page.evaluate(()=>Object.keys(JSON.parse(document.getElementById('data').textContent)[0].views));
         assert.deepEqual(poses,poses.length===2?['stand','raised']:['stand','raised','calipers']);
@@ -49,6 +53,7 @@ try {
                 const angles=all('.angles strong');
                 const tapes=all('.tape');
                 const contacts=all('.contact:not(.surface)');
+                const missing=all('figure .unavailable');
                 const gaps=all('.gap');
                 const surfaces=all('.surface');
                 const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
@@ -59,6 +64,9 @@ try {
                 const ratio=widths[0]/widths[1];
                 const margin=Math.abs(ratio-(p.scale?1:views[0].field_m/views[1].field_m));
                 const floors=all('.line').map(l=>l.getBoundingClientRect().top);
+                const keys=['head','shoulders','trunk','leg','arm_circumference','arm_depth'];
+                const incomplete=source.filter(r=>r.arm_errors);
+                const warning=document.getElementById('incomplete');
                 return {
                     images:images.length===2 && images.every((im,i)=>im.complete && im.naturalWidth===610 &&
                         im.naturalHeight===704 && im.src==='data:image/png;base64,'+views[i].images[p.angle] &&
@@ -68,12 +76,29 @@ try {
                     width:document.documentElement.scrollWidth<=window.innerWidth,
                     ratio:margin<.006, floor:Math.abs(floors[0]-floors[1])<1,
                     screen:document.getElementById('failure').hidden,
+                    finite:!/(NaN|undefined|Infinity)/.test(document.querySelector('main').innerText),
+                    complete:warning.hidden===!incomplete.length&&incomplete.every(r=>
+                        warning.textContent.includes(r.age+' years, '+r.sex)),
+                    missing:missing.length===2 && missing.every((v,i)=>{
+                        const issues=pair[i].arm_errors??{};
+                        const names={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
+                        const lines=Object.entries(issues).flatMap(([pose,sides])=>Object.values(sides)
+                            .flatMap(group=>Object.entries(group).map(([key,reason])=>[key,reason,names[pose]])));
+                        const groups=Array.from(v.children);
+                        return v.hidden===!lines.length && groups.length===new Set(lines.map(x=>x[1])).size &&
+                            lines.every(([key,reason,pose])=>{
+                                const group=groups.find(g=>g.querySelector('b').textContent.toLowerCase()===reason);
+                                const name=key==='arm_depth'?'Depth':'Tape';
+                                return group && Array.from(group.querySelectorAll('p')).some(line=>
+                                    line.textContent.startsWith(name+' missing')&&line.textContent.includes(pose));
+                            }) && v.scrollWidth<=v.clientWidth;
+                    }),
                     contacts:contacts.length===2 && contacts.every((v,i)=>{
                         const r=pair[i];
                         const names={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
                         const poses=Object.keys(names).filter(key=>Object.values(r.arm_axis_faces[key])
                             .some(group=>group.length>0));
-                        return v.hidden===r.pass_arm_axes && (v.hidden?
+                        return r.pass_arm_axes===(!poses.length&&!r.arm_errors) && (v.hidden?
                             !poses.length && !v.textContent:
                             poses.length>0 && v.textContent==='Arm axis meets skin · '+poses.map(k=>names[k]).join(', '));
                     }),
@@ -95,12 +120,14 @@ try {
                     }),
                     tapes:tapes.length===2 && tapes.every((v,i)=>{
                         const r=pair[i],length=r.upper_arm_tape_m[p.pose].right;
-                        const diff=1000*(length-r.arm_by_pose_m.stand.arm_circumference);
-                        const note=p.pose==='stand'?'Standing':(diff>0?'+':'')+diff.toFixed(1)+' mm vs standing';
+                        const base=r.arm_by_pose_m.stand.arm_circumference;
+                        const diff=1000*(length-base);
+                        const note=length===undefined?'Unavailable':base===null?'No standing tape':
+                            p.pose==='stand'?'Standing':(diff>0?'+':'')+diff.toFixed(1)+' mm vs standing';
                         const title=v.querySelector('b').getBoundingClientRect();
                         const value=v.querySelector('strong').getBoundingClientRect();
                         return (value.top>=title.bottom || value.left>=title.right+4) &&
-                            v.querySelector('strong').textContent===(100*length).toFixed(1)+' cm' &&
+                            v.querySelector('strong').textContent===(length===undefined?'—':(100*length).toFixed(1)+' cm') &&
                             v.querySelector('span').textContent===note && v.scrollWidth<=v.clientWidth;
                     }),
                     edges:angles.length===4 && angles.every((v,j)=>{
@@ -108,13 +135,20 @@ try {
                         return v.textContent===pair[Math.floor(j/2)].edges[p.pose][name].max_deg.toFixed(1)+'°';
                     }),
                     residuals:differences.length===12 && differences.every((v,j)=>{
-                        const key=['head','shoulders','trunk','leg','arm_circumference','arm_depth'][Math.floor(j/2)];
+                        const key=keys[Math.floor(j/2)];
                         const diff=pair[j%2].residual[key];
-                        return v.textContent===(diff<0?'−':'+')+(100*Math.abs(diff)).toFixed(2)+' pp';
+                        return v.textContent===(diff===null?'Unavailable':
+                            (diff<0?'−':'+')+(100*Math.abs(diff)).toFixed(2)+' pp');
                     }),
                     numbers:values.length===12 && values.every((v,j)=>{
-                        const key=['head','shoulders','trunk','leg','arm_circumference','arm_depth'][Math.floor(j/2)];
-                        return v.textContent===(100*pair[j%2].ratio[key]).toFixed(1)+'%';
+                        const key=keys[Math.floor(j/2)];
+                        const amount=pair[j%2].ratio[key];
+                        const track=all('.track')[j];
+                        const cell=all('#values tr')[Math.floor(j/2)].children[1+2*(j%2)];
+                        return Boolean(track.querySelector('em')) &&
+                            Boolean(track.querySelector('i'))===(amount!==null) &&
+                            (cell.textContent==='—')===(amount===null) &&
+                            v.textContent===(amount===null?'—':(100*amount).toFixed(1)+'%');
                     })
                 };
             },expected);
@@ -129,6 +163,18 @@ try {
         };
         await verify();
         await shot('initial');
+        if(failed.length){
+            for(const [age,sex] of failed){
+                await page.selectOption('#ageA',age);
+                await page.selectOption('#sexA',sex);
+                expected.A=[age,sex];
+                for(const pose of poses.keys()){
+                    await press('pose',pose);
+                    await verify();
+                }
+            }
+            await shot('missing');
+        }
         await press('scale',1);
         await press('pose',1);
         await verify();
@@ -200,8 +246,22 @@ try {
                     assert(group.every(face=>Number.isSafeInteger(face) && face>=0 && face<fit.fit.triangles));
             }
             assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
-            for(const pair of Object.values(fit.upper_arm_tape_m))assert(pair.right>0 && pair.left>0);
-            assert.equal(fit.upper_arm_tape_m.calipers.right,fit.measured_m.arm_circumference);
+            for(const [pose,pair] of Object.entries(fit.upper_arm_tape_m)){
+                for(const side of ['left','right']){
+                    const error=fit.arm_errors?.[pose]?.[side]?.arm_circumference;
+                    if(error){
+                        assert(!Object.hasOwn(pair,side) && !Object.hasOwn(fit.arm_axis_clearance_m[pose],side));
+                    }else assert(pair[side]>0 && fit.arm_axis_clearance_m[pose][side]>0);
+                }
+            }
+            for(const field of ['arm_circumference','arm_depth']){
+                const missing=Boolean(fit.arm_errors?.calipers?.right?.[field]);
+                for(const table of [fit.measured_m,fit.ratio,fit.residual]){
+                    if(missing)assert.equal(table[field],null);
+                    else assert(Number.isFinite(table[field]));
+                }
+            }
+            assert.equal(fit.upper_arm_tape_m.calipers.right??null,fit.measured_m.arm_circumference);
             assert.equal(Object.keys(fit.residual).length,6);
             assert.equal(Object.keys(fit.reference.n).length,7);
             assert(Object.values(fit.reference.n).every(n=>Number.isSafeInteger(n) && n>0));
@@ -218,7 +278,7 @@ try {
             }
         }
         assert.deepEqual(errors,[]);
-        results.push({name,checks,ages:ages.length,poses,downloaded:saved.length,errors,version:browser.version()});
+        results.push({name,checks,ages:ages.length,poses,downloaded:saved.length,failed,errors,version:browser.version()});
         console.log(JSON.stringify(results.at(-1)));
         await context.close();
     }

@@ -12,7 +12,7 @@ import numpy as np
 
 from arm_clearance import clearance, self_contacts
 from check_juvenile import Chart, decode, identity, measure, segment_faces, verify_pose
-from measure_growth import check_bytes, read
+from measure_growth import check_bytes, ratios, read
 
 
 def reject(label, expected, check):
@@ -260,7 +260,37 @@ def check(models, tables, pack):
     assert "stand: open right upper arm section" in partial["error"]
     assert not partial["pass_arm_axes"] and partial["arm_axis_faces"] == row["arm_axis_faces"]
     assert partial["upper_arm_tape_m"]["stand"] == {"left": tapes["stand"]["left"]}
+    assert partial["arm_errors"]["stand"]["right"]["arm_circumference"] == "open right upper arm section"
+    assert partial["arm_by_pose_m"]["stand"]["arm_circumference"] is None
+    for key in ("head", "shoulders", "trunk", "leg"):
+        assert partial["ratio"][key] == row["ratio"][key]
+        assert partial["residual"][key] == row["residual"][key]
+    for field in ("arm_circumference", "arm_depth"):
+        missing = field in partial["arm_errors"].get("calipers", {}).get("right", {})
+        for report in ("measured_m", "ratio", "residual"):
+            assert partial[report][field] == (None if missing else row[report][field])
     print(json.dumps(dict(damage="open right section", rejected=True, reason=partial["error"])))
+    # Isolate cuts in the standing pose. Removing a triangle on only
+    # one plane must not invalidate the other measurement or its units.
+    height = points[indices, 1] - .5*(p[1]+q[1])
+    horizontal = np.ptp((height[np.asarray(faces)] < 0.).astype(int), axis=1)
+    for field, keep, cut in (("arm_depth", "arm_circumference", horizontal > crossing),
+                             ("arm_circumference", "arm_depth", crossing > horizontal)):
+        index = int(np.flatnonzero(cut)[0])
+        broken.arms["right"] = indices, faces[:index] + faces[index+1:]
+        reject(field+" strict", "open right upper arm section",
+               lambda: broken.arm(points, valid.nodes, joints))
+        errors = {}
+        recovered = broken.arm(points, valid.nodes, joints, errors=errors)
+        assert errors == {field: "open right upper arm section"}
+        assert field not in recovered and recovered[keep] == before[keep]
+        assert ("axis_clearance" in recovered) == (keep == "arm_circumference")
+        values = {**row["measured_m"], field: None}
+        result = ratios(values, allow_missing_arm=True)
+        assert result == {**row["ratio"], field: None}
+        reject("survey without "+field, "missing "+field, lambda: ratios(values))
+        print(json.dumps(dict(damage="one missing plane", missing=field, kept=keep,
+                              value_m=recovered[keep], rejected=True)))
     # Widen only one raised arm about the joint midpoint. Its section
     # must scale with the mesh, even with the same unmodified transforms.
     path = models / "girl-5-raised.glb"
