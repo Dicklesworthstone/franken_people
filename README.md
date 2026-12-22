@@ -353,7 +353,7 @@ The tool makes no network requests and saves nothing unless you pass `-o` or `--
 
 **Why do I need two other repositories?** Rotation math and tissue mechanics are maintained there, so this project does not carry its own copies.
 
-**How do I check a change?** Run the commands in the [build notes](docs/build.md). `python3 scripts/accept.py target/release/people --output out` drives the real binary and logs each invocation.
+**How do I check a change?** Commit it and run `python3 scripts/check_commit.py`. It tests a clean checkout of the commit ([details](docs/build.md#check-a-commit)). `python3 scripts/accept.py target/release/people --output out` drives the real binary and logs each invocation.
 
 ## About Contributions
 

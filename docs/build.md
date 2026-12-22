@@ -53,6 +53,18 @@ node scripts/check_registration.mjs out/body.glb
 
 Verify the packed bytes against two independent source-only builds with `python3 scripts/rebuild.py out/verify`. For all four example bodies, run `python3 scripts/qualification.py target/release/people out/check --poses stand a-pose t-pose seated squat reach drive piano violin plie`. Each output has a log and verified hash. Run `blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/mesh_overlap.py -- out/check/*.obj` to inspect triangle intersections using Blender's independent BVH. This check reads coordinates only. Zero intersections at those poses cannot establish collision freedom throughout motion.
 
+### Check a commit
+
+`python3 scripts/check_commit.py` tests a commit instead of your working tree. It makes its own checkout in `target/check-commit` with links to the siblings, so an uncommitted file can neither hide nor cause a failure.
+
+| Command | What runs |
+|---|---|
+| `check_commit.py` | Formatting of the four crates, Clippy, the unit tests, the quick integration tests, and whether every Python file compiles. HEAD unless you name another commit |
+| `check_commit.py REF --full` | Also the slow tests, Wasm and the release acceptance run |
+| `check_commit.py --install-hook` | Runs the first set before every `git push` and stops the push if a part fails |
+
+Parts run side by side. Each prints one line with its time, and a failed one names what broke. Full logs, the commit, the revisions of both siblings and all exit codes go to `summary.json`. A missing tool or a part that runs past `--limit` seconds counts as a failure. On a busy Mac the first set took one to four minutes and the full one 19. The checkout keeps its own build folder, so the first run compiles everything.
+
 ## FrankenSim solver bridge
 
 [fp-mbd](../crates/fp-mbd) turns a fitted person into a rigid tree for FrankenSim's articulated solver. It has its own lockfile and stays outside the workspace, because the solver needs 48 FrankenSim crates. Cargo also reads the manifests of full `asupersync`, `frankentorch`, `franken_numpy` and `franken_networkx` checkouts next to this one. The first build takes several minutes.
