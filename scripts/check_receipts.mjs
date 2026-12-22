@@ -6,8 +6,9 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp,readFile,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -15,17 +16,29 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const person=process.argv[2];
 if(!person)throw Error('Pass an exported PERSON.glb.');
 const {chromium}=createRequire(path.join(root,'out/vis/package.json'))('playwright-core');
-const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),person],{stdio:['ignore','pipe','inherit']});
-let browser;
+const servers=[];
+let browser,copy;
+
+/** Serve one person and return the address of the studio. */
+async function serve(file) {
+  const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),file],{stdio:['ignore','pipe','inherit']});
+  servers.push(server);
+  return String((await once(server.stdout,'data'))[0]).trim();
+}
+
+/** Replace some text in a file by as much other text. */
+function swap(before,from,to) {
+  const after=Buffer.from(before.toString('latin1').replaceAll(from,to),'latin1');
+  assert.ok(!before.equals(after),'Nothing to change: '+from);
+  return after;
+}
 
 /** Draw the face with some of the served files changed on their way. */
 async function draw(url,changes={}) {
   const page=await browser.newPage({viewport:{width:480,height:600}}),changed=new Set();
   for(const [file,change] of Object.entries(changes)){
     await page.route('**/'+file,async route=>{
-      const response=await route.fetch(),before=await response.body();
-      const after=Buffer.from(before.toString('latin1').replaceAll(...change),'latin1');
-      assert.ok(!before.equals(after),'Nothing to change in '+file);
+      const response=await route.fetch(),after=swap(await response.body(),...change);
       changed.add(file);
       await route.fulfill({response,body:after});
     });
@@ -42,12 +55,15 @@ async function draw(url,changes={}) {
 }
 
 try {
-  const url=String((await once(server.stdout,'data'))[0]).trim();
+  const url=await serve(person);
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
   const whole=await draw(url);
   // The same head without the note that its skin lets light in.
-  const plain=await draw(url,{person:['"fpThicknessM"','"xxThicknessM"']});
+  // A person is too large to change on the way to the browser.
+  copy=path.join(await mkdtemp(path.join(tmpdir(),'fp-receipts-')),'plain.glb');
+  await writeFile(copy,swap(await readFile(person),'"fpThicknessM"','"xxThicknessM"'));
+  const plain=await draw(await serve(copy));
   // The page asks for shadows but the renderer is told to draw none.
   const unlit=await draw(url,{'scene.mjs':["visualStaging:options.get('staging')??undefined","visualStaging:'none'"],
     'studio.mjs':['renderer.shadowMap.enabled=true','renderer.shadowMap.enabled=false']});
@@ -75,5 +91,6 @@ try {
   assert.match(refused.refusal,/ANIMATION_GPU_LIMIT/);
 } finally {
   await browser?.close();
-  server.kill();
+  for(const server of servers)server.kill();
+  if(copy)await unlink(copy);
 }

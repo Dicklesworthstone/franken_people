@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,radius=.15}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -44,6 +44,17 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,radius=.1
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
   }
+  if(wet){
+    const ball=new T.Mesh(new T.SphereGeometry(.01,128,64),
+      new T.MeshPhysicalMaterial({color:0,roughness:.19,clearcoat:.31,clearcoatRoughness:.15}));
+    // Highlights are not widened on a material with a map of its roughness.
+    if(wet==='mapped'){
+      ball.material.roughnessMap=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+      ball.material.roughnessMap.needsUpdate=true;
+    }
+    ball.position.y=.01;
+    scene.add(ball);
+  }
   // A black sheet on the ground whose edge slides across the middle while the shutter is open.
   const sheet=slide&&new T.Mesh(new T.BoxGeometry(.2,.0002,.2),new T.MeshBasicMaterial({color:0}));
   if(sheet)scene.add(sheet);
@@ -55,7 +66,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,radius=.1
   camera.updateMatrixWorld();
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
-  if(finish==='bare'||skin)bare(scene);
+  if(finish==='bare'||skin||wet)bare(scene);
   const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,
     skins:skin==='spread'?[material]:[]});
   const light=await read();
@@ -97,6 +108,16 @@ try {
   };
   record('grain on plain plastic',await grain('bare'),0,.0005);
   assert(await grain('plain')>.0005,'the grain of the renderer went unnoticed');
+
+  // A wet black ball mirrors an even sky evenly, and not as one dot for each lamp that stands for the sky.
+  const dots=async wet=>{
+    const l=(await page.evaluate(row,{boxes:[],lamps:[],sky:{...dark,lux:8},count:128,span:.01,wet})).light;
+    const mean=l.reduce((a,b)=>a+b)/l.length;
+    return Math.sqrt(l.reduce((sum,v)=>sum+(v/mean-1)**2,0)/l.length);
+  };
+  record('unevenness of the sky on a wet ball',await dots('plain'),0,.1);
+  const mapped=await dots('mapped');
+  assert(mapped>.3,'separate lamps on a wet ball went unnoticed: '+mapped);
 
   // An edge under a disc lamp 300 mm wide and 1 m away. Its shadow fades across width*h/(1-h).
   // The part of a disc beyond a chord gives the light at each point of the fade.

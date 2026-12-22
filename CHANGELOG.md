@@ -24,6 +24,7 @@ The native tool now reads the body/3 surface and anatomy solids. The old geometr
 
 ### Delivered capability
 
+- Wet eyes in photographs mirror a window or the sky as a whole. Before, each of the separate lamps that stand for it showed as a dot. [`check_exposure.mjs`](scripts/check_exposure.mjs) photographs a wet ball under an even sky and finds its reflection 5 percent uneven, against more than 30 percent without the fix.
 - Skin in photographs scatters light. FrankenThreeD left this out of its forward pipeline, and the capture record wrongly said it ran. A 3 mm ear now passes about a tenth of the red light and hardly any green, as diffusion theory gives for living skin ([sources](docs/build.md#photographs)), and a head passes none.
 - Shadows on skin have soft, red edges in photographs, because light now spreads inside the skin. [`check_exposure.mjs`](scripts/check_exposure.mjs) finds the light under a shadow's edge within 1.2 percent of the theory. A photograph takes about twice as long as before.
 - People with light skin open in the studio again. A few hundred points of their skin reflected 0.7 percent more red light than fell on it, and FrankenThreeD refused the whole file.

@@ -28,6 +28,11 @@ export function share(powers, count) {
   return powers.map(p => p > 0 ? Math.max(8, Math.round(count * p / total)) : 0);
 }
 
+/** Roughness of a surface whose highlight also covers a piece of lamp with this angular radius. */
+export function widened(roughness, radius) {
+  return Math.min(1, Math.hypot(roughness ** 2, radius) ** .5);
+}
+
 export async function createExposure(renderer, canvas) {
   const device = renderer._device, format = navigator.gpu.getPreferredCanvasFormat();
   const screen = document.createElement('canvas'), context = screen.getContext('webgpu');
@@ -161,6 +166,20 @@ export async function createExposure(renderer, canvas) {
     const bright = () => { for (const {m, color, through} of own) { m.color.copy(color); m.attenuationColor.copy(through); } };
     const dull = () => { for (const {m} of own) { m.color.set(0); m.attenuationColor.set(0); } };
     const takes = own.length ? [[sum, scene, bright], [shine, scene, dull]] : [[sum, scene]];
+    // Each frame's lamp stands for a piece of a window or of the sky. A wet eye would mirror it as a dot,
+    // so highlights are widened to the size of that piece.
+    const glossy = new Map();
+    scene.traverse(o => {
+      for (const m of [o.material].flat()) if (m?.isMeshStandardMaterial && !m.roughnessMap)
+        glossy.set(m, [m.roughness, m.clearcoatRoughness]);
+    });
+    const widen = piece => {
+      for (const [m, own] of glossy) {
+        const [base, coat] = own.map(r => r === undefined ? r : widened(r, piece));
+        m.roughness = base;
+        if (coat !== undefined) m.clearcoatRoughness = coat;
+      }
+    };
     const pitch = 2 * Math.tan(camera.fov * Math.PI / 360) / height, deep = Math.max(.1, .75 * pitch * height * distance);
     const near = distance - .8 * deep, far = distance + 1.2 * deep, plain = Math.min(count, 128);
     if (own.length) {
@@ -188,6 +207,9 @@ export async function createExposure(renderer, canvas) {
         spot.color.set(y > 0 ? sky.above : sky.below);
         spot.intensity = 4 * sky.lux * FAR * FAR;
       }
+      const [w, h] = source ? source.half : [];
+      const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
+      widen(1.4 * Math.sqrt(solid / (mine * Math.PI)));
       // The room itself is seen once, with the sky.
       scene.background = source ? black : background;
       // The cone lights everything. The shadow map covers only what can throw a shadow.
@@ -204,6 +226,7 @@ export async function createExposure(renderer, canvas) {
       bright();
       spreadLight({light: sum, shine, colour, place, width, height, pitch, near, far});
     }
+    widen(0);
     renderer.setScissorTest(false);
     scene.remove(spot, spot.target);
     scene.background = background;
