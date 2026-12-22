@@ -178,13 +178,16 @@ async function boot() {
     }
   }
   /** Where the camera stands for one view of the person as they are posed now. */
-  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0},time) {
+  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0,bodyFocusZM=focus.z},time) {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
       targets[view]?limb(view):
-      (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
+      // Forward arms change the depth of the box. Paired captures can
+      // keep the standing depth without moving the mesh or the lights.
+      (view==='body'?new T.Vector3(focus.x,focus.y,bodyFocusZM):
+        new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
     return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
   }
   /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */

@@ -2,6 +2,7 @@
 
 python3 scripts/study_growth.py out/growth out/measurements out/views out/growth.html --render
 Omit --render to verify and reuse an existing set of frames.
+Add --calipers to include four views of each measurement posture.
 """
 import argparse
 from hashlib import sha256
@@ -12,6 +13,7 @@ import subprocess
 
 from body_views import body_views
 from check_juvenile import Chart, measure
+from check_motion_surface import Export
 from measure_growth import AGES, read
 
 
@@ -21,22 +23,39 @@ SIZE = (610, 704)
 SCALE = 1.18
 
 
-def capture(model, folder):
+def capture(model, folder, depth=None):
     shots = ",".join(f"body:{a}:0:0:{SCALE}:11" for a in ANGLES)
+    focus = [] if depth is None else [f"--body-focus-z-m={depth}"]
     subprocess.run(["node", "scripts/studio.mjs", str(model.resolve()), "--capture",
                     str(folder.resolve()), "--width", str(SIZE[0]), "--height", str(SIZE[1]),
                     "--light", "window", "--preset", "studio", "--staging", "none",
-                    "--stage", "off", "--shots", shots], cwd=ROOT, timeout=180, check=True)
+                    "--stage", "off", "--shots", shots, *focus], cwd=ROOT, timeout=180, check=True)
 
 
-def views(folder, digest, height):
+def standing_focus(file, digest):
+    # The studio uses the box of the skinned mesh. Checking the depth
+    # against that box catches four views shifted together along glTF Z.
+    model = Export(file)
+    assert sha256(model.blob).hexdigest() == digest and not model.channels
+    points, _ = model.skin(0, 0.)
+    return ((points.max(axis=0) + points.min(axis=0)) / 2.).tolist()
+
+
+def views(folder, digest, height, depth=None, *, target=None):
     raw = (folder / "capture.json").read_bytes()
-    return check_views(folder, json.loads(raw), digest, height) | {"sha256": sha256(raw).hexdigest()}
+    record = check_views(folder, json.loads(raw), digest, height, depth, target=target)
+    return record | {"sha256": sha256(raw).hexdigest()}
 
 
-def check_views(folder, receipt, digest, height):
+def check_views(folder, receipt, digest, height, depth=None, *, target=None):
     pngs, cameras, info = body_views(folder, receipt, digest, [(a, 0.) for a in ANGLES], SIZE, SCALE)
     centre, eye = cameras[0]
+    for item in receipt["shots"]:
+        assert item["shot"].get("bodyFocusZM") == depth, "wrong requested focus depth"
+    if depth is not None:
+        assert centre[2] == depth, "camera missed the standing depth"
+    if target is not None:
+        assert math.dist(centre, target) < 1e-6, "camera missed the standing centre"
     radius = math.dist(centre, eye)
     for focus, position in cameras.values():
         assert focus == centre and abs(math.dist(focus, position)-radius) < 1e-7
@@ -49,13 +68,14 @@ def check_views(folder, receipt, digest, height):
     return dict(images=pngs, cameras=cameras, field_m=field, ground=ground, **info)
 
 
-def build(root, tables, captures, output, *, render=False, ages=AGES,
+def build(root, tables, captures, output, *, render=False, calipers=False, ages=AGES,
           basis=ROOT / "assets/body.fpsolid"):
     if not __debug__:
         raise RuntimeError("enable assertions for the growth study")
     refs, chart = read(tables), Chart(basis)
     if render:
         captures.mkdir(parents=True, exist_ok=False)
+    poses = ("stand", "raised", "calipers") if calipers else ("stand", "raised")
     rows = []
     for age in ages:
         for sex, label in (("female", "girl"), ("male", "boy")):
@@ -64,12 +84,18 @@ def build(root, tables, captures, output, *, render=False, ages=AGES,
                 raise ValueError(f"{age} {sex}: {row['error']}")
             assert row["pass_angles"], (age, sex, "edge over 60 degrees")
             records = {}
-            for pose in ("stand", "raised"):
+            standing = f"{label}-{age}-stand.glb"
+            target = standing_focus(root / standing, row["files"][standing])
+            for pose in poses:
                 name = f"{label}-{age}-{pose}"
                 folder, file = captures / name, root / (name + ".glb")
+                # Bending the elbows changes the box centre in depth.
+                # Hold the camera still when comparing the three poses.
+                depth = records["stand"]["cameras"][0][0][2] if pose == "calipers" else None
                 if render:
-                    capture(file, folder)
-                records[pose] = views(folder, row["files"][file.name], row["person"]["height_m"])
+                    capture(file, folder, depth)
+                records[pose] = views(folder, row["files"][file.name], row["person"]["height_m"],
+                                      depth, target=target)
                 assert records[pose]["cameras"] == records["stand"]["cameras"]
             row["views"] = records
             rows.append(row)
@@ -87,7 +113,7 @@ def build(root, tables, captures, output, *, render=False, ages=AGES,
     data = json.dumps(rows, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     with output.open("x", encoding="utf-8") as out:
         out.write(page.replace(marker, data))
-    print(json.dumps(dict(file=output.name, subjects=len(rows), views=len(rows)*2*len(ANGLES),
+    print(json.dumps(dict(file=output.name, subjects=len(rows), views=len(rows)*len(poses)*len(ANGLES),
                           basis=chart.digest, runtime=baseline["runtime"],
                           sha256=sha256(output.read_bytes()).hexdigest())))
 
@@ -97,5 +123,6 @@ if __name__ == "__main__":
     for name in ("exports", "tables", "captures", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--render", action="store_true")
+    parser.add_argument("--calipers", action="store_true", help="include the elbows-bent measurement pose")
     args = parser.parse_args()
-    build(args.exports, args.tables, args.captures, args.output, render=args.render)
+    build(args.exports, args.tables, args.captures, args.output, render=args.render, calipers=args.calipers)

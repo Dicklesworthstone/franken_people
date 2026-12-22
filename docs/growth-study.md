@@ -71,3 +71,17 @@ node scripts/test_study_growth.mjs out/growth.html out/growth-viewer
 Open the offline comparison and inspect both sexes at each age from the front, both sides and the back. Follow the underarm from the ribs to the upper arm as it rises. Look for a pinched shaft, a shelf under the shoulder, a straight crease across the upper thighs, or adult abdominal relief on an immature fit.
 
 The studio uses a 610 × 704 frame, an 11° field of view, scale 1.18, window light and no floor. Inspect the runtime hash, camera, lights and executed features in each `capture.json`. To check a saved set again, omit `--render` and choose a new HTML filename. These untextured surface views support geometric review. They cannot establish photographic realism, contact accuracy or behaviour under load.
+
+### Include the measurement pose
+
+Add `--calipers` to inspect the very pose used for shoulder breadth and the two arm measurements. This produces 144 views. The additional 48 show the upper arms hanging down, elbows bent, with the forearms pointing forwards. Compare the displayed right arm tape in **Calipers** with the circumference in the table. Switch to **Standing** or **Arms raised** to see how the tape moves while the table stays fixed.
+
+```bash
+python3 scripts/study_growth.py out/growth out/measurements out/all-views out/all-poses.html --render --calipers
+python3 scripts/test_capture_growth.py out/growth out/all-views
+node scripts/test_study_growth.mjs out/all-poses.html out/all-poses-viewer
+```
+
+With the elbows bent, the bounding box extends farther forward. Automatic framing would move the camera. The study checks the standing target against the centre of the skinned GLB bounds and sends its depth to the studio with `--body-focus-z-m=Z`. This is the forward coordinate in glTF metres. The check compares the request and the executed depth with standing, then requires all four camera positions and targets to agree exactly across poses. Reuse these frames with `--calipers` and a new HTML path.
+
+The shadow counter reports shadow maps. The studio can still shade the torso behind the hands in screen space. If a band resembles a crease, check the edge angles and another view. For a separate lighting diagnostic, repeat the shot with `--forward` or `--light overcast` and retain both receipts. The comparison itself requires the original lighting and active environment on every frame.

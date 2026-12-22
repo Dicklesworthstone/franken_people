@@ -31,6 +31,10 @@ try {
         await page.waitForSelector('body[data-view]');
         const ages=await page.locator('#ageA option').evaluateAll(opts=>opts.map(o=>o.value));
         assert(ages.length>=2);
+        const poses=await page.evaluate(()=>Object.keys(JSON.parse(document.getElementById('data').textContent)[0].views));
+        assert.deepEqual(poses,poses.length===2?['stand','raised']:['stand','raised','calipers']);
+        assert.equal(await page.locator('#pose button').count(),poses.length);
+        assert.equal(Number(await page.locator('#frames').textContent()),ages.length*2*poses.length*4);
         const expected={A:[ages[0],'female'],B:[ages.at(-1),'male'],pose:'stand',angle:0,scale:0};
         let checks=0;
         const verify=async()=>{
@@ -47,13 +51,18 @@ try {
                 const contacts=all('.contact');
                 const pair=[p.A,p.B].map(([age,sex])=>source.find(r=>r.age===Number(age)&&r.sex===sex));
                 const views=pair.map(r=>r.views[p.pose]);
+                const sourceText=document.getElementById('source').textContent;
+                const poseName={stand:'standing',raised:'arms raised',calipers:'calipers'}[p.pose];
                 const widths=images.map(img=>img.getBoundingClientRect().width);
                 const ratio=widths[0]/widths[1];
                 const margin=Math.abs(ratio-(p.scale?1:views[0].field_m/views[1].field_m));
                 const floors=all('.line').map(l=>l.getBoundingClientRect().top);
                 return {
                     images:images.length===2 && images.every((im,i)=>im.complete && im.naturalWidth===610 &&
-                        im.naturalHeight===704 && im.src==='data:image/png;base64,'+views[i].images[p.angle]),
+                        im.naturalHeight===704 && im.src==='data:image/png;base64,'+views[i].images[p.angle] &&
+                        im.alt.endsWith(', '+poseName) && sourceText.includes(views[i].sha256)),
+                    posture:all('#pose button[aria-pressed=true]').length===1 &&
+                        all('#pose button')[Object.keys(pair[0].views).indexOf(p.pose)].getAttribute('aria-pressed')==='true',
                     width:document.documentElement.scrollWidth<=window.innerWidth,
                     ratio:margin<.006, floor:Math.abs(floors[0]-floors[1])<1,
                     screen:document.getElementById('failure').hidden,
@@ -98,7 +107,7 @@ try {
         const press=async(id,index)=>{
             const button=page.locator('#'+id+' button').nth(index);
             if(mobile)await button.tap();else await button.click();
-            expected[id]=id==='pose'?['stand','raised'][index]:index;
+            expected[id]=id==='pose'?poses[index]:index;
         };
         await verify();
         await shot('initial');
@@ -106,6 +115,11 @@ try {
         await press('pose',1);
         await verify();
         await shot('raised');
+        if(poses.includes('calipers')){
+            await press('pose',2);
+            await verify();
+            await shot('calipers');
+        }
         await press('angle',1);
         await press('scale',0);
         await verify();
@@ -114,7 +128,7 @@ try {
                 await page.selectOption('#ageA',age);
                 await page.selectOption('#sexA',sex);
                 expected.A=[age,sex];
-                for(const pose of [0,1]){
+                for(const pose of poses.keys()){
                     await press('pose',pose);
                     for(let side=0;side<4;side++){
                         await press('angle',side);
@@ -142,6 +156,8 @@ try {
             return fits;
         }));
         for(const fit of saved){
+            assert.deepEqual(Object.keys(fit.views),poses);
+            for(const pose of poses)assert.deepEqual(fit.views[pose].cameras,fit.views.stand.cameras);
             assert.deepEqual(Object.keys(fit.arm_axis_faces).sort(),['bind','calipers','raised','stand']);
             for(const contact of Object.values(fit.arm_axis_faces)){
                 assert.deepEqual(Object.keys(contact).sort(),['left','right']);
@@ -160,14 +176,14 @@ try {
                 await page.setViewportSize({width,height});
                 await verify();
                 await shot(String(width));
-                await press('pose',0);
-                await verify();
-                await press('pose',1);
-                await verify();
+                for(const pose of poses.keys()){
+                    await press('pose',pose);
+                    await verify();
+                }
             }
         }
         assert.deepEqual(errors,[]);
-        results.push({name,checks,ages:ages.length,downloaded:saved.length,errors,version:browser.version()});
+        results.push({name,checks,ages:ages.length,poses,downloaded:saved.length,errors,version:browser.version()});
         console.log(JSON.stringify(results.at(-1)));
         await context.close();
     }

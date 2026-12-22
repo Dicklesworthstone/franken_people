@@ -1,4 +1,4 @@
-"""Verify a real growth photograph set and reject changes to its camera records.
+"""Verify real growth captures and reject changes to their camera records.
 
 python3 scripts/test_capture_growth.py out/growth out/views
 """
@@ -7,26 +7,28 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from study_growth import check_views, views
+from study_growth import check_views, standing_focus, views
 
 
-def check(models, root):
-    name = "girl-5-stand"
+def check(models, root, pose="stand", depth=None):
+    name = "girl-5-" + pose
     folder = root / name
     path = folder / "capture.json"
     raw = path.read_bytes()
     digest = sha256((models / (name + ".glb")).read_bytes()).hexdigest()
     height = 1.10
-    example = views(folder, digest, height)
+    standing = models / "girl-5-stand.glb"
+    target = standing_focus(standing, sha256(standing.read_bytes()).hexdigest())
+    example = views(folder, digest, height, depth, target=target)
     assert example["frames"] == 4 and len(example["images"]) == 4
     assert abs(example["field_m"] - height*1.13*1.18) < 1e-6
     assert abs(example["ground"] - (.5 + .5/(1.13*1.18))) < 1e-6
 
     def reject(label, record, model=digest, h=height):
         try:
-            check_views(folder, record, model, h)
+            check_views(folder, record, model, h, depth, target=target)
         except (AssertionError, ValueError):
-            print(json.dumps(dict(rejected=label)))
+            print(json.dumps(dict(pose=pose, rejected=label)))
             return
         raise AssertionError("accepted " + label)
 
@@ -60,11 +62,30 @@ def check(models, root):
                 camera["position"][axis] += offset
                 camera["focus"][axis] += offset
         reject(kind, changed)
-    assert path.read_bytes() == raw and views(folder, digest, height) == example
+    # Move the entire rig, preserving the four axes, common centre,
+    # framing, radius and scale. It must still match standing.
+    changed = json.loads(raw)
+    for item in changed["shots"]:
+        for field in ("focus", "position"):
+            item["result"]["optical"][field][2] += .03
+    reject("executed depth", changed)
+    if depth is not None:
+        changed = json.loads(raw)
+        changed["shots"][0]["shot"].pop("bodyFocusZM")
+        reject("missing depth", changed)
+        changed = json.loads(raw)
+        for item in changed["shots"]:
+            item["shot"]["bodyFocusZM"] += .03
+        reject("requested depth", changed)
+    assert path.read_bytes() == raw and views(folder, digest, height, depth, target=target) == example
     print(json.dumps(dict(unaltered=digest, receipt=example["sha256"])))
+    return example["cameras"]
 
 
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 3:
         raise SystemExit("supply the growth and capture directories with assertions enabled")
-    check(*map(Path, sys.argv[1:]))
+    models, root = map(Path, sys.argv[1:])
+    standing = check(models, root)
+    if (root / "girl-5-calipers").exists():
+        assert check(models, root, "calipers", standing[0][0][2]) == standing

@@ -132,7 +132,7 @@ th{color:var(--ink)}
 <details>
  <summary>Measurements and source files</summary>
  <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
- <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. Shoulder breadth spans the arms held at the sides, elbows bent. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use this fixed measurement pose.</p>
+ <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use the caliper pose for shoulder breadth and both arm measures.</p>
  <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses.</p>
  <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. A warning names any pose where the line touches or crosses a skin triangle, including poses used only for measurement. Check the affected side and triangle indices in the download. This test cannot locate a bone.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
@@ -143,7 +143,7 @@ th{color:var(--ink)}
  </div>
  <p>The JSON file includes each survey sample count, model dimensions in metres, ratios, signed differences as fractions of height, edge measurements and the source digests.</p>
  <table><thead><tr><th>Measure</th><th>A (cm)</th><th>Survey (cm)</th><th>B (cm)</th><th>Survey (cm)</th></tr></thead><tbody id="values"></tbody></table>
- <p>FrankenThreeD rendered these original matte surfaces with window lighting, the environment active and shadows and scattering off. The four cameras share the same centre, radius and 11° vertical field of view for each fit. Each panel lists the sharpest angle between adjacent faces in the armpit and pelvis windows for that pose.</p>
+ <p>FrankenThreeD rendered these matte surfaces with window lighting and the environment active. Shadow maps and skin scattering were off. Screen-space shading can still leave a hand-shaped band across the torso. Check another angle before interpreting it as a fold. The four cameras share the same centre, radius and 11° vertical field of view for each fit. Each panel lists the sharpest angle between adjacent faces in the armpit and pelvis windows for that pose.</p>
  <code id="source"></code>
 </details>
 <noscript>Enable JavaScript to compare the recorded views.</noscript>
@@ -157,6 +157,8 @@ const el=id=>document.getElementById(id);
 const measurements=JSON.stringify(rows,(key,value)=>key==='images'?undefined:value,2);
 el('download').href=URL.createObjectURL(new Blob([measurements+'\n'],{type:'application/json'}));
 const ages=[...new Set(rows.map(r=>r.age))];
+const postures=['stand','raised'];
+const poseNames={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
 const parts=[['Head height','head'],['Shoulder breadth','shoulders'],['Trunk length','trunk'],['Leg length','leg'],['Upper arm circumference','arm_circumference'],['Upper arm depth','arm_depth']];
 function element(tag,parent,text,cls){
  const e=document.createElement(tag);
@@ -194,7 +196,13 @@ const slots=['A','B'].map((label,i)=>{
  contact.hidden=true;
  return {label,age,sex,caption,stage,img,camera,line,zero,foot,tape,contact};
 });
-el('frames').textContent=rows.length*8;
+if(rows.every(r=>r.views.calipers)){
+ postures.push('calipers');
+ const button=element('button',el('pose'),'Calipers');
+ button.setAttribute('aria-pressed','false');
+ button.title='Arms down, elbows bent for measurement';
+}
+el('frames').textContent=rows.length*postures.length*4;
 for(const group of Object.keys(state)){
  const list=el(group).querySelectorAll('button');
  list.forEach((btn,i)=>btn.onclick=()=>{
@@ -228,7 +236,7 @@ function numbers(pair){
 }
 let ticket=0;
 async function render(){
- const seq=++ticket,view=state.angle,matched=state.scale,pose=state.pose?'raised':'stand';
+ const seq=++ticket,view=state.angle,matched=state.scale,pose=postures[state.pose];
  const selected=slots.map(s=>rows.find(r=>r.age===Number(s.age.value)&&r.sex===s.sex.value));
  const records=selected.map(r=>r.views[pose]);
  const tallest=Math.max(...records.map(r=>r.field_m));
@@ -244,7 +252,7 @@ async function render(){
   const name=(r.sex==='female'?'girl':'boy')+'-'+r.age+'-'+pose+'.glb';
   const img=images[i];
   const direction=['Front','Left','Back','Right'][view];
-  img.alt=direction+' view of synthetic '+r.sex+' fit at '+r.age+' years, '+(state.pose?'arms raised':'standing');
+  img.alt=direction+' view of synthetic '+r.sex+' fit at '+r.age+' years, '+poseNames[pose];
   img.style.width=scale*100+'%';
   img.style.top=(floor-rec.ground*scale)*100+'%';
   s.img.replaceWith(img);s.img=img;
@@ -264,10 +272,9 @@ async function render(){
   element('b',s.tape,'Right arm tape');
   element('strong',s.tape,(length*100).toFixed(1)+' cm');
   element('span',s.tape,state.pose?(change>0?'+':'')+change.toFixed(1)+' mm vs standing':'Standing');
-  const poses={bind:'bind',stand:'standing',raised:'arms raised',calipers:'calipers'};
   const hits=Object.entries(r.arm_axis_faces).filter(([,sides])=>sides.left.length||sides.right.length);
   s.contact.hidden=!hits.length;
-  s.contact.textContent=hits.length?'Arm axis meets skin · '+hits.map(([p])=>poses[p]).join(', '):'';
+  s.contact.textContent=hits.length?'Arm axis meets skin · '+hits.map(([p])=>poseNames[p]).join(', '):'';
   source.push([s.label+'   '+name,'Request '+r.person.id,'GLB '+r.files[name],'Capture '+rec.sha256].join('\n'));
  }
  numbers(selected);
