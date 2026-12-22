@@ -85,7 +85,14 @@ async function boot() {
   });
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
-  if (clip) mixer.clipAction(clip).setLoop(T.LoopOnce,1).play().clampWhenFinished=true;
+  const action=clip&&mixer.clipAction(clip).setLoop(T.LoopOnce,1).play();
+  if(action)action.clampWhenFinished=true;
+  function seek(time) {
+    if(!action)return;
+    // A clip that has reached its end stays paused, even when the time goes back.
+    action.paused=false;
+    mixer.setTime(time);
+  }
   const setup=options.get('light')||'daylight';
   const box=new T.Box3().setFromObject(model.scene,true);
   const height=box.max.y-box.min.y;
@@ -150,23 +157,50 @@ async function boot() {
     backdrop=stage(scene,focus,box.min.y,height,path);
   }
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
-  async function shot({view='body',azimuth=0,elevation=0,time=0,settle=3,scale=1,fov=26,roll=0}={}) {
+  // Clips move arms and hips out of the bounds of the first pose.
+  if(photo&&clip){
+    const p=new T.Vector3();
+    for(let i=0;i<=16;i++){
+      const time=i/16*clip.duration;
+      seek(time);
+      model.scene.updateMatrixWorld(true);
+      model.scene.traverse(node=>{
+        if(node.isBone)bounds.radius=Math.max(bounds.radius,
+          p.setFromMatrixPosition(node.matrixWorld).sub(travel(time)).distanceTo(bounds.center)+.07*height);
+      });
+    }
+  }
+  /** Where the camera stands for one view of the person as they are posed now. */
+  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0},time) {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
-    if (clip) mixer.setTime(time);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
       targets[view]?limb(view):
       (view==='body'?focus.clone():new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
-    camera.fov=fov;
-    const d=size*(study?mm:height)*.5/Math.tan(camera.fov*Math.PI/360)*scale;
+    return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
+  }
+  /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */
+  function place(keys,time) {
+    seek(time);
+    const later=keys.findIndex(k=>k.time>time);
+    const from=keys.at(later<0?-1:Math.max(0,later-1)),to=later>0?keys[later]:null;
+    const at=framing(from,time);
+    if(to){
+      const end=framing(to,time),s=T.MathUtils.smoothstep(time,from.time,to.time);
+      at.c.lerp(end.c,s);
+      at.d*=(end.d/at.d)**s;
+      for(const k of ['azimuth','elevation','fov','roll'])at[k]+=(end[k]-at[k])*s;
+    }
+    const {c,d}=at;
+    camera.fov=at.fov;
     // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
     camera.near=Math.max(.008,d-1.2*height);
     camera.far=d+1.2*height+path.length();
-    const u=azimuth*Math.PI/180,v=elevation*Math.PI/180;
+    const u=at.azimuth*Math.PI/180,v=at.elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
     camera.lookAt(c);
-    camera.rotateZ(roll*Math.PI/180);
+    camera.rotateZ(at.roll*Math.PI/180);
     camera.updateProjectionMatrix();
     if(backdrop){
       // End the range where the backdrop does, which depends on where the camera looks.
@@ -181,8 +215,15 @@ async function boot() {
       camera.far=1.02*far;
       camera.updateProjectionMatrix();
     }
+    return at;
+  }
+  /** One view, or one frame of a film along `keys`, whose shutter stays open for `open` seconds. */
+  async function shot({time=0,settle=3,open=0,keys,...one}={}) {
+    keys??=[{...one,time}];
+    const {c,d}=place(keys,time),{view='body',roll=0}=keys[0];
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
     const taken=photo?await exposing.photograph({...still,scene,camera,lens:.0035,distance:d,exposure:1,
+      pose:open?s=>place(keys,time+s*open).d:undefined,
       aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);

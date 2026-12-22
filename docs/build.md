@@ -106,7 +106,19 @@ node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --captur
 
 Expect about 3 seconds for 512 frames of 640 by 900 pixels on an Apple M5 Ultra. Take 4096 for a close view of an eye, where fewer frames leave the sky as a ring of dots in the pupil. `--photo` works with `--light daylight`, `window`, `softbox`, `rim` or `overcast` and needs the studio preset. Light that bounces from skin to skin is missing, so deep folds are a little too dark. A dim glow from below stands in for light off the floor.
 
-`node scripts/check_exposure.mjs` compares the light in such pictures with geometry on the real GPU: open ground under a lamp and under the sky, the width of a shadow's edge at three heights, and the bottom of a slot.
+`node scripts/check_exposure.mjs` compares the light in such pictures with geometry on the real GPU: open ground under a lamp and under the sky, the width of a shadow's edge at three heights, the blur of a sliding edge, and the bottom of a slot.
+
+### Film
+
+`--film 24` saves a clip as numbered frames at 24 per second, plus `film.mp4` if ffmpeg is installed. Give the camera one shot to follow a view to the end of the clip, or several with rising times to move from one to the next.
+
+```bash
+people animate "28y man 178cm 78kg" --detail person --motion walk --seconds 3 -o out/check/walk.glb
+node scripts/studio.mjs out/check/walk.glb --photo 256 --film 24 --shutter 180 --light softbox \
+  --capture out/walk --shots body:35:4:0,body:15:2:3
+```
+
+With `--photo` the person and the camera move while the shutter is open, 180 degrees or half a frame by default, so fast hands and feet blur as they do on film. The lamps keep their distance from the person. With 96 frames per picture faint copies of the person remained in the shadow on the wall. 256 is a good start for a whole body. The same command gives the same frames, and `capture.json` records the time and digest of each with the ffmpeg command. The run fails if the video does not hold every frame. Without `--photo`, `--film` records the live renderer.
 
 ## WebAssembly
 

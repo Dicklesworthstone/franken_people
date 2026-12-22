@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish}) {
+async function row({boxes,lamps,sky,count,span,finish,slide}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -39,6 +39,10 @@ async function row({boxes,lamps,sky,count,span,finish}) {
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
   }
+  // A black sheet on the ground whose edge slides across the middle while the shutter is open.
+  const sheet=slide&&new T.Mesh(new T.BoxGeometry(.2,.0002,.2),new T.MeshBasicMaterial({color:0}));
+  if(sheet)scene.add(sheet);
+  const pose=sheet?s=>{sheet.position.set((s-.5)*slide-.1,.0001,0);return 1;}:undefined;
   const camera=new T.PerspectiveCamera(2*Math.atan(span/2)*180/Math.PI,1,.05,3);
   camera.position.set(0,1,0);
   camera.up.set(0,0,-1);
@@ -47,7 +51,7 @@ async function row({boxes,lamps,sky,count,span,finish}) {
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare')bare(scene);
-  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius:.15,reach:1.5,lamps,sky,count});
+  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius:.15,reach:1.5,lamps,sky,count,pose});
   const light=await read();
   if(errors.length)throw Error(errors.join('\n'));
   return {taken,albedo:material.color.g,light:Array.from({length:size},(_,i)=>light[4*(size/2*size+i)+1])};
@@ -102,6 +106,12 @@ try {
     if(size===1)record(`fade below an edge ${h*1000} mm up, from 60 to 95 percent, mm`,measured,expected,.1*expected);
     else assert(Math.abs(measured-expected)>.1*expected,'a smaller lamp passed as the full one');
   }
+
+  // The light behind a sliding edge rises evenly over the distance that it covers.
+  const slide=.02;
+  shot=await page.evaluate(row,{boxes:[],lamps:[lamp],sky:dark,count:512,span:.04,slide});
+  const lit=shot.light.slice(-40).reduce((a,b)=>a+b)/40,first=level=>shot.light.findIndex(v=>v>=level*lit)*40/512;
+  record('blur of an edge that slides 20 mm, from 10 to 90 percent, mm',first(.9)-first(.1),16,.4);
 
   // The middle of a slot as deep as it is wide sees the sine of its half angle of an even sky.
   const wall=.05,gap=.01,z=.2;

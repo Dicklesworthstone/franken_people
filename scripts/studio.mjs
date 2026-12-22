@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Serve the local body editor or inspect a single GLB or diagnostic OBJ with FrankenThreeD. */
+import {spawnSync} from 'node:child_process';
 import http from 'node:http';
 import {readFile, stat, mkdir, writeFile,realpath} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -13,13 +14,14 @@ const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},photo:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
+  staging:{type:'string'},photo:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds.');
+  console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
@@ -27,6 +29,8 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
 }
 if(opt.photo!==undefined && !(Number.isInteger(+opt.photo) && +opt.photo>=16 && +opt.photo<=16384))throw Error('Expected --photo with 16 to 16384 frames');
 if(opt.photo!==undefined && (editing || opt.preset!=='studio' || opt.staging!==undefined))throw Error('--photo needs the studio preset and stages its own shadows');
+if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
+if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
 opt.staging??=editing||opt.photo?'none':'full';
 opt.light??=editing?'window':'daylight';
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
@@ -87,6 +91,24 @@ const server=http.createServer(async(req,res)=>{
   }catch{res.writeHead(404);res.end();}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+/** Turn the numbered frames into a video and count what arrived in it. */
+function encode({fps,count},folder){
+  const command=['ffmpeg','-n','-loglevel','error','-framerate',String(fps),'-i','%05d.png',
+    '-vf','crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    '-c:v','libx264','-crf','14','-preset','slow','-colorspace','bt709','-color_primaries','bt709','-color_trc','iec61966-2-1',
+    '-movflags','+faststart','film.mp4'];
+  const run=args=>spawnSync(args[0],args.slice(1),{cwd:folder,encoding:'utf8'});
+  const made=run(command);
+  if(made.error?.code==='ENOENT'){
+    console.error('The frames are saved. Install ffmpeg for a video.');
+    return {command,video:null};
+  }
+  if(made.status)throw Error('ffmpeg failed: '+made.stderr);
+  const held=Number(run(['ffprobe','-v','error','-count_packets','-select_streams','v','-show_entries','stream=nb_read_packets',
+    '-of','csv=p=0','film.mp4']).stdout);
+  if(held!==count)throw Error('The video holds '+held+' of '+count+' frames');
+  return {command,video:'film.mp4'};
+}
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo:'')+(opt.pair?'&pair='+opt.pair:'');
 if (!opt.capture)console.log(url);
@@ -108,21 +130,35 @@ else {
     await page.waitForFunction(()=>window.study || window.studyError,null,{timeout:opt.photo?300000:45000});
     const error=await page.evaluate(()=>window.studyError);
     if(error)throw Error(error);
-    const shots=[];
-    for (const spec of (opt.shots??'body,face,face:45,face:90').split(',')){
+    const shots=[],views=(opt.shots??(opt.film?'body':'body,face,face:45,face:90')).split(',').map(spec=>{
       const [view,a,e,t,s,f,r,...extra]=spec.split(':');
       const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),
         scale:Number(s??1),fov:Number(f??26),roll:Number(r??0)};
       if(extra.length || !Object.values(shot).slice(1).every(Number.isFinite)
         || shot.fov<1 || shot.fov>120 || shot.scale<=0) throw Error('Invalid shot '+spec);
+      return shot;
+    });
+    let frames=views,film;
+    if(opt.film){
+      const fps=Number(opt.film),duration=await page.evaluate(()=>window.study.duration);
+      if(views.some((v,i)=>i&&v.time<=views[i-1].time))throw Error('The shots of a film need rising times');
+      const start=views[0].time,end=views.length>1?views.at(-1).time:duration;
+      const count=Math.round((end-start)*fps);
+      if(count<2)throw Error('Nothing to film between '+start+' and '+end+' s');
+      film={fps,shutter:opt.photo?Number(opt.shutter??180):null,start,end,count,keys:views};
+      frames=Array.from({length:count},(_,i)=>({keys:views,time:start+i/fps,open:(film.shutter??0)/360/fps}));
+    }
+    for (const shot of frames){
       const result=await page.evaluate(p=>window.study.shot(p),shot);
-      const file=String(shots.length).padStart(3,'0')+'-'+view+'.png';
+      const file=film?String(shots.length).padStart(5,'0')+'.png':String(shots.length).padStart(3,'0')+'-'+shot.view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});
-      shots.push({file,sha256:sha(bytes),shot,result});
-      console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
+      if(film)delete shot.keys;
+      shots.push({file,sha256:sha(bytes),shot,result:film&&shots.length?{time:result.time,taken:result.taken,executed:result.executed}:result});
+      if(!film||shots.length%24===1)console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
       if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }
-    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,shots};
+    if(film)Object.assign(film,encode(film,output));
+    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,film,shots};
     await writeFile(path.join(output,'capture.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
     if(!opt['allow-missing'] && shots.some(s=>s.result.executed.missing.length))process.exitCode=1;
   } finally {

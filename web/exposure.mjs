@@ -108,16 +108,15 @@ export async function createExposure(renderer, canvas) {
    * Lamps are {at, half, lux, color, round}: centre from `aim` and half extents in metres, facing `aim`,
    * and the light they give there. The sky is {lux, above, below}: the light on level ground and
    * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
+   * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the focus.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    exposure = 1}) {
+    pose, exposure = 1}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
-    const background = scene.background, home = camera.position.clone(), black = new T.Color(0);
-    const across = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-    const up = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
-    const eye = spread(4), lamp = spread(2);
+    const background = scene.background, black = new T.Color(0);
+    const home = new T.Vector3(), across = new T.Vector3(), up = new T.Vector3();
+    const eye = spread(4), lamp = spread(2), instant = spread(1);
     scene.add(spot, spot.target);
     spot.target.position.copy(aim);
     // A frame cut short skips the renderer's screen-space contact shadows. Their noise never averages out,
@@ -151,6 +150,12 @@ export async function createExposure(renderer, canvas) {
       spot.shadow.focus = Math.min(1, half(radius) * 1.02 / spot.angle);
       spot.shadow.camera.near = Math.max(.01, d - radius);
       spot.shadow.camera.far = d + reach;
+      if (pose) distance = pose(instant(n)[0]);
+      camera.updateMatrixWorld();
+      home.copy(camera.position);
+      across.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
       const [a, b, e, f] = eye(n), [u, v] = disc(e, f);
       camera.position.copy(home).addScaledVector(across, u * lens).addScaledVector(up, v * lens);
       // Shift the picture so that whatever is in focus stays put, then by part of a pixel. The GPU shades hair
@@ -163,12 +168,12 @@ export async function createExposure(renderer, canvas) {
       device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
         [width, height]);
       run(add, HEADROOM / mine);
+      camera.position.copy(home);
       if (n % 8 === 7) await renderer.waitForGPU();
     }
     renderer.setScissorTest(false);
     scene.remove(spot, spot.target);
     scene.background = background;
-    camera.position.copy(home);
     camera.clearViewOffset();
     camera.updateMatrixWorld();
     run(show, 1);
