@@ -90,15 +90,30 @@ canvas:active{cursor:grabbing}canvas:focus-visible{outline-offset:-4px}
 #support .baseline{color:var(--compare)}
 #support p{font-size:12px;margin:6px 0 0}
 #support .drift{color:#803912;background:#fae8ce;padding:7px;border-radius:5px}
+#sites{gap:2px;padding:3px;margin-bottom:7px;border-radius:8px;background:#e7ebe5}
+#sites button{flex:1;min-width:0;border:none;padding:5px;font-size:13px;color:var(--muted)}
+#sites button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 3px #182b2c20}
 #measurements button{display:grid;grid-template-columns:1fr 48px 48px;gap:8px;align-items:center;
   font-size:13px;font-weight:450;width:100%;border:none;text-align:left;padding:6px;margin:1px 0}
 #measurements button[aria-pressed=true]{background:#deebe3;color:#064f45;font-weight:620}
 #measurements span{text-align:right;color:var(--accent)}
 #measurements .baseline{color:var(--compare)}
+#tapeNote table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.7;margin:10px 0}
+#tapeNote th,#tapeNote td{text-align:right}
+#tapeNote th:first-child{text-align:left}
+#tapeNote thead{color:var(--muted);border-bottom:1px solid var(--rule)}
+#tapeReadings{color:var(--accent)}
+#tapeReadings .baseline{color:var(--compare)}
+#tapeMissing{background:#fae8ce;color:#743810;border-radius:6px;padding:8px;line-height:1.5}
+#tapeNote p{font-size:13px}
+#locate{width:100%;margin-top:12px;padding-inline:6px}
 figure{margin-top:16px;padding:10px 8px;border:1px solid var(--rule);border-radius:8px;background:#fff}
 #plot{width:100%;display:block}
 #currentPath,#referencePath{stroke:var(--accent);fill:#0788701a;vector-effect:non-scaling-stroke;stroke-width:2px}
 #referencePath{stroke:var(--compare);stroke-dasharray:5 3;fill:none}
+#plot.tapes #currentPath,#plot.tapes #referencePath{stroke-width:1.5;stroke-opacity:.54;stroke-dasharray:none}
+#currentTape,#referenceTape{fill:none;stroke:var(--accent);stroke-dasharray:6 4;stroke-width:2;vector-effect:non-scaling-stroke}
+#referenceTape{stroke:var(--compare);stroke-dashoffset:5}
 figcaption{font-size:12px;color:var(--muted);margin-top:8px;text-align:center}
 [hidden]{display:none!important}
 body.focus header,body.focus aside,body.focus #transport,body.focus #labels{display:none}

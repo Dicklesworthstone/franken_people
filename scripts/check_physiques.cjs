@@ -53,6 +53,7 @@ async function run() {
         assert.throws(() => new fp.Model(JSON.stringify({...ref, muscularity:u})));
     }
     const reference = new Map();
+    const scaling = [];
     for (const cm of [188, 165, 200]) {
         const height_m = cm/100;
         const mass_kg = ref.mass_kg * (height_m/ref.height_m)**3;
@@ -77,10 +78,13 @@ async function run() {
                     return v[k]/height_m;
                 });
                 if (cm===188) reference.set(label, scaled);
-                const residual = Math.max(...scaled.map((x,i) => Math.abs(x-reference.get(label)[i])));
-                assert(residual < 1e-6, key+' section scaling');
+                const errors = scaled.map((x,i) => x-reference.get(label)[i]);
+                const residual = Math.max(...errors.map(Math.abs));
+                const scale_error_by_site = Object.fromEntries(spans.map((k,i) => [k, errors[i]]));
+                scaling.push({key, max_scale_error:residual, scale_error_by_site});
+                console.log(JSON.stringify(scaling.at(-1)));
                 values.push(v);
-                write(key+'.json', JSON.stringify({info, measure, max_scale_error:residual}, null, 2));
+                write(key+'.json', JSON.stringify({info, measure, ...scaling.at(-1)}, null, 2));
                 const bind = checkJoints(body, 'fitted_bind');
                 for (const pose of poses) {
                     const tag = key+'-'+pose;
@@ -103,5 +107,10 @@ async function run() {
             assert(k==='waist_m' ? b[k]<a[k] : b[k]>a[k], cm+' cm, '+k+': '+a[k]+' to '+b[k]);
         }
     }
+    // Keep the original similarity test. Even when distinct height and
+    // weight inputs give different proportions, save all exports and
+    // per-site residuals so the motion and tape checks can still run.
+    const failed = scaling.filter(row => !(row.max_scale_error < 1e-6));
+    assert.equal(failed.length, 0, 'section scaling: '+failed.map(row=>row.key).join(', '));
 }
 run().catch(error => {console.error(error);process.exitCode=1;});

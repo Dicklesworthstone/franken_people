@@ -107,7 +107,13 @@
     </div>
     <div id="tapePanel">
       <h3>Rest circumferences <span>cm</span></h3>
+      <div id="sites" class="group" role="group" aria-label="Measurement region">
+        <button data-region="torso" aria-pressed="true">Torso</button>
+        <button data-region="left" aria-pressed="false">Left</button>
+        <button data-region="right" aria-pressed="false">Right</button>
+      </div>
       <div id="measurements" aria-label="Section and circumference"></div>
+      <p id="tapeMissing" role="status" hidden></p>
     </div>
     <div id="cutPanel" hidden>
       <div class="row"><label for="level">Height from floor</label><output id="percent" for="level">60%</output></div>
@@ -122,10 +128,18 @@
         <rect x="-2000" y="-2000" width="4000" height="4000" fill="url(#grid)"/>
         <path d="M0 -2000V2000M-2000 0H2000" stroke="#a7b6b2" stroke-width="2" stroke-dasharray="5,5"/>
         <path id="referencePath"/><path id="currentPath"/>
+        <path id="referenceTape"/><path id="currentTape"/>
       </svg>
       <figcaption id="sectionName"></figcaption>
     </figure>
-    <p id="tapeNote">Measurements use the fitted rest pose. The graph shows the surface contour. Tape lengths span indentations.</p>
+    <div id="tapeNote">
+      <table aria-label="Lengths around the selected site in centimetres">
+        <thead><tr><th scope="col">cm</th><th scope="col">Skin</th><th scope="col">Tape</th></tr></thead>
+        <tbody id="tapeReadings"></tbody>
+      </table>
+      <p>A dashed tape bridges hollows in the solid skin outline. Both lengths use the fitted reference pose.</p>
+      <button id="locate" disabled>Show tape in reference pose</button>
+    </div>
     <p id="cutNote" hidden>Each loop follows the selected pose at the same fraction of standing height. Front is up on the graph.</p>
     <div id="cuts"></div>
     <p id="notice" role="alert"></p>

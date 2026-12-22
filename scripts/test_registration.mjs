@@ -1,5 +1,5 @@
 // Exercise the published checker on one passing muscle export and damaged copies.
-// node scripts/test_registration.mjs MUSCLE_GLB NEW_DIRECTORY [--calf]
+// node scripts/test_registration.mjs MUSCLE_GLB NEW_DIRECTORY [--calf [--hamstrings]]
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -7,7 +7,8 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 
 const [source,directory,...options]=process.argv.slice(2);
-assert(!options.length || (options.length===1 && options[0]==="--calf"));
+assert(!options.length || (options[0]==="--calf" &&
+    (options.length===1 || (options.length===2 && options[1]==="--hamstrings"))));
 const raw=readFileSync(source), size=raw.readUInt32LE(12);
 const original=JSON.parse(raw.subarray(20,20+size));
 const checker=fileURLToPath(new URL("./check_registration.mjs",import.meta.url));
@@ -48,7 +49,7 @@ damage("outside",({accessors,bufferViews},_,p,bytes)=>{
     const start=(bufferViews[a.bufferView].byteOffset??0)+(a.byteOffset??0);
     bytes.writeFloatLE(bytes.readFloatLE(start)+2,start);
 });
-const moved=[];
+const moved=[], thigh=[];
 if(options.length) {
     // At a unilateral terminal bend, dropping only the calf targets
     // must expose tissue on that side. Keep the fitted shell untouched.
@@ -56,6 +57,13 @@ if(options.length) {
         for(const node of nodes) {
             const mesh=meshes[node.mesh];
             if(!mesh.primitives[0].targets) continue;
+            if(mesh.extras.targetNames[0]==="Hamstring") {
+                assert.deepEqual(mesh.extras.targetNames,["Hamstring"]);
+                assert.deepEqual(mesh.weights,[1]);
+                assert.equal(node.weights,undefined);
+                thigh.push(node.name.split(" ")[0]);
+                continue;
+            }
             assert.deepEqual(mesh.extras.targetNames,["Calf"]);
             assert.deepEqual(mesh.weights,[1]);
             assert.equal(node.weights,undefined);
@@ -67,6 +75,15 @@ if(options.length) {
         assert(["L","R"].includes(side));
         const muscles=["GASTROCNEMIUS_MEDIAL_HEAD","GASTROCNEMIUS_LATERAL_HEAD","SOLEUS"];
         assert.deepEqual(moved.sort(),muscles.map(id=>id+"_"+side).sort());
+        if(thigh.length || options.includes("--hamstrings")) {
+            assert.deepEqual(thigh.sort(),["BICEPS_FEMORIS_LONG_HEAD_"+side,"SEMITENDINOSUS_"+side]);
+        }
+    });
+    // Independently silence just the posterior thigh on a short limb.
+    if(options.includes("--hamstrings")) damage("fixed-thigh",({meshes},nodes)=>{
+        for(const node of nodes) {
+            if(thigh.includes(node.name.split(" ")[0])) meshes[node.mesh].weights=[0];
+        }
     });
 }
 // End with the valid input. None of the failures should hide later rows.
@@ -84,15 +101,16 @@ assert.equal(clean.outside+clean.ambiguous,0);
 assert.equal(escaped.tested,clean.tested);
 assert.equal(escaped.outside,1);
 assert.equal(escaped.ambiguous,0);
-if(options.length) {
-    const fixed=reports[1];
+for(const [index, parts] of [moved,thigh].slice(0,options.length).entries()) {
+    const fixed=reports[index+1];
     assert.equal(fixed.tested,clean.tested);
     assert.equal(fixed.ambiguous,0);
     assert(fixed.outside>0);
     for(const row of fixed.records) {
-        if(row.outside) assert(moved.includes(row.name.split(" ")[0]));
+        if(row.outside) assert(parts.includes(row.name.split(" ")[0]));
     }
 }
 console.log(JSON.stringify({source,sha256:clean.sha256,structures:clean.count,
     tested:clean.tested,malformed:errors.length,outside:escaped.outside,rejected:bad.length,
-    ...(options.length ? {fixedCalfOutside:reports[1].outside} : {})}));
+    ...(options.length ? {fixedCalfOutside:reports[1].outside} : {}),
+    ...(options.includes("--hamstrings") ? {fixedThighOutside:reports[2].outside} : {})}));

@@ -10,7 +10,7 @@ from pathlib import Path
 import struct
 
 
-def geometry(path, doc):
+def geometry(path, doc, *, with_heads=False):
     raw = path.read_bytes()
     base = 28 + struct.unpack_from("<I", raw, 12)[0]
     def read(index, component, kind, fmt):
@@ -18,13 +18,28 @@ def geometry(path, doc):
         v = doc["bufferViews"][a["bufferView"]]
         assert a["componentType"] == component and a["type"] == kind
         assert "byteStride" not in v and "sparse" not in a
-        start = base + v.get("byteOffset", 0) + a.get("byteOffset", 0)
-        data = memoryview(raw)[start:start + a["count"] * struct.calcsize(fmt)]
+        offset = a.get("byteOffset", 0)
+        size = a["count"] * struct.calcsize(fmt)
+        assert v["buffer"] == 0 and 0 <= offset <= offset + size <= v["byteLength"]
+        start = base + v.get("byteOffset", 0) + offset
+        data = memoryview(raw)[start:start + size]
+        assert len(data) == size
         return struct.iter_unpack(fmt, data)
     prim, = doc["meshes"][0]["primitives"]
     verts = [(x, -z, y) for x,y,z in read(prim["attributes"]["POSITION"], 5126, "VEC3", "<3f")]
     indices = (i for i, in read(prim["indices"], 5125, "SCALAR", "<I"))
-    return verts, list(zip(indices, indices, indices, strict=True))
+    faces = list(zip(indices, indices, indices, strict=True))
+    if not with_heads:
+        return verts, faces
+    # create emits the standing pose. The bind pivots come from inverse
+    # bind matrices, never from the transforms of those posed nodes.
+    skin, = doc["skins"]
+    heads = []
+    for m in read(skin["inverseBindMatrices"], 5126, "MAT4", "<16f"):
+        assert m[:12] == (1,0,0,0, 0,1,0,0, 0,0,1,0) and m[15] == 1
+        heads.append((-m[12], m[14], -m[13]))
+    assert len(heads) == len(skin["joints"]) == 107
+    return verts, faces, heads
 
 
 def perimeter(points):
@@ -84,6 +99,41 @@ def section(vertices, faces, plane):
     return inside
 
 
+def chest_clearance(vertices, waist, heads, plane, path):
+    """Check the station and both upper-arm axes on a reconstructed section.
+
+    The tape is the convex hull, so a line through an arm axis cuts a
+    single interval. Return the horizontal gap to that interval in metres.
+    """
+    if plane["normal"] != [0, 0, 1]:
+        raise ValueError("chest is not horizontal")
+    x, y, z = plane["origin_m"]
+    center = [sum(vertices[i][j] for i in waist) / len(waist) for j in range(3)]
+    shoulders = [(a+b)/2 for a, b in zip(heads[50], heads[76], strict=True)]
+    expected = [w + .6*(s-w) for w, s in zip(center, shoulders, strict=True)]
+    if not dist(expected, (x, y, z)) < 1e-6:
+        raise ValueError("chest station moved")
+    tape = hull(path)
+    gaps = {}
+    for side, i in [("left", 50), ("right", 76)]:
+        a, b = heads[i], heads[i+2]
+        if not a[2] > z > b[2]:
+            raise ValueError(side+" upper arm misses chest level")
+        f = (z-a[2]) / (b[2]-a[2])
+        u = a[0] + f*(b[0]-a[0]) - x
+        v = a[1] + f*(b[1]-a[1]) - y
+        hits = [p + (v-q)*(r-p)/(s-q)
+                for (p,q), (r,s) in zip(tape, tape[1:]+tape[:1])
+                if (q > v) != (s > v)]
+        if len(hits) != 2:
+            raise ValueError(side+" arm outside chest depth")
+        gap = u-max(hits) if side == "left" else min(hits)-u
+        if not gap > 0:
+            raise ValueError("chest tape includes "+side+" arm")
+        gaps[side] = gap
+    return gaps
+
+
 def verify_tapes(invoke, root, profile, model, bind):
     measurements = invoke("measure", "--example", profile)
     assert measurements["posture"] == bind["frame"] == "fitted_bind"
@@ -121,6 +171,10 @@ def verify_tapes(invoke, root, profile, model, bind):
         tape, contour = perimeter(hull(path)), perimeter(path)
         results.append(dict(name=name, tape_m=tape, contour_m=contour,
                             tape_error_m=tape-values[name], contour_error_m=contour-ring["contour_m"]))
+        if name == "chest_m":
+            heads = [p["head_m"] for p in bind["landmarks"]]
+            results[-1]["arm_axis_gaps_m"] = chest_clearance(
+                vertices, waist, heads, item["plane"], path)
     with (root / (profile+"-tapes.json")).open("x") as stream:
         json.dump(dict(profile=profile, basis=bind["basis_sha256"], indexed_waist_m=loop,
                        loop_error_m=delta, sections=results), stream, indent=2)
