@@ -38,7 +38,7 @@ One factor used to widen the whole body until its mass was right. That gave arms
 |---|---|
 | Upper arm | [NHANES](https://wwwn.cdc.gov/nchs/nhanes/) 2011-12 and 2017-18, US residents |
 | Forearm, wrist, neck, chest, thigh, knee, calf and ankle | [ANSUR II](https://www.openlab.psu.edu/ansur2/), 4,082 men and 1,986 women in the US Army |
-| Hip breadth, buttock depth and waist breadth | ANSUR II |
+| Hip breadth, buttock depth, waist breadth, and the heights of the shoulder tip and wrist | ANSUR II |
 
 Tests hold fitted adults who were not used to set the factors against these surveys. Soldiers are leaner and stronger than most people. Very lean lifters and heavy people lie near the edge of what the survey covers. The slope for children comes from upper arms alone.
 

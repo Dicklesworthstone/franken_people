@@ -196,7 +196,7 @@ fn an_unreachable_target_ends_at_a_local_optimum_inside_the_limits() {
         }
     }
     // Restarts across the whole range find nothing closer to a low midline target.
-    let goal = [Goal::new(Side::Left, [0.05, -0.3, 0.9])];
+    let goal = [Goal::new(Side::Left, [0.05, -0.3, 0.872])];
     let p = Problem::new(body, &base, &goal, false).unwrap();
     let best = p.residuals(&p.run().unwrap().state)[0];
     assert!(best > 2.);

@@ -132,7 +132,7 @@ impl Girth {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Body,
+        Body, Pose,
         basis::{Basis, Region},
         parse,
     };
@@ -191,6 +191,51 @@ mod tests {
             let [hips, seat] = section(seat);
             for (got, [mean, sd]) in [hips, seat, section(navel)[0]].iter().zip(want) {
                 assert!((got - mean).abs() < 1.5 * sd, "{who}: {got:.1} for {mean}");
+            }
+        }
+    }
+
+    /// Heights of the shoulder tip, on the skin at half the survey's breadth between the
+    /// shoulder tips, and of the wrist of a hanging arm. Shares of stature in ANSUR II.
+    #[test]
+    fn shoulders_and_wrists_hang_as_high_as_surveyed() {
+        for (who, half, tip, wrist) in [
+            (
+                "35y man 173cm 70kg",
+                0.1184,
+                [0.8203, 0.0096],
+                [0.4828, 0.0122],
+            ),
+            (
+                "28y man 183cm 92kg",
+                0.1184,
+                [0.8203, 0.0096],
+                [0.4828, 0.0122],
+            ),
+            (
+                "35y woman 160cm 54kg",
+                0.1122,
+                [0.8198, 0.0087],
+                [0.4878, 0.0122],
+            ),
+            (
+                "28y woman 170cm 68kg",
+                0.1122,
+                [0.8198, 0.0087],
+                [0.4878, 0.0122],
+            ),
+        ] {
+            let b = Body::fit(&parse(who).unwrap()).unwrap();
+            let height = b.report.height_m;
+            let top = b
+                .vertices
+                .iter()
+                .filter(|p| (p[0].abs() / height - half).abs() < 0.003 && p[2] < 0.88 * height)
+                .fold(0_f64, |a, p| a.max(p[2]));
+            let hand = b.pose(&Pose::preset("stand").unwrap()).unwrap().heads[54][2];
+            for (got, [mean, sd]) in [(top, tip), (hand, wrist)] {
+                let got = got / height;
+                assert!((got - mean).abs() < 1.2 * sd, "{who}: {got:.4} for {mean}");
             }
         }
     }

@@ -8,6 +8,10 @@ use crate::{
     math::{mix, volume},
 };
 
+/// How far the outer end of an adult's shoulder lies below a level shoulder line, in mm at a
+/// stature of 1800.
+const SHOULDER_DROP: f64 = 28.;
+
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
     form: &'static crate::form::Form,
@@ -353,6 +357,14 @@ impl Shape {
             let a = self.shoulder + (z - 1470.) * (1800. - 232. * h - self.shoulder) / 98.;
             lerp(a, 1800. - (1800. - z) * h, smooth(z, 1470., 1568.))
         };
+        // Shoulders slope down from the neck. The tip of the shoulder lies as high as the
+        // notch of the breastbone, 82 percent of stature in ANSUR II.
+        let slope = SHOULDER_DROP * self.adult;
+        let z_body = z_body
+            - slope
+                * smooth(x.abs(), 55., 205.)
+                * smooth(z, 1180., 1440.)
+                * smooth(z, 1590., 1540.);
         let bulk = lerp(s, 1. + (s - 1.) * 0.31, neck);
         let base = 1. + 0.09 * j;
         // Keep the standing adjustment small. The change to the aspect
@@ -529,7 +541,7 @@ impl Shape {
                 let arm = [
                     cx,
                     cy + (y + delta[1] + ay - cy) * width,
-                    self.shoulder + (z - 1470.) * len + az,
+                    self.shoulder - slope + (z - 1470.) * len + az,
                 ];
                 let shoulder_mix = lerp(
                     smooth(z, 1325., 1488.) * smooth(x.abs(), 239., 135.),
