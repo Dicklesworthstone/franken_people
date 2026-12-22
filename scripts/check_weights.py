@@ -77,13 +77,25 @@ def projection(full):
     indices = full.indices[:, :4].copy()
     weights = full.weights[:, :4].copy()
     dropped = np.zeros(len(indices))
+    # A row retained from the body pack contains exact multiples of 1/65535.
+    # Adding two rounded floats can put them ahead of an equal single share.
+    # Recover that grid only when every float round-trips and the row closes.
+    units = np.rint(full.weights*65535.)
+    authored = units/65535.
+    packed = (units.sum(axis=1) == 65535) & np.all(authored.astype(np.float32) == full.weights, axis=1)
     for i in np.flatnonzero(full.weights[:, 4]):
         shares = {}
-        for joint, w in zip(full.indices[i], full.weights[i], strict=True):
+        source = authored[i] if packed[i] else full.weights[i]
+        for joint, w in zip(full.indices[i], source, strict=True):
             if w:
                 j = base[joint]
                 shares[j] = shares.get(j, 0.) + w
-        ranked = sorted(shares, key=lambda j: (-shares[j], j))
+        # The full stream preserves the native ordering of fitted shares
+        # which were distinct before rounding to the same float32 value.
+        if packed[i]:
+            ranked = sorted(shares, key=lambda j: (-shares[j], j))
+        else:
+            ranked = sorted(shares, key=shares.get, reverse=True)
         dropped[i] = sum(shares[j] for j in ranked[4:])
         indices[i] = weights[i] = 0
         for k, j in enumerate(ranked[:4]):

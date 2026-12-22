@@ -44,6 +44,25 @@ def check(directory):
     toe = np.flatnonzero((b.weights[:, 4] > 0) & (a.indices == 7).any(axis=1))[0]
     damaged.indices[toe, a.indices[toe] == 7] = 12
     reject("different toe", damaged, b)
+    # A genuine 16-bit tie after folding toe segments must still respect
+    # the joint ID ordering, even when adding the GLB floats breaks the tie.
+    units = np.rint(b.weights*65535.)
+    tied = np.flatnonzero((units[:, 2] == units[:, 3]+units[:, 4]) &
+                          (b.weights[:, 2] < b.weights[:, 3]+b.weights[:, 4]) &
+                          (a.weights[:, 1] == a.weights[:, 2]) & (a.weights[:, 2] > 0))[0]
+    damaged = copy(a)
+    damaged.indices = a.indices.copy()
+    damaged.indices[tied, [1, 2]] = a.indices[tied, [2, 1]]
+    reject("reversed folded tie", damaged, b)
+    # Fitted shares can round to the same float32 at the cutoff. The full
+    # stream records which of the two unmerged joints came first.
+    tied = np.flatnonzero((b.weights[:, 5] == b.weights[:, 6]) & (b.weights[:, 6] > 0) &
+                          (b.indices[:, 5] > b.indices[:, 6]) &
+                          (a.indices[:, 3] == b.indices[:, 5]))[0]
+    damaged = copy(a)
+    damaged.indices = a.indices.copy()
+    damaged.indices[tied, 3] = b.indices[tied, 6]
+    reject("wrong joint at rounded cutoff", damaged, b)
     damaged = copy(a)
     damaged.weights = a.weights.copy()
     row = np.flatnonzero((a.weights[:, 1] > 0.05) & (a.weights[:, 0] > 0.65))[0]
