@@ -19,6 +19,9 @@ const regions = ['shoulders','chest','waist','hips','torso','thigh','calf','arms
 const torso = [['neck','Neck'],['chest','Chest'],['waist','Waist'],['hips','Hips']];
 const limb = [['upper_arm','Upper arm'],['forearm','Forearm'],['wrist','Wrist'],
               ['thigh','Thigh'],['calf','Calf'],['ankle','Ankle']];
+const tapeSites = new Map(torso.map(([name])=>[name+'_m',null]));
+for (const side of ['left','right'])
+  for (const [name] of limb) tapeSites.set(side+'.'+name+'_m',side);
 const missingTape = {
   open_contour:'The cut has an open contour.',
   no_enclosing_contour:'No loop encloses the measurement point.',
@@ -28,7 +31,7 @@ const missingTape = {
 };
 const controls = new Map();
 const tables = new Map();
-let request, baseline, worker, view, revision = 0, ready = false, pending = false;
+let request, baseline, worker, view, moduleInfo, revision = 0, pending = false;
 let timer, queued, displayed, selected = 'waist_m', fatal = false;
 let trunkSite = 'waist', limbSite = 'upper_arm', locating = false;
 let slicing = false, cut = 0, cutting = false, sectionsShown;
@@ -78,7 +81,7 @@ function clock({position,duration,playing}) {
 }
 
 function pump() {
-  if (!queued || !ready || pending || !view || fatal) return;
+  if (!queued || !moduleInfo || pending || !view || fatal) return;
   pending = true;
   worker.postMessage(queued);
   queued = undefined;
@@ -103,9 +106,54 @@ function fit(delay=0) {
   },delay);
 }
 
+// Use the same closure and plane checks as scripts/check_measurements.py.
+// Lengths are in metres. A loop drawn in the wrong plane can have the right length.
+function validPath(path,length,{normal,origin_m}) {
+  if (!(length>0) || !Array.isArray(path) || path.length<3) return false;
+  let total = 0;
+  let [a,b,c] = path.at(-1);
+  for (const point of path) {
+    if (point.length!==3 || !point.every(Number.isFinite)) return false;
+    const [x,y,z] = point;
+    const offset = (x-origin_m[0])*normal[0]+(y-origin_m[1])*normal[1]+(z-origin_m[2])*normal[2];
+    if (!(Math.abs(offset)<1e-10)) return false;
+    total += Math.hypot(x-a,y-b,z-c);
+    a=x; b=y; c=z;
+  }
+  return Math.abs(total-length)<1e-10;
+}
+
+function validTape({ring,reason,candidates,plane},value) {
+  if (ring===null) return value===null && typeof reason==='string' && reason.length>0;
+  if (reason!==null || candidates!==1 || !ring.contains_origin || value!==ring.tape_m ||
+      ring.intersections!==ring.path_m?.length || value>ring.contour_m+1e-10 ||
+      !(Math.abs(Math.hypot(...plane.normal)-1)<1e-10) ||
+      !validPath(ring.path_m,ring.contour_m,plane) || !validPath(ring.taut_m,value,plane)) return false;
+  // Hull vertices are copied directly from the skin path, in the same JSON record.
+  const skin = new Set(ring.path_m.map(point=>point.join(',')));
+  return ring.taut_m.every(point=>skin.has(point.join(',')));
+}
+
+// Validate the received packet before presenting either fit or enabling downloads.
+function verifyMeasures({info:{person,fit},measures:m}) {
+  if (fit.basis_sha256!==moduleInfo.basis_sha256 || m.id!==person.id ||
+      m.basis_sha256!==fit.basis_sha256 || m.model!==fit.model ||
+      m.schema!=='frankenpeople.measurements/1' || m.posture!=='fitted_bind')
+    throw Error('The measurements and the fitted surface disagree.');
+  const remaining = new Map(tapeSites);
+  for (const section of m.sections) {
+    const {name,side,method} = section;
+    if (remaining.get(name)!==side || !remaining.delete(name) || method!=='convex_hull_of_enclosing_section')
+      throw Error('Unexpected tape record for '+name+'.');
+    if (!validTape(section,m.values[name]))
+      throw Error('Incomplete tape record for '+name+'.');
+  }
+  if (remaining.size) throw Error('Missing tape record for '+remaining.keys().next().value+'.');
+}
+
 async function receive({data}) {
   if (data.fatal) return breakView(data.fatal);
-  if (data.ready) { ready=true; pump(); return; }
+  if (data.ready) { moduleInfo=data.moduleInfo; pump(); return; }
   if (data.cut) {
     cutting = false;
     if (slicing && displayed) {
@@ -121,6 +169,7 @@ async function receive({data}) {
     if (data.error) {
       return status('error',[data.error.message,data.error.hint].filter(Boolean).join(' '));
     }
+    for (const result of data.results) verifyMeasures(result);
     const result = data.results.at(-1);
     const action = el('action').value;
     if (!await view.show(data.results,action,current) || !current()) return;

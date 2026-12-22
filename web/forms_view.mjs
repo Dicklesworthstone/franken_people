@@ -183,7 +183,8 @@ export async function createView(canvas, onError, onTime) {
         // Reuse the actual exported GLB. Evaluating the pose solver again at
         // a half step could silently reapply a planted-foot constraint.
         const extras = model.asset.extras;
-        if (extras?.id!==info.person.id || extras.shapeBasis!==info.fit.basis_sha256)
+        if (extras?.id!==info.person.id || extras.model!==info.fit.model ||
+            extras.shapeBasis!==info.fit.basis_sha256)
           throw Error('The displayed surface belongs to another fit.');
         if (clip) result.sole_motion = extras.soleMotion;
       }

@@ -93,11 +93,53 @@ async function verifyGuide(page,report,name) {
   }
 }
 
-// Damage only the copy sent from the worker, after the real fit and all
-// positive checks. Keep the cached measurements and exported files intact.
-async function missingTapes(page,settle) {
+// Damage only the next outgoing copy. Keep the worker's cached models,
+// measurements and the downloads from the positive tests intact.
+async function damage(page,indices,fault) {
   const worker = page.workers().find(w=>w.url().endsWith('/forms_worker.mjs'));
   assert(worker);
+  await worker.evaluate(({indices,fault})=>{
+    const send = self.postMessage;
+    self.postMessage = function(packet,...args) {
+      self.postMessage = send;
+      for (const i of indices) {
+        const row = packet.results[i];
+        const m = row.measures = structuredClone(row.measures);
+        const info = row.info = structuredClone(row.info);
+        const chest = m.sections.find(s=>s.name==='chest_m');
+        const wrist = m.sections.find(s=>s.name==='left.wrist_m');
+        switch (fault) {
+          case 'missing':
+          case 'zero':
+            chest.reason = 'chest_includes_arm';
+            chest.ring = null;
+            m.values.chest_m = fault==='zero' ? 0 : null;
+            break;
+          case 'other model': m.model = info.fit.model = 'other'; break;
+          case 'other ID': m.id = info.person.id = 'other'; break;
+          case 'other basis': m.basis_sha256 = info.fit.basis_sha256 = 'other'; break;
+          case 'stale report': m.model = 'other'; break;
+          case 'pose': m.posture = 'stand'; break;
+          case 'omitted': m.sections.splice(m.sections.indexOf(wrist),1); break;
+          case 'duplicate': m.sections[m.sections.indexOf(wrist)] = chest; break;
+          case 'side': wrist.side = 'right'; break;
+          case 'method': wrist.method = 'perimeter'; break;
+          case 'path': wrist.ring.taut_m.pop(); break;
+          case 'plane': chest.plane.origin_m[2] += .01; break;
+          case 'support':
+            for (const p of chest.ring.taut_m) p[0] += .01;
+            break;
+          case 'value': m.values[wrist.name] += .01; break;
+          default: throw Error(fault);
+        }
+      }
+      send.call(self,packet,...args);
+    };
+  },{indices,fault});
+  await page.click('#reset');
+}
+
+async function missingTapes(page,settle) {
   await page.setViewportSize({width:1440,height:920});
   await page.click('[data-region="torso"]');
   await page.click('[data-site="chest_m"]');
@@ -111,21 +153,7 @@ async function missingTapes(page,settle) {
   assert.notEqual(original[0],original[1]);
   const cases = [];
   for (const indices of [[0],[1],[0,1]]) {
-    await worker.evaluate(indices=>{
-      const send = self.postMessage;
-      self.postMessage = function(packet,...args) {
-        self.postMessage = send;
-        for (const i of indices) {
-          const row = packet.results[i];
-          const m = row.measures = structuredClone(row.measures);
-          const chest = m.sections.find(s=>s.name==='chest_m');
-          chest.reason = 'chest_includes_arm';
-          chest.ring = m.values.chest_m = null;
-        }
-        send.call(self,packet,...args);
-      };
-    },indices);
-    await page.click('#reset');
+    await damage(page,indices,'missing');
     await settle();
     assert.deepEqual(await guides(),original.filter((_,i)=>!indices.includes(i)));
     assert.equal(await page.locator('#locate').isDisabled(),indices.length===2);
@@ -147,6 +175,28 @@ async function missingTapes(page,settle) {
   assert.deepEqual(await guides(),original);
   assert(await page.locator('#tapeMissing').isHidden());
   return cases;
+}
+
+async function mismatches(page,settle) {
+  const failures = {};
+  const before = await page.locator('#tapeReadings td').allTextContents();
+  assert.equal(before.length,4);
+  for (const [i,fault] of ['other model','other ID','other basis','stale report','pose',
+    'omitted','duplicate','side','method','path','plane','support','value','zero'].entries()) {
+    await damage(page,[i%2],fault);
+    await settle('error');
+    const error = await page.locator('#status').textContent();
+    assert.match(error,/another fit|measurements|tape/i);
+    for (const id of ['save','record','locate']) assert(await page.locator('#'+id).isDisabled());
+    assert.equal(await page.locator('#guides path, #tapeReadings td').count(),0);
+    assert.equal(await page.locator('#facts').textContent(),'');
+    failures[fault] = error;
+  }
+  await page.click('#reset');
+  await settle();
+  assert.deepEqual(await page.locator('#tapeReadings td').allTextContents(),before);
+  assert.equal(await page.locator('#guides path').count(),2);
+  return failures;
 }
 
 async function check(url) {
@@ -353,6 +403,8 @@ async function check(url) {
   assert.equal(glb.readUInt32LE(8),glb.length);
   const model = JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
   assert.equal(model.asset.extras.id,mid.models[1].info.person.id);
+  assert.equal(model.asset.extras.model,mid.models[1].info.fit.model);
+  assert.equal(model.asset.extras.shapeBasis,mid.models[1].info.fit.basis_sha256);
   assert.deepEqual(model.asset.extras.soleMotion,mid.models[1].sole_motion);
   assert.deepEqual(model.meshes[0].extras.targetNames,bends);
   assert(model.animations[0].channels.some(c=>c.target.path==='weights'));
@@ -447,6 +499,7 @@ async function check(url) {
     document.querySelector('#viewer').getBoundingClientRect().bottom));
   await capture('narrow-calf');
   receipt.injectedMissingTapes = await missingTapes(page,settle);
+  receipt.rejected = await mismatches(page,settle);
   assert.equal(external.size,0);
   assert.deepEqual(receipt.errors,[]);
   const blocked = await browser.newPage();

@@ -29,7 +29,9 @@ Use **Tapes** for the [16 reference measurements](measurements.md). Select **Tor
 
 **Show tape in reference pose** stops motion and displays the taut loop on each available fit. The guide is projected over the body so the back of the loop remains visible. Changing pose clears the guide. Use **Slice** to examine a pose at a fraction of standing height. **Save inspection** records the camera, fit, raw metre values, paths and selected tape or slice.
 
-Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to exercise the editor and save screenshots, inspections and GLBs.
+The fitted surface, GLB and tape report must agree on the subject ID, model revision and shape digest. The editor checks all 16 sites, including the side, measurement method, cut plane and lengths of the closed paths. A missing tape with a reason leaves the other sites usable. A mismatched fit or malformed tape clears the readings and disables downloads until the next successful fit.
+
+Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
 
 The five preset names are `adult`, `woman`, `short`, `tall` and `muscular`. The request accepts nine regional values from −1 to 1. Zero selects the base proportion.
 
