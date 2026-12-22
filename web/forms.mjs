@@ -113,7 +113,7 @@ function fit(delay=0) {
 // Use the same closure and plane checks as scripts/check_measurements.py.
 // Lengths are in metres. A loop drawn in the wrong plane can have the right length.
 function validPath(path,length,{normal,origin_m}) {
-  if (!(length>0) || !Array.isArray(path) || path.length<3) return false;
+  if (!Number.isFinite(length) || length<=0 || !Array.isArray(path) || path.length<3) return false;
   let total = 0;
   let [a,b,c] = path.at(-1);
   for (const point of path) {
@@ -127,15 +127,38 @@ function validPath(path,length,{normal,origin_m}) {
   return Math.abs(total-length)<1e-10;
 }
 
-function validTape({ring,reason,candidates,plane},value) {
-  if (ring===null) return value===null && typeof reason==='string' && reason.length>0;
-  if (reason!==null || candidates!==1 || !ring.contains_origin || value!==ring.tape_m ||
-      ring.intersections!==ring.path_m?.length || value>ring.contour_m+1e-10 ||
+function validRing(ring,plane) {
+  if (ring.intersections!==ring.path_m?.length || ring.tape_m>ring.contour_m+1e-10 ||
       !(Math.abs(Math.hypot(...plane.normal)-1)<1e-10) ||
-      !validPath(ring.path_m,ring.contour_m,plane) || !validPath(ring.taut_m,value,plane)) return false;
+      !validPath(ring.path_m,ring.contour_m,plane) || !validPath(ring.taut_m,ring.tape_m,plane)) return false;
+  const [u,v,w] = plane.normal;
+  const [ox,oy,oz] = plane.origin_m;
+  let [a,b,c] = ring.path_m.at(-1);
+  let area = 0;
+  const lo = [a,b,c], hi = [a,b,c];
+  for (const p of ring.path_m) {
+    for (let i=0;i<3;i++) {
+      lo[i]=Math.min(lo[i],p[i]);
+      hi[i]=Math.max(hi[i],p[i]);
+    }
+    const [x,y,z] = p;
+    // Signed area of the triangle with the plane origin, projected along its normal.
+    area += u*((b-oy)*(z-oz)-(c-oz)*(y-oy))+
+            v*((c-oz)*(x-ox)-(a-ox)*(z-oz))+
+            w*((a-ox)*(y-oy)-(b-oy)*(x-ox));
+    [a,b,c] = p;
+  }
+  if (typeof ring.contains_origin!=='boolean' || !Number.isFinite(ring.area_m2) || ring.area_m2<=0 ||
+      !(Math.abs(Math.abs(area)/2-ring.area_m2)<1e-12) ||
+      ![lo,hi].every((row,i)=>row.every((x,j)=>x===ring.bounds_m[i][j]))) return false;
   // Hull vertices are copied directly from the skin path, in the same JSON record.
   const skin = new Set(ring.path_m.map(point=>point.join(',')));
   return ring.taut_m.every(point=>skin.has(point.join(',')));
+}
+
+function validTape({ring,reason,candidates,plane},value) {
+  if (ring===null) return value===null && typeof reason==='string' && reason.length>0;
+  return reason===null && candidates===1 && ring.contains_origin && value===ring.tape_m && validRing(ring,plane);
 }
 
 // Validate the received packet before presenting either fit or enabling downloads.
@@ -162,8 +185,14 @@ async function receive({data}) {
     cutting = false;
     if (slicing && displayed) {
       if (data.cut!==cut || data.revision!==revision) requestCut();
-      else if (data.error) el('notice').textContent = data.error.message;
-      else showCut(data.sections);
+      else {
+        try {
+          if (data.error) throw Error(data.error.message);
+          showCut(data.sections);
+        } catch (error) {
+          el('notice').textContent = 'Slice unavailable. '+error.message;
+        }
+      }
     }
     return;
   }
@@ -410,6 +439,7 @@ function updateMeasure() {
   el('cuts').replaceChildren();
   view?.guide([]);
   sectionsShown = undefined;
+  el('record').disabled = !displayed || slicing;
   if (slicing) {
     el('tapeReadings').replaceChildren();
     el('tapeMissing').textContent = '';
@@ -425,14 +455,49 @@ function updateMeasure() {
 function requestCut() {
   cut++;
   if (cutting || !displayed || !slicing) return;
+  el('notice').textContent = '';
   const pose = displayed.action.split('/')[1];
   const ids = displayed.results.map(r => r.info.person.id);
   cutting = true;
   worker.postMessage({revision, cut, pose, fraction:el('level').valueAsNumber/100, ids});
 }
 
-function showCut(cuts) {
-  sectionsShown = cuts;
+function resolvedPose(pose) {
+  const angles = pose?.angles_deg;
+  return angles && typeof angles==='object' && !Array.isArray(angles) &&
+    Object.values(angles).every(Number.isFinite) &&
+    Array.isArray(pose.translation_m) && pose.translation_m.length===3 &&
+    pose.translation_m.every(Number.isFinite) &&
+    ['both','left','right','free','turnout'].includes(pose.support) &&
+    (pose.rotation_xyzw===undefined || (Array.isArray(pose.rotation_xyzw) &&
+      pose.rotation_xyzw.length===4 && pose.rotation_xyzw.every(Number.isFinite)));
+}
+
+function showCut(reports) {
+  const fraction = el('level').valueAsNumber/100;
+  const posture = displayed.action.split('/')[1];
+  if (reports.length!==displayed.results.length) throw Error('Missing fit.');
+  const cuts = reports.map((report,i)=>{
+    const {id,model,basis_sha256,posture:label,section} = report;
+    const {person,fit} = displayed.results[i].info;
+    if (person.id!==id || fit.model!==model || fit.basis_sha256!==basis_sha256 || label!==posture)
+      throw Error('Check the fit and pose.');
+    if ('schema' in report || 'pose' in report || 'frame' in report || 'axes' in report || 'units' in report) {
+      const bind = posture==='fitted_bind';
+      if (report.schema!=='frankenpeople.section/1' || report.units!=='m' ||
+          report.axes!=='X left, Y posterior, Z up' || report.frame!==(bind?'fitted_bind':'posed') ||
+          (bind ? report.pose!==null : !resolvedPose(report.pose)))
+        throw Error('Incorrect section frame.');
+    }
+    const {origin_m:p,normal:n} = section.plane;
+    if (p.length!==3 || p[0]!==0 || p[1]!==0 || p[2]!==fit.height_m*fraction ||
+        n.length!==3 || n[0]!==0 || n[1]!==0 || n[2]!==1)
+      throw Error('Incorrect section plane.');
+    if (!Number.isSafeInteger(section.open_components) || section.open_components<0 ||
+        !section.rings.every(r=>validRing(r,section.plane)))
+      throw Error('Invalid section path.');
+    return section;
+  });
   view.guide(cuts.map(section => section.rings.map(ring => ring.path_m)));
   const paths = cuts.map(section => section.rings.map(r => r.path_m.map(([x,y])=>[x*1000,y*1000])));
   plot([paths.at(-1),baseline ? paths[0] : []]);
@@ -460,6 +525,8 @@ function showCut(cuts) {
     }
   }
   el('depths').textContent = summaries.join(' / ');
+  sectionsShown = {reports,fraction};
+  el('record').disabled = false;
 }
 
 function plot(paths) {
@@ -476,6 +543,7 @@ function plot(paths) {
 
 function mode(slice) {
   slicing = slice;
+  el('notice').textContent = '';
   if (slice) locating = false;
   el('tapePanel').hidden = el('tapeNote').hidden = slice;
   el('cutPanel').hidden = el('cutNote').hidden = !slice;
@@ -498,7 +566,7 @@ function download(content,format,name) {
 }
 
 function save(kind) {
-  if (!displayed) return;
+  if (!displayed || (kind==='record' && slicing && !sectionsShown)) return;
   const {active,action,results} = displayed;
   const name = 'people-'+active.info.person.id.slice(4,14);
   if (kind==='export') return download(active.bytes,'model/gltf-binary',name+'-'+action.split('/')[1]+'.glb');
@@ -506,7 +574,11 @@ function save(kind) {
     action,fps:action.startsWith('clip/')?displayed.fps:undefined,scene:view.record(),
     tape:slicing ? undefined : {name:selected,posture:'fitted_bind',
       on_body:locating && action==='pose/fitted_bind' && !el('locate').disabled},
-    models:results.map(({info,measures,sole_motion},i)=>({info,measures,sole_motion,section:sectionsShown?.[i]}))
+    slice:slicing ? {fraction_of_standing_height:sectionsShown.fraction} : undefined,
+    models:results.map(({info,measures,sole_motion},i)=>{
+      const {section,...source} = sectionsShown?.reports[i] ?? {};
+      return {info,measures,sole_motion,section,section_source:section ? source : undefined};
+    })
   };
   download(JSON.stringify(report,null,2)+'\n','application/json',name+(kind==='record'?'-inspection':'')+'.json');
 }

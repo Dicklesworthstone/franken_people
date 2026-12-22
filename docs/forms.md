@@ -29,7 +29,11 @@ Use **Tapes** for the [16 reference measurements](measurements.md). Select **Tor
 
 **Show tape in reference pose** stops motion and displays the taut loop on each available fit. The guide is projected over the body so the back of the loop remains visible. Changing pose clears the guide. Use **Slice** to examine a pose at a fraction of standing height. **Save inspection** records the camera, fit, raw metre values, paths and selected tape or slice.
 
-The fitted surface, GLB and tape report must agree on the subject ID, model revision and shape digest. The editor checks all 16 sites, including the side, measurement method, cut plane and lengths of the closed paths. A missing tape with a reason leaves the other sites usable. A mismatched fit or malformed tape clears the readings and disables downloads until the next successful fit.
+The fitted surface, GLB and tape report must agree on the subject ID, model revision and shape digest. The editor checks all 16 sites, including the side, measurement method, cut plane, lengths of the closed paths, contour area and bounds. A missing tape with a reason leaves the other sites usable. A mismatched fit or malformed tape clears the readings and disables downloads until the next successful fit.
+
+In **Slice**, moving the height slider clears both guides. **Save inspection** becomes available when each fit has returned a section for its own height and the selected pose. An error leaves **Save JSON** and **Export GLB** available for the fitted body. Move the slider or switch to **Tapes** to continue.
+
+The inspection stores the slider position as `slice.fraction_of_standing_height`. For example, at 35% the plane is 0.56 m above the floor for a 1.60 m person and 0.65786 m for a 1.8796 m person. Each entry under `models` keeps its own `section` geometry and `section_source` with the subject ID, posture, model and basis digest. Empty cuts have no rings. Open paths are counted separately.
 
 Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
 

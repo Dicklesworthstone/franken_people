@@ -125,6 +125,8 @@ async function damage(page,indices,fault) {
           case 'side': wrist.side = 'right'; break;
           case 'method': wrist.method = 'perimeter'; break;
           case 'path': wrist.ring.taut_m.pop(); break;
+          case 'area': wrist.ring.area_m2 *= 2; break;
+          case 'bounds': chest.ring.bounds_m[1][1] += .01; break;
           case 'plane': chest.plane.origin_m[2] += .01; break;
           case 'support':
             for (const p of chest.ring.taut_m) p[0] += .01;
@@ -182,7 +184,7 @@ async function mismatches(page,settle) {
   const before = await page.locator('#tapeReadings td').allTextContents();
   assert.equal(before.length,4);
   for (const [i,fault] of ['other model','other ID','other basis','stale report','pose',
-    'omitted','duplicate','side','method','path','plane','support','value','zero'].entries()) {
+    'omitted','duplicate','side','method','path','plane','support','value','zero','area','bounds'].entries()) {
     await damage(page,[i%2],fault);
     await settle('error');
     const error = await page.locator('#status').textContent();
@@ -275,6 +277,98 @@ async function squatPackets(page,settle) {
   assert.deepEqual(await cells(),original);
   await page.click('#pin');
   await settle();
+  return rejected;
+}
+
+// Hold a real section reply while the level changes. Neither the old cut
+// nor a half-filled inspection should be available to download.
+async function slicePackets(page) {
+  const worker = page.workers().find(w=>w.url().endsWith('/forms_worker.mjs'));
+  const level = page.locator('#level');
+  const reading = () => page.locator('#depths').textContent();
+  const ready = () => page.waitForFunction(()=>!document.getElementById('record').disabled &&
+    document.querySelector('#cuts h3'));
+  const unavailable = async()=>{
+    assert(await page.locator('#record').isDisabled());
+    for (const id of ['export','save']) assert(await page.locator('#'+id).isEnabled());
+    assert.equal(await reading(),'');
+    assert.equal(await page.locator('#guides path,#cuts li').count(),0);
+    for (const path of ['currentPath','referencePath'])
+      assert.equal(await page.locator('#'+path).getAttribute('d'),'');
+  };
+  const original = await reading();
+  assert.equal(await level.inputValue(),'60');
+  await worker.evaluate(()=>{
+    const send=self.postMessage;
+    self.held=new Promise(resolve=>{
+      self.postMessage=function(packet,...args) {
+        self.postMessage=send;
+        self.releaseCut=()=>send.call(self,packet,...args);
+        resolve();
+      };
+    });
+  });
+  await level.fill('35');
+  await worker.evaluate(()=>Promise.race([self.held,new Promise((_,reject)=>
+    setTimeout(()=>reject(Error('No slice received.')),30000))]));
+  await unavailable();
+  await level.fill('60');
+  await unavailable();
+  await worker.evaluate(()=>{
+    self.releaseCut();
+    delete self.releaseCut;
+    delete self.held;
+  });
+  await ready();
+  assert.equal(await reading(),original);
+
+  const rejected = {};
+  for (const [i,fault] of ['swapped','missing','id','model','basis','posture','level','normal','open',
+    'contour','path','area','bounds','hull','frame','units','translation','error'].entries()) {
+    await worker.evaluate(({i,fault})=>{
+      const send=self.postMessage;
+      self.postMessage=function(packet,...args) {
+        self.postMessage=send;
+        const source=packet.sections[i%2];
+        const {section}=source;
+        const ring=section.rings[0];
+        // Exercise the versioned frame checks even with older bindings.
+        if (['frame','units','translation'].includes(fault) && !('schema' in source))
+          Object.assign(source,{schema:'frankenpeople.section/1',units:'m',axes:'X left, Y posterior, Z up',
+            frame:'posed',pose:{angles_deg:{},support:'both',translation_m:[0,0,0]}});
+        switch(fault){
+          case 'swapped': packet.sections.reverse(); break;
+          case 'missing': packet.sections.pop(); break;
+          case 'id': source.id='other'; break;
+          case 'model': source.model='other'; break;
+          case 'basis': source.basis_sha256='other'; break;
+          case 'posture': source.posture='squat'; break;
+          case 'level': section.plane.origin_m[2]+=.02; break;
+          case 'normal': section.plane.normal[2]=-1; break;
+          case 'open': section.open_components=-1; break;
+          case 'contour': ring.contour_m*=.7; break;
+          case 'path': for (const point of ring.path_m) point[2]+=.02; break;
+          case 'area': ring.area_m2*=.5; break;
+          case 'bounds': ring.bounds_m[0][0]+=.002; break;
+          case 'hull': ring.taut_m.pop(); break;
+          case 'frame': source.frame='fitted_bind'; break;
+          case 'units': source.units='mm'; break;
+          case 'translation': source.pose.translation_m.pop(); break;
+          case 'error': packet.error={message:'No section.'}; break;
+          default: throw Error(fault);
+        }
+        send.call(self,packet,...args);
+      };
+    },{i,fault});
+    await level.dispatchEvent('input');
+    await page.waitForFunction(()=>document.getElementById('notice').textContent.startsWith('Slice unavailable.'));
+    await unavailable();
+    rejected[fault] = await page.locator('#notice').textContent();
+  }
+  await level.dispatchEvent('input');
+  await ready();
+  assert.equal(await reading(),original);
+  assert.equal(await page.locator('#notice').textContent(),'');
   return rejected;
 }
 
@@ -444,14 +538,21 @@ async function check(url) {
   await capture('torsos');
   const report = await inspect('torsos');
   assert(!('tape' in report));
+  assert.equal(report.slice.fraction_of_standing_height,.6);
   assert.deepEqual(report.models.map(m=>m.info.person.request.height_m),[1.6,1.8796]);
   assert.deepEqual(report.models.map(m=>m.info.person.request.mass_kg),[100,55]);
-  for (const {section,info} of report.models) {
+  for (const {section,info,section_source:source} of report.models) {
+    assert.equal(source.id,info.person.id);
+    assert.equal(source.posture,'stand');
+    assert.equal(source.model,info.fit.model);
+    assert.equal(source.basis_sha256,info.fit.basis_sha256);
+    assert(!('section' in source));
     assert.equal(section.rings.length,3);
     assert.equal(section.open_components,0);
     assert(Math.abs(section.plane.origin_m[2]-info.fit.height_m*.6)<1e-9);
     assert(section.rings.every(r=>r.path_m.every(p=>Math.abs(p[2]-section.plane.origin_m[2])<1e-9)));
   }
+  receipt.sliceMismatches = await slicePackets(page);
   await page.locator('#level').fill('35');
   await page.waitForFunction(()=>document.querySelector('#cuts').textContent.includes('2 loops'));
   assert.equal(await page.locator('#cuts li').count(),4);
@@ -466,6 +567,8 @@ async function check(url) {
   await page.locator('#time').fill('1.25');
   await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
   const mid = await inspect('squat');
+  assert(!('slice' in mid));
+  assert(mid.models.every(m=>!('section' in m) && !('section_source' in m)));
   assert.equal(mid.fps,24);
   assert.equal(await page.locator('#support td').count(),8);
   assert(mid.models.every(r=>r.sole_motion.L.keys.samples===61));

@@ -15,7 +15,10 @@ function slice({cut, revision, pose, fraction, ids}) {
     const plane = {origin_m:[0,0,item.info.fit.height_m*fraction],normal:[0,0,1]};
     const reply = JSON.parse(item.model.section(pose, JSON.stringify(plane), true));
     if (reply.id!==id || reply.posture!==pose) throw Error('Unexpected section frame.');
-    return reply.section;
+    // Older bindings returned only the subject, posture and section.
+    if ('schema' in reply) return reply;
+    const {model,basis_sha256} = item.info.fit;
+    return {model,basis_sha256,...reply};
   });
   postMessage({cut, revision, sections});
 }
