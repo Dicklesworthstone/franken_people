@@ -5,7 +5,7 @@ use super::{
     mesh::fitted,
     micro::{bell, noise},
     pack::Part,
-    pigment::linear,
+    pigment::{brow_lift, brow_line, linear},
     sway::{Chain, Sway},
 };
 use crate::{
@@ -117,6 +117,7 @@ pub(super) struct Growth {
     colour: Point,
     grey: f64,
     recession: f64,
+    arch: f64,
     child: f64,
 }
 
@@ -141,6 +142,7 @@ impl Growth {
             style,
             colour: linear(mul(shade, 1. + 0.16 * child)),
             grey: smooth(r.age_years, 36., 82.),
+            arch: brow_lift(b),
             recession: if male {
                 smooth(r.age_years, 22., 75.)
             } else {
@@ -969,59 +971,64 @@ impl Groomer<'_> {
         self.emit(r, &path, dice, Lay::flat(0.62, 0.22));
     }
 
-    /// Short flat hairs along the brow ridge.
+    /// Fibres from the upper and lower banks converge as they turn
+    /// towards the temple. Curve the tips back towards the fitted skin.
     fn brow(&mut self, r: &Root, dice: &mut Dice) {
-        const ROWS: usize = 5;
         let side = r.rest[0].signum();
-        let u = brow_position(r.rest).0;
-        // Upright near the nose, then outward, and slightly down at the tail.
-        let aim = [
-            side * (0.32 + 1.1 * smooth(u, 0., 0.35)),
-            0.,
-            1.05 - 1.55 * smooth(u, 0., 0.75) + 0.22 * dice.swing(),
-        ];
-        let aim = unit(sub(aim, mul(r.normal, dot(aim, r.normal))));
-        let long = (6.2 + 2.6 * bell(u, 0.45, 0.4)) * dice.between(0.7, 1.05) * self.scale;
-        let from = add(r.at, mul(r.normal, -0.2));
-        let path: Vec<Point> = (0..ROWS)
-            .map(|k| {
-                let s = k as f64 / (ROWS - 1) as f64;
-                let up = 0.2 + 1.1 * s - 0.75 * s * s;
-                add(
-                    from,
-                    add(mul(aim, long * s), mul(r.normal, up * self.scale)),
-                )
-            })
-            .collect();
-        let colour = mul(self.growth.strand(dice), 0.85);
+        let (u, off) = self.growth.brow_position(r.rest);
+        let inner = smooth(u, 0.32, 0.);
+        let outer = smooth(u, 0.49, 0.96);
+        let bank = (off / 3.7).clamp(-1., 1.);
+        let wisps = noise(r.rest[0] / 3.9, r.rest[2] / 3.2, 2048);
+        let angle =
+            0.23 + 0.98 * inner - 0.59 * outer - 0.55 * bank + 0.18 * dice.swing() + 0.19 * wisps;
+        let run = (4.3 + 3.45 * bell(u, 0.42, 0.34))
+            * (1. - 0.19 * self.growth.child)
+            * dice.between(0.67, 1.12)
+            * self.scale;
+        let lift = dice.between(0.47, 0.94) * self.scale;
+        let mut path = [r.at; 5];
+        path[0][1] += 0.13 * self.scale;
+        for (k, point) in path.iter_mut().enumerate().skip(1) {
+            let s = k as f64 / 4.;
+            let (dz, dx) = (angle - s * (0.15 + 0.42 * inner)).sin_cos();
+            point[0] += side * run * s * dx;
+            point[2] += run * s * dz;
+            let Some(front) = self.lids.front(*point) else {
+                return;
+            };
+            point[1] = front - (0.31 * self.scale + lift * s * (2.6 - 2.4 * s));
+        }
+        let colour = mul(self.growth.strand(dice), dice.between(0.56, 1.12));
         let look = Look {
-            width: 0.2 * self.scale,
-            taper: 0.25,
-            root: colour,
-            tip: colour,
+            width: dice.between(0.096, 0.15) * self.scale,
+            taper: 0.21,
+            root: mul(colour, 0.68),
+            tip: mul(colour, 1.26),
             twist: 0.,
         };
         let (j, w) = self.bind(r.bind);
         let j = j.to_vec();
-        let away = |_, p| self.shell.out(p);
-        self.out.push(&path, away, &look, (&j, w));
+        self.out.push(&path, |_, _| [0., -1., 0.], &look, (&j, w));
     }
 }
 
-/// Position along the brow from 0 at the nose to 1 at the tail, and distance from its line.
-fn brow_position([x, _, z]: Point) -> (f64, f64) {
-    let u = (x.abs() - 12.) / 44.;
-    let line = 1701.5 + 11.5 * u - 14. * (u - 0.35).max(0.).powi(2) * 1.6;
-    (u, z - line)
-}
-
-fn brow_density(p: Point) -> f64 {
-    let (u, off) = brow_position(p);
-    if p[1] > -20. || !(-0.05..1.05).contains(&u) {
-        return 0.;
+impl Growth {
+    /// Fraction along the brow and offset in mm from its rest line.
+    fn brow_position(&self, [x, _, z]: Point) -> (f64, f64) {
+        ((x.abs() - 11.) / 43., z - 1688.3 - brow_line(x, self.arch))
     }
-    let half = 4.1 - 2.9 * smooth(u, 0.35, 1.);
-    smooth(u, -0.03, 0.12) * smooth(u, 1.04, 0.86) * smooth(off.abs(), half + 0.8, half - 1.4)
+
+    fn brow_density(&self, p: Point) -> f64 {
+        let (u, off) = self.brow_position(p);
+        if p[1] > -32. || !(-0.04..1.05).contains(&u) {
+            return 0.;
+        }
+        let half = (4.18 - 2.66 * smooth(u, 0.4, 1.)) * (1. - 0.24 * self.arch - 0.12 * self.child);
+        let extent = smooth(u, -0.04, 0.14) * smooth(u, 1.04, 0.81);
+        let bank = smooth(off.abs(), half + 0.9, half - 1.);
+        (2.16 - 0.48 * self.child) * extent * bank
+    }
 }
 
 /// Whether a solid is of this kind. Its first section names it.
@@ -1113,7 +1120,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
     if chains.iter().any(Option::is_some) {
         g.bind_loose(&chains, body.index("head").ok()? as u8);
     }
-    for (r, mut dice) in g.roots(&skin, &ns, 0xB203, |p| 1.45 * brow_density(p)) {
+    for (r, mut dice) in g.roots(&skin, &ns, 0xB203, |p| growth.brow_density(p)) {
         g.brow(&r, &mut dice);
     }
     for part in parts {

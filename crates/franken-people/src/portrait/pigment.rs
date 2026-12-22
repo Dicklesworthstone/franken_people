@@ -72,6 +72,21 @@ pub(super) fn linear(rgb: Point) -> Point {
     })
 }
 
+/// Rest height in mm above the eye pivot. Use the same arch to place
+/// follicles and the roots of the projecting brow hairs.
+pub(super) fn brow_line(x: f64, arch: f64) -> f64 {
+    let r = x.abs();
+    let side = x.signum();
+    8.45 + 3.74 * bell(r, 34.9 + side, 19.8) - 0.21 * (r - 43.).max(0.)
+        + 0.61 * side
+        + arch * (1.87 * bell(r, 41., 11.) + 1.47)
+}
+
+pub(super) fn brow_lift(body: &Body) -> f64 {
+    let r = &body.person().request;
+    f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.)
+}
+
 pub(super) struct Skin {
     base: Point,
     lip: Point,
@@ -96,7 +111,7 @@ impl Skin {
             beard: f64::from(r.sex == Sex::Male) * smooth(r.age_years, 17., 28.),
             age: smooth(r.age_years, 20., 78.),
             young: smooth(r.age_years, 20., 4.),
-            arch: f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.),
+            arch: brow_lift(b),
         }
     }
     /// Follicle pigment in the two supraorbital ridges, in material
@@ -107,11 +122,8 @@ impl Skin {
         if !(9.0..58.).contains(&r) || !(1.0..24.).contains(&v) {
             return 0.;
         }
-        let side = x.signum();
-        let arch =
-            8.45 + 3.74 * bell(r, 34.9 + side, 19.8) - 0.21 * (r - 43.).max(0.) + 0.61 * side;
         let scatter = noise(x * 0.53, v * 0.84, 2048);
-        let d = v - arch - scatter * 0.59 - self.arch * (1.87 * bell(r, 41., 11.) + 1.47);
+        let d = v - brow_line(x, self.arch) - scatter * 0.59;
         let radius = 1.77 + 2.05 * bell(r, 23., 16.) + 1.62 * bell(r, 39., 13.);
         // At the inner end fibres rise steeply. Their slope decreases
         // continuously across the arch, then falls towards the temple.

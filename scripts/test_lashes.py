@@ -8,14 +8,25 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_lashes import Export, STATIONS, VERTICES, check
+import check_brows
+import check_lashes
+from check_motion_surface import Export
 
 
-def run(path):
+def run(path, *, brows=False):
+    check = check_brows.check if brows else check_lashes.check
     model = Export(path, shared_meshes=['face'])
     assert check(path, blob=model.blob)
     hair, = (m for m in model.doc['meshes'] if m['name'] == 'hair')
     primitive, = hair['primitives']
+
+    if brows:
+        n, stations, _, _ = check_brows.brows(model, primitive).shape
+        stop = -check_lashes.VERTICES
+        block = slice(stop - 2 * n * stations, stop)
+    else:
+        stations = check_lashes.STATIONS
+        block = slice(-check_lashes.VERTICES, None)
 
     def array(data, attr, dtype):
         index = primitive['indices'] if attr == 'indices' else primitive['attributes'][attr]
@@ -43,8 +54,8 @@ def run(path):
 
     def geometry(label, change):
         def damage(data):
-            points = array(data, 'POSITION', '<f4')[-VERTICES:]
-            change(points.reshape(-1, STATIONS, 2, 3))
+            points = array(data, 'POSITION', '<f4')[block]
+            change(points.reshape(-1, stations, 2, 3))
         reject(label, damage)
 
     def move(index, distance):
@@ -60,17 +71,22 @@ def run(path):
 
     def disconnect(data):
         faces = array(data, 'indices', '<u4')
-        faces[-1] = faces[-2]
+        tip = -1 if not brows else -1 - 6 * (check_lashes.STATIONS - 1) * check_lashes.STRANDS
+        faces[tip] = faces[tip - 1]
 
     def detach(data):
-        array(data, 'JOINTS_0', 'u1')[-1, 0] = 0
+        array(data, 'JOINTS_0', 'u1')[block][-1, 0] = 0
 
     geometry('detached', move((22, 0), [0., 0., 0.001]))
     geometry('buried', move((-5, -1), [0., 0., -0.012]))
     geometry('crossings', move((145, 3), [0., 0., -0.01]))
-    geometry('wrong_margin', move((-26, 0), [0., 0.003, 0.]))
+    if brows:
+        geometry('wrong_margin', move((-26, 0), [0., -0.015, 0.]))
+    else:
+        geometry('wrong_margin', move((-26, 0), [0., 0.003, 0.]))
     geometry('reversed', reverse)
-    geometry('unordered', reorder)
+    if not brows:
+        geometry('unordered', reorder)
     reject('indices', disconnect)
     reject('binding', detach)
 
@@ -78,5 +94,7 @@ def run(path):
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('enable assertions for GLB checks')
-    file, = sys.argv[sys.argv.index('--') + 1:]
-    run(Path(file))
+    args = sys.argv[sys.argv.index('--') + 1:]
+    use_brows = args[:1] == ['--brows']
+    file, = args[1:] if use_brows else args
+    run(Path(file), brows=use_brows)

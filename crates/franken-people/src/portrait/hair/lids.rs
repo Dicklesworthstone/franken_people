@@ -24,7 +24,7 @@ impl Lids {
         let mut lids = Self::default();
         for &indices in &face.faces {
             let [x, y, z] = face.rest_mm[indices[0] as usize];
-            if y < -37. && (7. ..66.).contains(&x.abs()) && (1666. ..1714.).contains(&z) {
+            if y < -20. && (4. ..68.).contains(&x.abs()) && (1666. ..1720.).contains(&z) {
                 lids.insert(indices.map(|i| skin[i as usize]));
             }
         }
@@ -40,7 +40,7 @@ impl Lids {
         }
     }
 
-    fn front(&self, p: Point) -> Option<f64> {
+    pub(super) fn front(&self, p: Point) -> Option<f64> {
         let det = |u: Point, v: Point| u[0] * v[2] - u[2] * v[0];
         self.cells
             .get(&cell(p))?

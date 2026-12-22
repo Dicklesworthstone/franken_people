@@ -21,15 +21,18 @@ STRANDS = sum(count for _, count in ROWS)
 VERTICES = 2 * STATIONS * STRANDS
 
 
-def strips(model, primitive):
-    """Require the final ribbons to be independent, tapered strips bound to the head."""
+def rigid_strips(model, primitive, strands, stations, following=(0, 0)):
+    """Locate independent ribbons at the end of the head-bound hair draw."""
+    tail_vertices, tail_indices = following
     attr = primitive['attributes']
     points = model.read(attr['POSITION'])
-    start = len(points) - VERTICES
+    end = len(points) - tail_vertices
+    start = end - 2 * strands * stations
     assert start >= 0
     indices = model.read(primitive['indices']).reshape(-1)
-    first = start + np.arange(STRANDS)[:, None] * (2 * STATIONS)
-    steps = first + np.arange(STATIONS - 1) * 2
+    indices = indices[:len(indices) - tail_indices]
+    first = start + np.arange(strands)[:, None] * (2 * stations)
+    steps = first + np.arange(stations - 1) * 2
     pattern = steps[:, :, None] + [0, 1, 2, 2, 1, 3]
     assert np.array_equal(indices[-pattern.size:], pattern.ravel())
     assert (indices[:-pattern.size] < start).all()
@@ -37,13 +40,17 @@ def strips(model, primitive):
     joints = model.read(attr['JOINTS_0'])
     weights = model.read(attr['WEIGHTS_0'])
     assert len(joints) == len(weights) == len(points)
-    assert (joints[start:] == [head, 0, 0, 0]).all()
+    assert (joints[start:end] == [head, 0, 0, 0]).all()
     if model.doc['accessors'][attr['WEIGHTS_0']].get('normalized') is not True:
         raise ValueError('hair weights must be normalized')
-    assert weights.dtype == np.uint16 and (weights[start:] == [65535, 0, 0, 0]).all()
-    ribbons = points[start:].reshape(STRANDS, STATIONS, 2, 3)
+    assert weights.dtype == np.uint16 and (weights[start:end] == [65535, 0, 0, 0]).all()
+    ribbons = points[start:end].reshape(strands, stations, 2, 3)
     assert np.isfinite(ribbons).all()
     return ribbons
+
+
+def strips(model, primitive):
+    return rigid_strips(model, primitive, STRANDS, STATIONS)
 
 
 def centerline(model, sweep):
@@ -75,21 +82,9 @@ def centerline(model, sweep):
     return np.array(centers)
 
 
-def measure(skin, name, rim, ribbons):
-    # glTF +Y is up and +Z faces the camera. Measure in millimetres near the eye.
-    side = 1 if name.endswith('_L') else -1
-    up = 1 if name.startswith('film_') else -1
-    lateral = side * rim[:, 0]
-    assert np.all(np.diff(lateral) > 0)
+def probe(skin, ribbons, span):
+    """Check the root, the emergence segment and both exposed edges, in mm."""
     center = ribbons.mean(axis=2)
-    roots = center[:, 0]
-    x = roots[:, 0] * side
-    height = up * (roots[:, 1] - np.interp(x, lateral, rim[:, 1]))
-    # Keep roots in the narrow strip just outside their own margin. Use
-    # the width of that fitted margin so the strip scales with the eye.
-    span = lateral[-1] - lateral[0]
-    missing = ((x <= lateral[0]) | (x >= lateral[-1]) |
-               (height <= 0) | (height > span / 16))
     edge = ribbons[:, :, 1] - ribbons[:, :, 0]
     width = np.linalg.norm(edge, axis=2)
     twist = (edge[:, 1:] * edge[:, :-1]).sum(axis=2) <= 0
@@ -121,13 +116,32 @@ def measure(skin, name, rim, ribbons):
     for strand, (left, right) in zip(center, ribbons.transpose(0, 2, 1, 3), strict=True):
         paths = (strand, left, right)
         covered.append(any(clearance(line[1]) <= 0 or reenters(line) for line in paths))
-    counts = dict(wrong_margin=int(missing.sum()), unordered=int((np.diff(x) <= 0).sum()),
-                  reversed=int(twist.any(axis=1).sum()), blunt=int((~taper).sum()),
-                  emergence=sum(not emerges_once(row) for row in center),
-                  detached=int((depths[:, 0] >= 0).sum()),
-                  too_deep=int((-depths[:, 0] > span / 64).sum()),
-                  buried=int((depths[:, -1] <= 0).sum()),
-                  hidden=int((depths[:, 1:] <= 0).any(axis=1).sum()), crossings=sum(covered),
+    return depths, dict(
+        reversed=int(twist.any(axis=1).sum()), blunt=int((~taper).sum()),
+        emergence=sum(not emerges_once(row) for row in center),
+        detached=int((depths[:, 0] >= 0).sum()),
+        too_deep=int((-depths[:, 0] > span / 64).sum()),
+        buried=int((depths[:, -1] <= 0).sum()),
+        hidden=int((depths[:, 1:] <= 0).any(axis=1).sum()), crossings=sum(covered))
+
+
+def measure(skin, name, rim, ribbons):
+    # glTF +Y is up and +Z faces the camera. Measure in millimetres near the eye.
+    side = 1 if name.endswith('_L') else -1
+    up = 1 if name.startswith('film_') else -1
+    lateral = side * rim[:, 0]
+    assert np.all(np.diff(lateral) > 0)
+    center = ribbons.mean(axis=2)
+    roots = center[:, 0]
+    x = roots[:, 0] * side
+    height = up * (roots[:, 1] - np.interp(x, lateral, rim[:, 1]))
+    # Keep roots in the narrow strip just outside their own margin. Use
+    # the width of that fitted margin so the strip scales with the eye.
+    span = lateral[-1] - lateral[0]
+    missing = ((x <= lateral[0]) | (x >= lateral[-1]) |
+               (height <= 0) | (height > span / 16))
+    depths, counts = probe(skin, ribbons, span)
+    counts.update(wrong_margin=int(missing.sum()), unordered=int((np.diff(x) <= 0).sum()),
                   folded=int((np.diff(center[:, :, 2], axis=1) <= 0).any(axis=1).sum()))
     return dict(lid=name, strands=len(roots), failures=counts,
                 embed_mm=[float(-depths[:, 0].max()), float(-depths[:, 0].min())],
