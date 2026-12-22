@@ -33,6 +33,6 @@ Rust checks the full digest of each pack before decoding. Coordinates are signed
 | `SCLFACE2` | Two unsigned 32-bit lengths for the JSON draw index and uncompressed data, then the index and a zlib stream. Each solid has 27-byte vertex records, each with three coordinates, four joint bytes, four 16-bit weights, a signed 16-bit distance and a one-byte recess value. Triangles use 32-bit indices within the solid. |
 | `SCLANAT2` | Length-prefixed zlib index and independently compressed anatomical solids. Wasm receives this pack separately. |
 
-The body model is `frankenpeople.body/5`. A file pinned to an earlier model or basis cannot be opened as the same fit. To make a new fit, extract the original request and inspect the new dimensions, support and pose. Recheck digest pins, counts, compatibility, exported poses, motion and [independent measurements](../docs/surface-study.md) on every change to geometry, hierarchy or weights.
+The body model is `frankenpeople.body/6`. A file pinned to an earlier model or basis cannot be opened as the same fit. To make a new fit, extract the original request and inspect the new dimensions, support and pose. Recheck digest pins, counts, compatibility, exported poses, motion and [independent measurements](../docs/surface-study.md) on every change to geometry, hierarchy or weights.
 
 The full body uses a single untextured material for inspection. It contains no garment. The [reference register](../docs/references.md) explains which observations inform comparisons and which conclusions remain unsupported.

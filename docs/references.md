@@ -42,6 +42,18 @@ One factor used to widen the whole body until its mass was right. That gave arms
 
 Tests hold fitted adults who were not used to set the factors against these surveys. Soldiers are leaner and stronger than most people. Very lean lifters and heavy people lie near the edge of what the survey covers. The slope for children comes from upper arms alone.
 
+## Size of the head and face
+
+The [NIOSH survey of 2003](https://data.cdc.gov/d/c2hx-eeis) measured 3,997 US workers who wear respirators. We use the 3,987 complete records in its table of measurements, not its head scans. No record is stored here, only averages, spreads and correlations.
+
+| Measure | Use |
+|---|---|
+| Breadth and length of the head, breadth at the cheekbones and jaw angles, width of the nose and mouth, height of the nose and face, projection of the nose, distance between the pupils | An adult's head is fitted to the average for their sex, height and weight. A face number varies them together. |
+| Narrowest forehead and root of the nose | Only the variation between people is used |
+| Height, breadth and projection of the ear | Average height and all three spreads from ANSUR II |
+
+Chin, brow ridge, slope of the forehead, bridge and tip of the nose, fullness of lips and cheeks and the small differences between left and right have no survey behind them. Their spread is our estimate. A child's face varies by the same shares, but around the authored proportions, since both surveys have only adults.
+
 ## Photo and video comparison
 
 [Squat woman](https://commons.wikimedia.org/wiki/File:Squat_woman.jpg), Em Bhoo, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), shows a front-facing barbell squat. At the photographed phase the knees separate, the hips sit back and the hands support a bar outside the shoulders. We use it to examine bilateral stance and arm clearance. A barbell grip and the front-held arm position in the demo are different tasks.

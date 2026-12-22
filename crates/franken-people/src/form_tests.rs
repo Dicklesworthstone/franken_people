@@ -16,6 +16,7 @@ fn request(sex: Sex, height_m: f64, mass_kg: f64) -> Request {
         body_fat_percent: None,
         muscularity: None,
         build: Build::default(),
+        face: 0,
     }
 }
 

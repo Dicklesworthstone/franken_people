@@ -64,6 +64,14 @@ pub struct Request {
     pub muscularity: Option<f64>,
     #[serde(default)]
     pub build: Build,
+    /// Which individual face to draw around the average for this sex and size. 0 is the
+    /// average itself and is left out, so that earlier requests keep their identity.
+    #[serde(default, skip_serializing_if = "average")]
+    pub face: u32,
+}
+
+fn average(face: &u32) -> bool {
+    *face == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

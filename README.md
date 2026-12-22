@@ -224,11 +224,14 @@ There is no configuration file and no environment variable to set. Everything li
   "legs": "average",
   "body_fat_percent": 24,
   "muscularity": 0.5,
-  "build": {"shoulders": 0.2, "arms": -0.1}
+  "build": {"shoulders": 0.2, "arms": -0.1},
+  "face": 7
 }
 ```
 
 Only `sex`, `age_years` and `mass_kg` are always required. `height_m` becomes required above age 5. Accepted ranges are 2 to 110 years, 5 to 350 kg and 0.55 to 2.65 m, although some combinations inside them are still infeasible. `muscularity` runs from 0 to 1. The default is 0.5. If you supply body fat, the adult shape and muscle estimates fade in between 18 and 21. This is an artist control with no effect on a child’s shape. The nine `build` controls (`arms`, `shoulders`, `chest`, `waist`, `hips`, `thigh`, `calf`, `neck`, `torso`) run from -1 to 1. Unknown fields are rejected.
+
+`face` is a whole number that gives a person a face of their own. The same number always draws the same face, and `0` is the average face for that sex, height and weight. Skull, jaw, nose, mouth, eyes and ears vary as much as they do in [surveyed people](docs/references.md#size-of-the-head-and-face), and go together as they do there. A description takes it too: `people portrait "28y man 178cm 78kg face 7" -o head.glb`.
 
 A custom clip is a list of timed poses for `people animate --example adult --clip bend.json -o bend.glb`:
 

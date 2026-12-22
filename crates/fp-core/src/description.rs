@@ -137,6 +137,7 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
         (None, None, None, None, None, None);
     let mut age_class = None;
     let mut muscularity = None;
+    let mut face = None;
     let mut i = 0;
     while i < words.len() {
         let token = word(i);
@@ -145,6 +146,13 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
             "a" | "an" | "and" | "with" | "old" | "aged" | "weighing" | "weighs" | "weight"
             | "height" | "tall" | "of" | "age" => {
                 i += 1;
+            }
+            "face" => {
+                let seed = next
+                    .parse()
+                    .map_err(|_| invalid("Give the face a whole number, such as face 7"))?;
+                once(&mut face, seed, "face")?;
+                i += 2;
             }
             "muscular" => {
                 once(&mut muscularity, 1., "muscularity")?;
@@ -253,6 +261,7 @@ pub fn parse_with_units(text: &str) -> Result<(Request, Units)> {
         legs: legs.unwrap_or_default(),
         muscularity,
         build: Build::default(),
+        face: face.unwrap_or_default(),
     };
     let find = |set: &[&str]| words.iter().find(|w| set.contains(&w.as_str())).cloned();
     let units = Units {
@@ -343,6 +352,27 @@ mod tests {
             parse("29y man 188cm 107kg 9% fat").unwrap().muscularity,
             None
         );
+    }
+
+    #[test]
+    fn a_face_is_a_whole_number_and_the_average_keeps_its_identity() {
+        let id = |text| parse(text).unwrap().resolve().unwrap().id;
+        let plain = id("28y man 178cm 78kg");
+        assert_eq!(plain, id("28y man 178cm 78kg face 0"));
+        assert_eq!(parse("28y man 178cm 78kg, face 7").unwrap().face, 7);
+        assert_ne!(plain, id("28y man 178cm 78kg face 7"));
+        for bad in [
+            "face",
+            "face 1.5",
+            "face 7 face 8",
+            "face 5000000000",
+            "face kg",
+        ] {
+            assert!(
+                parse(&format!("28y man 178cm 78kg {bad}")).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

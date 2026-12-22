@@ -8,6 +8,7 @@ pub use appearance::{Appearance, Hair, Tone};
 mod basis;
 mod body;
 mod document;
+mod face;
 mod fair;
 mod flexion;
 mod folds;

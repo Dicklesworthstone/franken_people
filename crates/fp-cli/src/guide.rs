@@ -88,7 +88,8 @@ pub(crate) fn schema(kind: Schema) -> Value {
                 "age_years":number(2.,110.),"mass_kg":number(5.,350.),
                 "height_m":optional(0.55,2.65),"body_fat_percent":optional(0.5,75.),
                 "muscularity":optional(0.,1.),"legs":{"enum":["short","average","long"]},
-                "build":{"type":"object","properties":shape,"additionalProperties":false}
+                "build":{"type":"object","properties":shape,"additionalProperties":false},
+                "face":{"type":"integer","minimum":0,"maximum":u32::MAX}
             },
             "if":{"properties":{"age_years":{"exclusiveMinimum":5}}},
             "then":{"required":["height_m"],"properties":{"height_m":{"type":"number"}}},

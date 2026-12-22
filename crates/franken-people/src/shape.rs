@@ -4,6 +4,7 @@ use crate::{
     Build, Error, Legs, Person, Point, Result, Sex,
     basis::{Basis, Region},
     body::DENSITY,
+    face::{Face, Head},
     girth::Girth,
     math::{mix, volume},
 };
@@ -31,6 +32,7 @@ pub(crate) struct Shape {
     senior: f64,
     pub(crate) transverse: f64,
     girth: Girth,
+    pub(crate) face: Face,
 }
 
 pub(crate) fn smooth(x: f64, a: f64, b: f64) -> f64 {
@@ -74,7 +76,7 @@ impl Shape {
             * smooth(scaled_mass, 55., 89.)
             * (1. - 0.53 * adipose.max(0.));
         let shoulder = 1800. - 232. * head - 98. * (1. + 0.12 * juvenile) - 16. * developed;
-        Self {
+        let mut out = Self {
             form: &basis.forms[usize::from(r.sex == Sex::Female)],
             adult,
             stocky: adult * smooth(scaled_mass, 91., 140.),
@@ -92,7 +94,22 @@ impl Shape {
             senior: smooth(age, 42., 86.),
             transverse: 1.,
             girth: Girth::new(r.sex == Sex::Female, age, adult, scaled_mass, developed),
-        }
+            face: Face::AUTHORED,
+        };
+        let head = Head {
+            sex: r.sex,
+            height_m: person.height_m,
+            mass_kg: r.mass_kg,
+            adult,
+            seed: r.face,
+        };
+        out.face = Face::new(&head, |&face, p| {
+            let shape = Self { face, ..out };
+            shape
+                .map(Region::Head, p.map(|a| a * 0.001))
+                .map(|a| a * 1000.)
+        });
+        out
     }
 
     /// The same person at another mass and with average soft tissue, already fitted.
@@ -103,7 +120,7 @@ impl Shape {
         (r.body_fat_percent, r.muscularity) = (None, None);
         (r.build.chest, r.build.waist, r.build.thigh, r.build.calf) = (0., 0., 0., 0.);
         let mut out = Self::new(&person, 0.5, basis);
-        out.shoulder = self.shoulder;
+        (out.shoulder, out.face) = (self.shoulder, self.face);
         out.fit(basis, kg / DENSITY)?;
         Ok(out)
     }
@@ -118,7 +135,7 @@ impl Shape {
 
     /// Deform the same volumes on the inspection shell, portrait solids
     /// and their joint axes. Preserve an unbroken chart at the eyelids.
-    fn cranial(&self, [x, y, z]: Point, neck: Point) -> Point {
+    fn cranial(&self, [x, y, z]: Point, neck: Point, authored: Point) -> Point {
         let (h, f, j) = (self.head, self.female, self.juvenile);
         let r = x.abs();
         let anterior = smooth(y, 3., -72.);
@@ -192,7 +209,8 @@ impl Shape {
         ];
         // Join in the direction of the jaw. The anterior chin is not
         // part of the neck circumference, even on a heavy build.
-        mix(neck, face, smooth(z, 1567., 1620. - 31. * anterior))
+        let under = smooth(authored[1], 3., -72.);
+        mix(neck, face, smooth(authored[2], 1567., 1620. - 31. * under))
     }
 
     fn trunk_detail(&self, [x, y, z]: Point, tone: f64) -> [f64; 2] {
@@ -306,7 +324,13 @@ impl Shape {
     }
 
     pub(crate) fn map(&self, region: Region, p: Point) -> Point {
-        let section = self.form.at(region, p.map(|a| a * 1000.), self.adult);
+        let authored = p.map(|a| a * 1000.);
+        let mut p = authored;
+        if matches!(region, Region::Head | Region::Body) {
+            let d = self.face.shift(authored);
+            (0..3).for_each(|i| p[i] += d[i]);
+        }
+        let section = self.form.at(region, p, self.adult);
         let [x, y, z] = section.point_mm;
         let coverage = section.weight;
         let w = self.build;
@@ -451,7 +475,7 @@ impl Shape {
             z_body + relief[2],
         ];
         let out = match region {
-            Region::Head => self.cranial([x, y, z], torso),
+            Region::Head => self.cranial([x, y, z], torso, authored),
             Region::Body => torso,
             Region::Leg | Region::Foot => {
                 let upper = bump(z, 728., 172.);

@@ -42,7 +42,8 @@ def read(path):
         yield name,(points,list(zip(indices, indices, indices, strict=True)))
 
 
-# Spacing is relative to the subject's fitted interocular distance.
+# Spacing is relative to the subject's own eyeball. Eyes can lie wide apart or close together
+# without being larger or smaller.
 DEN = 8
 COLUMNS = 15*DEN
 ROWS = 11*DEN
@@ -113,8 +114,11 @@ def opening(face, globe, scale):
 
 def check(path):
     meshes = dict(read(path))
-    scale = (centre(meshes['globe_L'])[0]-centre(meshes['globe_R'])[0])/64.2
-    if not .3<scale<2.:raise ValueError('implausible interocular spacing')
+    def breadth(side):
+        x = [p[0] for p in meshes['globe_'+side][0]]
+        return max(x)-min(x)
+    scale = (breadth('L')+breadth('R'))/61.2
+    if not .3<scale<2.:raise ValueError('implausible size of the eyes')
     eyes = [opening(meshes['face'],meshes['globe_'+side],scale) for side in 'LR']
     ok = all(not eye['fragmented'] and 5.<=eye['central_height']<=10.
              and eye['min_roll_mm']>0 for eye in eyes)
