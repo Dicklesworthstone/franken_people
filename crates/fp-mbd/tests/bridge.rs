@@ -1,8 +1,12 @@
 //! The solver must hold the same person: same mass, same directions, same weight on its joints.
 use fp_mbd::{Person, Whole};
-use franken_people::{Body, Frame, GRAVITY_M_S2, POSES, Pose, Side, Support, controls, parse};
+use franken_people::{
+    Body, Frame, GRAVITY_M_S2, POSES, Pose, Segment, Side, Support, controls, parse,
+};
 use fs_ga::{Quat, Se3, Vec3, Wrench};
-use fs_mbd::articulated::{BaseState, forward_kinematics, inverse_dynamics, tree_momentum};
+use fs_mbd::articulated::{
+    BaseState, forward_dynamics, forward_kinematics, inverse_dynamics, tree_momentum,
+};
 use std::collections::BTreeMap;
 
 const MAN: &str = "28y man 178cm 78kg";
@@ -305,4 +309,160 @@ fn the_solver_refuses_a_knee_past_its_stop() {
     assert!(place(129.).is_ok());
     assert!(place(131.).is_err());
     assert!(place(-1.).is_err());
+}
+
+/// Centre of one segment in a posed frame, worked out from the rig alone.
+fn centre(body: &Body, frame: &Frame, segment: &Segment) -> Vec3 {
+    let i = body.index(&segment.joint).unwrap();
+    let [x, y, z, w] = frame.orientation(i).unwrap();
+    let [a, b, c] = segment.com_from_joint_m;
+    let [p, q, r] = frame.heads()[i];
+    Vec3::new(p, q, r) + Quat { w, x, y, z }.rotate(Vec3::new(a, b, c))
+}
+
+#[test]
+fn a_dropped_person_falls_at_g_without_bending() {
+    let body = Body::fit(&parse(MAN).unwrap()).unwrap();
+    let solver = Person::new(&body, &body.mass_model_with(&lopsided()).unwrap()).unwrap();
+    let frame = body.pose(&Pose::preset("seated").unwrap()).unwrap();
+    let still = vec![0.; solver.model.dof_count()];
+    let rate = forward_dynamics(
+        &solver.model,
+        floor(),
+        &solver.position(&frame).unwrap(),
+        &still,
+        &still,
+        Vec3::new(0., 0., -GRAVITY_M_S2),
+        &vec![Wrench::default(); solver.model.link_count()],
+    )
+    .unwrap()
+    .generalized_acceleration;
+    // Metres and radians per second squared. Gravity pulls every part alike.
+    for (k, value) in rate.iter().enumerate() {
+        let expected = if k == 2 { -GRAVITY_M_S2 } else { 0. };
+        assert!((value - expected).abs() < 1e-8, "{k} {value}");
+    }
+}
+
+/// With the body held, the shank and the foot are one rigid pendulum on the knee. Its closed
+/// form is I a = -m g d.
+#[test]
+fn a_loose_shank_swings_like_a_pendulum() {
+    let body = Body::fit(&parse(MAN).unwrap()).unwrap();
+    let mass = body.mass_model_with(&lopsided()).unwrap();
+    let solver = Person::new(&body, &mass).unwrap();
+    let frame = posed(&body, &[("left.hip", 60.), ("left.knee", 20.)]);
+    let knee = frame.landmark(&body, "left.knee").unwrap().head_m;
+    let (mut inertia, mut torque) = (0., 0.);
+    for name in ["left.shank", "left.foot"] {
+        let segment = mass.segments.iter().find(|s| s.key() == name).unwrap();
+        let c = centre(&body, &frame, segment);
+        let (y, z) = (c.y - knee[1], c.z - knee[2]);
+        // Both joints turn about +X, so this moment of inertia is the same in every pose.
+        inertia += segment.inertia_kg_m2[0][0] + segment.mass_kg * (y * y + z * z);
+        torque -= segment.mass_kg * GRAVITY_M_S2 * y;
+    }
+    let at = solver.model.dof_adr(link(&solver, "left.shank")).unwrap();
+    let still = vec![0.; solver.model.dof_count()];
+    let hold = |rate: f64| {
+        let mut change = still.clone();
+        change[at] = rate;
+        inverse_dynamics(
+            &solver.model,
+            floor(),
+            &solver.position(&frame).unwrap(),
+            &still,
+            &change,
+            Vec3::new(0., 0., -GRAVITY_M_S2),
+            &vec![Wrench::default(); solver.model.link_count()],
+        )
+        .unwrap()
+        .generalized_force[at]
+    };
+    let swing = torque / inertia;
+    assert!(swing.abs() > 5., "{swing} rad/s2");
+    // No muscle is needed at that rate, and it is the only such rate.
+    assert!(hold(swing).abs() < 1e-9 * torque.abs(), "{}", hold(swing));
+    assert!((hold(2. * swing) - torque).abs() < 1e-9 * torque.abs());
+}
+
+/// All of the weight goes through one foot. Each joint of that leg then carries the ground's
+/// push less the weight below it.
+#[test]
+fn one_foot_carries_the_body_with_the_moments_worked_out_by_hand() {
+    let body = Body::fit(&parse(MAN).unwrap()).unwrap();
+    let mass = body.mass_model_with(&lopsided()).unwrap();
+    let solver = Person::new(&body, &mass).unwrap();
+    let frame = posed(
+        &body,
+        &[
+            ("left.hip", 25.),
+            ("left.knee", 40.),
+            ("left.ankle", 15.),
+            ("spine", 10.),
+        ],
+    );
+    let q = solver.position(&frame).unwrap();
+    let still = vec![0.; solver.model.dof_count()];
+    let place = forward_kinematics(&solver.model, floor(), &q, &still)
+        .unwrap()
+        .world_from_link;
+    let weight = mass.mass_kg * GRAVITY_M_S2;
+    // The solver has its own centre of mass, because it has no collarbones.
+    let com = solver.solver_whole(&frame).unwrap().com_m;
+    let push = Vec3::new(0., 0., weight);
+    let under = Vec3::new(com[0], com[1], 0.);
+    let foot = link(&solver, "left.foot");
+    let back = place[foot].rotation().inverse();
+    let mut ground = vec![Wrench::default(); place.len()];
+    ground[foot] = Wrench::new(
+        back.rotate((under - place[foot].translation()).cross(push))
+            .unwrap(),
+        back.rotate(push).unwrap(),
+    );
+    let force = inverse_dynamics(
+        &solver.model,
+        floor(),
+        &q,
+        &still,
+        &still,
+        Vec3::new(0., 0., -GRAVITY_M_S2),
+        &ground,
+    )
+    .unwrap()
+    .generalized_force;
+    // Balanced: nothing else has to hold the pelvis up or upright.
+    for (k, value) in force[..6].iter().enumerate() {
+        assert!(value.abs() < 1e-9 * weight, "{k} {value}");
+    }
+    for (joint, parts) in [
+        ("left.ankle", &["left.foot"][..]),
+        ("left.knee", &["left.foot", "left.shank"]),
+        ("left.hip", &["left.foot", "left.shank", "left.thigh"]),
+    ] {
+        let [x, y, z] = frame.landmark(&body, joint).unwrap().head_m;
+        let pivot = Vec3::new(x, y, z);
+        let mut moment = (under - pivot).cross(push);
+        for name in parts {
+            let segment = mass.segments.iter().find(|s| s.key() == *name).unwrap();
+            let down = Vec3::new(0., 0., -segment.mass_kg * GRAVITY_M_S2);
+            moment = moment + (centre(&body, &frame, segment) - pivot).cross(down);
+        }
+        let name = parts[parts.len() - 1];
+        let at = solver.model.dof_adr(link(&solver, name)).unwrap();
+        let hinge = solver.kept.iter().find(|c| c.link == name).unwrap();
+        let (found, expected) = if hinge.enforced {
+            let [a, b, c] = hinge.axis;
+            (force[at], -moment.dot(Vec3::new(a, b, c)))
+        } else {
+            // A ball joint reports three moments in its own axes, so compare their size.
+            let [a, b, c] = [force[at], force[at + 1], force[at + 2]];
+            (Vec3::new(a, b, c).norm(), moment.norm())
+        };
+        assert!(expected.abs() > 5., "{joint} {expected}");
+        assert!(
+            (found - expected).abs() < 1e-9 * weight,
+            "{joint} {found} N m for {expected}"
+        );
+    }
 }
