@@ -40,11 +40,18 @@ fn static_figure(
     let frame = body.pose(&pose)?;
     let drift = frame.contact_drift_m(&body)?;
     let sunk = body.ground_penetration_m(&frame)?;
+    let touches = posture
+        .map_or(Ok(Vec::new()), |p| p.pinches())?
+        .into_iter()
+        .map(|(side, pinch)| body.touch(&frame, side, pinch))
+        .collect::<Result<Vec<_>>>()?;
     let doc = json!({"schema":SUBJECT_SCHEMA,"request":body.person().request,"pose":pose,"appearance":body.appearance(),"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256});
     let artifact = output(cx, export, &body, &[Sample { time_s: 0., frame }], doc, dry)?;
-    Ok(
-        json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"foot_drift_m":drift,"ground_penetration_m":sunk,"artifact":artifact}),
-    )
+    let mut data = json!({"person":body.person(),"fit":body.report(),"appearance":body.appearance(),"pose":pose,"foot_drift_m":drift,"ground_penetration_m":sunk,"artifact":artifact});
+    if !touches.is_empty() {
+        data["pinch"] = json!(touches);
+    }
+    Ok(data)
 }
 
 pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {

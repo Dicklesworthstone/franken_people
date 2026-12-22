@@ -1,6 +1,6 @@
 //! Hand targets, segment mass, balance and inverse loads for browsers and Node.
 use crate::{Model, limit, motion, posture, wire};
-use franken_people::{Carry, Error, Goal, Result};
+use franken_people::{Carry, Error, Goal, Pinch, Result, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,6 +27,16 @@ struct Reach {
     /// Accept the closest point when a target is out of range.
     #[serde(default)]
     nearest: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Close {
+    side: Side,
+    finger: Pinch,
+    /// A preset name or a complete pose. Defaults to stand.
+    #[serde(default)]
+    pose: Value,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +75,14 @@ impl Model {
         Ok(json!({"pose":pose,"reach":report}).to_string())
     }
 
+    fn close(&self, input: &str) -> Result<String> {
+        let c: Close = read(input)?;
+        let start = posture(&text(&c.pose, "stand"))?;
+        let pose = self.0.pinch(&start, c.side, c.finger)?;
+        let touch = self.0.touch(&self.0.pose(&pose)?, c.side, c.finger)?;
+        Ok(json!({"pose":pose,"pinch":touch}).to_string())
+    }
+
     fn demand(&self, input: &str) -> Result<String> {
         let l: Loads = read(input)?;
         let fps = l.fps.unwrap_or(24);
@@ -83,6 +101,12 @@ impl Model {
     /// Solve hand targets. Takes {"goals":[{"side":"left","target_m":[0.2,-0.4,1.2]}]}.
     pub fn reach(&self, input: &str) -> std::result::Result<String, JsValue> {
         self.solve(input).map_err(wire)
+    }
+
+    /// Close a thumb on a finger. Takes {"side":"left","finger":"index"}. The finger can also be
+    /// middle, ring, little or key.
+    pub fn pinch(&self, input: &str) -> std::result::Result<String, JsValue> {
+        self.close(input).map_err(wire)
     }
 
     /// Segment masses in kg. Pass {} or fix some, such as {"left.shank":2.1}.
@@ -122,6 +146,12 @@ mod tests {
         let far = r#"{"goals":[{"side":"left","target_m":[0.2,-3.0,1.2]}]}"#;
         assert_eq!(m.solve(far).unwrap_err().code, "unreachable");
         assert!(m.solve(r#"{"goals":[],"speed":1}"#).is_err());
+        let closed = m.close(r#"{"side":"left","finger":"ring"}"#).unwrap();
+        let closed: Value = serde_json::from_str(&closed).unwrap();
+        assert!(closed["pinch"]["gap_mm"].as_f64().unwrap() < 0.2);
+        let held = json!({"pose":closed["pose"],"goals":[{"side":"left","target_m":[0.2,-0.4,1.2],"site":"pinch"}]});
+        assert!(m.solve(&held.to_string()).is_ok());
+        assert!(m.close(r#"{"side":"left","finger":"toe"}"#).is_err());
         let walk: Value =
             serde_json::from_str(&m.demand(r#"{"motion":"walk","seconds":1.2}"#).unwrap()).unwrap();
         assert!(walk["peak_vertical_body_weights"].as_f64().unwrap() > 1.);

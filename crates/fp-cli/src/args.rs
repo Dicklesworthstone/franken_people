@@ -8,6 +8,7 @@ pub(crate) const DEMOS: &str = r#"Examples
   people portrait --example adult -o head.glb
   people create --example muscular -o muscular.glb
   people pose --example adult --preset seated --set left.knee=95 -o seated.glb
+  people pose --example adult --pinch right=index -o pinch.glb
   people animate --example adult --motion squat --fps 24 --seconds 2.5 -o squat.glb
   people animate --example woman --motion walk --speed 1.3 -o walk.glb
   people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb
@@ -277,6 +278,8 @@ pub(crate) enum Hand {
     Palm,
     Wrist,
     Index,
+    /// Between the thumb and the pad nearest to it.
+    Pinch,
 }
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum Schema {
@@ -338,6 +341,10 @@ pub(crate) struct Posture {
     /// Repeatable joint=degrees assignment, e.g. knee=65 or right.elbow=90.
     #[arg(long = "set", value_name = "JOINT=DEG")]
     pub edits: Vec<String>,
+    /// Close a thumb on a finger, e.g. right=index. Also middle, ring, little, or key for the
+    /// side of the index finger. Repeat for the other hand.
+    #[arg(long, value_name = "HAND=FINGER")]
+    pub pinch: Vec<String>,
     /// Read a complete JSON pose in place of a preset.
     #[arg(long, value_name = "FILE", conflicts_with = "preset")]
     pub pose_file: Option<PathBuf>,

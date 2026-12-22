@@ -40,6 +40,8 @@ pub(super) struct Place {
     dorsal: f64,
     /// Share of the digit's free length from its root, one at the tip.
     along: f64,
+    /// The same share for its two joints. The thumb has one phalanx fewer, so its knuckle counts.
+    joints: [f64; 2],
     /// Length of the nail.
     nail: f64,
     /// Free length of the digit in millimetres.
@@ -56,11 +58,8 @@ impl Place {
         let from = |joint: f64| (self.along - joint) * self.length;
         let bow = self.across * self.across;
         let palm = smooth(-self.dorsal, 0.05, 0.5);
-        let (first, last, much) = if self.finger {
-            (0.48, 0.76, 1.)
-        } else {
-            (0.42, 0.7, 0.5)
-        };
+        let [first, last] = self.joints;
+        let much = if self.finger { 1. } else { 0.5 };
         let over = |joint, at: f64, size| (from(joint) - at * (1. + 0.35 * bow), 0.36, much * size);
         let under = |joint, at: f64, size| (from(joint) - at - 1.3 * bow, 0.42, much * palm * size);
         (
@@ -147,6 +146,7 @@ fn on_finger(p: Point) -> Option<Place> {
                     across: sign * (v * cs - u * sn),
                     dorsal: u * cs + v * sn,
                     along,
+                    joints: if i == 0 { [0.35, 0.7] } else { [0.48, 0.76] },
                     nail: if i == 0 { 1.32 } else { 1.51 },
                     length: root[2] - tip[2],
                     finger: true,
@@ -180,6 +180,7 @@ fn on_toe(p: Point) -> Option<Place> {
                     across: a / r,
                     dorsal: b / r,
                     along,
+                    joints: [0.42, 0.7],
                     nail: if i == 0 { 1.22 } else { 0.97 },
                     length: tip - root,
                     finger: false,
@@ -265,7 +266,8 @@ impl Limbs {
         let mut tip = 0.;
         if let Some(d) = digit {
             let back = smooth(d.dorsal, 0.1, 0.8);
-            let fold = bell(d.along, 0.48, 0.085) + 0.7 * bell(d.along, 0.76, 0.05);
+            let [first, last] = d.joints;
+            let fold = bell(d.along, first, 0.085) + 0.7 * bell(d.along, last, 0.05);
             joint += if d.finger { 0.95 * back * fold } else { 0. };
             tip = smooth(d.back, 2.2, 0.4) * (1. - 0.4 * back);
         }

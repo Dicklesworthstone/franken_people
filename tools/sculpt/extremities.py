@@ -1,7 +1,7 @@
 """Original upper limbs, digit webs, heels, arches and toes."""
 from math import sin,cos,pi,sqrt
 from .engine import stations, loft, bell, profile, between, power, sheet
-from .skeleton import DIGITS, WRIST, RAYS, hand_point, finger_point
+from .skeleton import DIGITS, WRIST, RAYS, THUMB, hand_point, finger_point
 
 # Axial offset from ground, transverse centre, sagittal centre, half widths.
 ARM = [
@@ -129,7 +129,10 @@ def digit(i, sign):
             x0-=between(z,829,864)*3
             y0-=between(z,829,861)*7
         d=z-end[2]
-        f=1-.178*t-.067*bell(t,.26,.13)+.049*bell(t,.47,.075)-.061*bell(t,.62,.11)+.037*bell(t,.757,.051)
+        # Each phalanx narrows between its joints.
+        near,far=THUMB[1:3] if i==0 else (.48,.76)
+        f=(1-.178*t-.067*bell(t,.26,.13)+.049*bell(t,near-.01,.075)
+           -.061*bell(t,(near+far)/2,.11)+.037*bell(t,far-.003,.051))
         f*=sqrt(max(.015,1-max(0,1-d/(.87*k))**2))
         row=[]
         for j in range(n):
@@ -142,13 +145,13 @@ def digit(i, sign):
             across=-sign*u*s+v*c
             plate=nail(d,k,across,outward,1.51 if i else 1.32)
             knuckle=crease=0.
-            for joint,width in ((.48,.075),(.76,.047)):
+            for joint,width in ((near,.075),(far,.047)):
                 q=t-joint
                 knuckle+=1.35*bell(q,-.008,width)*bell(across,0.,.68)
                 knuckle-=.63*bell(q,.022+.014*across**2,.014)
                 crease+=1.37*bell(q,.018*across**2,.019)
                 crease+=.57*bell(q,.036+.018*across**2,.017)
-            pad=(1.03*bell(t,.32,.14)+.94*bell(t,.62,.09)
+            pad=(1.03*bell(t,.32,.14)+.94*bell(t,(near+far)/2,.09)
                  +1.37*bell(d,.81*k,.58*k))*between(d,0.,.45*k)
             relief=(knuckle*max(0,outward)**2-(pad-crease)*min(0,outward)**2+plate)
             x=sign*x0+u*k*f+sign*c*relief

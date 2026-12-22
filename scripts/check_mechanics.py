@@ -8,6 +8,7 @@ import json
 G = 9.80665
 ADULT = ["--example", "adult"]
 WOMAN = ["--example", "woman"]
+CHILD = ["--example", "child"]
 
 
 def triple(p):
@@ -46,6 +47,78 @@ def verify_reach(invoke, root):
     invoke("reach", *ADULT, exit_code=2, code="usage")
     invoke("reach", *ADULT, "--left=1,2", exit_code=2, code="usage")
     invoke("reach", *ADULT, "--site", "wrist", exit_code=2, code="usage")
+
+
+def from_bone(p, bone):
+    a, b = bone
+    along = [y - x for x, y in zip(a, b)]
+    t = sum((v - x) * d for v, x, d in zip(p, a, along)) / sum(d * d for d in along)
+    return dist(p, [x + min(1, max(0, t)) * d for x, d in zip(a, along)])
+
+
+def vertices(obj):
+    lines = obj.read_text(encoding="utf8").splitlines()
+    return [[float(x) for x in line.split()[1:]] for line in lines if line.startswith("v ")]
+
+
+def skin_of_digits(invoke, subject, root):
+    """Vertex numbers on the last two bones of the thumb and each finger, for both hands.
+
+    Taken from the relaxed hand, where no digit is near another. The numbers hold for any pose.
+    """
+    relaxed = root / f"relaxed-{subject[1]}.obj"
+    invoke("pose", *subject, "--preset", "stand", "-o", relaxed.name)
+    marks = invoke("joints", *subject, "--preset", "stand")["landmarks"]
+    points = vertices(relaxed)
+    digits = {}
+    for side, end in (("left", "L"), ("right", "R")):
+        bones = {(k, j): next((m["head_m"], m["tail_m"]) for m in marks
+                              if m["name"] == f"finger{k}-{j}.{end}")
+                 for k in range(1, 6) for j in range(1, 4)}
+        for i, p in enumerate(points):
+            if min(dist(p, a) for a, _ in bones.values()) < 0.03:
+                k, j = min(bones, key=lambda b: from_bone(p, bones[b]))
+                if j > 1:
+                    digits.setdefault((side, k), []).append(i)
+    return digits
+
+
+def closest_skin(points, thumb, finger, near):
+    """Distance in millimetres and midpoint of two patches of skin around a point."""
+    a, b = ([points[i] for i in part if dist(points[i], near) < 0.02] for part in (thumb, finger))
+    gap, p, q = min((dist(p, q), p, q) for p in a for q in b)
+    return gap * 1000, [(x + y) / 2 for x, y in zip(p, q)]
+
+
+def verify_pinch(invoke, root):
+    """The thumb meets fingers of three sizes on the exported skin, not only on its own report."""
+    number = {"index": 2, "key": 2, "middle": 3, "ring": 4, "little": 5}
+    digits = {}
+    for subject in (ADULT, WOMAN, CHILD):
+        digits[subject[1]] = skin = skin_of_digits(invoke, subject, root)
+        for left, right in (("index", "little"), ("middle", "key")):
+            name = f"pinch-{subject[1]}-{left}.obj"
+            data = invoke("pose", *subject, "--pinch", f"left={left}", "--pinch",
+                          f"right={right}", "-o", name)
+            points = vertices(root / name)
+            assert [t["side"] for t in data["pinch"]] == ["left", "right"]
+            for t in data["pinch"]:
+                gap, middle = closest_skin(points, skin[t["side"], 1],
+                                           skin[t["side"], number[t["pinch"]]], t["contact_m"])
+                assert 0 < t["gap_mm"] < 0.2 and gap < 0.5, (subject, t, gap)
+                assert dist(middle, t["contact_m"]) < 0.004, (subject, t, middle)
+    # Something held between thumb and middle finger goes to a point in space.
+    spot = [-0.15, -0.42, 1.15]
+    data = invoke("reach", *WOMAN, "--pinch", "right=middle", f"--right={triple(spot)}",
+                  "--site", "pinch", "-o", "held.json")
+    assert data["reach"]["reached"]
+    invoke("create", "-i", "held.json", "-o", "held.obj")
+    skin = digits["woman"]
+    gap, middle = closest_skin(vertices(root / "held.obj"), skin["right", 1], skin["right", 3], spot)
+    assert gap < 0.5 and dist(middle, spot) < 0.004, (gap, middle)
+    assert "pinch" not in invoke("pose", *ADULT)
+    for bad in (["left=toe"], ["both=index"], ["left=index", "--pinch", "left=ring"]):
+        invoke("pose", *ADULT, "--pinch", *bad, exit_code=2, code="usage")
 
 
 def verify_mass(invoke):
@@ -137,6 +210,7 @@ def verify_walk(invoke, root):
 
 def verify_mechanics(invoke, root):
     verify_reach(invoke, root)
+    verify_pinch(invoke, root)
     verify_mass(invoke)
     verify_balance(invoke)
     verify_loads(invoke, root)

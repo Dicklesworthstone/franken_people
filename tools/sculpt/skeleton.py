@@ -3,6 +3,7 @@
 Left side first. Control names remain stable for programs using the public
 pose language. Every rest point, parent, split and weight is built here.
 """
+from math import dist
 from .engine import between, mix, bell
 from .oral import mandible
 
@@ -19,6 +20,9 @@ DIGITS = [(-33,-129,-196),(-7,-135,-197),(14,-132,-189),(32,-124,-179),(47,-114,
 TOE_BASES = (7,9,12,15,18)
 # Position relative to wrist, base knuckle distance and free finger length.
 RAYS = [(-32,95,80),(-9,98,89),(13,95,84),(33,87,69)]
+# Saddle joint at the wrist, knuckle, end joint and tip, along finger_point(0, t).
+# The thumb leaves the palm near t = .55, so its first bone lies inside the hand.
+THUMB = (-.17,.35,.70,1)
 
 
 def hand_point(y, drop, lateral=0):
@@ -79,9 +83,11 @@ def joints():
         put(54,'wrist',d+53,WRIST,hand_point(0,83))
         for i in range(5):
             k=55+4*i
-            div=[0,.43,.74,1] if i==0 else [0,.48,.76,1]
+            div=THUMB if i==0 else [0,.48,.76,1]
             for j,(a,b) in enumerate(zip(div,div[1:])):
-                put(k+j,f'finger{i+1}-{j+1}',d+(k+j-1 if j else 54),
+                # Ring and little finger ride on metacarpals that cup the palm.
+                root=k-1 if i>2 else 54
+                put(k+j,f'finger{i+1}-{j+1}',d+(k+j-1 if j else root),
                     finger_point(i,a),finger_point(i,b))
             if i<4:
                 put(k+3,f'metacarpal{i+2}',d+54,hand_point(RAYS[i][0]*.63,18),finger_point(i+1,0))
@@ -105,6 +111,43 @@ def fade(pairs, x):
             t=between(x,a,b)
             return {i:1.} if i==j else {i:1-t,j:t}
     return {pairs[-1][1]:1.0}
+
+
+def thumb_station(p):
+    a,b=finger_point(0,0),finger_point(0,1)
+    return sum((x-u)*(v-u) for x,u,v in zip(p,a,b))/dist(a,b)**2
+
+
+def beside(p, a, b):
+    """Distance from a point to a straight bone."""
+    t=sum((x-u)*(v-u) for x,u,v in zip(p,a,b))/dist(a,b)**2
+    return dist(p,mix(a,b,min(1,max(0,t))))
+
+
+def thumb_bones(p, amount):
+    t=thumb_station(p)
+    knuckle=between(t,THUMB[1]-.17,THUMB[1]+.15)
+    end=between(t,THUMB[2]-.10,THUMB[2]+.10)
+    return {55:amount*(1-knuckle),56:amount*knuckle*(1-end),57:amount*knuckle*end}
+
+
+def palm_bones(p):
+    """Share the palm between the wrist, the first metacarpal and the two that cup it.
+
+    The ball of the thumb follows the bone inside it. The web splits about evenly
+    between the first and second metacarpal.
+    """
+    _,y,z=p
+    gap=beside(p,hand_point(-20,18),finger_point(1,.1))-beside(p,finger_point(0,THUMB[0]),finger_point(0,1))
+    thumb=between(gap,-16,24)*between(thumb_station(p),THUMB[0]-.12,THUMB[0]+.22)
+    drop=WRIST[2]-z
+    across=y-WRIST[1]+.035*drop
+    along=between(drop,10,62)
+    little=between(across,15,34)
+    ring=between(across,-7,13)*(1-little)
+    rest=1-thumb
+    return {**thumb_bones(p,thumb),54:rest*(1-along*(ring+little)),
+            66:rest*along*ring,70:rest*along*little}
 
 
 def influence(tag, p, lip=None):
@@ -173,7 +216,10 @@ def _influence(tag,p,lip):
         return {**{k:v*(1-clav) for k,v in spine.items()},48+a:clav}
     if tag=='arm':
         if z<997:
-            return {a+k:v for k,v in fade([(906,54),(955,53),(1130,52)],z).items()}
+            row=fade([(906,54),(955,53),(1130,52)],z)
+            hand=row.pop(54,0)
+            if hand:row.update((k,hand*v) for k,v in palm_bones((abs(x),y,z)).items())
+            return {a+k:v for k,v in row.items()}
         d=(z-1183)*.909-(abs(x)-319)*.414
         r=48+114*between(y,26,-31)
         upper=between(d,-r,r)
@@ -203,12 +249,18 @@ def _influence(tag,p,lip):
         k=55+4*i+a
         t=(z-finger_point(i,0)[2])/(finger_point(i,1)[2]-finger_point(i,0)[2])
         if i==0:
-            return fade([(-.18,a+54),(.1,k),(.34,k),(.56,k+1),(.65,k+1),(.84,k+2)],t)
+            q=(abs(x),y,z)
+            row=palm_bones(q)
+            follow=max(sum(row[j] for j in (55,56,57)),between(thumb_station(q),.35,.56))
+            rest=(1-follow)/max(1e-12,row[54]+row[66]+row[70])
+            return {a+j:v for j,v in {**thumb_bones(q,follow),
+                                      **{j:row[j]*rest for j in (54,66,70)}}.items()}
         # Overlap adjacent phalanx fields at the palmar crease.
         pip=between(t,.284,.658)
         dip=between(t,.606,.89)
         base=between(t,-.19,.14)
-        return {a+54:1-base, k:base*(1-pip), k+1:base*pip*(1-dip), k+2:base*pip*dip}
+        root=k-1 if i>2 else a+54
+        return {root:1-base, k:base*(1-pip), k+1:base*pip*(1-dip), k+2:base*pip*dip}
     if tag.startswith('toe'):
         i=int(tag[-1])
         k=l+TOE_BASES[i]

@@ -388,7 +388,8 @@ impl Walk {
             for (key, value) in [
                 ("shoulder", 3. - swing * turn.cos()),
                 ("elbow", 24. - 0.45 * swing * (turn - 0.35).cos()),
-                ("abduct", 6.),
+                // Less than this and the relaxed thumb of a small hand brushes the thigh.
+                ("abduct", 8.),
             ] {
                 pose.set(&format!("{name}.{key}"), value)?;
             }
@@ -637,6 +638,55 @@ mod tests {
             }
             assert_eq!(airborne, 0, "{desc}");
             assert!(low > -0.012, "{desc} sinks {low}");
+        }
+    }
+
+    #[test]
+    fn swinging_hands_pass_beside_the_thighs() {
+        for desc in [
+            EXAMPLE_ADULT,
+            EXAMPLE_CHILD,
+            "26y woman 165cm 60kg",
+            "40y woman 160cm 92kg",
+            "8y boy 128cm 26kg",
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let (clip, gait) = Clip::walk(&b, None, 2., 60).unwrap();
+            let mut least = f64::INFINITY;
+            // The arms swing half a stride apart, so half a stride shows both all the way.
+            for i in 0..12 {
+                let pose = clip
+                    .pose_at(&b, gait.stride_s * f64::from(i) / 24.)
+                    .unwrap();
+                let frame = b.pose(&pose).unwrap();
+                let skin = b.skin_frame(&frame).unwrap();
+                for side in [Side::Left, Side::Right] {
+                    let s = side.sign();
+                    let tip = side.arm() + 7;
+                    let legs = ..41;
+                    let hip = frame.heads()[0][0];
+                    // The outermost point of the thigh in each cell of 4 mm, seen from the side.
+                    let cell = |v: &Point| [v[1], v[2]].map(|x| (x / 0.004).floor() as i64);
+                    let mut wall = std::collections::BTreeMap::new();
+                    let mut thumb = vec![];
+                    for (v, row) in skin.iter().zip(b.skin()) {
+                        let joint = usize::from(row.joints[0]);
+                        if joint == tip {
+                            thumb.push(v);
+                        } else if legs.contains(&joint) && s * (v[0] - hip) > 0. {
+                            let far = wall.entry(cell(v)).or_insert(f64::NEG_INFINITY);
+                            *far = far.max(s * v[0]);
+                        }
+                    }
+                    assert!(thumb.len() > 100);
+                    for v in thumb {
+                        if let Some(far) = wall.get(&cell(v)) {
+                            least = least.min(s * v[0] - far);
+                        }
+                    }
+                }
+            }
+            assert!(least > 0.005, "{desc} {least}");
         }
     }
 

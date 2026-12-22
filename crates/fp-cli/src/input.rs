@@ -158,6 +158,40 @@ impl Subject {
 }
 
 impl Posture {
+    /// Whether the command line says anything about a pose.
+    pub(crate) fn given(&self) -> bool {
+        self.preset.is_some()
+            || self.pose_file.is_some()
+            || !self.edits.is_empty()
+            || !self.pinch.is_empty()
+    }
+
+    pub(crate) fn pinches(&self) -> Result<Vec<(Side, Pinch)>> {
+        let mut out: Vec<(Side, Pinch)> = Vec::new();
+        for text in &self.pinch {
+            let parts = text.split_once('=').and_then(|(hand, finger)| {
+                let side = match hand.trim() {
+                    "left" => Side::Left,
+                    "right" => Side::Right,
+                    _ => return None,
+                };
+                let finger = Value::from(finger.trim());
+                Some((side, serde_json::from_value(finger).ok()?))
+            });
+            match parts {
+                Some(p) if out.iter().all(|o| o.0 != p.0) => out.push(p),
+                _ => {
+                    return Err(Error::new(
+                        "usage",
+                        format!("Cannot pinch with {text:?}"),
+                        "Use --pinch right=index once for each hand. Fingers are index, middle, ring, little and key.",
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn evaluate(&self, doc: &Document) -> Result<Pose> {
         let mut p = match self.pose_file.as_deref() {
             Some(path) => {
@@ -183,6 +217,14 @@ impl Posture {
             p.edit(edit)?;
         }
         p.validate()?;
+        let pinches = self.pinches()?;
+        if !pinches.is_empty() {
+            // Where the pads meet depends on the hand, so this needs the fitted body.
+            let body = doc.body()?;
+            for (side, pinch) in pinches {
+                p = body.pinch(&p, side, pinch)?;
+            }
+        }
         Ok(p)
     }
 }

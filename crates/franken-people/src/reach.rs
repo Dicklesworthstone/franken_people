@@ -2,6 +2,7 @@
 //! A two-bone construction seeds a bounded, damped least squares solve on the pose controls.
 use crate::{
     Body, Error, Frame, Point, Pose, Result, Side, bounded, controls,
+    hand::Digits,
     linear::{Matrix, eigen, solve},
     math::*,
     rig::{TRUNK, collar, inverse, product},
@@ -32,6 +33,9 @@ pub enum Site {
     Wrist,
     /// Tip of the index finger, with the finger posture of the starting pose.
     Index,
+    /// Between the thumb and the pad nearest to it, with the posture of the starting pose. This
+    /// is where a pinch holds something.
+    Pinch,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -201,7 +205,7 @@ impl<'a> Problem<'a> {
             body,
             base,
             goals,
-            anchors: goals.iter().map(|g| body.anchor(g)).collect(),
+            anchors: goals.iter().map(|g| body.anchor(base, g)).collect(),
             dofs,
         })
     }
@@ -753,13 +757,17 @@ fn angle(a: Point, b: Point) -> f64 {
 }
 
 impl Body {
-    fn anchor(&self, g: &Goal) -> Anchor {
+    fn anchor(&self, pose: &Pose, g: &Goal) -> Anchor {
         let base = g.side.arm();
         let at = |i: usize| self.joints[base + i].head_m;
         let palm = self.hand_axes(g.side).palm;
         let (joint, rest) = match g.site {
             Site::Wrist => (base + 4, at(4)),
             Site::Index => (base + 11, self.joints[base + 11].tail_m),
+            Site::Pinch => {
+                let hand = self.hand_alone(g.side, &Digits::of(pose, g.side));
+                (base + 4, self.pinch_point(g.side, |i| hand[i]))
+            }
             Site::Palm => {
                 let centre = mul(add(add(at(4), at(9)), at(21)), 1. / 3.);
                 // Outermost skin in a narrow core under the palm centre.
@@ -783,10 +791,20 @@ impl Body {
     /// World position of a hand site in an evaluated pose.
     pub fn hand_m(&self, frame: &Frame, side: Side, site: Site) -> Result<Point> {
         frame.check(self)?;
-        let a = self.anchor(&Goal {
+        if site == Site::Pinch {
+            let at = |i: usize| {
+                (
+                    frame.world[side.arm() + 4 + i],
+                    frame.heads[side.arm() + 4 + i],
+                )
+            };
+            return Ok(self.pinch_point(side, at));
+        }
+        let goal = Goal {
             site,
             ..Goal::new(side, [0.; 3])
-        });
+        };
+        let a = self.anchor(&Pose::default(), &goal);
         Ok(frame.transform(self, a.joint, a.rest))
     }
 

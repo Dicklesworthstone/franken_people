@@ -254,7 +254,9 @@ impl Clip {
                         "right.middle=58",
                         "right.ring=60",
                         "right.little=65",
-                        "right.thumb=39",
+                        "right.thumb=38",
+                        "right.thumb_lift=30",
+                        "right.thumb_across=24",
                     ],
                 )?;
                 add(0., stand.clone());

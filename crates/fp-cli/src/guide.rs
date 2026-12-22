@@ -41,6 +41,7 @@ pub(crate) fn guide() -> Value {
         "Use --json. Read one object on stdout on success, one error object on stderr on failure. Branch on error.code.",
         "Turnout support plants both feet. Supply symmetric knee and turnout angles. The solver owns the hip and ankle. See peak_left_foot_travel_from_start_m for movement within the clip.",
         "Use people reach for a hand target in metres. An unreachable error names the closest point. Pass --nearest to accept it.",
+        "Use --pinch right=index to close a thumb on a finger. With people reach, --site pinch takes the held point to the target.",
         "Use people loads for forces and joint moments. Read unsupported_samples first. Those samples need a contact the model does not have.",
         "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
         "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."
@@ -101,7 +102,7 @@ pub(crate) fn schema(kind: Schema) -> Value {
                 json!({"type":"array","minItems":3,"maxItems":3,"items":number(-1000.,1000.)});
             let goal = json!({"type":"object","additionalProperties":false,"required":["side","target_m"],
                 "properties":{"side":{"enum":["left","right"]},"target_m":triple,
-                    "site":{"enum":["palm","wrist","index"]},"palm":triple,"elbow":triple}});
+                    "site":{"enum":["palm","wrist","index","pinch"]},"palm":triple,"elbow":triple}});
             json!({"type":"object","additionalProperties":false,"required":["keys"],
             "properties":{"keys":{"type":"array","minItems":2,"maxItems":MAX_KEYS,"items":{
                 "type":"object","additionalProperties":false,"required":["time_s","pose"],

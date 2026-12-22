@@ -14,7 +14,7 @@ def verify_rig(invoke, root, profile, model):
     source = json.loads(pack[12:12+size])["joints"]
     joins = [(parent, i) for i, (_, parent, head, _) in enumerate(source)
              if parent >= 0 and source[parent][3] == head]
-    assert len(joins) == 71
+    assert len(joins) == 75
     common = ["--example", profile]
     bind = invoke("joints", *common, "--bind")
     rest = bind["landmarks"]

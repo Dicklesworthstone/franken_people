@@ -22,8 +22,7 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
             "Reference anatomy uses the source pose and dimensions.",
         ));
     }
-    let posed =
-        a.posture.preset.is_some() || a.posture.pose_file.is_some() || !a.posture.edits.is_empty();
+    let posed = a.posture.given();
     if !subject && (posed || a.overlay || a.motion.is_some()) {
         return Err(usage(
             "A pose, animation or overlay requires a fitted person.",

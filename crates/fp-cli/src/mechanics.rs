@@ -47,6 +47,7 @@ impl Hands {
                 site: match self.site {
                     Some(Hand::Wrist) => Site::Wrist,
                     Some(Hand::Index) => Site::Index,
+                    Some(Hand::Pinch) => Site::Pinch,
                     Some(Hand::Palm) | None => Site::Palm,
                 },
                 palm,
@@ -135,7 +136,7 @@ pub(crate) fn portrait_motion(
     posture: &Posture,
     time: &Timeline,
 ) -> Result<(Vec<Sample>, MotionReport)> {
-    if posture.preset.is_some() || posture.pose_file.is_some() || !posture.edits.is_empty() {
+    if posture.given() {
         return Err(usage(
             "A portrait takes either a pose or a motion",
             "Use --set for one pose, or --motion or --clip for a moving head.",

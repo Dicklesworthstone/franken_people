@@ -1,5 +1,9 @@
 //! Forward kinematics on fitted head offsets. Local rest axes are parallel to model axes.
-use crate::{Body, Error, JOINTS, Point, Pose, Result, Support, math::*};
+use crate::{
+    Body, Error, JOINTS, Point, Pose, Result, Support,
+    hand::{Digits, HandAxes},
+    math::*,
+};
 use serde::Serialize;
 
 const X: Point = [1., 0., 0.];
@@ -40,15 +44,6 @@ impl Side {
             Self::Right => 76,
         }
     }
-}
-
-pub(crate) struct HandAxes {
-    /// Wrist to middle knuckle.
-    pub line: Point,
-    /// Out of the palm.
-    pub palm: Point,
-    /// Toward the thumb side.
-    pub radial: Point,
 }
 
 /// A compact pose, without generating the surface. Use Body::skin_frame to evaluate vertices.
@@ -262,18 +257,6 @@ impl Body {
         Ok(self.forward(local, p.support, p.translation_m))
     }
 
-    /// Unit directions of one hand in the fitted bind posture.
-    pub(crate) fn hand_axes(&self, side: Side) -> HandAxes {
-        let at = |i: usize| self.joints[side.arm() + i].head_m;
-        let line = unit(sub(at(13), at(4)));
-        let across = unit(sub(at(21), at(9)));
-        HandAxes {
-            line,
-            palm: unit(mul(cross(line, across), -side.sign())),
-            radial: mul(across, -1.),
-        }
-    }
-
     fn arm(&self, p: &Pose, side: Side, q: &mut [Q]) {
         let s = side.sign();
         let base = side.arm();
@@ -322,25 +305,7 @@ impl Body {
         let hand = product(&[upper, elbow, pronation, wrist]);
         let forearm = product(&[upper, elbow, pronation, straight]);
         q[base + 4] = compose(inverse(forearm), hand);
-        for (i, name) in ["thumb", "index", "middle", "ring", "little"]
-            .into_iter()
-            .enumerate()
-        {
-            let first = 5 + 4 * i;
-            for (k, segment) in ["mcp", "pip", "dip"].into_iter().enumerate() {
-                let angle = p.effective_angle(&format!("{prefix}.{name}.{segment}"));
-                // Flexion bends each thumb segment toward the palmar normal.
-                // Driving it across the adjacent knuckles closes the first web
-                // even when the fingers are relaxed.
-                let direction = if i == 0 {
-                    let seg = &self.joints[base + first + k];
-                    sub(seg.tail_m, seg.head_m)
-                } else {
-                    palm_line
-                };
-                q[base + first + k] = axis(cross(direction, palm), angle);
-            }
-        }
+        self.bend_digits(side, &Digits::of(p, side), q);
     }
 
     pub(crate) fn forward(&self, local: Vec<Q>, support: Support, mut shift: Point) -> Frame {
@@ -527,7 +492,7 @@ mod tests {
                         assert!(dist(tip, point.head_m) < 1e-11, "{pose} {}", point.name);
                     }
                 }
-                assert_eq!(shared, 71);
+                assert_eq!(shared, 75);
             }
         }
     }

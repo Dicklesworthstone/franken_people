@@ -42,6 +42,19 @@ One factor used to widen the whole body until its mass was right. That gave arms
 
 Tests hold fitted adults who were not used to set the factors against these surveys. Soldiers are leaner and stronger than most people. Very lean lifters and heavy people lie near the edge of what the survey covers. The slope for children comes from upper arms alone.
 
+## Thumb and palm
+
+| Part of the hand | Source |
+|---|---|
+| Range of the thumb's base: 53° across the palm, 42° off it, and 17° of turn | [Cooney and others, 1981](https://pubmed.ncbi.nlm.nih.gov/7287796/) |
+| How that joint lies against the third metacarpal: 31.1° to the thumb side, 32.5° out of the palm, turned 75.6° | CT of 46 people, [Halilaj and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC3940759/) |
+| Knuckle and end joint of the thumb | 100 healthy adults, [Barakat and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC3653006/). They bent 60° and 88°. Our end joint stops at 80°. |
+| Fold of the palm in a fist: 10° behind the ring finger and 20° behind the little finger | Active values from anatomy texts. The joints themselves allow about 20° and 27° ([El-Shennawy and others](https://doi.org/10.1053/jhsu.2001.28761), read in abstract only). |
+
+The turn of the thumb follows from its other two angles, as [Halilaj and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC3940759/) found in living hands. We spread Cooney's 17° over the whole range with one product of both angles. That form is our choice. How the 53° and 42° divide around the resting hand is ours too.
+
+A finger that bends alone points at the scaphoid bone at the base of the thumb. Fingers that bend together stay more parallel. The angles at which pinches start are authored habits. We found no value for the turn of the little finger's metacarpal, so the model has none. The thumb's knuckle does not twist either, though it does in life.
+
 ## Size of the head and face
 
 The [NIOSH survey of 2003](https://data.cdc.gov/d/c2hx-eeis) measured 3,997 US workers who wear respirators. We use the 3,987 complete records in its table of measurements, not its head scans. No record is stored here, only averages, spreads and correlations.

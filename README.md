@@ -145,8 +145,9 @@ These flags work with every command:
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
 | `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
 | `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
+| `pose --pinch` | Close a thumb on a finger | `people pose --example adult --pinch right=index -o pinch.glb` |
 | `presets` | List poses, motions and examples | `people presets` |
-| `limits` | List all 71 controls with signs and ranges | `people limits --json` |
+| `limits` | List all 79 controls with signs and ranges | `people limits --json` |
 
 Choose one subject source per command: a quoted sentence, `--example`, `--input FILE` (`-` for stdin), or typed flags:
 
@@ -155,6 +156,8 @@ people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --
 ```
 
 Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
+
+`--pinch right=index` closes the right thumb on the pad of the index finger. The angles are solved for that person's hand, inside the joint limits. The fingers are `index`, `middle`, `ring`, `little` and `key`, which is the thumb side of the bent index finger. Repeat the flag for the other hand. `pose` then reports where the pads touch. With `reach`, `--site pinch` brings that point to the target: `people reach --example woman --pinch right=middle --right=-0.15,-0.42,1.15 --site pinch -o held.glb`.
 
 `--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. It shifts the pelvis within each stride so the feet can carry the motion. The squat leans at the ankles, hips and spine for the same reason. In your own clip, `"balance": true` does this for any motion with both feet planted. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
 
@@ -330,6 +333,7 @@ fn main() -> Result<()> {
 - **Segment masses follow the skin.** Density is uniform unless you supply a segment's mass. Against published adult means, the model's thighs are too light and its trunk is too heavy. `people mass --example adult` prints both numbers.
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** The catalog has no arm bones yet: collarbone, shoulder blade, upper arm, forearm and hand are missing. The skin folds around the bent hip and knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.
+- **Hands close on a point, not around an object.** `--pinch` brings two pads together until 0.05 to 0.15 mm of space is left, so that their triangles do not cross. In the hands of a man, a woman and a child of three the contact lay 4 to 65 degrees from the middle of a pad. If the other fingers are already curled, the little finger touches with its side. Flesh does not flatten where it presses. The thumb's base has two free angles, and its turn about its own length follows from them. Its knuckle does not twist and the little finger's metacarpal does not turn. A thumb curled flat onto the palm crumples the skin between them.
 - **Hair moves in bundles.** A ponytail swings as one chain of six joints and a bob in up to 12 sections. The bundles rest against the head, neck and shoulders, but not against each other or clothing. In eight clips of heads that turned or nodded, about 3 in every 100,000 sampled hair points went more than 1 mm into the skin, the deepest by 4 mm. Stiffness and damping were chosen by eye, not measured on real hair. Crops and coils move rigidly with the head. Hair appears in the head study only.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.

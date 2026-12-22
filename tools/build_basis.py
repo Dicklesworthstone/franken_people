@@ -1,10 +1,11 @@
 """Compile the original, welded human inspection surface with native Sculta."""
 import argparse
+from math import dist
 from pathlib import Path
 import struct
 import json
 from sculpt.engine import Studio, between, digest
-from sculpt.skeleton import joints
+from sculpt.skeleton import finger_point, joints, thumb_station
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
 from sculpt.temple import skull_parts, attach_head
@@ -19,6 +20,27 @@ def armpit(tag,point):
     x,_,z=point
     return (between(z,1210,1250)*between(z,1440,1400)
             *between(abs(x),155,185)*between(abs(x),320,290))
+
+
+def palm(tag,point):
+    """The palm, the first web and the root of the thumb, clear of the wrist.
+
+    The roots of the fingers ease less, or a bent finger grows thin at its base.
+    """
+    x,y,z=point
+    if tag=='digit0':return thumb_station((abs(x),y,z))<=.62 and between(z,918,898)
+    if tag!='arm' and not tag.startswith('digit'):return 0
+    return min(between(z,918,898),.45+.55*between(z,845,860))*between(z,814,822)
+
+
+def webs(tag,point):
+    """The web beside the thumb and the three between the fingers."""
+    if tag!='arm' and not tag.startswith('digit'):return 0
+    p=(abs(point[0]),*point[1:])
+    thumb=0 if tag in ('digit2','digit3','digit4') else between(dist(p,(429,-53,847)),36,18)
+    knuckles=[finger_point(i,0) for i in range(1,5)]
+    return max(thumb,*(between(dist(p,((a[0]+b[0])/2,(a[1]+b[1])/2,832)),15,7)
+                       for a,b in zip(knuckles,knuckles[1:])))
 
 
 def construct(studio):
@@ -37,6 +59,10 @@ def construct(studio):
     # The arm and chest weights met in a few millimetres here, so a raised arm
     # pushed its inner side through itself.
     body.spread(armpit,60)
+    # The first web is wide and thin. Its share of the thumb has to change slowly.
+    body.spread(palm,60,near=True,keep=4)
+    # Where two digits part, the skin has to fold without crossing itself.
+    body.spread(webs,120,near=True,keep=4)
     return body,forms.build(studio,parts,arms)
 
 

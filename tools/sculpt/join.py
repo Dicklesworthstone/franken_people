@@ -174,11 +174,14 @@ class Shell:
         self.validate(vertex_limit)
         return used
 
-    def spread(self, share, steps, rate=.8):
+    def spread(self, share, steps, rate=.8, near=False, keep=None):
         """Ease skin weights across the surface without moving a point.
 
         `share(tag, point)` is 1 where a point takes the full rate and 0
-        where its weights stay as authored.
+        where its weights stay as authored. With `near`, a neighbor counts
+        less the longer the edge to it, so rows of thin triangles leave no
+        streaks. `keep` limits the joints of a vertex after every step. The
+        compact export holds four, and dropping the rest there moves the skin.
         """
         mask={i:k for i,(tag,p) in enumerate(zip(self.tags,self.points,strict=True))
               if (k:=share(tag,p))>0}
@@ -187,14 +190,22 @@ class Shell:
             for a,b in pairs(tri):
                 if a in mask:neighbors[a].add(b)
                 if b in mask:neighbors[b].add(a)
+        rings={}
+        for i in mask:
+            ring=sorted(neighbors[i])
+            pull=[1/dist(self.points[i],self.points[q]) if near else 1 for q in ring]
+            rings[i]=[(q,v/sum(pull)) for q,v in zip(ring,pull,strict=True)]
         for _ in range(steps):
             changes={}
             for i,k in mask.items():
                 f=k*rate
-                ring=sorted(neighbors[i])
                 w=defaultdict(float,{j:x*(1-f) for j,x in self.weights[i].items()})
-                for q in ring:
-                    for j,x in self.weights[q].items():w[j]+=f*x/len(ring)
+                for q,v in rings[i]:
+                    for j,x in self.weights[q].items():w[j]+=f*x*v
+                if keep and len(w)>keep:
+                    top=sorted(w.items(),key=lambda it:(-it[1],it[0]))[:keep]
+                    total=sum(x for _,x in top)
+                    w=defaultdict(float,{j:x/total for j,x in top})
                 changes[i]=w
             for i,w in changes.items():self.weights[i]=w
 

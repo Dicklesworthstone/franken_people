@@ -1,5 +1,5 @@
 //! A bounded, sparse pose language. Every angle is in degrees, every translation in metres.
-use crate::{Error, Point, Result, bounded};
+use crate::{Error, Point, Result, bounded, hand};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -66,7 +66,19 @@ pub fn controls() -> &'static [Control] {
                 ("pronate", -75., 80., "turn palm down"),
                 ("wrist", -65., 65., "palmar flexion"),
                 ("deviation", -25., 15., "radial deviation"),
-                ("thumb", 0., 65., "flex thumb"),
+                (
+                    "thumb_across",
+                    hand::ACROSS[0],
+                    hand::ACROSS[1],
+                    "sweep thumb across palm",
+                ),
+                (
+                    "thumb_lift",
+                    hand::LIFT[0],
+                    hand::LIFT[1],
+                    "raise thumb off palm",
+                ),
+                ("thumb", 0., 80., "curl thumb"),
                 ("index", 0., 90., "curl index"),
                 ("middle", 0., 90., "curl middle"),
                 ("ring", 0., 90., "curl ring"),
@@ -74,11 +86,16 @@ pub fn controls() -> &'static [Control] {
             ] {
                 add(format!("{side}.{name}"), min, max, direction);
             }
-            for finger in ["thumb", "index", "middle", "ring", "little"] {
+            for (joint, low, high) in [("mcp", -8., 60.), ("ip", -10., 80.)] {
+                add(
+                    format!("{side}.thumb.{joint}"),
+                    low,
+                    high,
+                    "override individual phalanx flexion",
+                );
+            }
+            for finger in ["index", "middle", "ring", "little"] {
                 for (joint, high) in [("mcp", 85.), ("pip", 95.), ("dip", 65.)] {
-                    if finger == "thumb" {
-                        continue;
-                    }
                     add(
                         format!("{side}.{finger}.{joint}"),
                         0.,
@@ -114,9 +131,11 @@ impl Pose {
             return value;
         }
         match key.rsplit_once('.') {
+            Some((thumb, "mcp")) if thumb.ends_with("thumb") => self.angle(thumb) * 0.75,
             Some((finger, "mcp")) => self.angle(finger) * 0.8,
-            Some((finger, "pip")) => self.angle(finger),
+            Some((finger, "pip" | "ip")) => self.angle(finger),
             Some((finger, "dip")) => self.angle(finger) * 0.65,
+            // Every other control stands for itself.
             _ => 0.,
         }
     }
@@ -227,7 +246,9 @@ impl Pose {
         both("middle", 14.);
         both("ring", 18.);
         both("little", 20.);
-        both("thumb", 10.);
+        both("thumb", 12.);
+        both("thumb_lift", 13.);
+        both("thumb_across", 5.);
         match name {
             "stand" | "neutral" => {}
             "a-pose" => {
@@ -256,6 +277,9 @@ impl Pose {
                 for f in ["index", "middle", "ring", "little"] {
                     both(f, 66.);
                 }
+                both("thumb", 32.);
+                both("thumb_lift", 26.);
+                both("thumb_across", 22.);
                 p.set("spine", -6.)?;
             }
             "piano" => {
