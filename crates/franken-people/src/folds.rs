@@ -2,7 +2,6 @@
 //! Evaluate once in the bind frame. Native and glTF skinning then use the
 //! same ordinary, nonnegative linear blend, independent of the chosen pose.
 use crate::{
-    Point,
     basis::{Basis, Influence, Region},
     shape::{Shape, smooth},
 };
@@ -58,38 +57,6 @@ impl Influence {
 }
 
 impl Shape {
-    /// A broader shoulder carries part of the back of the arm. On a
-    /// slender limb, taper the clavicle's influence before the elbow.
-    /// Otherwise bending the arm can pull its inner surface inside out.
-    /// Preserve the sum and leave the forearm weights alone.
-    fn shoulder_attachment(&self, [x, y, z]: Point, binding: &mut Influence) -> crate::Result<()> {
-        let amount = 0.24
-            * self.developed
-            * smooth(y, 2., 42.)
-            * smooth(z, 1190., 1290.)
-            * smooth(x.abs(), 193., 221.)
-            * smooth(x.abs(), 324., 286.);
-        let taper = 0.32 * self.slender * smooth(z, 1300., 1200.);
-        if amount == 0. && taper == 0. {
-            return Ok(());
-        }
-        let collar = if x > 0. { 48 } else { 74 };
-        let locate = |id| binding.joints.iter().position(|&j| j == id);
-        let (Some(a), Some(b)) = (locate(collar), locate(collar + 3)) else {
-            return Ok(());
-        };
-        let total = binding.weights[a] + binding.weights[b];
-        let h = z - 0.60 * (x.abs() - 187.);
-        let broadened = amount * (total * smooth(h, 990., 1660.) - binding.weights[a]);
-        let moved = broadened - taper * (binding.weights[a] + broadened);
-        binding.weights[a] += moved;
-        binding.weights[b] -= moved;
-        let mut row = std::array::from_fn::<_, 9, _>(|k| (binding.joints[k], binding.weights[k]));
-        let n = row.partition_point(|&(_, w)| w > 0.);
-        *binding = Influence::from_row(&mut row[..n])?;
-        Ok(())
-    }
-
     pub(crate) fn fold_weights(&self, basis: &Basis) -> crate::Result<Option<Arc<[Influence]>>> {
         // The knee and hip compress on opposite sides. Spread a fraction
         // of their additional transverse span over the original fold.
@@ -103,10 +70,6 @@ impl Shape {
         for (i, binding) in skin.iter_mut().enumerate() {
             let [x, y, z] = basis.points[i].map(|v| v * 1000.);
             let region = basis.regions[i];
-            if region == Region::Arm && (self.developed > 0. || self.slender > 0.) {
-                self.shoulder_attachment([x, y, z], binding)?;
-                continue;
-            }
             if !matches!(region, Region::Leg | Region::Body) || !(214.0..1250.).contains(&z) {
                 continue;
             }

@@ -209,6 +209,38 @@ class Shell:
                 changes[i]=w
             for i,w in changes.items():self.weights[i]=w
 
+    def settle(self, hold, fade, step=1e-5):
+        """Let a value run evenly over the skin between the points that hold it.
+
+        `hold(tag, point)` gives the value of a fixed point and None where the
+        surface decides. A free point takes the mean of its neighbors, each
+        counted by the inverse length of its edge. `fade(tag)` is the distance
+        in millimetres over which the value dies away by itself, or None.
+        Successive over-relaxation, until no point moves by more than `step`.
+        """
+        value=[hold(tag,p) for tag,p in zip(self.tags,self.points,strict=True)]
+        rings={i:set() for i,v in enumerate(value) if v is None}
+        for tri in self.tris:
+            for a,b in pairs(tri):
+                if a in rings:rings[a].add(b)
+                if b in rings:rings[b].add(a)
+        rows=[]
+        for i,ring in rings.items():
+            value[i]=0.
+            ring=sorted(ring)
+            size=[dist(self.points[i],self.points[q]) for q in ring]
+            reach=fade(self.tags[i])
+            total=sum(1/v for v in size)+(sum(size)/(4*reach**2) if reach else 0)
+            rows.append((i,[(q,1/v/total) for q,v in zip(ring,size,strict=True)]))
+        for _ in range(2000):
+            most=0.
+            for i,ring in rows:
+                change=1.9*(sum(value[q]*v for q,v in ring)-value[i])
+                value[i]+=change
+                most=max(most,abs(change))
+            if most<step:return value
+        raise ValueError('the value did not settle')
+
     def validate(self, vertex_limit):
         n=len(self.points)
         if n>vertex_limit:raise ValueError(f'{n} vertices exceed profile limit {vertex_limit}')

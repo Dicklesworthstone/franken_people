@@ -280,7 +280,7 @@ mod tests {
                         } else {
                             assert_eq!(b.basis.regions[i], Region::Body);
                             if index != 8 {
-                                assert!(x > 0.095 && b.basis.points[i][2] > 1.14);
+                                assert!(x > 0.05 && b.basis.points[i][2] > 1.2);
                             }
                             torso += 1;
                         }

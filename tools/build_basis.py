@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import json
 from sculpt.engine import Studio, between, digest
-from sculpt.skeleton import finger_point, joints, thumb_station
+from sculpt.skeleton import ELBOW, SHOULDER, finger_point, joints, thumb_station
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
 from sculpt.temple import skull_parts, attach_head
@@ -20,6 +20,40 @@ def armpit(tag,point):
     x,_,z=point
     return (between(z,1210,1250)*between(z,1440,1400)
             *between(abs(x),155,185)*between(abs(x),320,290))
+
+
+def carry_arms(body):
+    """Let each arm carry its own skin.
+
+    The collarbone held part of the skin of the upper arm to beyond its middle.
+    The arm lost up to three quarters of its section when it hung or reached,
+    and gained up to half when it rose to the side. Now it holds all of its
+    skin from three fifths of its length on. Its share runs out evenly over
+    the shoulder and the armpit. On the chest it fades within a hand's breadth,
+    because skin that follows a raised arm farther down sinks between the ribs.
+    """
+    length=dist(SHOULDER,ELBOW)
+    way=[(b-a)/length for a,b in zip(SHOULDER,ELBOW)]
+    # Joints 50 to 73 belong to the left arm and 76 to 99 to the right.
+    for side,first in ((1,50),(-1,76)):
+        def hold(tag,point):
+            if tag not in ('arm','body') or side*point[0]<=0:return 0.
+            p=[side*point[0]-SHOULDER[0],point[1]-SHOULDER[1],point[2]-SHOULDER[2]]
+            along=sum(a*b for a,b in zip(p,way))
+            off=dist(p,[along*b for b in way])
+            if tag=='arm':free=-.3<along/length<.6
+            else:free=-.3<along/length<.9 and off<.8*length
+            return None if free else float(tag=='arm' and along>0)
+        shares=body.settle(hold,lambda tag:100 if tag=='body' else None)
+        for i,value in enumerate(shares):
+            row={j:w for j,w in body.weights[i].items() if w>0}
+            own=sum(w for j,w in row.items() if first<=j<first+24)
+            if value<=0 or own>=1:continue
+            # Raise the share of the arm and keep the proportions on both sides.
+            now=own+(1-own)*between(value,0,1)
+            new={j:w*(now/own if first<=j<first+24 else (1-now)/(1-own)) for j,w in row.items()}
+            if own==0:new[first+1]=now
+            body.weights[i]=new
 
 
 def palm(tag,point):
@@ -59,6 +93,7 @@ def construct(studio):
     # The arm and chest weights met in a few millimetres here, so a raised arm
     # pushed its inner side through itself.
     body.spread(armpit,60)
+    carry_arms(body)
     # The first web is wide and thin. Its share of the thumb has to change slowly.
     body.spread(palm,60,near=True,keep=4)
     # Where two digits part, the skin has to fold without crossing itself.
