@@ -1,20 +1,23 @@
 """Verify chest separation and tape scaling on the six actual bind exports.
 
 python3 scripts/test_tapes.py out/builds
+python3 scripts/test_tapes.py out/builds --solid assets/body.fpsolid
 
 A scaled copy of one mesh and a new fit at the scaled height and mass
 are separate experiments. For each refit, hold the reference plane at
 the same fraction of stature, then move it to the new landmarks.
 """
+import argparse
 from copy import deepcopy
 from hashlib import sha256
 import json
 from math import asin, dist, fsum
 from pathlib import Path
-import sys
+
+import numpy as np
 
 from check_measurements import sites
-from check_motion_surface import Export
+from check_motion_surface import Export, volume
 from check_tapes import chest_clearance, geometry, hull, perimeter, section
 
 
@@ -153,20 +156,117 @@ def check_request(row, label, cm, base):
         assert row["max_scale_error"] == 0., "reference"
 
 
-def main(root):
+def swept_volume(a, b, faces):
+    """Signed volume change by moving vertex on a matched triangulation."""
+    def twice_area(x):
+        p, q, r = x[faces].transpose(1, 0, 2)
+        return np.cross(q-p, r-p)
+
+    # Along a straight vertex displacement, oriented area is quadratic
+    # and its integral is exact by Simpson's rule. The mean velocity over
+    # a face is the mean of its three vertex velocities.
+    area = (twice_area(a)+4*twice_area((a+b)/2)+twice_area(b))/36
+    movement = b-a
+    change = np.zeros(len(a))
+    for ids in faces.T:
+        np.add.at(change, ids, np.einsum("ij,ij->i", movement[ids], area))
+    return change
+
+
+def check_sweep():
+    # A unit tetrahedron expands around a fixed corner. Only the three
+    # moving vertices should contribute and symmetry makes them equal.
+    a = np.vstack((np.zeros(3), np.eye(3)))
+    f = np.array([[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]])
+    expected = np.array([0., 7/18, 7/18, 7/18])
+    assert np.max(np.abs(swept_volume(a, 2*a, f)-expected)) < 1e-12
+    assert np.max(np.abs(swept_volume(2*a+3, a+3, f)+expected)) < 1e-12
+    assert abs(swept_volume(a, a+1, f).sum()) < 1e-12
+
+
+def face_support(chart):
+    """Authored head/neck displacement and possible spread through fairing."""
+    x, _, z = chart.points_mm.T
+    direct = np.isin(chart.regions, ["skull", "body"]) & (z > 1498) & (abs(x) < 120)
+    shoulder = np.isin(chart.regions, ["arm", "body"]) & (z > 1240) & (z < 1542) & (abs(x) > 83)
+    # Face::shift acts before the 16 simultaneous neighbour updates in
+    # Junctions::apply. Include every potentially reached shoulder vertex.
+    f = chart.faces
+    edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    dest, src = edges[shoulder[edges[:, 0]]].T
+    reached = direct.copy()
+    for _ in range(16):
+        reached[dest[reached[src]]] = True
+    return direct, reached
+
+
+def normalized_fit(chart, row, vertices, faces):
+    fit = row["info"]["fit"]
+    assert chart.digest == fit["basis_sha256"], "wrong chart"
+    assert np.array_equal(chart.faces, faces), "changed topology"
+    points = np.asarray(vertices) * (1.88/row["info"]["person"]["height_m"])
+    assert points.shape == chart.points_mm.shape and np.isfinite(points).all(), "invalid surface"
+    assert fit["density_assumption_kg_m3"] == 980
+    assert abs(980*volume(points, chart.faces)-107) < .001, "normalized mass"
+    return points, fit["transverse_correction"]
+
+
+def explain_volume(chart, label, fits):
+    direct, reached = face_support(chart)
+    v, scale = zip(*(fits[k] for k in (165, 188, 200)), strict=True)
+    reference = v[1]
+    changes = {}
+    for cm, other in [(165, v[0]), (200, v[2])]:
+        swept = swept_volume(reference, other, chart.faces)
+        delta = volume(other, chart.faces) - volume(reference, chart.faces)
+        assert abs(swept.sum()-delta) < 1e-11, "volume accounting"
+        changes[cm] = dict(total_m3=delta, direct_m3=swept[direct].sum(),
+                           neighbours_m3=swept[reached & ~direct].sum(),
+                           outside_m3=swept[~reached].sum(),
+                           regions_m3={tag:swept[chart.regions == tag].sum() for tag in np.unique(chart.regions)})
+    # Interpolate in the reported transverse correction, never in stature.
+    # Equal corrections need no interpolation. Retain the error either way.
+    assert np.isfinite(scale).all(), "invalid correction"
+    assert min(scale[0], scale[2]) <= scale[1] <= max(scale[0], scale[2]), "unbracketed correction"
+    t = .5 if scale[0] == scale[2] else (scale[1]-scale[0])/(scale[2]-scale[0])
+    residual = np.linalg.norm(reference-((1-t)*v[0]+t*v[2]), axis=1)
+    print(json.dumps(dict(build=label, basis_sha256=chart.digest, normalized_height_m=1.88,
+                          transverse_correction=dict(zip((165, 188, 200), scale, strict=True)),
+                          swept=changes, direct_vertices=int(direct.sum()),
+                          neighbour_vertices=int((reached & ~direct).sum()), outside_vertices=int((~reached).sum()),
+                          outside_max_error_m=residual[~reached].max(),
+                          inside_max_error_m=residual[reached].max()), allow_nan=False), flush=True)
+
+
+def main(root, solid=None):
     if not __debug__:
         raise RuntimeError("enable assertions for the tape checks")
+    if solid:
+        from check_juvenile import Chart
+        check_sweep()
+        chart = Chart(solid)
     for label in ["middle", "muscular"]:
         base = json.loads((root / f"{label}-188.json").read_text())
         check_request(base, label, 188, base)
-        reference = scale_copy(*read_fit(root / f"{label}-188-fitted_bind.glb", base["measure"]), 1.88)
+        data = read_fit(root / f"{label}-188-fitted_bind.glb", base["measure"])
+        reference = scale_copy(*data, 1.88)
+        if solid:
+            fits = {188: normalized_fit(chart, base, *data[:2])}
         for cm in [165, 200]:
             stem = f"{label}-{cm}"
             row = json.loads((root / (stem+".json")).read_text())
             check_request(row, label, cm, base)
             data = read_fit(root / (stem+"-fitted_bind.glb"), row["measure"])
             refit(*data, row, base, reference)
+            if solid:
+                fits[cm] = normalized_fit(chart, row, *data[:2])
+        if solid:
+            explain_volume(chart, label, fits)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--solid", type=Path, help="also trace the change in volume by chart region")
+    args = parser.parse_args()
+    main(args.root, args.solid)

@@ -130,6 +130,7 @@ class Chart:
                 assert (tags[start:end] == "").all()
                 tags[start:end] = name
         assert (tags != "").all() and f.max() < n
+        self.points_mm, self.regions = p, tags
         # Match the two directed incidences of each manifold edge.
         edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
         key = edges[:, 0].astype("i8") * n + edges[:, 1]

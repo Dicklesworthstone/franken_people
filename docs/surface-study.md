@@ -56,7 +56,7 @@ For these 14 cases, require the full skin and all lossless rows of the portable 
 ```bash
 node scripts/check_physiques.cjs out/js/fp_wasm.js out/fits/muscular.json out/builds \
   out/qa/node_modules/gltf-validator
-python3 scripts/test_tapes.py out/builds
+python3 scripts/test_tapes.py out/builds --solid assets/body.fpsolid
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 \
   -P scripts/check_motion_surface.py -- --midpoints out/builds/*.glb
 node scripts/studio.mjs out/builds/muscular-188-stand.glb --capture out/taper \
@@ -71,6 +71,16 @@ The run writes seven paired OBJ and GLB poses per fit, plus squat, wave and walk
 Run the three checks independently and keep the exit status of each. The last comparison in the Node script divides each girth by stature and compares it against the 1.88 m fit, with a strict limit of `1e-6`. Each new request refits the face, the usual-weight skeleton and the skin to a new height and mass. Keep any failed comparison and its `scale_error_by_site` values.
 
 The [tape replay](../scripts/test_tapes.py) checks uniform copies of each reference mesh, traces the chest cuts from triangles and detects a tape that encloses an arm. For each new fit it cuts the surface twice. First it scales the reference plane's origin with stature, keeping the direction fixed. Then it moves and turns the plane to match the new landmarks. In `change_per_stature`, `surface` gives the change from the reference at the first cut and `station` gives the additional change at the second. Both are signed fractions of stature. Their sum should recover the reported difference. The split depends on this order. The log also gives the origin displacement in metres and the angle between plane normals in radians. A successful replay can reproduce a failed similarity check. Look at `scale_limit_passed` for each refit.
+
+### Follow the volume change
+
+The optional `--solid` check uses the authoring chart for these six meshes. Its digest and the order of every triangle must match. It rescales each fitted surface to 1.88 m, checks its volume against 107 kg at 980 kg/m³, and follows each vertex from the reference to its matching point on the refit.
+
+Read `swept` in cubic metres. The area vector of a moving triangle is quadratic along a straight displacement. Integrating its dot product with the mean vertex displacement gives the signed volume swept out. Summed over the mesh, this must recover the change in enclosed volume. A region can gain volume while another loses it. The split depends on the correspondence and the straight paths used for this calculation. It gives no tissue masses.
+
+The output groups the same contributions in two ways. `regions_m3` uses the Sculta region tags. `direct_m3` covers vertices in the [face and neck displacement](../crates/franken-people/src/face.rs) area. `neighbours_m3` adds the other points that the [sixteen smoothing passes](../crates/franken-people/src/fair.rs) can reach. `outside_m3` accounts for the rest.
+
+The final check uses the fitted width corrections from the short and tall requests to interpolate the reference mesh. These must bracket the reference correction. Read `outside_max_error_m` to see how well one width adjustment describes the change away from the head and neck. Even a small residual can accompany a change in chest girth. The original girth test still applies.
 
 ## Joint studies
 
