@@ -85,10 +85,27 @@ async function boot() {
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
   scene.add(model.scene);
   const skinMaterials=new Set(),skins=new Set();
+  // Keep the same fit, joint tracks, lens and bounds as the coloured take.
+  // Strand ribbons look like solid sheets under an opaque material.
+  const clay=options.has('clay')?new T.MeshStandardMaterial({
+    name:'Clay',color:0xa6a6a6,roughness:.78,vertexColors:true
+  }):null;
+  let hidden=0;
   model.scene.traverse(node=>{
     // Bounds are measured once in the bind pose. A body that walks away from them would vanish.
     if (node.isSkinnedMesh) node.frustumCulled=false;
     const material=node.material;
+    if(clay&&node.isMesh){
+      if(material.name==='Hair'){node.visible=false;hidden++;}
+      else {
+        // Every draw has its own colour attribute, even when all draws
+        // share one material. White also keeps the renderer's grain off.
+        const white=new Float32Array(3*node.geometry.attributes.position.count).fill(1);
+        node.geometry.setAttribute('color',new T.BufferAttribute(white,3));
+        node.material=clay;
+      }
+      return;
+    }
     const props=material?.userData;
     if (!props?.fpThicknessM || !material.isMeshPhysicalMaterial) return;
     material.thickness=props.fpThicknessM;
@@ -297,6 +314,7 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
+      clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can
         // jitter the camera, so only report the direct camera here.

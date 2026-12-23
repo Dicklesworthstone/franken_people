@@ -32,6 +32,8 @@ This checks all twelve crowns against the skin and one another at each of 21 sam
 
 Set up the [local viewer](build.md#viewer). Use the same cameras for both files. Include the following views in the first pass.
 
+Add `--clay` to see the fitted surface without pigment, texture relief, scattering or hair. The same GLB supplies the moving skin, eyes and teeth. Leave the camera, time and light fixed and use a fresh capture directory for each pass. Compare the outline in grey before judging the skin. Each shot records the grey material and number of hidden hair draws in `result.clay`. It is `null` in a colour capture.
+
 ```bash
 node scripts/studio.mjs closed.glb --capture out/closed --width 592 --height 656 \
   --preset studio --light window --staging none \
