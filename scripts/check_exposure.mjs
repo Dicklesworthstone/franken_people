@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -36,6 +36,13 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     material.map.needsUpdate=true;
   }
   if(black)material.color.set(0);
+  if(Array.isArray(rough)){
+    const bytes=rough.map(g=>[83,g,0,255]).flat();
+    const map=new T.DataTexture(new Uint8Array(bytes),rough.length,1);
+    map.needsUpdate=true;
+    material.roughnessMap=material.metalnessMap=map;
+    material.roughness=.8;
+  }else if(rough!==undefined)material.roughness=rough;
   if(skin==='oily'){
     // Real skin has a map of its roughness.
     Object.assign(material,{roughness:.6,specularIntensity:1,roughnessMap:new T.DataTexture(new Uint8Array([255,255,255,255]),1,1)});
@@ -57,13 +64,14 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
   }
+  let ball,oil;
   if(wet){
-    const ball=new T.Mesh(new T.SphereGeometry(.01,128,64),
+    ball=new T.Mesh(new T.SphereGeometry(.01,128,64),
       new T.MeshPhysicalMaterial({color:0,roughness:.19,clearcoat:.31,clearcoatRoughness:.15}));
-    // Highlights are not widened on a material with a map of its roughness.
     if(wet==='mapped'){
-      ball.material.roughnessMap=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);
-      ball.material.roughnessMap.needsUpdate=true;
+      oil=new T.DataTexture(new Uint8Array([11,255,0,255]),1,1);
+      oil.needsUpdate=true;
+      ball.material.roughnessMap=ball.material.metalnessMap=oil;
     }
     ball.position.y=.01;
     scene.add(ball);
@@ -71,7 +79,9 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   // A black sheet on the ground whose edge slides across the middle while the shutter is open.
   const sheet=slide&&new T.Mesh(new T.BoxGeometry(.2,.0002,.2),new T.MeshBasicMaterial({color:0}));
   if(sheet)scene.add(sheet);
-  const pose=sheet?s=>{sheet.position.set((s-.5)*slide-.1,.0001,0);return 1;}:undefined;
+  // Plant the old fault after the lamp has been set, right before each draw.
+  const pose=sheet?s=>{sheet.position.set((s-.5)*slide-.1,.0001,0);return 1;}:
+    wet==='dots'?()=>{ball.material.roughness=.19;ball.material.clearcoatRoughness=.15;return 1;}:undefined;
   const camera=new T.PerspectiveCamera(2*Math.atan(span/2)*180/Math.PI,1,.05,3);
   camera.position.set(0,1,0);
   camera.up.set(0,0,-1);
@@ -80,9 +90,32 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,
-    skins:skin==='spread'?[material]:[]});
+  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,
+    skins:skin==='spread'?[material]:[]};
+  const source=material.roughnessMap;
+  const restored=()=>{
+    if(material.roughnessMap!==source||material.metalnessMap!==source||material.roughness!==.8||
+        rough.some((r,i)=>source.image.data[4*i+1]!==r))throw Error('Changed the packed material');
+  };
+  const taken=await photograph(setup);
   const light=await read();
+  if(Array.isArray(rough)){
+    restored();
+    const stop=Error('interrupted exposure');
+    try{
+      await photograph({...setup,pose:()=>{
+        const m=material.roughnessMap;
+        if(m===source||m!==material.metalnessMap||m.image.data[0]!==83||m.image.data[2]!==0)
+          throw Error('Lost a channel of the packed material');
+        throw stop;
+      }});
+      throw Error('Interrupted exposure completed');
+    }catch(e){if(e!==stop)throw e;}
+    restored();
+  }
+  if(ball&&(ball.material.roughness!==.19||ball.material.clearcoatRoughness!==.15||
+     oil&&(ball.material.roughnessMap!==oil||ball.material.metalnessMap!==oil||oil.image.data[1]!==255)))
+    throw Error('The photograph changed the surface of the wet ball');
   if(errors.length)throw Error(errors.join('\n'));
   const [red,green,blue]=[0,1,2].map(c=>Array.from({length:size},(_,i)=>light[4*(size/2*size+i)+c]));
   return {taken,albedo:material.color.g,light:green,red,blue};
@@ -129,8 +162,24 @@ try {
     return Math.sqrt(l.reduce((sum,v)=>sum+(v/mean-1)**2,0)/l.length);
   };
   record('unevenness of the sky on a wet ball',await dots('plain'),0,.1);
-  const mapped=await dots('mapped');
-  assert(mapped>.3,'separate lamps on a wet ball went unnoticed: '+mapped);
+  record('unevenness of the sky on a mapped wet ball',await dots('mapped'),0,.1);
+  const unfiltered=await dots('dots');
+  assert(unfiltered>.3,'separate lamps on a wet ball went unnoticed: '+unfiltered);
+
+  // A two-texel oil map under a small and a large source of different colours.
+  // Compare both halves with the equivalent solid finishes. This also catches
+  // a stale upload if the first lamp's filter stays in place for the second.
+  const pair={boxes:[],lamps:[{...lamp,color:0xff0000,half:[.02,.02]},
+    {...lamp,color:0x0000ff,half:[.47,.47]}],sky:dark,count:64,span:.08,finish:'bare',black:true};
+  const rough=[89,193],split=await page.evaluate(row,{...pair,rough});
+  for(const [i,value] of rough.entries()){
+    const solid=await page.evaluate(row,{...pair,rough:.8*value/255});
+    const mean=l=>l.slice(i*256+40,i*256+216).reduce((x,y)=>x+y)/176;
+    for(const colour of ['red','blue']){
+      record(`mapped roughness ${value}/255 under the ${colour} lamp`,mean(split[colour])/mean(solid[colour]),1,.05);
+    }
+  }
+  assert(split.red[128]>3*split.red[384],'the oil map has lost its variation');
 
   // An edge under a disc lamp 300 mm wide and 1 m away. Its shadow fades across width*h/(1-h).
   // The part of a disc beyond a chord gives the light at each point of the fade.

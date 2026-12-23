@@ -39,6 +39,34 @@ export function widened(roughness, radius) {
   return Math.min(1, Math.hypot(roughness ** 2, radius) ** .5);
 }
 
+// A glTF oil map carries roughness in green. Widen the product with the
+// material factor, including where it is already one. The red and blue
+// channels may carry occlusion and metalness. The source stays untouched.
+function oil(map, factor) {
+  const {width, height} = map.image;
+  let source = map.image.data;
+  if (!source) {
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    ctx.drawImage(map.image, 0, 0);
+    source = ctx.getImageData(0, 0, width, height).data;
+  }
+  if (map.format !== T.RGBAFormat || map.type !== T.UnsignedByteType || source.length !== width * height * 4)
+    throw Error('The studio needs an RGBA8 roughness map');
+  const data = new Uint8Array(source), filtered = new T.DataTexture(data, width, height);
+  for (const key of ['channel', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'generateMipmaps',
+    'flipY', 'rotation', 'matrixAutoUpdate']) filtered[key] = map[key];
+  for (const key of ['offset', 'repeat', 'center', 'matrix']) filtered[key].copy(map[key]);
+  return {
+    at(radius) {
+      const table = Uint8Array.from({length: 256}, (_, i) => Math.round(255 * widened(factor * i / 255, radius)));
+      for (let i = 1; i < data.length; i += 4) data[i] = table[source[i]];
+      filtered.needsUpdate = true;
+      return filtered;
+    },
+    dispose() { filtered.dispose(); }
+  };
+}
+
 export async function createExposure(renderer, canvas) {
   const device = renderer._device, format = navigator.gpu.getPreferredCanvasFormat();
   const screen = document.createElement('canvas'), context = screen.getContext('webgpu');
@@ -205,20 +233,6 @@ export async function createExposure(renderer, canvas) {
     const bright = () => { for (const {m, color, through} of own) { m.color.copy(color); m.attenuationColor.copy(through); } };
     const dull = () => { for (const {m} of own) { m.color.set(0); m.attenuationColor.set(0); } };
     const takes = own.length ? [[sum, scene, bright], [shine, scene, dull]] : [[sum, scene]];
-    // Each frame's lamp stands for a piece of a window or of the sky. A wet eye would mirror it as a dot,
-    // so highlights are widened to the size of that piece.
-    const glossy = new Map();
-    scene.traverse(o => {
-      for (const m of [o.material].flat()) if (m?.isMeshStandardMaterial && !m.roughnessMap)
-        glossy.set(m, [m.roughness, m.clearcoatRoughness]);
-    });
-    const widen = piece => {
-      for (const [m, own] of glossy) {
-        const [base, coat] = own.map(r => r === undefined ? r : widened(r, piece));
-        m.roughness = base;
-        if (coat !== undefined) m.clearcoatRoughness = coat;
-      }
-    };
     const pitch = 2 * Math.tan(camera.fov * Math.PI / 360) / height, deep = Math.max(.1, .75 * pitch * height * distance);
     const near = distance - .8 * deep, far = distance + 1.2 * deep, plain = Math.min(count, 128);
     if (own.length) {
@@ -365,23 +379,56 @@ export async function createExposure(renderer, canvas) {
       return {frames: kept.length, rays, landed: landed.length, lost: sent ? lost / sent : 0};
     }
 
+    // Each lamp sample stands for a piece of a window or of the sky. A wet eye or grazing skin would
+    // mirror it as a dot. Every sample of one lamp has the same angular area, so filter once per lamp.
+    const glossy = new Map();
+    scene.traverse(o => {
+      for (const m of [o.material].flat()) if (m?.isMeshStandardMaterial && !glossy.has(m)) {
+        const {roughness, clearcoatRoughness, roughnessMap} = m;
+        const maps = roughnessMap ? ['roughnessMap', 'metalnessMap', 'aoMap'].filter(k => m[k] === roughnessMap) : [];
+        glossy.set(m, {roughness, clearcoatRoughness, roughnessMap, maps});
+      }
+    });
     let n = 0;
-    for (const [k, mine] of frames.entries()) for (let j = 0; j < mine; j++, n++) {
-      const [s, t] = lamp(j), source = lamps[k];
-      kindle(source, s, source ? t : (j + .5) / mine);
-      const [w, h] = source ? source.half : [];
-      const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
-      widen(1.4 * Math.sqrt(solid / (mine * Math.PI)));
-      // The room itself is seen once, with the sky.
-      scene.background = source ? black : background;
-      await expose(n, HEADROOM / mine, takes);
+    try {
+      for (const [k, mine] of frames.entries()) {
+        if (!mine) continue;
+        const source = lamps[k], [w, h] = source ? source.half : [];
+        const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
+        const piece = 1.4 * Math.sqrt(solid / (mine * Math.PI));
+        for (const [m, saved] of glossy) {
+          const {roughness, clearcoatRoughness, roughnessMap, maps} = saved;
+          if (roughnessMap) {
+            saved.oil ??= oil(roughnessMap, roughness);
+            const map = saved.oil.at(piece);
+            for (const k of maps) m[k] = map;
+            m.roughness = 1;
+          } else m.roughness = widened(roughness, piece);
+          if (clearcoatRoughness !== undefined) m.clearcoatRoughness = widened(clearcoatRoughness, piece);
+        }
+        // The room itself is seen once, with the sky.
+        scene.background = source ? black : background;
+        for (let j = 0; j < mine; j++, n++) {
+          const [s, t] = lamp(j);
+          kindle(source, s, source ? t : (j + .5) / mine);
+          await expose(n, HEADROOM / mine, takes);
+        }
+      }
+    } finally {
+      for (const [m, saved] of glossy) {
+        m.roughness = saved.roughness;
+        if (saved.clearcoatRoughness !== undefined) m.clearcoatRoughness = saved.clearcoatRoughness;
+        for (const k of saved.maps) m[k] = saved.roughnessMap;
+        saved.oil?.dispose();
+      }
+      bright();
+      scene.background = background;
     }
     const reflected = bounce ? await reflect(n) : undefined;
     if (own.length) {
       bright();
       spreadLight({light: sum, shine, colour, place, width, height, pitch, near, far});
     }
-    widen(0);
     renderer.setScissorTest(false);
     scene.remove(spot, spot.target);
     scene.background = background;
