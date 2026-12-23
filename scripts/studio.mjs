@@ -19,7 +19,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : !args.length || opt.capture && args.length!==1 || opt.pair!==undefined)) {
-  console.log('node scripts/studio.mjs PERSON.glb... serves a live view. Drag to turn, scroll to zoom. Motions repeat, and a bar switches between the files.');
+  console.log('node scripts/studio.mjs PERSON.glb... serves a live view. Drag to turn, scroll to zoom, and use the bar to choose a person, camera, time and light. Photograph saves the view as a still.');
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
@@ -29,7 +29,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--body-focus-z-m=Z reuses a body capture’s focus depth in glTF metres before root travel.');
   console.log('--body-midline keeps a body capture centred on glTF X = 0 before root travel.');
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
-  console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox]');
+  console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox|portrait]');
   process.exit(opt.help?0:2);
 }
 const depth=opt['body-focus-z-m'];
@@ -44,11 +44,11 @@ if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Erro
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
 if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
 opt.staging??=editing||opt.photo?'none':'full';
-opt.light??=editing?'window':'daylight';
+opt.light??=editing?'window':opt.capture||opt.photo?'daylight':undefined;
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
 if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
 if(!['on','off'].includes(opt.stage))throw Error('Unknown stage');
-if(!['daylight','window','rim','overcast','softbox'].includes(opt.light))throw Error('Unknown light');
+if(opt.light!==undefined&&!['daylight','window','rim','overcast','softbox','portrait'].includes(opt.light))throw Error('Unknown light');
 const forms=['adult','woman','short','tall','muscular'];
 if(opt.pair!==undefined && (opt.pair.split(',').length!==2 || !opt.pair.split(',').every(name=>forms.includes(name))))
   throw Error('Expected two comma-separated forms from '+forms.join(', ')+'.');
@@ -124,7 +124,8 @@ function encode({fps,count},folder){
   return {command,video:'film.mp4'};
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
-  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'')
+  '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'')
+  +(opt.capture&&opt.photo&&opt.shots?'&view='+encodeURIComponent(opt.shots.split(/[,:]/,1)[0]):'')
   +(editing||opt.capture?'':'&live='+encodeURIComponent(args.map(a=>path.basename(a).replace(/\.\w+$/,'')).join('/')));
 if (!opt.capture)console.log(url);
 else {

@@ -400,5 +400,15 @@ export async function createExposure(renderer, canvas) {
     });
   }
 
-  return {photograph, read, resize, bare};
+  // WebGPU retires the presented texture. Present the finished sum again when
+  // saving, without exposing another frame or including the viewer controls.
+  function png(exposure) {
+    output.render({source: image, target: context.getCurrentTexture(), exposure});
+    return new Promise((resolve,reject)=>screen.toBlob(blob=>{
+      if(blob) resolve(blob);
+      else reject(Error('Could not encode the photograph'));
+    },'image/png'));
+  }
+
+  return {photograph, read, resize, bare, png};
 }

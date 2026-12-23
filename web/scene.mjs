@@ -51,6 +51,11 @@ export function rig(setup,scale,turn=0) {
   return {
     daylight:{exposure:1.1,lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
     window:{exposure:1.6,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
+    // Keep the key's reflection above the pupils. A broad fill opens up
+    // the sockets and a strip light separates the far temple.
+    portrait:{exposure:1.28,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
+      panel(0xeef4ff,1.32,[1.17,.34,.82],[.72,.78]),panel(0xfff3e5,2.7,[.7,.65,-1.18],[.29,.61])],
+      sky:sky(.98,0xd9ebff,0xc6aa93)},
     softbox:{exposure:1.2,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
       panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6ecff,0xd5b99e)},
     rim:{exposure:1.35,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
@@ -68,6 +73,8 @@ export function illuminate(scene,setup,level) {
   const lights={
     daylight:[[0xffe2c7,2.35,-3,3.7,3.9],[0xc6e2ff,1.72,2.5,2,-2.8]],
     window:[[0xfff1dc,2.42,-3.25,2.35,4.2],[0xccdbff,.44,4,1,2],[0xd7eeff,1.6,2,3,-3]],
+    portrait:[[0xfff2e5,1.81,-.94,.91,1.13],[0xeef4ff,.76,1.17,.34,.82],
+      [0xfff3e5,1.48,.7,.65,-1.18],[0xfff8ef,.54,-.29,level+.34,1.19,true]],
     softbox:[[0xffeddc,1.1,-.71,level+.46,.86,true],[0xffebd7,.95,-.53,level+.18,.81,true],
       [0xfff6eb,.93,-.23,level+.55,.82,true],[0xe3f3ff,.75,.93,level+.14,.52,true],
       [0xffebd7,.21,.27,level-.48,.56,true],[0xe3edff,1.86,.38,level+.59,-.62,true]],

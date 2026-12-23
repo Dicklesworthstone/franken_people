@@ -8,11 +8,21 @@
   *{box-sizing:border-box}
   html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;display:block}
   body{background:#171d21;color:#e8eee8;font:14px system-ui,sans-serif}
-  #status{position:fixed;left:1.5rem;top:1rem;max-width:62ch;white-space:pre-wrap}
-  #bar{position:fixed;left:0;right:0;bottom:0;padding:1rem;display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center}
+  #status{position:fixed;z-index:2;left:1.5rem;top:1rem;max-width:62ch;white-space:pre-wrap}
+  #bar{position:fixed;bottom:.8rem;left:50%;transform:translateX(-50%);max-width:calc(100% - 1rem);
+    display:flex;align-items:center;gap:4px;overflow-x:auto;padding:5px;border-radius:13px;
+    background:#101619ed;border:1px solid #ffffff25;box-shadow:0 4px 28px #0003;scrollbar-width:thin}
   #bar[hidden]{display:none}
-  #bar button{font:inherit;color:inherit;background:#171d21cc;border:1px solid #e8eee855;border-radius:.4rem;padding:.6rem .9rem;cursor:pointer}
-  #bar button[aria-pressed=true]{background:#e8eee8;color:#171d21}
+  #bar>*{flex:none}
+  #bar button,#bar select{color-scheme:dark;font:500 13px system-ui;color:inherit;background:none;border:none;
+    border-radius:8px;padding:8px 10px;cursor:pointer;white-space:nowrap}
+  #bar :is(button,select):hover{background:#ffffff20}
+  #bar button[aria-pressed=true]{background:#ffffff2a}
+  #bar button.primary{background:#deede9;color:#172520}
+  #bar input{width:clamp(80px,12vw,180px);accent-color:#acdccc}
+  #bar output{min-width:6ch;font-variant-numeric:tabular-nums;font-size:12px;color:#c7d7d7}
+  #bar :focus-visible{outline:2px solid #acece0;outline-offset:0}
+  canvas:focus-visible{outline:2px solid #acece0;outline-offset:-2px}
 </style>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/webgpu":"/three/build/three.webgpu.js","three/tsl":"/three/build/three.tsl.js","three/addons/":"/three/examples/jsm/"}}</script>
 </head>

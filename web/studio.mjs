@@ -64,8 +64,17 @@ function executed(renderer,scene,preset,staging,taken,gpuMs) {
 }
 
 async function boot() {
+  const viewing=options.has('live'),photo=q('photo',0);
+  const interactive=viewing&&!photo;
   const {renderer,device,preset}=await createStudio(canvas,options,message=>errors.push(message));
-  renderer.setSize(innerWidth,innerHeight,false);
+  function fitCanvas(){
+    // Sample thin ribbons and the wet lid margins before the first turn. An
+    // unbounded device pixel ratio would exhaust the attachments on a 5K screen.
+    const density=interactive&&preset!=='parity'?
+      Math.max(1,Math.min(2,Math.sqrt(3600000/(innerWidth*innerHeight)))):1;
+    renderer.setSize(Math.round(innerWidth*density),Math.round(innerHeight*density),false);
+  }
+  fitCanvas();
   const scene = new T.Scene();
   scene.background = new T.Color(0x303b42);
   const camera = new T.PerspectiveCamera(26,innerWidth/innerHeight,.008,30);
@@ -100,12 +109,13 @@ async function boot() {
     action.paused=false;
     mixer.setTime(time);
   }
-  const setup=options.get('light')||'daylight';
   const box=new T.Box3().setFromObject(model.scene,true);
   const height=box.max.y-box.min.y;
+  const setup=options.get('light')||(interactive&&height<.6?'portrait':'daylight');
+  if(setup==='portrait')scene.background.set(0x16181b);
   const focus=box.getCenter(new T.Vector3());
   const level=height<.6?focus.y+.04:box.max.y-.15;
-  const photo=q('photo',0);
+  if(photo&&viewing)status.textContent='Exposing photograph…';
   const exposing=photo?await createExposure(renderer,canvas):null;
   exposing?.resize(innerWidth,innerHeight);
   let lights=photo?null:illuminate(scene,setup,level);
@@ -141,7 +151,7 @@ async function boot() {
     portrait:[0,-2,-39,254], iris:[32,0,10,43], orbit:[0,0,12,133],
     ear:[74,-13,-87,94], mouth:[0,-67,29,74], nose:[0,-32,28,72], chin:[0,-87,5,120],
     brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320],
-    planes:[0,-8,12,210], profile:[0,-8,-57,273]
+    planes:[0,-8,12,210], profile:[0,-8,-57,273], head:[0,-23,-51,328]
   };
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
@@ -278,64 +288,149 @@ async function boot() {
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }
-  /** Show the person until the page closes. Dragging turns the camera, the wheel zooms, and a motion repeats. */
-  function live(names) {
-    const seen={view:options.get('view')||'body',azimuth:q('a',25),elevation:q('e',4),scale:q('s',1)};
-    let time=0,then=performance.now(),playing=!!clip,frames=0;
-    window.study.live=()=>({...seen,time,playing,frames});
+  function controls(names) {
     const bar=document.querySelector('#bar');
     const button=(text,press,on)=>{
       const b=document.createElement('button');
       b.textContent=text;
-      b.setAttribute('aria-pressed',String(!!on));
+      if(on!==undefined)b.setAttribute('aria-pressed',String(on));
       b.onclick=()=>press(b);
       bar.append(b);
       return b;
     };
+    bar.hidden=false;
+    // The photographic renderer uses a linear floating-point canvas and its
+    // own shadow passes. Reopen the same source with its last displayed pose.
+    const paused=({view,azimuth,elevation,scale,time})=>{
+      const next=new URLSearchParams(options);
+      for(const [key,value] of Object.entries({view,a:azimuth,e:elevation,s:scale,t:time,paused:1}))next.set(key,value);
+      return next;
+    };
+    if(photo){
+      button('Back to live',()=>{
+        const next=paused(opening);
+        for(const key of ['photo','bounce','turn','liveStaging'])next.delete(key);
+        next.set('staging',options.get('liveStaging')||'full');
+        location.replace('?'+next);
+      });
+      button('Save PNG',async()=>{
+        try {
+          const a=document.createElement('a');
+          a.download=names[q('i',0)]+'-'+opening.view+'.png';
+          a.href=URL.createObjectURL(await exposing.png(still.exposure));
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+        }catch(error){status.hidden=false;status.textContent=String(error);}
+      }).className='primary';
+      return;
+    }
+    const seen={...opening};
+    let time=opening.time,then=performance.now(),frames=0,shown=opening;
+    let playing=!!clip?.duration&&!options.has('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.study.live=()=>({...seen,time,playing,frames,shown,
+      pixels:[canvas.width,canvas.height],idle:renderer.info.f3d.idle,gi:renderer.info.f3d.visualPreset?.gi});
     names.forEach((name,i)=>button(name,()=>{
       const next=new URLSearchParams(options);
       next.set('i',i);
-      next.set('a',Math.round(seen.azimuth));
+      next.set('a',seen.azimuth);
+      next.set('e',seen.elevation);
+      for(const key of ['view','s','t'])next.delete(key);
       location.search=next;
     },i===q('i',0)));
-    if(clip)button('Pause',b=>{playing=!playing;b.textContent=playing?'Pause':'Play';});
-    if(height>=.6)for(const view of ['body','face','hand'])
-      button('Show '+view,()=>Object.assign(seen,{view,scale:1}));
-    bar.hidden=false;
+    let slider,clock;
+    if(clip?.duration){
+      const toggle=button(playing?'Pause':'Play',b=>{playing=!playing;b.textContent=playing?'Pause':'Play';});
+      slider=document.createElement('input');
+      Object.assign(slider,{type:'range',min:0,max:clip.duration,step:'any',value:time});
+      slider.setAttribute('aria-label','Time in seconds');
+      slider.oninput=()=>{time=slider.valueAsNumber;playing=false;toggle.textContent='Play';};
+      clock=document.createElement('output');
+      bar.append(slider,clock);
+    }
+    const menu=(label,choices,current,select)=>{
+      const list=document.createElement('select');
+      list.setAttribute('aria-label',label);
+      for(const [key,text] of Object.entries(choices))list.add(new Option(text,key));
+      list.value=current;
+      list.onchange=()=>select(list.value);
+      bar.append(list);
+    };
+    const angles=height>=.6?{body:'Body',face:'Face',hand:'Hand',foot:'Foot'}:
+      eye&&other?{head:'Head',body:'Bust',orbit:'Eyes',iris:'Iris',mouth:'Mouth',ear:'Ear'}:null;
+    if(angles)menu('Camera',angles,seen.view,view=>Object.assign(seen,{view,scale:1}));
+    const setups={portrait:'Portrait',daylight:'Daylight',softbox:'Softbox',window:'Window',overcast:'Overcast',rim:'Rim'};
+    menu('Light',setups,setup,light=>{
+      const next=paused({...seen,time});
+      next.set('light',light);
+      if(playing)next.delete('paused');
+      location.replace('?'+next);
+    });
+    if(preset==='studio')button('Photograph',()=>{
+      const next=paused(shown);
+      next.set('light',setup);
+      next.set('liveStaging',options.get('staging')||'full');
+      next.set('staging','none');
+      next.set('photo',96);
+      next.set('bounce',48);
+      location.replace('?'+next);
+    }).className='primary';
+    canvas.tabIndex=0;
+    canvas.setAttribute('aria-label','Drag or use arrows to turn. Scroll or use plus and minus to zoom.');
+    const tilt=degrees=>seen.elevation=T.MathUtils.clamp(seen.elevation+degrees,-10,80);
+    const zoom=factor=>seen.scale=T.MathUtils.clamp(seen.scale*factor,.15,2);
+    canvas.onkeydown=e=>{
+      const turn={ArrowLeft:5,ArrowRight:-5};
+      if(Object.hasOwn(turn,e.key))seen.azimuth+=turn[e.key];
+      else if(e.key==='ArrowDown'||e.key==='ArrowUp')tilt(e.key==='ArrowUp'?5:-5);
+      else if(['+','=','-'].includes(e.key))zoom(e.key==='-'?1.1:1/1.1);
+      else return;
+      e.preventDefault();
+    };
     canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
     canvas.onpointermove=e=>{
       if(!canvas.hasPointerCapture(e.pointerId))return;
       seen.azimuth-=e.movementX*.4;
-      seen.elevation=T.MathUtils.clamp(seen.elevation+e.movementY*.3,-10,80);
+      tilt(e.movementY*.3);
     };
     canvas.onwheel=e=>{
       e.preventDefault();
-      seen.scale=T.MathUtils.clamp(seen.scale*Math.exp(e.deltaY*.0015),.15,2);
+      zoom(Math.exp(e.deltaY*.0015));
     };
     canvas.style.touchAction='none';
     addEventListener('resize',()=>{
-      renderer.setSize(innerWidth,innerHeight,false);
+      fitCanvas();
       camera.aspect=innerWidth/innerHeight;
     });
     async function draw(now) {
       if(playing)time=(time+Math.min(.1,(now-then)/1000))%clip.duration;
       then=now;
-      place([{...seen,time}],time);
+      const rendered={...seen,time};
+      place([rendered],time);
       await renderer.renderAsync(scene,camera);
       if(errors.length)throw Error(errors.join('\n'));
+      shown=rendered;
+      if(slider){
+        if(playing)slider.value=time;
+        clock.value=shown.time.toFixed(2)+' s';
+      }
       frames++;
       requestAnimationFrame(next);
     }
     const next=now=>draw(now).catch(error=>{
+      window.studyError=String(error?.stack??error);
       status.hidden=false;
-      status.textContent=String(error);
+      status.textContent=window.studyError;
     });
     requestAnimationFrame(next);
   }
-  const first=await shot({view:options.get('view')||'body',azimuth:q('a',0),elevation:q('e',0),time:q('t',0),scale:q('s',1)});
+  const head=interactive&&height<.6&&eye&&other;
+  const view=options.get('view')||(head?'head':'body');
+  const opening={view,azimuth:q('a',interactive?(head?16:25):0),elevation:q('e',interactive?(head?1:4):0),
+    scale:q('s',interactive&&view==='body'?1.09:1),time:q('t',0)};
+  const first=await shot(opening);
   status.hidden=true;
   window.study={shot,first,duration:clip?.duration??0};
-  if(options.has('live')&&!photo)live(options.get('live').split('/'));
+  if(viewing)controls(options.get('live').split('/'));
 }
 
 boot().catch(error=>{
