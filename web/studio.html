@@ -9,12 +9,17 @@
   html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;display:block}
   body{background:#171d21;color:#e8eee8;font:14px system-ui,sans-serif}
   #status{position:fixed;left:1.5rem;top:1rem;max-width:62ch;white-space:pre-wrap}
+  #bar{position:fixed;left:0;right:0;bottom:0;padding:1rem;display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center}
+  #bar[hidden]{display:none}
+  #bar button{font:inherit;color:inherit;background:#171d21cc;border:1px solid #e8eee855;border-radius:.4rem;padding:.6rem .9rem;cursor:pointer}
+  #bar button[aria-pressed=true]{background:#e8eee8;color:#171d21}
 </style>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/webgpu":"/three/build/three.webgpu.js","three/tsl":"/three/build/three.tsl.js","three/addons/":"/three/examples/jsm/"}}</script>
 </head>
 <body>
 <canvas></canvas>
 <div id="status" role="status">Preparing FrankenThreeD…</div>
+<nav id="bar" aria-label="View" hidden></nav>
 <script type="module" src="/studio.mjs"></script>
 </body>
 </html>

@@ -128,7 +128,7 @@ A man, a woman, a girl of eight and a heavy man were dropped, let go and held up
 
 ## Viewer
 
-Use a complete sibling checkout of FrankenThreeD with its Three.js r186 tree and built `out/browser-probe/f3d_runtime.js` and Wasm module. Node serves a single model on a loopback URL. The viewer requires WebGPU. Headless checks also need Playwright Core and Chrome. Set `CHROMIUM_PATH` outside macOS.
+Use a complete sibling checkout of FrankenThreeD with its Three.js r186 tree and built `out/browser-probe/f3d_runtime.js` and Wasm module. Node serves one or more models on a loopback URL. The viewer requires WebGPU. Headless checks also need Playwright Core and Chrome. Set `CHROMIUM_PATH` outside macOS.
 
 ```bash
 node scripts/studio.mjs out/check/adult.glb
@@ -136,6 +136,8 @@ node scripts/studio.mjs out/check/adult.glb
 npm install --prefix out/vis --ignore-scripts playwright-core
 node scripts/studio.mjs out/check/adult.glb --capture out/review --shots body,body:45:0:1.25,face:30
 ```
+
+Open the printed URL for a live view. Drag to turn the camera and scroll to zoom. A motion repeats until you pause it. With several files, as in `node scripts/studio.mjs out/man.glb out/woman.glb`, a bar switches between them. The live view has the light of a normal frame. Soft shadows and clean hair need [photographs](#photographs). `node scripts/check_live.mjs MOVING.glb OTHER.glb` operates each control and fails when one does nothing.
 
 Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, `fingertip`, `thumb`, `foot` and `toes` are framed for a whole body. For a `people portrait` export, use `portrait`, `bust` or `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
 

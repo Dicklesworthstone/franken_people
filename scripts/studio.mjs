@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Serve the local body editor or inspect a single GLB or diagnostic OBJ with FrankenThreeD. */
+/** Serve the local body editor, show people live, or photograph a single GLB or diagnostic OBJ with FrankenThreeD. */
 import {spawnSync} from 'node:child_process';
 import http from 'node:http';
 import {readFile, stat, mkdir, writeFile,realpath} from 'node:fs/promises';
@@ -18,7 +18,8 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
-if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : args.length!==1 || opt.pair!==undefined)) {
+if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : !args.length || opt.capture && args.length!==1 || opt.pair!==undefined)) {
+  console.log('node scripts/studio.mjs PERSON.glb... serves a live view. Drag to turn, scroll to zoom. Motions repeat, and a bar switches between the files.');
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
@@ -70,9 +71,11 @@ if(editing){
     routes.set('/'+name,file);
   }
 }else{
-  const person=path.resolve(args[0]);
-  if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
-  routes.set('/person',person);
+  for(const [i,arg] of args.entries()){
+    const person=path.resolve(arg);
+    if (!/\.(glb|obj)$/i.test(person) || !(await stat(person)).isFile()) throw Error('Expected a local .glb or .obj');
+    routes.set('/person'+(i||''),person);
+  }
 }
 async function resolveResource(url){
   if(routes.has(url))return routes.get(url);
@@ -121,7 +124,8 @@ function encode({fps,count},folder){
   return {command,video:'film.mp4'};
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
-  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'');
+  '&staging='+opt.staging+'&light='+opt.light+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'')
+  +(editing||opt.capture?'':'&live='+encodeURIComponent(args.map(a=>path.basename(a).replace(/\.\w+$/,'')).join('/')));
 if (!opt.capture)console.log(url);
 else {
   let browser;

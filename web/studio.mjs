@@ -69,7 +69,7 @@ async function boot() {
   const scene = new T.Scene();
   scene.background = new T.Color(0x303b42);
   const camera = new T.PerspectiveCamera(26,innerWidth/innerHeight,.008,30);
-  const response=await fetch('/person');
+  const response=await fetch('/person'+(q('i',0)||''));
   if (!response.ok) throw Error('Model read failed');
   const model=response.headers.get('content-type').includes('text/plain')
     ? readConstruction(await response.text())
@@ -278,9 +278,64 @@ async function boot() {
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
   }
+  /** Show the person until the page closes. Dragging turns the camera, the wheel zooms, and a motion repeats. */
+  function live(names) {
+    const seen={view:options.get('view')||'body',azimuth:q('a',25),elevation:q('e',4),scale:q('s',1)};
+    let time=0,then=performance.now(),playing=!!clip,frames=0;
+    window.study.live=()=>({...seen,time,playing,frames});
+    const bar=document.querySelector('#bar');
+    const button=(text,press,on)=>{
+      const b=document.createElement('button');
+      b.textContent=text;
+      b.setAttribute('aria-pressed',String(!!on));
+      b.onclick=()=>press(b);
+      bar.append(b);
+      return b;
+    };
+    names.forEach((name,i)=>button(name,()=>{
+      const next=new URLSearchParams(options);
+      next.set('i',i);
+      next.set('a',Math.round(seen.azimuth));
+      location.search=next;
+    },i===q('i',0)));
+    if(clip)button('Pause',b=>{playing=!playing;b.textContent=playing?'Pause':'Play';});
+    if(height>=.6)for(const view of ['body','face','hand'])
+      button('Show '+view,()=>Object.assign(seen,{view,scale:1}));
+    bar.hidden=false;
+    canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+    canvas.onpointermove=e=>{
+      if(!canvas.hasPointerCapture(e.pointerId))return;
+      seen.azimuth-=e.movementX*.4;
+      seen.elevation=T.MathUtils.clamp(seen.elevation+e.movementY*.3,-10,80);
+    };
+    canvas.onwheel=e=>{
+      e.preventDefault();
+      seen.scale=T.MathUtils.clamp(seen.scale*Math.exp(e.deltaY*.0015),.15,2);
+    };
+    canvas.style.touchAction='none';
+    addEventListener('resize',()=>{
+      renderer.setSize(innerWidth,innerHeight,false);
+      camera.aspect=innerWidth/innerHeight;
+    });
+    async function draw(now) {
+      if(playing)time=(time+Math.min(.1,(now-then)/1000))%clip.duration;
+      then=now;
+      place([{...seen,time}],time);
+      await renderer.renderAsync(scene,camera);
+      if(errors.length)throw Error(errors.join('\n'));
+      frames++;
+      requestAnimationFrame(next);
+    }
+    const next=now=>draw(now).catch(error=>{
+      status.hidden=false;
+      status.textContent=String(error);
+    });
+    requestAnimationFrame(next);
+  }
   const first=await shot({view:options.get('view')||'body',azimuth:q('a',0),elevation:q('e',0),time:q('t',0),scale:q('s',1)});
   status.hidden=true;
   window.study={shot,first,duration:clip?.duration??0};
+  if(options.has('live')&&!photo)live(options.get('live').split('/'));
 }
 
 boot().catch(error=>{
