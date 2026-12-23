@@ -103,6 +103,25 @@ fn a_relaxed_person_slumps_and_the_clip_shows_it() {
     assert_eq!(clip.keys.len(), fall.instants.len());
     let note = clip.note.as_ref().unwrap();
     assert!(note.contains("not injury predictions"), "{note}");
+    assert_eq!(note, fall.qualification);
+    // Follow the solver's warning through the public high-level playback
+    // path. Reopen the GLB without consulting the command's report.
+    let (samples, _) = clip.sample(&body, plan.fps).unwrap();
+    let bytes = body.glb(&samples, franken_people::Weights::Four).unwrap();
+    assert_eq!(&bytes[..4], b"glTF");
+    assert_eq!(&bytes[16..20], b"JSON");
+    let size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let doc: serde_json::Value = serde_json::from_slice(&bytes[20..20 + size]).unwrap();
+    let extras = &doc["asset"]["extras"];
+    assert_eq!(extras["note"], fall.qualification);
+    let playback = &extras["playback"];
+    assert_eq!(playback["scope"], "kinematics_only");
+    assert_eq!(playback["source"]["kind"], "bare");
+    assert_eq!(playback["fit_id"], body.person().id);
+    assert_eq!(playback["inherited_evidence"], false);
+    assert_eq!(playback["samples"], samples.len());
+    assert_eq!(playback["fps"], plan.fps);
+    assert!(extras.get("loads").is_none());
     assert!(gap.worst_offset.offset_m < 0.08, "{gap:?}");
     assert!(gap.deepest_skin_mm < 30., "{gap:?}");
 }
