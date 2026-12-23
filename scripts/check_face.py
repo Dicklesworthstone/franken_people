@@ -191,6 +191,7 @@ class Head:
     def __init__(self,path):
         file=File(path)
         doc=file.doc
+        self.extras=doc["asset"].get("extras",{})
         self.size=len(doc["skins"][0]["joints"])
         self.bind=file.table(doc["skins"][0]["inverseBindMatrices"]).astype(float).reshape(-1,4,4).transpose(0,2,1)
         self.nodes=doc["nodes"][:self.size]
@@ -203,15 +204,26 @@ class Head:
                     self.meshes[where[i]]=Mesh(file,node["mesh"])
         self.tracks,self.strengths={},{}
         clip,=doc["animations"]
+        self.times=None
         for c in clip["channels"]:
             s=clip["samplers"][c["sampler"]]
             times,values=file.table(s["input"])[:,0],file.table(s["output"]).astype(float)
+            need(s.get("interpolation","LINEAR")=="LINEAR","unsupported interpolation")
+            if self.times is None:
+                need(len(times)>0 and np.isfinite(times).all() and (np.diff(times)>0).all(),
+                     "invalid frame times")
+                self.times=times
+            need(np.array_equal(times,self.times),"animation channels use different frame times")
             node,kind=c["target"]["node"],c["target"]["path"]
             if kind=="weights":
-                self.strengths[where[node]]=values.reshape(len(times),-1)
+                name=where[node]
+                need(name not in self.strengths,f"duplicate shape channel for {name}")
+                self.strengths[name]=values.reshape(len(times),-1)
             else:
+                need(kind in ("rotation","translation") and len(values)==len(times)
+                     and (node,kind) not in self.tracks,f"invalid {kind} channel for node {node}")
                 self.tracks[node,kind]=values
-            self.times=times
+        need(self.times is not None,"missing animation channels")
         # Skin that moves is drawn apart from the skin that stays.
         self.skin=[n for n in self.meshes if n=="face" or n.startswith("face_moving")]
         self.names=[*self.skin,*OTHERS]
@@ -233,13 +245,18 @@ class Head:
             out[name]=np.column_stack([p[:,0],-p[:,2],p[:,1]])+EYES
         return out
 
-    def pose(self,key):
-        """Points of the meshes that are measured, at one key."""
+    def skeleton(self,key):
+        """Joint transforms in glTF coordinates at a delivered key."""
         world=np.empty((self.size,4,4))
         for i,node in enumerate(self.nodes):
             get=lambda k,none:self.tracks[i,k][key] if (i,k) in self.tracks else node.get(k,none)
             local=matrix(get("rotation",[0,0,0,1]),get("translation",[0,0,0]))
             world[i]=world[self.parent[i]]@local if i in self.parent else local
+        return world
+
+    def pose(self,key):
+        """Points of the meshes that are measured, at one key."""
+        world=self.skeleton(key)
         joints=world@self.bind
         eyes=world[105:107,:3,3]
         unit=np.linalg.norm(eyes[0]-eyes[1])/64.2

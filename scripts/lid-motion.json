@@ -1,0 +1,19 @@
+{
+  "easing": "linear",
+  "keys": [
+    {"time_s":0,"pose":{"support":"free"}},
+    {"time_s":0.375,"pose":{"support":"free","angles_deg":{"eyes":18}}},
+    {"time_s":0.75,"pose":{"support":"free","angles_deg":{"eyes_up":14}}},
+    {"time_s":1,"pose":{"support":"free"}},
+    {"time_s":1.125,"pose":{"support":"free","expression":{"left.lid_close":1,"right.lid_close":1}}},
+    {"time_s":1.375,"pose":{"support":"free"}},
+    {"time_s":1.75,"pose":{"support":"free","expression":{"left.lid_close":1,"left.cheek_raise":0.7,"left.corner_pull":0.4}}},
+    {"time_s":2,"pose":{"support":"free"}},
+    {"time_s":2.375,"pose":{"support":"free","angles_deg":{"eyes":-18}}},
+    {"time_s":2.75,"pose":{"support":"free","angles_deg":{"eyes_up":-12}}},
+    {"time_s":3,"pose":{"support":"free"}},
+    {"time_s":3.375,"pose":{"support":"free","expression":{"left.lid_tighten":1,"right.lid_tighten":1,"left.lid_close":0.3,"right.lid_close":0.3}}},
+    {"time_s":3.625,"pose":{"support":"free","expression":{"left.lid_close":1,"right.lid_close":1,"left.cheek_raise":1,"right.cheek_raise":1}}},
+    {"time_s":4,"pose":{"support":"free"}}
+  ]
+}
