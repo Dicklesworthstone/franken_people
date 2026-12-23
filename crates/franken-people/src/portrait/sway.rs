@@ -387,7 +387,7 @@ mod tests {
         let mut data = Buffer::default();
         let growth = hair::Growth::new(&b);
         let drawn = hair::primitive(&b, parts, &growth, None, 4, &mut data).unwrap();
-        let sway = drawn.sway;
+        let (_, sway) = drawn.fixed.expect("ponytail");
         (b, sway)
     }
 

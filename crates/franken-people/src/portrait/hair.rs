@@ -1190,8 +1190,9 @@ fn is(part: &Part, kind: &str) -> bool {
 
 /// All hair of one head, ready to be drawn.
 pub(super) struct Drawn {
-    pub primitive: Value,
-    pub sway: Sway,
+    /// Empty when the brows and lashes have their own moving mesh
+    /// and the subject has no scalp hair.
+    pub fixed: Option<(Value, Sway)>,
     /// Brows and lashes with their shapes, when the face acts.
     pub moving: Option<(Value, Shapes)>,
 }
@@ -1206,15 +1207,14 @@ pub(super) fn primitive(
     data: &mut Buffer,
 ) -> Option<Drawn> {
     let (mut hair, sway) = grow(body, parts, growth)?;
-    let moving = acting.map(|a| {
+    let moving = acting.filter(|_| !hair.strands.is_empty()).map(|a| {
         let first = hair.strands.first().map_or(hair.at.len(), |s| s.points[0]);
         let own = hair.split_off(first);
         let shapes = a.strands(&own.strands, first, &own.at, &own.normal, data);
         (write(own, material, data), shapes)
     });
     Some(Drawn {
-        primitive: write(hair, material, data),
-        sway,
+        fixed: (!hair.faces.is_empty()).then(|| (write(hair, material, data), sway)),
         moving,
     })
 }
@@ -1668,6 +1668,39 @@ mod tests {
     }
 
     #[test]
+    fn a_moving_bare_head_keeps_brows_without_an_empty_scalp() {
+        let b = body(WOMAN, Hair::None, Tone::Warm);
+        let mut pose = Pose::default();
+        pose.express("pucker=1").unwrap();
+        let frame = b.pose(&pose).unwrap();
+        let glb = b.portrait_glb(&[Sample { time_s: 0., frame }]).unwrap();
+        let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: Value = serde_json::from_slice(&glb[20..20 + length]).unwrap();
+        let meshes = doc["meshes"].as_array().unwrap();
+        assert!(!meshes.iter().any(|m| m["name"] == "hair"));
+        let brows = meshes.iter().find(|m| m["name"] == "brows").unwrap();
+        assert!(
+            !brows["primitives"][0]["targets"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        for a in doc["accessors"].as_array().unwrap() {
+            assert!(a["count"].as_u64().unwrap() > 0);
+            if let Some(sparse) = a.get("sparse") {
+                assert!(sparse["count"].as_u64().unwrap() > 0);
+            }
+        }
+        assert!(
+            doc["bufferViews"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v["byteLength"].as_u64().unwrap() > 0)
+        );
+    }
+
+    #[test]
     fn every_style_builds_into_a_portrait() {
         let build = |hair: Hair| {
             let b = body(WOMAN, hair, Tone::Warm);
@@ -1675,7 +1708,7 @@ mod tests {
             let growth = Growth::new(&b);
             let mut data = Buffer::default();
             let drawn = primitive(&b, parts, &growth, None, 5, &mut data).unwrap();
-            let part = drawn.primitive;
+            let (part, _) = drawn.fixed.expect("static brows or scalp");
             assert_eq!(part["material"], 5);
             let frame = b.pose(&Pose::preset("stand").unwrap()).unwrap();
             let glb = b.portrait_glb(&[Sample { time_s: 0., frame }]).unwrap();

@@ -132,11 +132,8 @@ impl Body {
                 meshes.push(json!({"name":name,"primitives":[primitive]}));
             }
         }
-        if let Some(hair::Drawn {
-            primitive,
-            sway,
-            moving,
-        }) = hair::primitive(self, parts, &growth, acting.as_ref(), HAIR, &mut b)
+        if let Some(hair::Drawn { fixed, moving }) =
+            hair::primitive(self, parts, &growth, acting.as_ref(), HAIR, &mut b)
         {
             if let Some((primitive, shapes)) = moving {
                 shaped.push(([nodes.len(), meshes.len()], shapes));
@@ -146,19 +143,22 @@ impl Body {
                 );
                 meshes.push(json!({"name":"brows","primitives":[primitive]}));
             }
-            // Loose hair hangs from joints of its own.
-            if sway.joints() > 0 {
-                let turns = sway.swing(self, samples);
-                let first = sway.attach(self, &turns, &mut nodes);
-                skins.push(sway.skin(self, first, &mut b));
-                if let Some(clip) = &mut clip {
-                    sway.animate(&turns, first, clip, &mut b);
+            if let Some((primitive, sway)) = fixed {
+                // Loose hair hangs from joints of its own.
+                if sway.joints() > 0 {
+                    let turns = sway.swing(self, samples);
+                    let first = sway.attach(self, &turns, &mut nodes);
+                    skins.push(sway.skin(self, first, &mut b));
+                    if let Some(clip) = &mut clip {
+                        sway.animate(&turns, first, clip, &mut b);
+                    }
                 }
+                roots.push(nodes.len());
+                nodes.push(
+                    json!({"name":"Portrait / hair","skin":skins.len() - 1,"mesh":meshes.len()}),
+                );
+                meshes.push(json!({"name":"hair","primitives":[primitive]}));
             }
-            roots.push(nodes.len());
-            nodes
-                .push(json!({"name":"Portrait / hair","skin":skins.len() - 1,"mesh":meshes.len()}));
-            meshes.push(json!({"name":"hair","primitives":[primitive]}));
         }
         let mut images = Vec::new();
         let mut textures = Vec::new();

@@ -13,9 +13,8 @@ impl Buffer {
     ) -> usize {
         let mut indices = Vec::new();
         let mut values = Vec::new();
-        // The implicit rows are zero.
-        let mut low = [0_f32; 3];
-        let mut high = [0_f32; 3];
+        let mut low = [f32::INFINITY; 3];
+        let mut high = [f32::NEG_INFINITY; 3];
         for (i, d) in deltas.enumerate() {
             if d == [0.; 3] {
                 continue;
@@ -27,6 +26,18 @@ impl Buffer {
                 low[k] = low[k].min(t);
                 high[k] = high[k].max(t);
             }
+        }
+        // Zero belongs in the bounds only when at least one row is implicit.
+        if indices.len() / 4 < count {
+            low = low.map(|x| x.min(0.));
+            high = high.map(|x| x.max(0.));
+        }
+        // A shared morph channel can leave one whole primitive still. Keep
+        // the target slot aligned with its weights. glTF requires a positive
+        // sparse count, so store one exact zero instead of two empty views.
+        if indices.is_empty() {
+            indices.extend_from_slice(&0_u32.to_le_bytes());
+            values.extend_from_slice(&[0; 12]);
         }
         let ids = self.blob(&indices);
         let data = self.blob(&values);
@@ -119,6 +130,26 @@ impl Body {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, Pose, Weights, parse};
+
+    #[test]
+    fn sparse_bounds_distinguish_no_motion_from_motion_of_every_row() {
+        let mut data = Buffer::default();
+        let still = data.sparse_delta([[0.; 3]; 2].into_iter(), 2, true);
+        let a = &data.accessors[still];
+        assert_eq!(a["count"], 2);
+        assert_eq!(a["sparse"]["count"], 1);
+        assert_eq!(a["min"], json!([0., 0., 0.]));
+        assert_eq!(a["max"], a["min"]);
+        assert_eq!(data.bin, [0; 16]);
+        for (first, low, high) in [
+            ([1., 1., 1.], [1., 1., -2.], [2., 2., -1.]),
+            ([0., 0., 0.], [0., 0., -2.], [2., 2., 0.]),
+        ] {
+            let i = data.sparse_delta([first, [2.; 3]].into_iter(), 2, true);
+            assert_eq!(data.accessors[i]["min"], json!(low));
+            assert_eq!(data.accessors[i]["max"], json!(high));
+        }
+    }
 
     #[test]
     fn sparse_rows_do_not_wrap_above_the_first_65536_vertices() {
