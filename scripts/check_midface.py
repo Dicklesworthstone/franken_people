@@ -1,8 +1,9 @@
 """Read the facial surface in the head frame from a neutral, fitted GLB.
 
-Record the frontal section through each cheek and both temples. The landmarks
-are geometric proxies. No skeleton correspondence is assumed. In the saved
-maps rows go up the face and columns go outwards from the midline.
+Record frontal sections through both cheeks and temples, a central profile
+and lateral sections through the jaw. The landmarks are geometric proxies.
+No skeleton correspondence is assumed. In the saved maps rows go up the
+face and columns go outwards from the midline.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -77,10 +78,91 @@ def negative_controls():
     groove[:, X == 56] = 0.
     if "continuous brow to temple ridge" in faults(measure_grid(groove, .001)):
         raise ValueError("reported an interrupted crease as continuous")
+    origin = np.zeros(3)
+    if not np.isclose(included([1., 0., 0.], origin, [0., 1., 0.]), np.pi/2):
+        raise ValueError("incorrect angle between perpendicular segments")
+    try:
+        included(origin, origin, [0., 1., 0.])
+    except ValueError:
+        pass
+    else:
+        raise ValueError("measured a jaw angle with a missing side")
+
+
+def included(a, b, c):
+    u, v = np.asarray(a)-b, np.asarray(c)-b
+    if not (np.isfinite([u, v]).all() and np.linalg.norm(u) and np.linalg.norm(v)):
+        raise ValueError("missing or coincident profile points")
+    return float(np.arctan2(np.linalg.norm(np.cross(u, v)), np.dot(u, v)))
+
+
+def lower_face(face, faces, ears, unit):
+    """Use skin only. Record locations as X, up and anterior in the eye frame."""
+    heights = np.arange(-125, 26, .25)*unit
+    line = meridian(face, faces, .01*unit, heights)
+
+    def central(low, high, sign):
+        valid, = np.where((heights >= low*unit) & (heights <= high*unit))
+        i = valid[np.argmax(sign*line[valid])]
+        return np.array([.01*unit, heights[i], line[i]])
+
+    n = central(-9., 12., -1)
+    sn = central(-56., -42.25, -1)
+    tip = central(-45., -23., 1)
+    chin = central(-113., -86., 1)
+    info = dict(root_m=n.tolist(), tip_m=tip.tolist(), subnasal_m=sn.tolist(), chin_m=chin.tolist(),
+                nose_projection_m=float(tip[2]-sn[2]), chin_projection_m=float(chin[2]-sn[2]),
+                convexity_rad=included(n, sn, chin), with_nose_rad=included(n, tip, chin))
+    corners, cheekbones = [], []
+    for side, sign in (("left", 1), ("right", -1)):
+        # The projection in front of the bowl, at its lower entrance.
+        # Scale both windows to the ear itself, including the free lobe.
+        ear = ears[side]
+        u, v, w = ear.T
+        if not (np.ptp(v) > 0 and np.ptp(w) > 0):
+            raise ValueError("collapsed ear")
+        h = (v-v.min()) / np.ptp(v)
+        d = (w-w.max()) / np.ptp(w)
+        candidates, = np.where((d >= -.32) & (h > .30) & (h < .50))
+        if not len(candidates):
+            raise ValueError("missing tragus")
+        tragus = ear[candidates[np.argmax(sign*u[candidates])]]
+        # In front of the ear use the actual widest vertex of the arch.
+        x, y, z = face.T
+        candidates, = np.where((y > -32*unit) & (y < -9*unit) & (z > w.max()) & (z < -24*unit))
+        if not len(candidates):
+            raise ValueError("missing cheekbone")
+        zy = face[candidates[np.argmax(sign*x[candidates])]]
+        # Below and anterior to the ear, where the side turns from neck
+        # into jaw. Measure the largest rise over the same 14 mm span on
+        # five neighbouring sections. Use the median height of the turn.
+        depths = tragus[2]+np.arange(10, 21, 2.5)*unit
+        levels = np.arange(-115, -52)*unit
+        lateral = face[:, [2, 1, 0]]*[1, 1, sign]
+        spans = np.stack([meridian(lateral, faces, z, levels) for z in depths])
+        rise = spans[:, 14:] - spans[:, :-14]
+        middle = levels[7:-7]
+        peak = np.argmax(np.where((middle >= -105*unit) & (middle <= -65*unit), rise, -np.inf), axis=1)
+        if not (rise[np.arange(len(depths)), peak] > 0).all():
+            raise ValueError("missing neck to jaw turn")
+        i = int(np.median(peak))
+        go = np.array([sign*spans[2, i+7], middle[i], depths[2]])
+        info[side] = dict(tragus_m=tragus.tolist(), jaw_m=go.tolist(), arch_m=zy.tolist(),
+                          jaw_angle_rad=included(tragus, go, chin),
+                          turn_heights_m=middle[peak].tolist(),
+                          jaw_rise_m=rise[np.arange(len(depths)), peak].tolist())
+        corners.append(go)
+        cheekbones.append(zy)
+    info["jaw_width_m"] = float(corners[0][0]-corners[1][0])
+    info["arch_width_m"] = float(cheekbones[0][0]-cheekbones[1][0])
+    if min(info["jaw_width_m"], info["arch_width_m"]) <= 0:
+        raise ValueError("nonpositive facial breadth")
+    info["width_ratio"] = info["jaw_width_m"]/info["arch_width_m"]
+    return info
 
 
 def inspect(path):
-    model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
+    model = Export(path, shared_meshes=["face"])
     if len(model.times) != 1:
         raise ValueError("expected a static neutral portrait")
     world = model.transforms(0, 0.)
@@ -98,11 +180,13 @@ def inspect(path):
     info.update(sha256=sha256(model.blob).hexdigest(), unit_m=float(unit),
                 x_m=(X*unit).tolist(), y_m=(Y*unit).tolist(),
                 turn_y_m=(Y[3:-3]*unit).tolist())
-    # The subnasal point is the recess below the tip of the nose.
-    heights = np.arange(-56, -42, .25)*unit
-    central = meridian(face, model.faces, .01*unit, heights)
-    lowest = int(np.argmin(central))
-    info["subnasal_yz_m"] = [float(heights[lowest]), float(central[lowest])]
+    ears = {}
+    for name, part_name in (("left", "pinna_L"), ("right", "pinna_R")):
+        part = Export(path, shared_meshes=[part_name], blob=model.blob)
+        ears[name] = (part.skin(0, 0.)[0]-eyes.mean(axis=0)) @ head
+    profile = lower_face(face, model.faces, ears, unit)
+    info["profile"] = profile
+    info["subnasal_yz_m"] = profile["subnasal_m"][1:]
     errors = []
     for sign, name in ((1., "left"), (-1., "right")):
         grid = np.stack([meridian(face, model.faces, sign*x*unit, Y*unit) for x in X], axis=1)
@@ -110,7 +194,7 @@ def inspect(path):
         # Project the malar contour under the outer canthus relative
         # to a vertical through the subnasal point, in the head frame.
         malar = grid[(Y >= -32) & (Y <= -18), X.tolist().index(46)]
-        data["malar_projection_m"] = float(malar.max()-central[lowest])
+        data["malar_projection_m"] = float(malar.max()-profile["subnasal_m"][2])
         info[name] = data
         errors.extend(name+" "+error for error in faults(data))
     return dict(info, errors=errors, exit=int(bool(errors)))
@@ -134,7 +218,9 @@ def main():
         for row in checks:
             print("FAIL" if row["exit"] else "ok", row["path"], *row["errors"], flush=True)
         status = int(any(row["exit"] for row in checks) or len(checks) != len(args.portraits))
-        json.dump(dict(command=sys.argv, cases=checks, negative_controls=3,
+        json.dump(dict(command=sys.argv, cases=checks, negative_controls=4,
+                       frame="eye midpoint, +X anatomical left, +Y up, +Z anterior",
+                       units={"length": "m", "angle": "rad"},
                        minimum_rise_m=MIN_RISE_M, maximum_turn_rad=MAX_RIDGE_RAD,
                        exit=status), stream, allow_nan=False)
     return status

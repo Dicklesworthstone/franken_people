@@ -83,6 +83,14 @@ The [NIOSH survey of 2003](https://data.cdc.gov/d/c2hx-eeis) measured 3,997 US w
 
 Chin, brow ridge, slope of the forehead, bridge and tip of the nose, fullness of lips and cheeks and the small differences between left and right have no survey behind them. Their spread is our estimate. A child's face varies by the same shares, but around the authored proportions, since both surveys have only adults.
 
+## Facial profile
+
+The [NIOSH survey report, table 8](https://nap.nationalacademies.org/resource/11815/Anthrotech_report.pdf#page=21) gives mean breadths across the jaw angles and the cheekbones of 120.4 and 143.5 mm in men, 110.1 and 135.1 mm in women. The ratios of the means are 0.839 and 0.815. Mean nose protrusion was 21.1 and 19.8 mm, with a standard deviation of 2.7 mm in both groups. These are whole groups. The fitted head varies with stature and mass.
+
+[Silva and others, table 1](https://pdfs.semanticscholar.org/4862/4ee58f6aa8ec748f9ad26179cbb578bb0224.pdf#page=3) measured 15 men and 11 women aged 18 to 30 with Class I occlusion. Their tragion–gonion–pogonion angles were 121.6 ± 5.5° and 122.0 ± 5.2°. The angle from the root of the nose through its base to the chin was 161.9 ± 3.8° and 166.0 ± 4.0°. The study found no significant sex difference for either angle.
+
+[Arnett and others, table I](https://www.moroortodontia.com.br/leitura/arnett1999.pdf#page=5) put the cheek contour 25.2 ± 4.0 mm behind their vertical reference line in men and 20.6 ± 2.4 mm behind it in women. Their line usually runs through the base of the nose and can move forward with midface retrusion. The [surface check](portrait.md#compare-the-cheeks-and-lower-face-at-rest) always uses the nose base and the head axes. Its estimates depend on that orientation and on where the sections cross the cheek.
+
 ## Skin over the bones of the face
 
 The [face check](portrait.md#move-the-face) lets skin over bone sink by the published mean thickness less one standard deviation. More could put it into the bone.

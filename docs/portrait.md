@@ -109,6 +109,20 @@ It writes every value to `report.json` and exits with 1 after a fault. The [dama
 
 **What this does not show.** The model has no skull, so sinking is judged against published thicknesses and not against a bone. The regions, pulls and shares are authored by eye. No video of a real face has been compared yet. A living eyelid keeps spare skin folded under the brow, and this mesh does not. So a band about 4 mm high above the eye stretches two to four times when a brow rises or a lid shuts. With both at once, its shadows look slightly jagged in a close-up. The clear tear film may fold at the corners of a closing eye. Wrinkles do not change with age, and there is no tongue.
 
+## Compare the cheeks and lower face at rest
+
+```bash
+people portrait --example woman --hair none -o woman.glb
+people portrait --example man --hair none -o man.glb
+python3 scripts/check_midface.py midface.json woman.glb man.glb
+```
+
+The [midface check](../scripts/check_midface.py) reads the skinned triangles. In each cheek it measures the rise over a 24 mm chord. It also follows any continuous ridge or groove from the tail of the brow towards the ear. A median rise below 0.5 mm or a continuous turn over 20° across 3 mm fails. Section spacing scales with the distance between the eye pivots. The file keeps both depth maps, the turns, each input digest and the limits.
+
+In the exported head frame, Y points up and Z points forward. The central profile estimates the root, tip and base of the nose and the most prominent part of the chin. The cheek measurement uses the most forward point below the outer corner of the eye, relative to the base of the nose. On each side the check locates the projection at the ear entrance and cuts five vertical sections in front of it. The median height of the sharpest widening from neck to jaw gives the lower corner on the middle section. The angle at that corner runs from the ear to the chin.
+
+Use the recorded locations and the [published measurements](references.md#facial-profile) to interpret a change in the drawing. The software finds turns in the skin. The studies used people to locate landmarks. A turn may fall in the wrong place, especially on a full cheek or neck. None of the profile angles or breadths is a pass condition.
+
 ## Compare the profile through a jaw sweep
 
 Use the portrait files from the joint study. The [profile check](../scripts/check_profile.py) requires the five distinct angles for each subject and a common model, body basis and portrait digest.
