@@ -57,8 +57,8 @@ def landmarks(heights, front, edge, unit):
             zip(("lower", "fissure", "upper", "nasal"), (lower, k, upper, tip), strict=True)}
 
 
-def silhouettes(points, faces, levels):
-    """Horizontal extrema of triangle sections at orthographic azimuths.
+def sections(points, faces, levels):
+    """Edge intersections indexed by horizontal cut.
 
     Each directed edge contributes its crossings with [lower, upper)
     levels. A closed oriented surface supplies each edge in both directions.
@@ -72,15 +72,25 @@ def silhouettes(points, faces, levels):
     rows = np.arange(count.sum()) + np.repeat(lo - (count.cumsum()-count), count)
     a, b = points[np.repeat(i[active], count)], points[np.repeat(j[active], count)]
     t = (levels[rows]-a[:, 1]) / (b[:, 1]-a[:, 1])
-    samples = a + t[:, None]*(b-a)
+    return rows, a + t[:, None]*(b-a)
+
+
+def bounds(rows, x, count):
+    left, right = np.full(count, np.inf), np.full(count, -np.inf)
+    np.minimum.at(left, rows, x)
+    np.maximum.at(right, rows, x)
+    assert np.isfinite(right-left).all() and np.all(right > left), "empty silhouette"
+    return left, right
+
+
+def silhouettes(points, faces, levels):
+    """Horizontal extrema of triangle sections at orthographic azimuths."""
+    rows, samples = sections(points, faces, levels)
     views = {}
     for azimuth in (-45, 0, 45, 90):
         angle = np.radians(azimuth)
         x = np.cos(angle)*samples[:, 0] + np.sin(angle)*samples[:, 2]
-        left, right = np.full(len(levels), np.inf), np.full(len(levels), -np.inf)
-        np.minimum.at(left, rows, x)
-        np.maximum.at(right, rows, x)
-        assert np.isfinite(right-left).all() and np.all(right > left), "empty silhouette"
+        left, right = bounds(rows, x, len(levels))
         slopes = np.arctan2(np.diff([left, right]), np.diff(levels))
         turns = np.abs(np.diff(slopes))
         assert np.all(turns.sum(axis=1) > 0.), "straight outline"
@@ -88,6 +98,29 @@ def silhouettes(points, faces, levels):
                                    total_turn_rad=turns.sum(axis=1).tolist(),
                                    peak_turn_rad=turns.max(axis=1).tolist())
     return views
+
+
+def clearance(first, second):
+    """Frontal gap between two adjacent crown outlines over their common height."""
+    a, b = (points[:, 1] for points, _ in (first, second))
+    start, end = max(a.min(), b.min()), min(a.max(), b.max())
+    assert end > start, "no shared crown height"
+    count = int(np.ceil((end-start)/.00005))
+    step = float((end-start)/count)
+    levels = start + (np.arange(count)+.5)*step
+
+    def outline(part):
+        rows, xyz = sections(*part, levels)
+        return bounds(rows, xyz[:, 0], count)
+
+    gap = outline(second)[0] - outline(first)[1]
+    # A narrow gap in a projection can still hide a physical gap in depth.
+    # Use the same absolute width on every fit and record negative gaps too.
+    width = .0001
+    changes = np.diff(np.r_[0, gap <= width, 0])
+    runs = np.flatnonzero(changes == -1) - np.flatnonzero(changes == 1)
+    return dict(rows=count, step_m=step, closest_m=float(gap.min()), width_m=width,
+                longest_span_m=int(runs.max(initial=0))*step)
 
 
 def measure(path):
@@ -109,11 +142,19 @@ def measure(path):
     def local(part):
         return (part.skin(0, 0.)[0] - origin) @ rotation
 
-    teeth = {}
+    teeth, gaps = {}, {}
     for arch in ("upper", "lower"):
-        for side in "LR":
-            name = arch + "_1_" + side
-            teeth[name] = local(Export(path, shared_meshes=[name], blob=model.blob))
+        # +X is the subject's left. Walk across the arch from their right canine.
+        names = [f"{arch}_{i}_{side}" for side, i in
+                 (("R", 3), ("R", 2), ("R", 1), ("L", 1), ("L", 2), ("L", 3))]
+        parts = []
+        for name in names:
+            part = Export(path, shared_meshes=[name], blob=model.blob)
+            teeth[name] = local(part)
+            parts.append((name, (teeth[name], part.faces)))
+        if abs(angle) < 1.e-6:
+            for (a, first), (b, second) in zip(parts[:-1], parts[1:], strict=True):
+                gaps[a+" "+b] = clearance(first, second)
     edge = min(teeth["upper_1_"+side][:, 1].min() for side in "LR")
     face = local(model)
     levels = np.arange(edge-12*unit, 64*unit, 2*unit)
@@ -123,6 +164,7 @@ def measure(path):
                   eye_spacing_m=float(unit*64.2), sections=len(levels),
                   views=silhouettes(face, model.faces, levels))
     if abs(angle) < 1.e-6:
+        report["crown_gaps"] = gaps
         heights = np.arange(edge-16*unit, 0., unit/8)
         report["profile_yz_m"] = {}
         for side, offset in (("L", 5.), ("R", -5.)):
@@ -132,7 +174,7 @@ def measure(path):
 
 
 def study(entries):
-    """Track every vertex of both central incisors in each arch."""
+    """Track every vertex of all six crowns in each arch."""
     assert len(entries) == len(ANGLES), "incomplete jaw sweep"
     rows = sorted(entries, key=lambda e: e[0]["jaw_rad"])
     base, neutral, pivot = rows[0]
@@ -153,7 +195,7 @@ def study(entries):
             lower = name.startswith("lower")
             target = (start-pivot) @ bend.T + pivot if lower else start
             error = np.linalg.norm(teeth[name]-target, axis=1).max()
-            assert error < 1.e-6, ("incisor left its arch", name, error)
+            assert error < 1.e-6, ("crown left its arch", name, error)
             errors.append(error)
             if lower:
                 distance = np.linalg.norm(teeth[name].mean(axis=0)-start.mean(axis=0))
