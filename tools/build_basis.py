@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import json
 from sculpt.engine import Studio, between, digest
-from sculpt.skeleton import ELBOW, SHOULDER, finger_point, joints, thumb_station
+from sculpt.skeleton import ELBOW, SHOULDER, above, beside, finger_point, joints, thumb_station
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
 from sculpt.temple import skull_parts, attach_head
@@ -22,15 +22,53 @@ def armpit(tag,point):
             *between(abs(x),155,185)*between(abs(x),320,290))
 
 
+# Bone right under the skin on the left: the collarbone from its outer end
+# inwards, then the edge of the shoulder roof and the spine of the blade.
+RIDGES=[[(155.2,-28.5,1496.5),(132,-45,1483),(117,-53,1479),(103,-62,1474),
+         (87,-70,1471),(71,-76,1468),(53,-82,1465),(35,-81,1465)],
+        [(155.2,-28.5,1496.5),(178,-5,1508),(192,19,1504),(185.9,36.3,1499.5),
+         (175,45,1496),(167,57,1486),(150,62,1474),(137,68,1465),(122,75,1459),
+         (106,83,1454),(91,90,1448)]]
+# The flat of the blade: its lower tip, the upper inner corner and its neck.
+PLATE=[(95,83,1317),(92,60,1482),(138,42,1412)]
+
+
+def ridge(p, lines=RIDGES):
+    """Distance to the nearest bony ridge of the left shoulder girdle."""
+    return min(beside(p,a,b) for line in lines for a,b in zip(line,line[1:]))
+
+
+def girdle(p):
+    """How far the skin follows the left collarbone and blade, from 0 to 1.
+
+    Skin on bone goes along with it. The rest eases out over a long way.
+    Behind the collarbone it starts farther from the neck, or a raised arm
+    folds the skin there. Below the ridges the front fold of the armpit stays
+    with chest and arm.
+    """
+    x,y,z=p
+    if z<1150:return 0
+    near=ridge(p)
+    out=between(x,0,200)
+    back=between(y,-50,0)
+    late=between(x,50*back,200+70*back)
+    over=between(near,200,6)*between(z,1400,1480)*(out+(late-out)*between(near,10,40))
+    # The muscles on the blade carry the skin along, but not that of the armpit
+    # in front of them.
+    flat=between(above(p,PLATE),134,36)*between(z,1520,1400)*between(y,30,80)*out
+    return max(over,flat)
+
+
 def carry_arms(body):
-    """Let each arm carry its own skin.
+    """Let each arm carry its own skin, and the shoulder girdle that on its bones.
 
     The collarbone held part of the skin of the upper arm to beyond its middle.
     The arm lost up to three quarters of its section when it hung or reached,
     and gained up to half when it rose to the side. Now it holds all of its
     skin from three fifths of its length on. Its share runs out evenly over
-    the shoulder and the armpit. On the chest it fades within a hand's breadth,
-    because skin that follows a raised arm farther down sinks between the ribs.
+    the shoulder and the armpit, down to nothing on the bones of the girdle.
+    On the chest it fades within a hand's breadth, because skin that follows
+    a raised arm farther down sinks between the ribs.
     """
     length=dist(SHOULDER,ELBOW)
     way=[(b-a)/length for a,b in zip(SHOULDER,ELBOW)]
@@ -38,20 +76,32 @@ def carry_arms(body):
     for side,first in ((1,50),(-1,76)):
         def hold(tag,point):
             if tag not in ('arm','body') or side*point[0]<=0:return 0.
-            p=[side*point[0]-SHOULDER[0],point[1]-SHOULDER[1],point[2]-SHOULDER[2]]
+            left=(side*point[0],*point[1:])
+            p=[a-b for a,b in zip(left,SHOULDER)]
             along=sum(a*b for a,b in zip(p,way))
             off=dist(p,[along*b for b in way])
             if tag=='arm':free=-.3<along/length<.6
             else:free=-.3<along/length<.9 and off<.8*length
-            return None if free else float(tag=='arm' and along>0)
+            if not free:return float(tag=='arm' and along>0)
+            # Beside the collarbone this would press the front of the armpit shut.
+            return 0. if left[1]>-10 and ridge(left,RIDGES[1:])<6 else None
         shares=body.settle(hold,lambda tag:100 if tag=='body' else None)
         for i,value in enumerate(shares):
+            point=body.points[i]
+            if body.tags[i] not in ('arm','body') or side*point[0]<=0:continue
             row={j:w for j,w in body.weights[i].items() if w>0}
             own=sum(w for j,w in row.items() if first<=j<first+24)
-            if value<=0 or own>=1:continue
-            # Raise the share of the arm and keep the proportions on both sides.
-            now=own+(1-own)*between(value,0,1)
-            new={j:w*(now/own if first<=j<first+24 else (1-now)/(1-own)) for j,w in row.items()}
+            left=(side*point[0],*point[1:])
+            bone=girdle(left)
+            # An abrupt end over the blade would show the triangles there.
+            value*=1-between(above(left,PLATE),90,24)*between(left[1],30,80)
+            if own>=1 or value<=0 and bone<=0:continue
+            # Keep the proportions among the joints of the arm and of the rest.
+            now=own*(1-bone)
+            now+=(1-now)*between(value,0,1)
+            new={j:w*(now/own if first<=j<first+24 else (1-now)*(1-bone)/(1-own))
+                 for j,w in row.items()}
+            new[first-2]=new.get(first-2,0)+(1-now)*bone
             if own==0:new[first+1]=now
             body.weights[i]=new
 

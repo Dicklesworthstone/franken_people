@@ -1,4 +1,4 @@
-//! Pose-space displacements for the hips, knees and shoulders. The fields are
+//! Pose-space displacements for the hips, knees, shoulders and elbows. The fields are
 //! evaluated in material coordinates before the joint palette is applied.
 //! These artistic correctives limit volume loss, without enforcing constant
 //! volume or modelling a tissue constitutive law.
@@ -10,18 +10,28 @@ use crate::{
 };
 use std::{borrow::Cow, sync::OnceLock};
 
+mod elbow;
+mod flank;
 mod hip;
 mod knee;
 mod shoulder;
+pub(crate) use elbow::reference as elbow_reference;
+pub(crate) use flank::reference as flank_reference;
 use knee::Knees;
 pub(crate) use knee::{knots as knee_knots, weights as knee_weights};
 pub(crate) use shoulder::reference as reach_reference;
 
-pub(crate) const NAMES: [&str; 16] = [
+pub(crate) const NAMES: [&str; 24] = [
     "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R", "Groin.L",
-    "Groin.R", "Reach.L", "Reach.R", "Lift.L", "Lift.R", "High.L", "High.R",
+    "Groin.R", "Reach.L", "Reach.R", "Lift.L", "Lift.R", "High.L", "High.R", "Flank.L", "Flank.R",
+    "Elbow.L", "Elbow.R", "Crook.L", "Crook.R", "Clasp.L", "Clasp.R",
 ];
 pub(crate) type Channels = [f64; NAMES.len()];
+/// The first shoulder channel. Two follow for each elevation, then those of an arm at the flank
+/// and two for each bend of the elbow.
+pub(crate) const REACH: usize = 10;
+pub(crate) const FLANK: usize = REACH + 2 * shoulder::REACH.len();
+pub(crate) const ELBOW: usize = FLANK + 2;
 
 /// Bind-space fields for this fit. A stationary model pays for none of them.
 #[derive(Default)]
@@ -29,6 +39,8 @@ pub(crate) struct Bends {
     knees: OnceLock<Knees>,
     hips: OnceLock<Pair>,
     shoulders: [OnceLock<Pair>; shoulder::REACH.len()],
+    flanks: OnceLock<Pair>,
+    elbows: [OnceLock<Pair>; elbow::BEND.len()],
 }
 
 #[derive(Default)]
@@ -159,7 +171,12 @@ impl Body {
             output[8 + side] = hip::weight(frame.local[joint - 2]);
             let reach = shoulder::weights(self, frame, 50 + side * 26);
             for (k, weight) in reach.into_iter().enumerate() {
-                output[10 + 2 * k + side] = weight;
+                output[REACH + 2 * k + side] = weight;
+            }
+            output[FLANK + side] = flank::weight(self, frame, 50 + side * 26);
+            let bend = elbow::weights(self, frame, 50 + side * 26);
+            for (k, weight) in bend.into_iter().enumerate() {
+                output[ELBOW + 2 * k + side] = weight;
             }
         }
         output
@@ -180,10 +197,22 @@ impl Body {
                 hips.apply(out.to_mut(), side, groin);
             }
             for (key, cache) in self.bends.shoulders.iter().enumerate() {
-                let reach = weights[10 + 2 * key + side];
+                let reach = weights[REACH + 2 * key + side];
                 if reach != 0. {
                     let shoulders = cache.get_or_init(|| shoulder::fit(self, key));
                     shoulders.apply(out.to_mut(), side, reach);
+                }
+            }
+            let hang = weights[FLANK + side];
+            if hang != 0. {
+                let flanks = self.bends.flanks.get_or_init(|| flank::fit(self));
+                flanks.apply(out.to_mut(), side, hang);
+            }
+            for (key, cache) in self.bends.elbows.iter().enumerate() {
+                let bend = weights[ELBOW + 2 * key + side];
+                if bend != 0. {
+                    let elbows = cache.get_or_init(|| elbow::fit(self, key));
+                    elbows.apply(out.to_mut(), side, bend);
                 }
             }
         }
@@ -196,7 +225,7 @@ mod tests {
     use super::*;
     use crate::{
         EXAMPLE_ADULT, EXAMPLE_CHILD, Legs, Pose,
-        math::{Q, volume},
+        math::{Q, dist, volume},
         parse,
     };
 
@@ -256,7 +285,8 @@ mod tests {
                 "right.elbow=65",
             ] {
                 p.edit(edit).unwrap();
-                for (a, b) in channels(&p).into_iter().zip(w) {
+                // A bent elbow drives its own fields and no other.
+                for (a, b) in channels(&p)[..ELBOW].iter().zip(w) {
                     assert!((a - b).abs() < 1e-12, "{desc} {edit}");
                 }
             }
@@ -280,13 +310,31 @@ mod tests {
                         } else {
                             assert_eq!(b.basis.regions[i], Region::Body);
                             if index != 8 {
-                                assert!(x > 0.05 && b.basis.points[i][2] > 1.2);
+                                let z = b.basis.points[i][2];
+                                assert!(x > 0.05 && z > 1.2, "{desc} {index} {x} {z}");
                             }
                             torso += 1;
                         }
                     }
                 }
                 assert!(limb > 0 && torso > 0);
+            }
+            // A bent elbow moves skin of its own arm and nothing else.
+            for index in [ELBOW + 1, ELBOW + 3, ELBOW + 5] {
+                let mut isolated = [0.; NAMES.len()];
+                isolated[index] = 1.;
+                let bent = b.envelope_bind(isolated);
+                let moved: Vec<_> = (0..bent.len())
+                    .filter(|&i| bent[i] != b.vertices[i])
+                    .collect();
+                assert!(moved.len() > 1000, "{desc} {index}");
+                let [shoulder, hinge] = [76, 78].map(|j| b.joints[j].head_m);
+                let reach = 0.26 / 0.3196 * dist(shoulder, hinge);
+                assert!(moved.iter().all(|&i| {
+                    b.basis.regions[i] == Region::Arm
+                        && b.basis.points[i][0] < 0.
+                        && dist(b.vertices[i], hinge) < reach
+                }));
             }
         }
     }

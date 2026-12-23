@@ -275,7 +275,7 @@
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "d27ccf1e3696571737ebbe2e8e8e94860d7856e0f010876edc65d9c4581223dd",
+  "sha256": "a9f764115dd5296f69c41645c755f4db13ac707ab187d6baa5f9e1de5f04aafe",
   "triangles": 325324,
   "vertices": 162664
 }

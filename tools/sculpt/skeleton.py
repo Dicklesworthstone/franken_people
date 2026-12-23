@@ -124,6 +124,18 @@ def beside(p, a, b):
     return dist(p,mix(a,b,min(1,max(0,t))))
 
 
+def above(p, corners):
+    """Distance from a point to a flat triangle."""
+    a,b,c=corners
+    cross=lambda u,v:(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])
+    dot=lambda u,v:sum(x*y for x,y in zip(u,v))
+    less=lambda u,v:[x-y for x,y in zip(u,v)]
+    n=cross(less(b,a),less(c,a))
+    if all(dot(cross(n,less(v,u)),less(p,u))>=0 for u,v in ((a,b),(b,c),(c,a))):
+        return abs(dot(n,less(p,a)))/dot(n,n)**.5
+    return min(beside(p,u,v) for u,v in ((a,b),(b,c),(c,a)))
+
+
 def thumb_bones(p, amount):
     t=thumb_station(p)
     knuckle=between(t,THUMB[1]-.17,THUMB[1]+.15)

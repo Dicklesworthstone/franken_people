@@ -161,6 +161,9 @@ mod tests {
         );
         let mut p = Pose::default();
         p.set("right.knee", 60.).unwrap();
+        // Arms that hang straight down touch the flanks.
+        p.set("left.abduct", 15.).unwrap();
+        p.set("right.abduct", 15.).unwrap();
         let bent = b.pose(&p).unwrap();
         let single = document(&b.posed_glb(&bent).unwrap());
         assert!(single.get("animations").is_none());

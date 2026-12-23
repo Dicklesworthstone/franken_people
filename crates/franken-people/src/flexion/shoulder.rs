@@ -1,11 +1,11 @@
 //! Reaching forward turns the arm through more than a right angle against the chest, and blending
 //! two positions of the skin cuts across that turn. At three elevations let the skin between chest
 //! and arm go around the shoulder instead. Muscle fills the hollow that this leaves above the arm,
-//! and squeezed skin spreads along the fold. Pull each displacement back through the skinning
-//! transform for glTF and native use.
+//! squeezed skin spreads along the fold, and the bone of the arm stays covered. Pull each
+//! displacement back through the skinning transform for glTF and native use.
 use super::Pair;
 use crate::{
-    Body, Frame, Point, Side,
+    Body, Frame, Influence, Point, Side,
     basis::Region,
     math::{Q, add, arc, axis, compose, cross, dist, dot, length, mix, mul, rot, sub, unit},
     rig::{collar, inverse},
@@ -16,10 +16,15 @@ use std::ops::Range;
 /// Elevations of the arm at which the skin is fitted, in degrees.
 pub(super) const REACH: [f64; 3] = [100., 126., 150.];
 const OUT_DEG: f64 = 6.;
-const DOWN: Point = [0., 0., -1.];
+/// The top of the left arm bone of the drawn body, seen from its shoulder joint, in metres. Then
+/// how thick bone and flesh are around that point and around the shaft, and how far down it counts.
+const TOP: Point = [0.0096, 0., -0.0079];
+const THICK: [f64; 2] = [0.0315, 0.0192];
+const SHAFT: f64 = 0.17;
+pub(super) const DOWN: Point = [0., 0., -1.];
 const BASIS: [Point; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
-fn direction(body: &Body, joint: usize) -> Point {
+pub(super) fn direction(body: &Body, joint: usize) -> Point {
     unit(sub(
         body.joints[joint + 2].head_m,
         body.joints[joint].head_m,
@@ -35,7 +40,7 @@ pub(super) fn weights(body: &Body, frame: &Frame, joint: usize) -> [f64; REACH.l
     let out = x.abs().min(1.).asin().to_degrees();
     let gain = smooth(out, 55., 20.) * smooth(-y, 0., 0.08);
     let mut previous = 30.;
-    let [a, b, c] = REACH.map(|angle| {
+    let knots = REACH.map(|angle| {
         // Avoid exporting an extra target for round-off at a shared knot.
         let t = if lift <= previous + 1e-12 {
             0.
@@ -46,9 +51,9 @@ pub(super) fn weights(body: &Body, frame: &Frame, joint: usize) -> [f64; REACH.l
         };
         previous = angle;
         // What blending cuts off grows faster than the angle.
-        gain * if angle == REACH[0] { t.powf(1.6) } else { t }
+        gain * if angle == REACH[0] { t.powf(1.3) } else { t }
     });
-    [a - b, b - c, c]
+    std::array::from_fn(|k| knots[k] - knots.get(k + 1).unwrap_or(&0.))
 }
 
 /// The shift before skinning that becomes `shift` after it. `columns` hold the blended turn.
@@ -69,18 +74,118 @@ pub(crate) fn reference(body: &Body, side: Side, key: usize) -> (Q, Q) {
     (rest, relative)
 }
 
-struct Sample {
-    index: usize,
+pub(super) struct Sample {
+    pub(super) index: usize,
     columns: [Point; 3],
     /// Where blending puts the point and where it should go, seen from the shoulder.
-    blended: Point,
-    point: Point,
-    /// Part of the skin that the arm holds.
+    pub(super) blended: Point,
+    pub(super) point: Point,
+    /// Parts of the skin that the collarbone and the arm hold.
+    clavicle: f64,
     held: f64,
 }
 
+impl Sample {
+    /// What a range of joints holds of one point.
+    pub(super) fn part(row: &Influence, of: Range<usize>) -> f64 {
+        (row.joints.iter().zip(row.weights))
+            .filter(|(j, _)| of.contains(&usize::from(**j)))
+            .map(|(_, w)| w)
+            .sum()
+    }
+
+    /// A point that stays, but for the share that takes a turn about the origin.
+    pub(super) fn between(index: usize, p: Point, (turn, share): (Q, f64), point: Point) -> Self {
+        Self {
+            index,
+            columns: BASIS.map(|v| mix(v, rot(turn, v), share)),
+            blended: mix(p, rot(turn, p), share),
+            point,
+            clavicle: 0.,
+            held: share,
+        }
+    }
+}
+
 /// One neighbour of a sample, its part in the mean of all and the length of the edge.
-type Link = (usize, f64, f64);
+pub(super) type Link = (usize, f64, f64);
+
+/// Which way is out at each point of the skin.
+pub(super) fn outward(
+    faces: &[[usize; 3]],
+    count: usize,
+    at: impl Fn(usize) -> Point,
+) -> Vec<Point> {
+    let mut out = vec![[0.; 3]; count];
+    for face in faces {
+        let [a, b, c] = face.map(&at);
+        let n = cross(sub(b, a), sub(c, a));
+        for &i in face {
+            out[i] = add(out[i], n);
+        }
+    }
+    for n in out.iter_mut().filter(|n| length(**n) > 0.) {
+        *n = unit(*n);
+    }
+    out
+}
+
+/// The upper part of the arm bone with the flesh on it, seen from the shoulder joint.
+struct Bone {
+    top: Point,
+    way: Point,
+    size: f64,
+}
+
+impl Bone {
+    fn at_rest(body: &Body, side: Side) -> Self {
+        let joint = side.arm();
+        let drawn = |j: usize| body.basis.joints[j].head_m;
+        let bone = sub(drawn(joint + 2), drawn(joint));
+        let way = direction(body, joint);
+        let size = dist(body.joints[joint + 2].head_m, body.joints[joint].head_m) / length(bone);
+        let [x, y, z] = TOP;
+        let top = mul(rot(arc(unit(bone), way), [side.sign() * x, y, z]), size);
+        Self { top, way, size }
+    }
+
+    fn turned(&self, by: Q) -> Self {
+        let [top, way] = [self.top, self.way].map(|v| rot(by, v));
+        Self { top, way, ..*self }
+    }
+
+    /// How far along the bone a point lies, and the way to it from the middle of the bone.
+    fn away(&self, p: Point) -> (f64, Point) {
+        let from = sub(p, self.top);
+        let along = dot(from, self.way).clamp(0., SHAFT * self.size);
+        (along, sub(from, mul(self.way, along)))
+    }
+
+    /// How far a point must go along `n` until the bone lies `rest` or its thickness below it.
+    fn need(&self, p: Point, n: Point, rest: f64) -> f64 {
+        let (along, away) = self.away(p);
+        let thick = THICK[0] + (THICK[1] - THICK[0]) * smooth(along, 0., 0.06 * self.size);
+        let thick = (thick * self.size).min(rest);
+        let beside = 0. < along && along < SHAFT * self.size;
+        let n = if beside {
+            sub(n, mul(self.way, dot(n, self.way)))
+        } else {
+            n
+        };
+        let (a, b, c) = (dot(n, n), dot(away, n), dot(away, away) - thick * thick);
+        let root = b * b - a * c;
+        if a <= 0.05 || root <= 0. {
+            return 0.;
+        }
+        // Skin farther off faces the bone from the other side of the armpit.
+        let far = (root.sqrt() - b) / a;
+        if (0. ..0.045 * self.size).contains(&far) {
+            far
+        } else {
+            0.
+        }
+    }
+}
 
 /// Let shared skin settle between arm and chest. `Fill` raises hollows and leaves what bulges, as
 /// muscle does. `Even` evens out only what is squeezed.
@@ -90,19 +195,8 @@ enum Settle {
     Even,
 }
 
-fn settle(samples: &mut [Sample], rings: &[Vec<Link>], faces: &[[usize; 3]], how: Settle) {
-    let mut rate = vec![0.; samples.len()];
-    for (i, ring) in rings.iter().enumerate().filter(|(_, r)| !r.is_empty()) {
-        rate[i] = match how {
-            Settle::Fill => 1.,
-            Settle::Even => (ring.iter())
-                .map(|&(j, _, size)| dist(samples[i].point, samples[j].point) / size)
-                .fold(0., |most, stretch| {
-                    f64::max(most, smooth(stretch, 1.05, 0.7))
-                }),
-        };
-    }
-    // Take in three rows around the patch and blur its edge.
+/// Take in three rows around the points that count, and blur the edge.
+fn widen(mut rate: Vec<f64>, rings: &[Vec<Link>]) -> Vec<f64> {
     for step in 0..7 {
         let last = rate.clone();
         for (i, ring) in rings.iter().enumerate() {
@@ -113,6 +207,17 @@ fn settle(samples: &mut [Sample], rings: &[Vec<Link>], faces: &[[usize; 3]], how
             };
         }
     }
+    rate
+}
+
+fn settle(samples: &mut [Sample], rings: &[Vec<Link>], faces: &[[usize; 3]], how: Settle) {
+    let mut rate = match how {
+        Settle::Fill => {
+            let any = rings.iter().map(|r| f64::from(!r.is_empty()));
+            widen(any.collect(), rings)
+        }
+        Settle::Even => squeezed(samples, rings, 1.05, 0.7),
+    };
     // The arm itself keeps its shape.
     for (rate, sample) in rate.iter_mut().zip(&*samples) {
         *rate *= smooth(sample.held, 1., 0.7);
@@ -121,17 +226,7 @@ fn settle(samples: &mut [Sample], rings: &[Vec<Link>], faces: &[[usize; 3]], how
     let passes = if how == Settle::Fill { 70 } else { 120 };
     for pass in 0..passes {
         if how == Settle::Fill && pass % 5 == 0 {
-            out.fill([0.; 3]);
-            for face in faces {
-                let [a, b, c] = face.map(|i| samples[i].point);
-                let n = cross(sub(b, a), sub(c, a));
-                for &i in face {
-                    out[i] = add(out[i], n);
-                }
-            }
-            for n in out.iter_mut().filter(|n| length(**n) > 0.) {
-                *n = unit(*n);
-            }
+            out = outward(faces, samples.len(), |i| samples[i].point);
         }
         for (i, ring) in rings.iter().enumerate().filter(|(i, _)| rate[*i] > 0.) {
             let middle = (ring.iter()).fold([0.; 3], |sum, &(j, part, _)| {
@@ -146,72 +241,95 @@ fn settle(samples: &mut [Sample], rings: &[Vec<Link>], faces: &[[usize; 3]], how
     }
 }
 
-pub(super) fn fit(body: &Body, key: usize) -> Pair {
-    let mut pair = Pair::default();
-    for (side, rows) in [Side::Left, Side::Right].into_iter().zip(&mut pair.0) {
+/// Where edges are shorter than at rest, from 0 at one part of their length to 1 at the other.
+fn squeezed(samples: &[Sample], rings: &[Vec<Link>], from: f64, to: f64) -> Vec<f64> {
+    let rate = rings.iter().enumerate().map(|(i, ring)| {
+        (ring.iter())
+            .map(|&(j, _, size)| dist(samples[i].point, samples[j].point) / size)
+            .fold(0., |most, stretch| {
+                f64::max(most, smooth(stretch, from, to))
+            })
+    });
+    widen(rate.collect(), rings)
+}
+
+/// Skin around a joint at a reference position.
+pub(super) struct Patch {
+    pub(super) samples: Vec<Sample>,
+    slot: Vec<usize>,
+}
+
+impl Patch {
+    pub(super) fn new(body: &Body, side: Side, (rest, relative): (Q, Q)) -> Self {
         let joint = side.arm();
         let shoulder = body.joints[joint].head_m;
         let offset = sub(shoulder, body.joints[joint - 2].head_m);
-        let (rest, relative) = reference(body, side, key);
-        let spin = [relative.x, relative.y, relative.z];
-        let turn = 2. * relative.w.clamp(-1., 1.).acos().to_degrees();
         let arm = BASIS.map(|v| rot(relative, v));
         let torso = BASIS.map(|v| rot(rest, v));
         let origin = sub(rot(rest, offset), offset);
-        let mut samples = Vec::new();
-        let mut slot = vec![usize::MAX; body.vertices.len()];
-        for (i, row) in body.skin().iter().enumerate() {
+        Self::gather(body, |i, row| {
             if !matches!(body.basis.regions[i], Region::Arm | Region::Body)
                 || body.basis.points[i][0] * side.sign() <= 0.
             {
-                continue;
+                return None;
             }
-            let part = |of: Range<usize>| -> f64 {
-                (row.joints.iter().zip(row.weights))
-                    .filter(|(j, _)| of.contains(&usize::from(**j)))
-                    .map(|(_, w)| w)
-                    .sum()
-            };
             // The elbow stays straight on the reference bend. Account for the
             // trunk, which the clavicle turns against.
-            let clavicle = part(joint - 2..joint - 1);
-            let held = part(joint..joint + 24);
+            let clavicle = Sample::part(row, joint - 2..joint - 1);
+            let held = Sample::part(row, joint..joint + 24);
             let blend = |v, a, t| {
                 let root = 1. - clavicle - held;
                 add(mul(v, clavicle), add(mul(a, held), mul(t, root)))
             };
             let p = sub(body.vertices[i], shoulder);
-            let raised = rot(relative, p);
-            let blended = blend(p, raised, add(rot(rest, p), origin));
-            let both = clavicle + held;
-            let mut point = blended;
-            if clavicle > 0. && held > 0. {
-                let share = held / both;
-                let curve = rot(axis(spin, share * turn), p);
-                point = add(point, mul(sub(curve, mix(p, raised, share)), both));
-            }
-            slot[i] = samples.len();
-            samples.push(Sample {
+            let blended = blend(p, rot(relative, p), add(rot(rest, p), origin));
+            Some(Sample {
                 index: i,
                 columns: std::array::from_fn(|k| blend(BASIS[k], arm[k], torso[k])),
                 blended,
-                point,
+                point: blended,
+                clavicle,
                 held,
-            });
+            })
+        })
+    }
+
+    /// Take the points of the skin for which there is a sample.
+    pub(super) fn gather(body: &Body, make: impl Fn(usize, &Influence) -> Option<Sample>) -> Self {
+        let mut samples = Vec::new();
+        let mut slot = vec![usize::MAX; body.vertices.len()];
+        for (i, row) in body.skin().iter().enumerate() {
+            if let Some(sample) = make(i, row) {
+                slot[i] = samples.len();
+                samples.push(sample);
+            }
         }
-        // Every edge has two faces. Each of them names one of its two directions.
-        let shared = |i: usize| (0.02..0.999).contains(&samples[i].held);
-        let mut rings = vec![Vec::new(); samples.len()];
+        Self { samples, slot }
+    }
+
+    pub(super) fn squeezed(&self, rings: &[Vec<Link>], from: f64, to: f64) -> Vec<f64> {
+        squeezed(&self.samples, rings, from, to)
+    }
+
+    /// The neighbours of every wanted point, and the triangles that hold one.
+    pub(super) fn links(
+        &self,
+        body: &Body,
+        wanted: impl Fn(&Sample) -> bool,
+    ) -> (Vec<Vec<Link>>, Vec<[usize; 3]>) {
+        let wanted: Vec<_> = self.samples.iter().map(wanted).collect();
+        let mut rings = vec![Vec::new(); wanted.len()];
         let mut faces = Vec::new();
         for face in body.triangles() {
-            let face @ [a, b, c] = face.map(|i| slot[i as usize]);
-            if face.contains(&usize::MAX) || !face.into_iter().any(shared) {
+            let face @ [a, b, c] = face.map(|i| self.slot[i as usize]);
+            if face.contains(&usize::MAX) || !face.into_iter().any(|i| wanted[i]) {
                 continue;
             }
             faces.push(face);
+            // Every edge has two faces. Each of them names one of its two directions.
             for (i, j) in [(a, b), (b, c), (c, a)] {
-                if shared(i) {
-                    let [p, q] = [i, j].map(|i| body.vertices[samples[i].index]);
+                if wanted[i] {
+                    let [p, q] = [i, j].map(|i| body.vertices[self.samples[i].index]);
                     let size = dist(p, q).max(5e-4);
                     rings[i].push((j, 1. / size, size));
                 }
@@ -221,14 +339,110 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
             let total: f64 = ring.iter().map(|&(_, pull, _)| pull).sum();
             ring.iter_mut().for_each(|(_, pull, _)| *pull /= total);
         }
-        settle(&mut samples, &rings, &faces, Settle::Fill);
-        settle(&mut samples, &rings, &faces, Settle::Even);
-        for s in samples {
+        (rings, faces)
+    }
+
+    /// Settled skin still sinks into the arm bone on top of a reaching shoulder. Lift it out along
+    /// its normals, with the skin around it, as the muscle over the bone does.
+    fn raise(&mut self, body: &Body, side: Side, relative: Q) {
+        let rest = Bone::at_rest(body, side);
+        let bone = rest.turned(relative);
+        let shoulder = body.joints[side.arm()].head_m;
+        let bound: Vec<_> = (self.samples.iter())
+            .map(|s| sub(body.vertices[s.index], shoulder))
+            .collect();
+        let reach = 0.36 * rest.size;
+        let (rings, faces) = self.links(body, |s| dist(body.vertices[s.index], shoulder) < reach);
+        let count = self.samples.len();
+        // Only skin that covers the bone at rest, and the more the arm holds it.
+        let (cover, share): (Vec<_>, Vec<_>) = (outward(&faces, count, |i| bound[i]).iter())
+            .zip(&bound)
+            .zip(&self.samples)
+            .map(|((&n, &p), s)| {
+                let (_, away) = rest.away(p);
+                let far = length(away);
+                // The top of the armpit looks down, away from what a raised arm uncovers.
+                let facing =
+                    smooth(dot(away, n) / far.max(1e-9), 0.1, 0.5) * smooth(n[2], -0.6, -0.2);
+                (far, facing * smooth(s.held, 0.3, 0.6))
+            })
+            .unzip();
+        let around = |ring: &[Link], values: &[f64]| -> f64 {
+            ring.iter().map(|&(j, part, _)| part * values[j]).sum()
+        };
+        let inner: Vec<_> = (0..count).filter(|&i| !rings[i].is_empty()).collect();
+        let mut done = vec![0.; count];
+        for _ in 0..5 {
+            let mut out = outward(&faces, count, |i| self.samples[i].point);
+            for _ in 0..6 {
+                let last = out.clone();
+                for &i in &inner {
+                    let near = (rings[i].iter())
+                        .fold([0.; 3], |sum, &(j, part, _)| add(sum, mul(last[j], part)));
+                    out[i] = mul(add(last[i], near), 0.5);
+                }
+            }
+            let mut lift = vec![0.; count];
+            for &i in &inner {
+                out[i] = unit(out[i]);
+                if share[i] > 0. {
+                    lift[i] = share[i] * bone.need(self.samples[i].point, out[i], cover[i]);
+                }
+            }
+            for step in 0..14 {
+                let last = lift.clone();
+                for &i in &inner {
+                    lift[i] = if step < 6 {
+                        (rings[i].iter()).fold(last[i], |most, &(j, ..)| most.max(0.93 * last[j]))
+                    } else {
+                        0.5 * (last[i] + around(&rings[i], &last))
+                    };
+                }
+            }
+            for &i in &inner {
+                let near = smooth(length(bound[i]) / rest.size, 0.3, 0.22);
+                let go = (0.6 * near * lift[i]).min(0.032 * rest.size - done[i]);
+                done[i] += go;
+                self.samples[i].point = add(self.samples[i].point, mul(out[i], go));
+            }
+        }
+    }
+
+    pub(super) fn finish(self, rows: &mut Vec<(u32, Point)>) {
+        for s in self.samples {
             let shift = sub(s.point, s.blended);
             if length(shift) > 1e-6 {
                 rows.push((s.index as u32, pull_back(s.columns, shift)));
             }
         }
+    }
+}
+
+pub(super) fn fit(body: &Body, key: usize) -> Pair {
+    let mut pair = Pair::default();
+    for (side, rows) in [Side::Left, Side::Right].into_iter().zip(&mut pair.0) {
+        let shoulder = body.joints[side.arm()].head_m;
+        let (rest, relative) = reference(body, side, key);
+        let spin = [relative.x, relative.y, relative.z];
+        let turn = 2. * relative.w.clamp(-1., 1.).acos().to_degrees();
+        let mut patch = Patch::new(body, side, (rest, relative));
+        for s in &mut patch.samples {
+            let both = s.clavicle + s.held;
+            // A trace of the arm reaches down the ribs. The field does not follow it there.
+            let ease = smooth(s.held, 0.008, 0.03);
+            if s.clavicle > 0. && ease > 0. {
+                let p = sub(body.vertices[s.index], shoulder);
+                let share = s.held / both;
+                let curve = rot(axis(spin, share * turn), p);
+                let chord = mix(p, rot(relative, p), share);
+                s.point = add(s.point, mul(sub(curve, chord), both * ease));
+            }
+        }
+        let (rings, faces) = patch.links(body, |s| (0.02..0.999).contains(&s.held));
+        settle(&mut patch.samples, &rings, &faces, Settle::Fill);
+        settle(&mut patch.samples, &rings, &faces, Settle::Even);
+        patch.raise(body, side, relative);
+        patch.finish(rows);
     }
     pair
 }
@@ -242,33 +456,20 @@ mod tests {
     fn section(body: &Body, skin: &[Point], heads: &[Point], side: Side, share: f64) -> f64 {
         let joint = side.arm();
         let bone = sub(heads[joint + 2], heads[joint]);
-        let (way, at) = (unit(bone), add(heads[joint], mul(bone, share)));
-        let mut twice = 0.;
-        for face in body.triangles() {
-            let face = face.map(|i| i as usize);
-            if face.iter().any(|&i| {
-                body.basis.regions[i] != Region::Arm || body.vertices[i][0] * side.sign() < 0.
-            }) {
-                continue;
-            }
-            let p = face.map(|i| sub(skin[i], at));
-            let d = p.map(|v| dot(v, way));
-            let mut ends = [None; 2];
-            for (i, j) in [(0, 1), (1, 2), (2, 0)] {
-                if (d[i] > 0.) != (d[j] > 0.) {
-                    ends[usize::from(d[i] > 0.)] = Some(mix(p[i], p[j], d[i] / (d[i] - d[j])));
-                }
-            }
-            if let [Some(a), Some(b)] = ends {
-                twice += dot(cross(a, b), way);
-            }
-        }
-        twice.abs() / 2.
+        let at = add(heads[joint], mul(bone, share));
+        let own = |f: &[usize; 3]| {
+            f.iter().all(|&i| {
+                body.basis.regions[i] == Region::Arm && body.vertices[i][0] * side.sign() >= 0.
+            })
+        };
+        super::super::elbow::section(
+            (body.triangles().iter().map(|f| f.map(|i| i as usize)))
+                .filter(own)
+                .map(|f| f.map(|i| sub(skin[i], at))),
+            unit(bone),
+        )
     }
 
-    /// With the collarbone holding skin down to half the arm, a hanging arm kept 65 to 87 percent
-    /// of these sections, an arm at 118 degrees in front 26 to 63 and one at 135 degrees to the
-    /// side 114 to 156.
     #[test]
     fn an_arm_keeps_its_section_wherever_it_points() {
         const WAYS: [&[&str]; 9] = [
@@ -346,5 +547,49 @@ mod tests {
             println!("{angle} {full} {thin}");
             assert!(full > 0.7 && full > thin + 0.1, "{angle} {full} {thin}");
         }
+    }
+
+    /// The roof of the shoulder lies right under the skin. While the arm held part of that skin,
+    /// it slid up to 27 mm off the bone of a man with his arm at 100 degrees in front. Toward the
+    /// neck skin still slides over the collarbone, or it would fold there.
+    #[test]
+    fn skin_on_the_roof_of_the_shoulder_goes_along_with_it() {
+        const SITES: [Point; 3] = [
+            [0.178, -0.005, 1.508],
+            [0.192, 0.019, 1.504],
+            [0.175, 0.045, 1.496],
+        ];
+        let mut worst = 0f64;
+        for who in [
+            "28y man 180cm 78kg",
+            "28y man 178cm 130kg",
+            "8y boy 128cm 26kg",
+        ] {
+            let b = Body::fit(&parse(who).unwrap()).unwrap();
+            let size = b.person.height_m / 1.8;
+            for edits in [
+                &["shoulder=60"][..],
+                &["shoulder=100"],
+                &["shoulder=150"],
+                &["abduct=135"],
+            ] {
+                let mut pose = Pose::preset("stand").unwrap();
+                for edit in edits {
+                    pose.edit(&format!("left.{edit}")).unwrap();
+                }
+                let frame = b.pose(&pose).unwrap();
+                let skin = b.skin_frame(&frame).unwrap();
+                for site in SITES {
+                    let near = |i: &usize| dist(b.basis.points[*i], site);
+                    let i = (0..skin.len())
+                        .min_by(|i, j| near(i).total_cmp(&near(j)))
+                        .unwrap();
+                    let slid = dist(skin[i], frame.transform(&b, 48, b.vertices[i])) / size;
+                    println!("{who} {edits:?} {site:?} {slid}");
+                    worst = f64::max(worst, slid);
+                }
+            }
+        }
+        assert!(worst < 0.006, "{worst}");
     }
 }

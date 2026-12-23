@@ -23,7 +23,8 @@ await mkdir(out);
 const server = spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),'--forms',bindings],
   {stdio:['ignore','pipe','inherit']});
 /** The shape corrections of a squat with the arms held forward, in the order of the export. */
-const bends=['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R','Groin.L','Groin.R','Reach.L','Reach.R'];
+const bends=['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R','Groin.L','Groin.R','Reach.L','Reach.R',
+  'Elbow.L','Elbow.R','Crook.L','Crook.R'];
 let browser;
 
 // Read the vertices of one closed polygon. Browser path lengths use float
@@ -577,7 +578,9 @@ async function check(url) {
   for (const row of mid.scene.weights) {
     assert.equal(row.length,bends.length);
     assert(row.slice(0,4).every(x=>x>0));
-    assert(row.slice(4).every(x=>x>0 && x<=1));
+    assert(row.slice(4,10).every(x=>x>0 && x<=1));
+    // The squat bends the elbows to 110 degrees, where the second elbow target takes over.
+    assert(row.slice(10).every((x,i)=>Math.abs(x-[0,0,1,1][i])<1e-6));
   }
   await page.locator('#inspect').evaluate(node=>node.scrollTo(0,0));
   await capture('squat');

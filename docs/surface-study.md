@@ -135,6 +135,16 @@ For the pelvis, the exporter adds three adult builds to make ten. Each gets twel
 
 In deep flexion a skin that covers the tibia can cut through adductor magnus. Moving the whole crease towards the calf can uncover the fibula. The correction keeps more of the posterior thigh with the femur and maintains depth across the proximal shin. Check the two regions together, including just below and above 60° and 116°. The [native test](../crates/franken-people/tests/knees.rs) also exercises an asymmetric bend.
 
+### Shoulders and elbows
+
+The weights decide which bone each piece of skin follows. The [recipe](../tools/build_basis.py) gives an arm all of its skin from three fifths of the upper arm on. Skin on the roof of the shoulder and on the muscles behind the blade follows the joint that carries the collarbone and the blade. In front of the blade it does not, or the armpit folds shut when the arm reaches forward. In between, the shares run out evenly. Three pose fields add what weights alone cannot do:
+
+- The [shoulder correction](../crates/franken-people/src/flexion/shoulder.rs) is solved at 100, 126 and 150 degrees of elevation. It turns skin about the joint where blending would draw it in, spreads squeezed skin and lifts it off the top of the humerus. Its targets are `Reach`, `Lift` and `High`.
+- The [flank correction](../crates/franken-people/src/flexion/flank.rs) keeps a hanging arm and the chest beside it apart. Its target is `Flank`.
+- The [elbow correction](../crates/franken-people/src/flexion/elbow.rs) is solved at 70, 110 and 145 degrees between the upper arm and the forearm. It turns skin about the hinge, keeps each half of the arm on its side of the plane that halves the bend, and widens the arm across the hinge, most where the bend presses the most flesh out, until the arm has its volume back. Turning the palm does not drive it. Its targets are `Elbow`, `Crook` and `Clasp`.
+
+These are posing corrections without a tissue law. At 145 degrees a man of 78 kg gains 0.01 litres near the elbow and one of 130 kg loses 0.17, because skin there widens to its limit. All of the pressed flesh goes sideways and none along the arm, so an arm at the full bend is about 1.4 times as broad above the elbow as a straight one. Skin still slides over the collarbone towards the neck, because skin that follows the bone there folds.
+
 ### Short thighs and shanks
 
 Use the [growth study](growth-study.md) to inspect the underlying shoulder and pelvis shapes across ages. The following checks add the internal muscle surfaces and bend one joint at a time or both together.

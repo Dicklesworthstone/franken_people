@@ -5,7 +5,9 @@
 use crate::{
     Body, Frame, JOINTS, Point, Side, Support,
     basis::Region,
-    flexion::{knee_knots, reach_reference},
+    flexion::{
+        ELBOW, FLANK, NAMES, REACH, elbow_reference, flank_reference, knee_knots, reach_reference,
+    },
     math::{Q, add, axis, cross, dot, mul, normals, rot, sub, unit},
     rig::{TRUNK, inverse},
     shape::smooth,
@@ -158,11 +160,20 @@ impl Body {
             }
         }
 
-        for (key, pair) in [[10, 11], [12, 13], [14, 15]].into_iter().enumerate() {
+        for (key, first) in (REACH..NAMES.len()).step_by(2).enumerate() {
+            let pair = [first, first + 1];
             if used(pair) {
                 let mut local = vec![Q::identity(); JOINTS];
                 for side in [Side::Left, Side::Right] {
-                    let (rest, upper) = reach_reference(self, side, key);
+                    if let Some(key) = first.checked_sub(ELBOW) {
+                        local[side.arm() + 2] = elbow_reference(self, side, key / 2);
+                        continue;
+                    }
+                    let (rest, upper) = if first == FLANK {
+                        flank_reference(self, side)
+                    } else {
+                        reach_reference(self, side, key)
+                    };
                     local[side.arm() - 2] = inverse(rest);
                     local[side.arm()] = upper;
                 }
@@ -176,7 +187,7 @@ impl Body {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EXAMPLE_CHILD, flexion::NAMES, math::dist, parse};
+    use crate::{EXAMPLE_CHILD, math::dist, parse};
 
     #[test]
     fn slender_arms_keep_outward_normals_during_combined_flexion() {

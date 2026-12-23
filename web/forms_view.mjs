@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeTargets, targetWeights } from './morphs.mjs';
 import { createStudio, illuminate, journey } from './scene.mjs';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -193,6 +194,7 @@ export async function createView(canvas, onError, onTime) {
         const model = await loader.parseAsync(bytes.buffer,'');
         const root = model.scene;
         const clip = model.animations[0];
+        root.traverse(node => { if (node.isSkinnedMesh) mergeTargets(node,clip); });
         const mixer = clip && new T.AnimationMixer(root);
         const playback = mixer?.clipAction(clip).setLoop(T.LoopOnce,1).play();
         if (playback) playback.clampWhenFinished = true;
@@ -341,7 +343,7 @@ export async function createView(canvas, onError, onTime) {
       const info = renderer.info.f3d;
       const weights = [];
       for (const row of rows) row.root.traverse(n => {
-        if (n.isSkinnedMesh) weights.push(n.morphTargetInfluences?.slice() ?? []);
+        if (n.isSkinnedMesh) weights.push(targetWeights(n));
       });
       return {preset,setup,lights,revision:T.REVISION,adapter:device.adapterInfo?.architecture,
         visual:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,

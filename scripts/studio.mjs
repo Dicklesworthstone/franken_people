@@ -59,7 +59,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs'];
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs'];
 for (const name of ['scene.mjs', ...pages]) {
   routes.set('/'+name,path.join(repo,'web',name));
 }
