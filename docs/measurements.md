@@ -87,6 +87,20 @@ At the depth of each upper-arm axis, `arm_axis_gaps_m` gives the horizontal dist
 
 The allowed differences for this file round trip are below 0.01 mm for paths, perimeters and the waist chain, 0.001 mm for other lengths and joint centres, and 0.001 kg for the volume-derived mass. The audit divides the absolute area difference in square metres by the reconstructed skin perimeter in metres and applies the 0.01 mm distance limit. These limits describe numerical agreement with exported coordinates. They say nothing about how closely the model fits a person.
 
+### Replay the native planes exactly
+
+Add `--replay` when capturing a fresh directory to exercise the CLI parser and section cutter on all 112 planes. This adds one fit per plane. The next two commands use the saved outputs.
+
+```sh
+python3 scripts/check_measurements.py out/repeated --export target/release/people --replay
+python3 scripts/check_measurements.py out/repeated --replay
+python3 scripts/test_measurements.py out/repeated --replay
+```
+
+`sections.jsonl` retains the arguments, executable digest, exit status and both output streams. The audit matches each command to the original measurement by its request and plane. It checks the fitted frame, model, basis, coordinates and candidate count. For each available tape the enclosing ring must match exactly, including the first point and every edge split on both paths. A closed loop can still be unsuitable as a chest tape. A withheld site counts toward `replay.planes` only. Read `replay.replayed` for the number of recovered rings.
+
+Use the same executable throughout capture. The checker rejects mixed binary digests, missing cuts and extra commands. Older directories without a replay log still support the independent GLB check above.
+
 ### Compare Wasm with the CLI
 
 Build the [Node.js bindings](build.md) from the same revision and install the [glTF validator](surface-study.md). Use the seven requests in `out/tapes` from the CLI run above. Choose a fresh directory for the Wasm capture.

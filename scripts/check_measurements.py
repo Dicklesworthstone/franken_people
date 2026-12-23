@@ -2,6 +2,8 @@
 
 python3 scripts/check_measurements.py out/tapes --export target/release/people
 python3 scripts/check_measurements.py out/tapes
+python3 scripts/check_measurements.py out/repeated --export target/release/people --replay
+python3 scripts/check_measurements.py out/repeated --replay
 python3 scripts/check_measurements.py out/web-tapes --wasm
 python3 scripts/check_measurements.py out/web-tapes --wasm --compare-cli out/tapes
 
@@ -19,25 +21,99 @@ from check_forms import PROFILES, check
 from check_tapes import area, check_availability, compare_cut, failed_cut, geometry, hull, perimeter, section
 
 
-def capture(root, binary):
+def capture(root, binary, replay=False):
     binary = binary.resolve(strict=True)
+    digest = sha256(binary.read_bytes()).hexdigest()
     check(binary, root, [])
-    capture_details(root, binary)
+    assert sha256(binary.read_bytes()).hexdigest() == digest, "changed CLI during export"
+    capture_details(root, binary, replay)
 
 
-def capture_details(root, binary):
+def section_command(profile, site):
+    # Each list is a separate argument, including a negative first coordinate.
+    plane = site["plane"]
+    origin, normal = (",".join(map(str, plane[k])) for k in ("origin_m", "normal"))
+    return ["measure", *PROFILES[profile], "--section", origin, "--normal", normal, "--paths", "--json"]
+
+
+def capture_details(root, binary, replay=False):
     """Add bind and path records to an existing check_forms run."""
     binary = binary.resolve(strict=True)
+    digest = sha256(binary.read_bytes()).hexdigest()
+
+    def record(log, argv):
+        run = subprocess.run([binary, *argv], cwd=root, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=90)
+        log.write(json.dumps(dict(argv=argv, exit=run.returncode, people_sha256=digest,
+                                  stdout=run.stdout, stderr=run.stderr))+"\n")
+        log.flush()
+        run.check_returncode()
+
     with (root / "paths.jsonl").open("x") as log:
         for subject in PROFILES.values():
             for verb, flag in [("measure", "--paths"), ("joints", "--bind")]:
-                argv = [verb, *subject, flag, "--json"]
-                run = subprocess.run([binary, *argv], cwd=root, stdin=subprocess.DEVNULL,
-                                     capture_output=True, text=True, timeout=90)
-                log.write(json.dumps(dict(argv=argv, exit=run.returncode,
-                                          stdout=run.stdout, stderr=run.stderr))+"\n")
-                log.flush()
-                run.check_returncode()
+                record(log, [verb, *subject, flag, "--json"])
+    if replay:
+        with (root / "sections.jsonl").open("x") as log:
+            for profile, _, m, _ in inputs(root):
+                for site in m["sections"]:
+                    record(log, section_command(profile, site))
+    assert sha256(binary.read_bytes()).hexdigest() == digest, "changed CLI during capture"
+
+
+def section_events(root):
+    with (root / "paths.jsonl").open() as stream:
+        binaries = {json.loads(line).get("people_sha256") for line in stream}
+    assert None not in binaries, "capture a fresh CLI ledger with --export and --replay"
+    assert len(binaries) == 1, "mixed CLI binaries"
+    digest, = binaries
+    assert isinstance(digest, str) and len(digest) == 64 and bytes.fromhex(digest).hex() == digest, "CLI digest"
+    events = {}
+    with (root / "sections.jsonl").open() as stream:
+        for line in stream:
+            row = json.loads(line)
+            assert row["people_sha256"] == digest, "mixed CLI binaries"
+            assert row["exit"] == 0 and not row["stderr"], "section command failed"
+            key = tuple(row["argv"])
+            assert key not in events, "repeated section command"
+            events[key] = row["stdout"]
+    return digest, events
+
+
+def check_replay(m, site, output):
+    """Within one runtime even the starting point and edge splits must agree."""
+    response = json.loads(output)
+    assert (response["schema"] == "frankenpeople.cli/1" and response["ok"] is True
+            and response["command"] == "measure" and response["dry_run"] is False), "CLI envelope"
+    report = response["data"]
+    assert report.get("schema") == "frankenpeople.section/1", "section schema"
+    for key in ("id", "model", "basis_sha256", "posture"):
+        assert report[key] == m[key], "section mismatch: "+key
+    assert report["frame"] == report["posture"] == "fitted_bind" and report["pose"] is None, "section frame"
+    assert report["units"] == "m" and report["axes"] == "X left, Y posterior, Z up", "section coordinates"
+    assert isinstance(report.get("qualification"), str) and report["qualification"].strip(), "section qualification"
+    cut = report["section"]
+    assert cut["plane"] == site["plane"], "section plane"
+    check_availability(site, m["values"][site["name"]])
+    assert all(isinstance(ring["contains_origin"], bool) for ring in cut["rings"]), "section containment"
+    hits = [ring for ring in cut["rings"] if ring["contains_origin"]]
+    assert len(hits) == site["candidates"], "section candidates"
+    count = cut["open_components"]
+    assert isinstance(count, int) and not isinstance(count, bool) and count >= 0, "section count"
+    assert (count > 0) == (site["reason"] == "open_contour"), "section closure"
+    if site["ring"] is None:
+        return False  # A withheld chest can still have a single enclosing ring.
+    assert hits == [site["ring"]], "ordered section ring"
+    return True
+
+
+def replay_sections(profile, m, events):
+    replayed = 0
+    for site in m["sections"]:
+        key = tuple(section_command(profile, site))
+        assert key in events, "missing replay: "+profile+" "+site["name"]
+        replayed += check_replay(m, site, events.pop(key))
+    return dict(planes=len(m["sections"]), replayed=replayed)
 
 
 def inputs(root):
@@ -366,14 +442,19 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--export", type=Path)
     mode.add_argument("--wasm", action="store_true", help="read Wasm --tapes-only captures")
+    parser.add_argument("--replay", action="store_true", help="capture or check exact native section replays")
     parser.add_argument("--compare-cli", type=Path, help="also verify and compare the CLI ledger")
     args = parser.parse_args()
     if args.compare_cli and not args.wasm:
         parser.error("--compare-cli requires --wasm")
+    if args.replay and args.wasm:
+        parser.error("--replay requires native CLI records")
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     if args.export:
-        capture(args.root, args.export)
+        capture(args.root, args.export, args.replay)
+    if args.replay:
+        digest, events = section_events(args.root)
     pack = (Path(__file__).resolve().parents[1] / "assets/body.fpsolid").read_bytes()
     failures = []
     reader = wasm_inputs if args.wasm else inputs
@@ -381,6 +462,8 @@ def main():
         native = {name:(fit, m, bind) for name, fit, m, bind in inputs(args.compare_cli)}
     for profile, fit, m, bind in reader(args.root):
         result = audit(args.root / (profile+".glb"), fit, m, bind, pack)
+        if args.replay:
+            result.update(people_sha256=digest, replay=replay_sections(profile, m, events))
         if args.wasm:
             result.update(source="fp-wasm", wasm_sha256=fit["wasm_sha256"])
         if args.compare_cli:
@@ -392,6 +475,8 @@ def main():
             result["comparison"] = compare_reports((m, bind), (detailed, joints))
         print(json.dumps(result, allow_nan=False), flush=True)
         failures.extend((profile, name) for name in failures_for(result))
+    if args.replay:
+        assert not events, "unexpected section commands"
     if failures:
         raise ValueError(f"Unavailable or disagreeing example measurements: {failures}")
 

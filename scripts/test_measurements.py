@@ -1,6 +1,7 @@
 """Damage real tape reports after decoding the source GLB and bind report.
 
 python3 scripts/test_measurements.py out/tapes
+python3 scripts/test_measurements.py out/repeated --replay
 python3 scripts/test_measurements.py out/web-tapes --wasm
 """
 import argparse
@@ -9,8 +10,9 @@ import json
 from pathlib import Path
 import struct
 
-from check_measurements import (check_site, compare_reports, decode_wasm, inputs, metadata,
-                                path_error, projection, sites, wasm_inputs)
+from check_measurements import (check_replay, check_site, compare_reports, decode_wasm,
+                                inputs, metadata, path_error, projection, replay_sections,
+                                section_command, section_events, sites, wasm_inputs)
 from check_tapes import compare_cut, failed_cut, geometry, perimeter, section
 
 
@@ -195,23 +197,75 @@ def challenge_wasm(root, profile, m, bind):
         yield compare_chest("runtime paths: chest_m", moved)
 
 
-def main(root, wasm):
+def challenge_replay(profile, m, events):
+    """Damage copies of real cuts, keeping the independently measured paths intact."""
+    site = m["sections"][4]
+    assert site["name"] == "left.thigh_m"
+    key = tuple(section_command(profile, site))
+    envelope = json.loads(events[key])
+    report = envelope["data"]
+    cut = report["section"]
+    assert check_replay(m, site, events[key])
+
+    def damage(reason, **fields):
+        return reject(reason, check_replay, m, site, json.dumps(dict(envelope, data=dict(report, **fields))))
+
+    yield reject("CLI envelope", check_replay, m, site, json.dumps(dict(envelope, dry_run=True)))
+    yield damage("section schema", schema="legacy")
+    for field in ("id", "basis_sha256", "model", "posture"):
+        yield damage("section mismatch: "+field, **{field:"other"})
+    yield damage("section frame", frame="posed")
+    yield damage("section frame", pose={})
+    yield damage("section coordinates", units="cm")
+    yield damage("section coordinates", axes="Z forward")
+    yield damage("section qualification", qualification="")
+    yield damage("section plane", section=dict(cut, plane=m["sections"][5]["plane"]))
+    yield damage("section count", section=dict(cut, open_components=-1))
+    yield damage("section closure", section=dict(cut, open_components=1))
+    hit, = [r for r in cut["rings"] if r["contains_origin"]]
+    yield damage("section containment", section=dict(cut, rings=[dict(hit, contains_origin=1)]))
+    yield damage("section candidates", section=dict(cut, rings=[]))
+    yield damage("section candidates", section=dict(cut, rings=[hit, hit]))
+    for path in ("path_m", "taut_m"):
+        # The region, closed polygon and its perimeter are unchanged.
+        points = hit[path]
+        ring = dict(hit, **{path:points[1:]+points[:1]})
+        yield damage("ordered section ring", section=dict(cut, rings=[ring]))
+
+    chest = m["sections"][1]
+    assert chest["name"] == "chest_m"
+    missing = dict(chest, ring=None, reason="chest_includes_arm")
+    withheld = dict(m, values=dict(m["values"], chest_m=None))
+    assert not check_replay(withheld, missing, events[tuple(section_command(profile, chest))])
+    assert replay_sections(profile, m, events) == dict(planes=16, replayed=16)
+
+
+def main(root, wasm, replay=False):
     if not __debug__:
         raise RuntimeError("Run with assertions enabled")
     pack = (Path(__file__).resolve().parents[1] / "assets/body.fpsolid").read_bytes()
     reader = wasm_inputs if wasm else inputs
+    if replay:
+        _, events = section_events(root)
     for profile, fit, m, bind in reader(root):
         errors = list(challenge(root / (profile+".glb"), fit, m, bind, pack))
         assert len(errors) == 29
         if wasm:
             errors.extend(challenge_wasm(root, profile, m, bind))
             assert len(errors) == 52
+        if replay:
+            errors.extend(challenge_replay(profile, m, events))
+            assert len(errors) == 48
         print(json.dumps(dict(profile=profile, rejected=len(errors), errors=errors)), flush=True)
+    if replay:
+        assert not events, "unexpected section commands"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--wasm", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wasm", action="store_true")
+    mode.add_argument("--replay", action="store_true")
     args = parser.parse_args()
-    main(args.root, args.wasm)
+    main(args.root, args.wasm, args.replay)
