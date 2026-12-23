@@ -320,10 +320,13 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         }
         Action::Load { db, id } => {
             let p = Store::open(db, false)?.get(id)?;
-            (
-                "load",
-                json!({"request":p.request,"id":p.id,"height_m":p.height_m,"height_source":p.height_source}),
-            )
+            let mut result = json!({"request":p.request,"id":p.id,"height_m":p.height_m,"height_source":p.height_source});
+            if p.id != *id {
+                // Keep the lookup key explicit when an old spelling of zero
+                // had its own store entry. Reading does not migrate that row.
+                result["stored_id"] = json!(id);
+            }
+            ("load", result)
         }
         Action::List { db, limit } => (
             "list",

@@ -30,6 +30,11 @@ pub fn json_input(bytes: &[u8]) -> Result<Value> {
     Ok(value)
 }
 
+/// Decode a typed value after enforcing the common input limits and key rules.
+pub fn read_json<T: de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    serde_json::from_value(json_input(bytes)?).map_err(Error::json)
+}
+
 // Reuse one JSON Pointer while descending. The serde_json reader retains
 // its usual recursion limit, number parsing and UTF-8 checks.
 struct Field<'a>(&'a mut String);

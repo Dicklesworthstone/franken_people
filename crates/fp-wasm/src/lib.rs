@@ -25,7 +25,7 @@ fn limit(s: &str) -> Result<()> {
 fn load(input: &str) -> Result<Body> {
     limit(input)?;
     if input.trim_start().starts_with('{') {
-        Document::decode(serde_json::from_str(input).map_err(Error::json)?)?.body()
+        Document::from_json(input.as_bytes())?.body()
     } else {
         Body::fit(&parse(input)?)
     }
@@ -34,7 +34,7 @@ fn load(input: &str) -> Result<Body> {
 fn posture(input: &str) -> Result<Pose> {
     limit(input)?;
     if input.trim_start().starts_with('{') {
-        serde_json::from_str(input).map_err(Error::json)
+        franken_people::read_json(input.as_bytes())
     } else {
         Pose::preset(input)
     }
@@ -43,7 +43,7 @@ fn posture(input: &str) -> Result<Pose> {
 fn motion(body: &Body, input: &str, duration_s: f64, fps: u32) -> Result<Clip> {
     limit(input)?;
     if input.trim_start().starts_with('{') {
-        serde_json::from_str(input).map_err(Error::json)
+        franken_people::read_json(input.as_bytes())
     } else {
         Ok(Clip::named(body, input, duration_s, fps, None)?.0)
     }
@@ -64,7 +64,7 @@ impl Model {
 
     fn cut(&self, pose: &str, plane: &str, paths: bool) -> Result<String> {
         limit(plane)?;
-        let plane = serde_json::from_str(plane).map_err(Error::json)?;
+        let plane = franken_people::read_json(plane.as_bytes())?;
         let posed = if pose == "fitted_bind" {
             None
         } else {
@@ -102,9 +102,7 @@ impl Model {
     }
     pub fn style(&mut self, input: &str) -> std::result::Result<(), JsValue> {
         limit(input).map_err(wire)?;
-        let style = serde_json::from_str(input)
-            .map_err(Error::json)
-            .map_err(wire)?;
+        let style = franken_people::read_json(input.as_bytes()).map_err(wire)?;
         self.0 = self.0.clone().with_appearance(style);
         Ok(())
     }
@@ -171,9 +169,7 @@ impl Model {
     pub fn anatomy(&self, atlas: &[u8], query: &str) -> std::result::Result<Vec<u8>, JsValue> {
         use franken_people::{Sample, atlas::Atlas};
         limit(query).map_err(wire)?;
-        let q: serde_json::Value = serde_json::from_str(query)
-            .map_err(Error::json)
-            .map_err(wire)?;
+        let q = franken_people::json_input(query.as_bytes()).map_err(wire)?;
         let bad = || {
             wire(Error::new(
                 "usage",

@@ -35,12 +35,8 @@ fn verify_id(id: &str) -> Result<()> {
     Ok(())
 }
 fn validate(id: &str, text: &str) -> Result<Person> {
-    let r: Request = serde_json::from_str(text).map_err(|_| corrupt())?;
-    let person = r.resolve().map_err(|_| corrupt())?;
-    if person.id != id {
-        return Err(corrupt());
-    }
-    Ok(person)
+    let r: Request = franken_people::read_json(text.as_bytes()).map_err(|_| corrupt())?;
+    r.resolve_stored(id).map_err(|_| corrupt())
 }
 
 pub(crate) struct Store(Connection);
@@ -129,7 +125,11 @@ impl Store {
     }
     pub(crate) fn save(&mut self, person: &Person) -> Result<bool> {
         let text = serde_json::to_string(&person.request).map_err(Error::json)?;
-        validate(&person.id, &text)?;
+        // A compatible read of a legacy key never authorizes a new
+        // write under it. Compare before opening the transaction.
+        if validate(&person.id, &text)? != *person {
+            return Err(corrupt());
+        }
         let transaction = self.0.transaction().map_err(db)?;
         let existing: Option<String> = transaction
             .query_row(
@@ -208,6 +208,44 @@ mod tests {
         assert_eq!(s.get(&a.id).unwrap_err().code, "corrupt_record");
         assert_eq!(s.get(&b.id).unwrap(), b);
     }
+
+    #[test]
+    fn read_both_keys_after_zero_normalization_without_rewriting_either() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut db = Store::open(&folder.path().join("records.db"), true).unwrap();
+        let person = parse("32y man 178cm 74kg").unwrap().resolve().unwrap();
+        let mut legacy = person.request.clone();
+        legacy.build.arms = -0.;
+        let old = "fp1_77631057c4158a5a0418ba73285896df0d859851be8ddb5a4bd169ad4e5134ae";
+        let text = serde_json::to_string(&legacy).unwrap();
+        db.0.execute(
+            "INSERT INTO fp_requests (id,request_json) VALUES (?1,?2)",
+            params![old, text.as_str()],
+        )
+        .unwrap();
+        assert_eq!(db.get(old).unwrap(), person);
+        assert_eq!(db.list(5).unwrap(), [old]);
+        assert!(db.save(&person).unwrap());
+        assert!(!db.save(&person).unwrap());
+        assert_eq!(db.list(5).unwrap().len(), 2);
+        assert_eq!(db.get(&person.id).unwrap(), db.get(old).unwrap());
+        let saved: String =
+            db.0.query_row(
+                "SELECT request_json FROM fp_requests WHERE id = ?1",
+                [old],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(saved, text);
+        let damaged = text.replacen('{', r#"{"mass_kg":74,"#, 1);
+        assert_eq!(validate(old, &damaged).unwrap_err().code, "corrupt_record");
+        let mut wrong = person.clone();
+        wrong.id = old.to_owned();
+        wrong.request = legacy;
+        assert_eq!(db.save(&wrong).unwrap_err().code, "corrupt_record");
+        assert_eq!(db.list(5).unwrap().len(), 2);
+    }
+
     #[test]
     fn refuse_unrelated_file() {
         let d = tempfile::tempdir().unwrap();

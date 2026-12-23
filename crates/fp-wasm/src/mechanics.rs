@@ -1,14 +1,13 @@
 //! Hand targets, segment mass, balance and inverse loads for browsers and Node.
-use crate::{Model, limit, motion, posture, wire};
-use franken_people::{Carry, Clip, Error, Goal, Pinch, Result, Side};
+use crate::{Model, motion, posture, wire};
+use franken_people::{Carry, Clip, Goal, Pinch, Result, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
 fn read<T: serde::de::DeserializeOwned>(input: &str) -> Result<T> {
-    limit(input)?;
-    serde_json::from_str(input).map_err(Error::json)
+    franken_people::read_json(input.as_bytes())
 }
 
 fn yes() -> bool {

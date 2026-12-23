@@ -20,15 +20,22 @@ pub struct Document {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
-    request: Request,
+    #[serde(rename = "request")]
+    _request: serde::de::IgnoredAny,
     schema: String,
     #[serde(default)]
     appearance: Appearance,
     pose: Option<Pose>,
     clip: Option<Clip>,
     fps: Option<u32>,
-    model: Option<String>,
-    basis_sha256: Option<String>,
+    // evidence() checks every pin before optional fields can turn null
+    // into an absent value.
+    #[serde(rename = "id")]
+    _id: Option<String>,
+    #[serde(rename = "model")]
+    _model: Option<String>,
+    #[serde(rename = "basis_sha256")]
+    _basis: Option<String>,
     #[serde(rename = "report")]
     _report: Option<serde::de::IgnoredAny>,
 }
@@ -40,16 +47,54 @@ fn invalid() -> Error {
         "Use people schema --select '' or pipe people parse --json into --input -.",
     )
 }
-fn check_version(model: Option<&str>, basis: Option<&str>) -> Result<()> {
-    if model.is_some_and(|m| m != MODEL_VERSION) || basis.is_some_and(|h| h != BASIS_SHA256) {
-        return Err(Error::new(
-            "model_mismatch",
-            "The saved document targets a different body model",
-            "Load a matching version or explicitly extract the request to fit it again.",
-        ));
+fn field_error(code: &str, path: &str) -> Error {
+    Error::new(
+        code,
+        format!("Missing, mistyped or conflicting evidence at {path}"),
+        "Use the unedited result from a matching build or pass just the intended SI request to refit.",
+    )
+}
+
+fn measurements(value: &Value, path: &str) -> Result<crate::Person> {
+    let request: Request =
+        serde_json::from_value(value.clone()).map_err(|_| field_error("invalid_request", path))?;
+    request.resolve().map_err(|mut error| {
+        error.message = format!("{path} — {}", error.message);
+        error
+    })
+}
+
+/// Verify every supplied representation against one resolved request. Only
+/// descend through subject evidence, never into arbitrary pose or joint data.
+fn evidence(value: &Value, path: &str, person: &crate::Person) -> Result<()> {
+    if !value.is_object() {
+        return Err(field_error("invalid_request", path));
+    }
+    if let Some(other) = value.get("request") {
+        let field = format!("{path}/request");
+        if measurements(other, &field)?.id != person.id {
+            return Err(field_error("identity_mismatch", &field));
+        }
+    }
+    for (key, expected, code) in [
+        ("id", person.id.as_str(), "identity_mismatch"),
+        ("model", MODEL_VERSION, "model_mismatch"),
+        ("basis_sha256", BASIS_SHA256, "model_mismatch"),
+    ] {
+        if let Some(pin) = value.get(key)
+            && pin.as_str() != Some(expected)
+        {
+            return Err(field_error(code, &format!("{path}/{key}")));
+        }
+    }
+    for key in ["person", "fit", "report"] {
+        if let Some(child) = value.get(key) {
+            evidence(child, &format!("{path}/{key}"), person)?;
+        }
     }
     Ok(())
 }
+
 impl Document {
     pub fn new(request: Request) -> Self {
         Self {
@@ -69,45 +114,51 @@ impl Document {
             .or_else(|| self.clip.as_ref()?.keys.first().map(|k| k.pose.clone()))
             .map_or_else(|| Pose::preset("stand"), Ok)
     }
+    /// Decode the original bytes, checking length and duplicate object keys
+    /// at every level before constructing a map.
+    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+        Self::decode(crate::json_input(bytes)?)
+    }
+
+    /// Decode a materialized value. Duplicate keys cannot be detected after
+    /// conversion to a map. Use [Self::from_json] for text and byte streams.
     pub fn decode(value: Value) -> Result<Self> {
-        let mut d = match value.get("schema").and_then(Value::as_str) {
-            None => Self::new(serde_json::from_value(value).map_err(Error::json)?),
-            Some(SUBJECT_SCHEMA | MOTION_SCHEMA) => {
+        let d = match value.get("schema") {
+            None => {
+                let request: Request = serde_json::from_value(value).map_err(Error::json)?;
+                Self::new(request.resolve()?.request)
+            }
+            Some(schema) if matches!(schema.as_str(), Some(SUBJECT_SCHEMA | MOTION_SCHEMA)) => {
+                let person = measurements(&value["request"], "/request")?;
+                evidence(&value, "", &person)?;
                 let r: Record = serde_json::from_value(value).map_err(Error::json)?;
-                check_version(r.model.as_deref(), r.basis_sha256.as_deref())?;
                 if r.schema == SUBJECT_SCHEMA && (r.clip.is_some() || r.fps.is_some())
                     || r.schema == MOTION_SCHEMA && (r.pose.is_some() || r.clip.is_none())
                 {
                     return Err(invalid());
                 }
                 Self {
-                    request: r.request,
+                    request: person.request,
                     appearance: r.appearance,
                     clip: r.clip,
                     pose: r.pose,
                     fps: r.fps,
                 }
             }
-            Some(CLI_SCHEMA) if value["ok"] == true => {
+            Some(schema) if schema == CLI_SCHEMA && value["ok"] == true => {
                 let data = &value["data"];
-                let r = data
-                    .get("request")
-                    .or_else(|| data.pointer("/person/request"))
-                    .ok_or_else(invalid)?;
-                let mut doc = Self::new(serde_json::from_value(r.clone()).map_err(Error::json)?);
-                if let Some(id) = data.get("id").or_else(|| data.pointer("/person/id"))
-                    && *id != doc.request.resolve()?.id
-                {
-                    return Err(Error::new(
-                        "identity_mismatch",
-                        "The input ID does not match the measurements",
-                        "Use a fresh result or pass only the SI request.",
-                    ));
-                }
-                check_version(
-                    data.pointer("/fit/model").and_then(Value::as_str),
-                    data.pointer("/fit/basis_sha256").and_then(Value::as_str),
-                )?;
+                let path = if data.get("request").is_some() {
+                    "/data/request"
+                } else {
+                    "/data/person/request"
+                };
+                let r = value
+                    .pointer(path)
+                    .ok_or_else(|| field_error("invalid_request", path))?;
+                let person = measurements(r, path)?;
+                evidence(&value, "", &person)?;
+                evidence(data, "/data", &person)?;
+                let mut doc = Self::new(person.request);
                 if let Some(p) = data.get("pose") {
                     doc.pose = Some(serde_json::from_value(p.clone()).map_err(Error::json)?);
                 }
@@ -118,7 +169,6 @@ impl Document {
             }
             _ => return Err(invalid()),
         };
-        d.request = d.request.resolve()?.request;
         if let Some(ref p) = d.pose {
             p.validate()?;
         }
@@ -160,5 +210,59 @@ mod tests {
             .is_err()
         );
         assert!(Document::decode(json!({"schema":MOTION_SCHEMA,"request":request})).is_err());
+    }
+
+    #[test]
+    fn all_envelope_evidence_must_agree() {
+        let person = parse(EXAMPLE_CHILD).unwrap().resolve().unwrap();
+        let good = json!({
+            "schema":CLI_SCHEMA,"ok":true,
+            "data":{"request":person.request,"id":person.id,"person":person,
+                "fit":{"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256}}
+        });
+        assert_eq!(
+            Document::decode(good.clone()).unwrap().request,
+            person.request
+        );
+        let mut same = good.clone();
+        same["data"]["person"]["request"]["build"]["arms"] = json!(-0.);
+        Document::decode(same).unwrap();
+        for (path, value) in [
+            ("/data/fit/basis_sha256", json!(32)),
+            ("/data/fit/model", Value::Null),
+            ("/data/fit", json!([])),
+            ("/data/id", json!(false)),
+            ("/data/person/id", json!("other")),
+            ("/data/person/request", json!({"age_years":2})),
+            (
+                "/data/person/request",
+                json!(parse(crate::EXAMPLE_ADULT).unwrap()),
+            ),
+        ] {
+            let mut bad = good.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            let error = Document::decode(bad).unwrap_err();
+            assert!(
+                error.message.contains(path) && !error.hint.is_empty(),
+                "{error:?}"
+            );
+        }
+        for key in ["model", "basis_sha256"] {
+            for value in [Value::Null, json!("wrong"), json!(5)] {
+                let bad = json!({"schema":SUBJECT_SCHEMA, "request":person.request, (key):value});
+                assert_eq!(Document::decode(bad).unwrap_err().code, "model_mismatch");
+                let bad = json!({"schema":SUBJECT_SCHEMA, "request":person.request, "report":{(key):value}});
+                assert_eq!(Document::decode(bad).unwrap_err().code, "model_mismatch");
+            }
+        }
+        let duplicate = br#"{"data":{"person":{"id":"x","\u0069d":"y"}}}"#;
+        assert!(
+            Document::from_json(duplicate)
+                .unwrap_err()
+                .message
+                .contains("/data/person/id")
+        );
+        Document::from_json(&serde_json::to_vec(&person.request).unwrap()).unwrap();
+        Document::decode(json!({"schema":SUBJECT_SCHEMA,"request":person.request})).unwrap();
     }
 }

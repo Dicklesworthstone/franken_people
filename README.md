@@ -232,9 +232,15 @@ The ankles stay planted, so bent knees alone push the shins through the floor. `
 | 6 | Cancelled |
 | 70 | Internal failure |
 
+An ID identifies the normalized request and the source of its height. The nine build controls treat `-0.0` and `0.0` alike and keep distinct nonzero values. For a missing height, the age must be within the reference range of 2 through 5 years **before** rounding. The height calculation then uses the age stored in the normalized request. Supplying the same height explicitly produces a different ID.
+
+`people load` verifies the original row without changing it. If an older spelling of zero has a verified key of its own, the JSON result includes that key in `stored_id` and the current ID in `id`. A later `save` uses the current ID. If an old height depended on age digits that were never stored, the key may be impossible to verify. In that case `load` reports `corrupt_record`. Keep the original database and recover the request from a trusted source before saving it to a new store.
+
 ## Input files
 
 There is no configuration file and no environment variable to set. Everything lives in the request.
+
+Pass the original UTF-8 JSON to `--input`, the WebAssembly binding or Rust’s `Document::from_json`. Inputs are limited to 1 MiB. Repeated field names are rejected at every level, including different escapes for the same name. `Document::decode` accepts a parsed value where duplicate keys may already have been lost. A raw SI request needs no model or basis fields. When reusing a saved result, every supplied request, ID, model and basis digest must agree.
 
 ```json
 {

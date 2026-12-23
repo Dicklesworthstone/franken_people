@@ -37,14 +37,7 @@ pub(crate) fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
         .take(MAX_INPUT_BYTES as u64 + 1)
         .read_to_end(&mut input)
         .map_err(io_error)?;
-    if input.len() > MAX_INPUT_BYTES {
-        return Err(Error::new(
-            "too_large",
-            "The input is larger than one MiB",
-            "Use a compact JSON request or a shorter clip.",
-        ));
-    }
-    serde_json::from_slice(&input).map_err(Error::json)
+    read_json(&input)
 }
 
 pub(crate) fn timeline(path: &Path) -> Result<(Clip, Option<u32>)> {

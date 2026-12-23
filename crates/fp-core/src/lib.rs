@@ -8,7 +8,7 @@ mod subject;
 
 pub use description::{Units, measurements, parse, parse_with_units};
 pub use height::reference_height_m;
-pub use input::json_input;
+pub use input::{json_input, read_json};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub use subject::{Build, HeightSource, Legs, Person, Request, Sex};
