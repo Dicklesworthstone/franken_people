@@ -524,7 +524,9 @@ mod tests {
             edges += 1;
             assert_eq!(centres.len(), 60);
             assert_eq!(part.rest_mm.len(), 60 * WET_RING);
-            for (ring, c) in part.rest_mm.chunks_exact(WET_RING).zip(centres) {
+            let (rings, tail) = part.rest_mm.as_chunks::<WET_RING>();
+            assert!(tail.is_empty());
+            for (ring, c) in rings.iter().zip(centres) {
                 let mean = mul(
                     ring.iter().copied().fold([0.; 3], add),
                     1. / WET_RING as f64,
