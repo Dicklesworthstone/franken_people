@@ -30,7 +30,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('--body-focus-z-m=Z reuses a body capture’s focus depth in glTF metres before root travel.');
   console.log('--body-midline keeps a body capture centred on glTF X = 0 before root travel.');
-  console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees.');
+  console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees. Without a fov a face is taken from 1.5 m.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox|portrait]');
   process.exit(opt.help?0:2);
 }
@@ -153,7 +153,8 @@ else {
     const shots=[],views=(opt.shots??(opt.film?'body':'body,face,face:45,face:90')).split(',').map(spec=>{
       const [view,a,e,t,s,f,r,...extra]=spec.split(':');
       const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),
-        scale:Number(s??1),fov:Number(f??26),roll:Number(r??0)};
+        scale:Number(s??1),roll:Number(r??0)};
+      if(f!==undefined)shot.fov=Number(f);
       if(extra.length || !Object.values(shot).slice(1).every(Number.isFinite)
         || shot.fov<1 || shot.fov>120 || shot.scale<=0) throw Error('Invalid shot '+spec);
       if(view==='body' && depth!==undefined)shot.bodyFocusZM=Number(depth);

@@ -219,7 +219,7 @@ async function boot() {
     }
   }
   /** Where the camera stands for one view of the person as they are posed now. */
-  function framing({view='body',azimuth=0,elevation=0,scale=1,fov=26,roll=0,bodyFocusZM=focus.z,bodyMidline=false},time) {
+  function framing({view='body',azimuth=0,elevation=0,scale=1,fov,roll=0,bodyFocusZM=focus.z,bodyMidline=false},time) {
     // The other views count from the soles, which a head study does not have.
     if(height<.6)view={face:'portrait',eye:'iris'}[view]??view;
     const study=Object.hasOwn(studies,view);
@@ -233,6 +233,8 @@ async function boot() {
       // keep the standing depth without moving the mesh or the lights.
       (view==='body'?new T.Vector3(bodyMidline?0:focus.x,focus.y,bodyFocusZM):
         new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
+    // A portrait is taken from 1.5 m. From half a metre every nose looks large and every ear small.
+    fov??=view==='face'||view==='portrait'?Math.min(26,Math.atan(size*(study?mm:height)*scale/3)*360/Math.PI):26;
     return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
   }
   /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */
