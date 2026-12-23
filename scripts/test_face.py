@@ -11,6 +11,7 @@ import sys
 import numpy as np
 
 import check_face as check
+import check_pucker
 
 
 class Poses:
@@ -125,6 +126,30 @@ def main(folder):
     plant("shelf below the lips", "step below the lips", "rest",
           lambda p: move(p, lambda x, y, z: along(1, 4. * (z < 1588) * fade(z, 1560, 1570))))
 
+    # A narrow groove beside a pursed lip can have both ends at the same depth.
+    # A tilt can have no groove. Test the two failures separately on the actual fit.
+    columns = list(check_pucker.stations(skin))
+    pressed = skin.join(poses.get("pucker")[0])[0] - skin.rest
+
+    def pucker(delta):
+        return check_pucker.profile("pucker", 1., delta, columns)[2]
+
+    failures = pucker(pressed)
+    assert not failures, failures[:3]
+    x, y, z = skin.rest.T
+    corner = fade(np.abs(x - 30.), 5., 2.) * fade(y, -30., -50.)
+    level = z - skin.seam(19.)
+    slope = along(1, 0.42 * np.clip(level, -5., 5.) * corner)
+    expect("cheek tilted at the corner", "has tilt", pucker(pressed + slope))
+    groove = along(1, 0.71 * corner * np.exp(-level ** 2))
+    expect("crease beside the corner", "has bow", pucker(pressed + groove))
+    try:
+        pucker(np.zeros_like(pressed))
+    except check.Fault as error:
+        expect("missing pucker", "moves only", [str(error)])
+    else:
+        raise AssertionError("accepted still lips")
+
     # Eyes and brows.
     # Shut lids meet on a line about 1.5 mm below the middle of the eye.
     plant("crossing lids", "left lid inside lid", "lid_close", lambda p: {**p, **{n: p[n] - along(2, .5 * (
@@ -135,6 +160,18 @@ def main(folder):
         p, lambda x, y, z: along(1, 5. * (np.hypot(x - 32.1, z - 1694) < 1))))
     plant("stretched brow", "growth of the brow", "brow_raise_outer",
           lambda p: {**p, "brows": p["brows"] + along(2, 3. * fade(rest["brows"][:, 2], 1698, 1701))})
+    # Lifting a high brow can leave the measured band height almost
+    # unchanged. Stretch one hair outside those columns, then turn and
+    # translate the whole groom without stretching any strand.
+    a, b = skin.brow_edges
+    x = np.abs(rest["brows"][a, 0])
+    j = np.flatnonzero(np.all(np.abs(x[:, None] - [18, 30, 42]) > 2, axis=1))[0]
+    bent = rest["brows"].copy()
+    bent[b[j]] += bent[b[j]] - bent[a[j]]
+    plant("one stretched hair", "growth of the brow hairs", "rest",
+          lambda p: {**p, "brows": bent})
+    turned = rest["brows"][:, [1, 2, 0]] + [1, 2, 3]
+    assert abs(check.brow_stretch(skin, {"brows": turned}) - 1) < 1e-8
     for name, (most, where) in check.BONE.items():
         plant(f"skin in the bone: {name}", f"skin sinks at the {name}", "rest",
               lambda p: move(p, lambda x, y, z: along(1, 1.6 * most * where(np.abs(x), z))))
@@ -142,18 +179,35 @@ def main(folder):
     # A motion that jumps, one with a lid that stops halfway, and one whose smile lasts to the end.
     names = [r["key"] for r in poses.frames]
     here = next(i for i, r in enumerate(poses.frames) if r["time_s"] > 2.)
+    assert here >= 2, "missing samples leading up to the smile"
     seconds = poses.frames[here]["time_s"] - poses.frames[here - 1]["time_s"]
-    before, key = poses.get(names[here - 1])
+    before, previous_key = poses.get(names[here - 1])
+    unbroken, key = poses.get(names[here])
     # The film splits the face along other seams than the poses, so it has a skin of its own.
     film = poses.heads[poses.at[names[here]][0]]
     start = film.pose(0)
     moving = check.Skin(film, start)
-    for label, posed in (("still", poses.get(names[here])[0]), ("jump", start)):
-        row = {**check.measure(moving, posed, key), "speed": check.speed(moving, before, posed, seconds)}
-        found = [f for f in check.faults(moving.open, row) if "speed of the skin" in f]
-        assert bool(found) == (label == "jump"), (label, found)
-    expect("smile that ends in one frame", "speed of the skin", found)
     assert not check.played(poses.frames), check.played(poses.frames)
+    for label, posed in (("still", unbroken), ("jump", start)):
+        row = dict(check.measure(moving, posed, key),
+                   time_s=poses.frames[here]["time_s"], speed=check.speed(moving, before, posed, seconds))
+        found = [f for f in check.faults(moving.open, row) if "speed of the skin" in f]
+        assert bool(found) == (row["speed"] > check.LIMITS["speed"]), (label, found)
+        replaced = poses.frames.copy()
+        replaced[here] = row
+        if label == "still":
+            assert not found and not check.played(replaced)
+            continue
+        expect("smile that ends in one frame", "lost the held smile", check.played(replaced))
+        print(json.dumps(dict(damage="return to rest", speed_mm_s=row["speed"], speed_fault=bool(found))))
+
+    # Keep a separate speed control on the shorter interval just before
+    # the hold. The endpoints and timestamps come from the same GLB.
+    previous, _ = poses.get(names[here - 2])
+    interval = poses.frames[here - 1]["time_s"] - poses.frames[here - 2]["time_s"]
+    assert 0. < interval < seconds
+    abrupt = dict(check.measure(moving, start, previous_key), speed=check.speed(moving, previous, start, interval))
+    expect("return to rest before the hold", "speed of the skin", check.faults(moving.open, abrupt))
     stuck = [{**r, "eyes": {s: [max(e[0], 2.), e[1]] for s, e in r["eyes"].items()}} for r in poses.frames]
     expect("blink that stops halfway", "no blink", check.played(stuck))
     expect("motion without an end", "no rest at the end", check.played(poses.frames[:-20]))

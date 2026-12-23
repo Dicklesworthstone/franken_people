@@ -80,6 +80,7 @@ The GLB holds each action that it uses as a morph target. Lids, pucker, seal and
 ```bash
 python3 scripts/check_face.py target/release/people out/face-man --example man
 python3 scripts/test_face.py out/face-man
+python3 scripts/check_pucker.py target/release/people out/pucker
 ```
 
 The [face check](../scripts/check_face.py) exports 868 poses: every action, every pair at half and full strength, 22 common groups of three and 17 whole expressions. It also takes every frame of the `face` motion, whose parts have to come in their order. It applies the shapes and joints itself and looks at the skin that comes out.
@@ -95,8 +96,14 @@ Run it again with `--example woman` in a fresh folder for the second fit. Set `-
 | Free height of an eye that is told to shut, and how far sealed lips stand apart | 0.1 mm |
 | Movement outside the region of an action, and the least that it must move inside | 0.1 mm, and 1.5 to 6 mm |
 | Skin sinking where bone lies under it | 2 to 5 mm, by [place](references.md#skin-over-the-bones-of-the-face) |
-| Growth of the brow in height, and bends between lower lip and chin | 30%, and 2 mm per mm |
+| Increase in brow height or length of a brow hair segment | 30% |
+| Bend between lower lip and chin, over 1.5 mm | 2 mm per mm |
+| Both smile corners from 1.985 through 2.885 seconds | At least 4 mm up and 3 mm out |
 | Speed of any point of the skin during the motion | 243 mm/s |
+
+An entire smile can disappear in one frame within that speed limit. The check follows both corners throughout the hold. It also follows the longest rest edge of each brow ribbon triangle, since a single hair can stretch without making the brow much taller.
+
+The [pucker check](../scripts/check_pucker.py) follows the same points on each cheek in a full pucker and a rounded vowel. It subtracts a relaxed pose at the same jaw angle. Over each 4 mm section beyond the mouth corners, the ends may differ in forward motion by up to 0.8 mm. The middle must stay within 0.15 mm of their average. These limits catch a groove that runs sideways from the lips.
 
 It writes every value to `report.json` and exits with 1 after a fault. The [damage test](../scripts/test_face.py) plants faults such as a torn corner, a lid that stays open or a swollen lip. It also moves the front teeth out of place and diverts the seam above a mouth corner. The check has to find each fault.
 

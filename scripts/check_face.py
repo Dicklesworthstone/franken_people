@@ -406,6 +406,7 @@ class Skin:
         a,b=np.gradient(self.front)
         self.lean=1/np.sqrt(1+a*a+b*b)
         self.brow=strands(head.meshes["brows"],rest["brows"])
+        self.brow_edges,self.brow_lengths=brow_edges(head.meshes["brows"],self.brow,self.brows)
         self.corners=[int(np.argmin(np.linalg.norm(self.rest-[x,-84.,1617.5],axis=1))) for x in (24.,-24.)]
 
     def join(self,posed):
@@ -542,6 +543,28 @@ def strands(mesh,points):
     return (low[hair]>1693.8)&(high[hair]>1695.5)
 
 
+def brow_edges(mesh,mask,points):
+    """Keep the longest rest edge of each brow triangle, along the ribbon.
+
+    The short edges measure hair diameter. Always remeasure the very same
+    two vertices, even when their edge ceases to be the longest.
+    """
+    faces=mesh.faces[mask[mesh.faces].all(axis=1)]
+    need(len(faces)>0,"no brow hair triangles")
+    pairs=np.stack((faces,np.roll(faces,-1,axis=1)),axis=2)
+    lengths=np.linalg.norm(points[pairs[:,:,0]]-points[pairs[:,:,1]],axis=2)
+    take=np.arange(len(faces)),lengths.argmax(axis=1)
+    need((lengths[take]>0.).all(),"collapsed brow hair at rest")
+    return pairs[take].T,lengths[take]
+
+
+def brow_stretch(skin,posed):
+    a,b=skin.brow_edges
+    points=posed["brows"]
+    now=np.linalg.norm(points[a]-points[b],axis=1)
+    return float(np.max(now/skin.brow_lengths))
+
+
 def brow_height(skin,posed):
     """Most growth of the band of brow hair, over columns at rest. Height counts square to the
     brow, because a brow that only slants is no taller."""
@@ -567,8 +590,12 @@ def sink(skin,p):
 
 def step(skin,p):
     """Sharpest bend of the front between the lower lip and the chin, over 1.5 mm."""
-    y=foremost(p,skin.faces,(-12.,1572.),(12.,1604.),(2.,1.5))
-    return float(np.abs(np.diff(np.diff(y,axis=1),axis=1)).max()/1.5)
+    # Keep the 1.5 mm baseline. Also test the same sections starting
+    # 0.5 and 1 mm higher. A ledge halfway between two rows can look like
+    # a ramp on one grid. The original grid is every third column here.
+    y=foremost(p,skin.faces,(-12.,1572.),(12.,1604.),(2.,.5))
+    slope=(y[:,3:]-y[:,:-3])/1.5
+    return float(np.abs(slope[:,3:]-slope[:,:-3]).max())
 
 
 def astray(skin,p,name):
@@ -596,7 +623,7 @@ def measure(skin,posed,key):
              bitten=bitten(skin,posed,p),
              volume={k:float(lip.volume(p)/skin.volume[k])-1 for k,lip in skin.lips.items()},
              eyes={s:lids(skin,posed,p,s) for s in ("left","right")},
-             sink=sink(skin,p),brow=brow_height(skin,posed),
+             sink=sink(skin,p),brow=brow_height(skin,posed),brow_stretch=brow_stretch(skin,posed),
              # Up and outward, left and right.
              corners=[[float(m[2]),float(m[0]*s)] for m,s in zip((p-skin.rest)[skin.corners],(1,-1))])
     # An open jaw takes the chin out of the window of this measure.
@@ -613,10 +640,14 @@ def speed(skin,before,after,seconds):
     return float(np.linalg.norm(way,axis=1).max()/seconds)
 
 
+def smile(row):
+    return min(up for up,_ in row["corners"])>=4 and min(out for _,out in row["corners"])>=3
+
+
 # What the motion shows, in this order.
 PARTS=[
     ("blink",lambda r:shut(r)),
-    ("smile",lambda r:min(up for up,_ in r["corners"])>=4 and min(out for _,out in r["corners"])>=3),
+    ("smile",smile),
     ("frown",lambda r:max(up for up,_ in r["corners"])<=-2),
     ("second blink",lambda r:shut(r)),
     ("ah",lambda r:r["open"]>=5),
@@ -633,6 +664,15 @@ def shut(row):
 def played(rows):
     """The parts of the motion must come in order, and its two blinks take their time."""
     at,bad=0,[]
+    # Both corner pulls in the face demonstration hold from 1.3 + .685
+    # to 1.3 + .685 + .9 s. A small face can lose the whole smile in a
+    # single frame without reaching the speed of a closing lid.
+    held=[r for r in rows if np.float32(1.985)<=r["time_s"]<=np.float32(2.885)]
+    if not held:
+        bad.append("face motion: no samples of the held smile")
+    for r in held:
+        if not smile(r):
+            bad.append(f"face motion: lost the held smile at {r['time_s']:.4f} s")
     for name,here in PARTS:
         found=next((i for i in range(at,len(rows)) if here(rows[i])),None)
         if found is None:
@@ -679,6 +719,7 @@ def faults(skin_open,row):
     for name,(most,_) in BONE.items():
         limit(f"skin sinks at the {name}",row["sink"][name],most)
     limit("growth of the brow",row["brow"],LIMITS["brow"],"")
+    limit("growth of the brow hairs",row["brow_stretch"],LIMITS["brow"],"")
     if "speed" in row:
         limit("speed of the skin",row["speed"],LIMITS["speed"]," mm/s")
     if "step" in row:
@@ -827,6 +868,7 @@ def main():
         shut=max((e[0] for r in rows if r["strengths"].get("lid_close")==1 for e in r["eyes"].values())),
         astray=max(r["astray"] for r in rows if "astray" in r),
         step=max(r["step"] for r in rows if "step" in r),brow=max(r["brow"] for r in rows),
+        brow_stretch=max(r["brow_stretch"] for r in rows),
         sink={k:max(r["sink"][k] for r in rows) for k in BONE},
         speed=max(r.get("speed",0) for r in frames),
         thin_folds=max(r["thin_folds"] for r in rows))
