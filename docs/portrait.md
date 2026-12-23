@@ -15,6 +15,19 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_mouth.py -- closed.glb
 ```
 
+### Follow the teeth through a smile
+
+The lower canine can come through the lining under the lip and still look covered from the front. The [six poses](../scripts/mouth-motion.json) blend a smile into a wide opening and a rounded vowel. Sample at 4 Hz to include the approach to the smile and the release.
+
+```bash
+people portrait --example woman --hair none --clip scripts/mouth-motion.json --fps 4 -o woman-mouth.glb
+people portrait --example man --hair none --clip scripts/mouth-motion.json --fps 4 -o man-mouth.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- \
+  --mouth-motion woman-mouth.glb man-mouth.glb
+```
+
+This checks all twelve crowns against the skin and one another at each of 21 samples per file. Each result names the file, time in seconds and number of crossing triangle pairs by part. An intersection fails the run. The test covers sampled instants only. It does not measure contact pressure or prove clearance between samples.
+
 ## Read the shape in several views
 
 Set up the [local viewer](build.md#viewer). Use the same cameras for both files. Include the following views in the first pass.

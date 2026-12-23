@@ -1,0 +1,11 @@
+{
+  "easing": "linear",
+  "keys": [
+    {"time_s":0,"pose":{"support":"free","angles_deg":{"jaw":0},"expression":{}}},
+    {"time_s":1,"pose":{"support":"free","angles_deg":{"jaw":3},"expression":{}}},
+    {"time_s":2,"pose":{"support":"free","angles_deg":{"jaw":7},"expression":{}}},
+    {"time_s":3,"pose":{"support":"free","angles_deg":{"jaw":11},"expression":{"left.corner_pull":0.68,"right.corner_pull":0.68,"left.cheek_raise":0.51,"right.cheek_raise":0.51}}},
+    {"time_s":4,"pose":{"support":"free","angles_deg":{"jaw":15},"expression":{}}},
+    {"time_s":5,"pose":{"support":"free","angles_deg":{"jaw":4},"expression":{"funnel":0.6,"pucker":0.5}}}
+  ]
+}

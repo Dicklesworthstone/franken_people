@@ -1,6 +1,8 @@
 """Independent topology and pose check of the actual skinned portrait GLB.
 
 blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_portrait.py -- *.glb
+Pass --mouth-motion after -- for a separate check of all crowns against
+the moving face and one another at every exported animation sample.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
 face, ears and all twelve anterior crowns for both internal and mutual
@@ -18,6 +20,51 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from check_motion_surface import Export, intersections, volume
+
+
+TEETH=tuple(f'{arch}_{i}_{side}' for arch in ('upper','lower') for i in (1,2,3) for side in 'LR')
+
+
+def mouth_motion(path):
+    """Detect a crossing even on the hidden return below a lower canine.
+
+    A projection along the face normal can miss this contact. Use every
+    triangle on both arches and every skin triangle whose bounds can meet
+    them. Recompute the bounds after morphing and skinning each sample.
+    """
+    blob=path.read_bytes()
+    skin=Export(path,shared_meshes=('face',),blob=blob)
+    if len(skin.times)<2:
+        raise ValueError('expected an animated portrait')
+    teeth={name:Export(path,shared_meshes=(name,),blob=blob) for name in TEETH}
+    rows=[]
+    for i,t in enumerate(skin.times):
+        points,_=skin.skin(i,0.)
+        crowns={name:m.skin(i,0.)[0] for name,m in teeth.items()}
+        arch=np.vstack(list(crowns.values()))
+        lo,hi=arch.min(axis=0),arch.max(axis=0)
+        near=np.ones(len(skin.faces),dtype=bool)
+        for axis in range(3):
+            col=points[:,axis][skin.faces]
+            near&=(col.min(axis=1)<=hi[axis])&(col.max(axis=1)>=lo[axis])
+        trees={}
+        if near.any():
+            used,indices=np.unique(skin.faces[near],return_inverse=True)
+            trees['face']=BVHTree.FromPolygons(points[used].tolist(),
+                indices.reshape(-1,3).tolist(),all_triangles=True)
+        hits={}
+        for name,p in crowns.items():
+            tree=BVHTree.FromPolygons(p.tolist(),teeth[name].faces_list,all_triangles=True)
+            for other,test in trees.items():
+                pairs=tree.overlap(test)
+                if pairs:
+                    hits[name+' '+other]=len(pairs)
+            trees[name]=tree
+        rows.append(dict(sample=i,time_s=float(t),intersections=hits))
+    ok=not any(row['intersections'] for row in rows)
+    print(json.dumps(dict(file=path.name,sha256=hashlib.sha256(blob).hexdigest(),
+                          crowns=len(teeth),samples=rows,passed=ok),allow_nan=False),flush=True)
+    return ok
 
 
 def aperture(model,skin,crowns):
@@ -86,7 +133,7 @@ def welded(model,posed):
 
 def check(path):
     parts=[('face','pinna_L','pinna_R')]
-    parts.extend((f'{arch}_{i}_{side}',) for arch in ('upper','lower') for i in (1,2,3) for side in 'LR')
+    parts.extend((name,) for name in TEETH)
     parts.extend((k+'_'+side,) for k in ('globe','corner','tear','film') for side in 'LR')
     results=[]
     blob=path.read_bytes()
@@ -132,5 +179,7 @@ def check(path):
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions for GLB checks')
     files=sys.argv[sys.argv.index('--')+1:]
-    failures=[path for path in files if not check(Path(path))]
+    run=mouth_motion if files[:1]==['--mouth-motion'] else check
+    if run is mouth_motion:files=files[1:]
+    failures=[path for path in files if not run(Path(path))]
     if not files or failures:raise ValueError(f'no input or invalid portraits: {failures}')
