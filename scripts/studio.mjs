@@ -13,7 +13,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
-  'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},
+  'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
@@ -21,6 +21,7 @@ const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : !args.length || opt.capture && args.length!==1 || opt.pair!==undefined)) {
   console.log('node scripts/studio.mjs PERSON.glb... serves a live view. Drag to turn, scroll to zoom, and use the bar to choose a person, camera, time and light. Photograph saves the view as a still.');
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
+  console.log('--clay shows the same posed geometry in matte grey, with hair, colour maps and bump detail off.');
   console.log('Hand, thumb and fingertip views accept .L or .R, for example thumb.R:0:0:0.45. The default is left.');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
@@ -35,6 +36,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
 }
 const depth=opt['body-focus-z-m'];
 const bodyCapture=opt.capture && (opt.shots??'body').split(',').some(s=>s.split(':')[0]==='body');
+if(opt.clay && editing)throw Error('--clay needs a model file');
 if(opt['body-midline'] && !bodyCapture)throw Error('Expected --body-midline with a body capture');
 if(depth!==undefined && (!bodyCapture || !depth.trim() || !Number.isFinite(Number(depth))))
   throw Error('Expected --body-focus-z-m with a finite depth in metres and a body capture');
@@ -125,6 +127,7 @@ function encode({fps,count},folder){
   return {command,video:'film.mp4'};
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
+  (opt.clay?'&clay':'')+
   '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'')
   +(opt.capture&&opt.shots?'&view='+encodeURIComponent(opt.shots.split(/[,:]/,1)[0]):'')
   +(editing||opt.capture?'':'&live='+encodeURIComponent(args.map(a=>path.basename(a).replace(/\.\w+$/,'')).join('/')));
