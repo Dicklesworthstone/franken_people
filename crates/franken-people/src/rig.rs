@@ -1,6 +1,7 @@
 //! Forward kinematics on fitted head offsets. Local rest axes are parallel to model axes.
 use crate::{
     Body, Error, JOINTS, Point, Pose, Result, Support,
+    expression::{self, SLOTS, Strengths},
     hand::{Digits, HandAxes},
     math::*,
 };
@@ -54,6 +55,8 @@ pub struct Frame {
     pub(crate) world: Vec<Q>,
     pub(crate) heads: Vec<Point>,
     pub(crate) shift: Point,
+    pub(crate) strengths: Strengths,
+    pub(crate) breath_l: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,6 +79,10 @@ impl Frame {
     }
     pub fn shift_m(&self) -> Point {
         self.shift
+    }
+    /// Whether a facial action is on. Only the detailed head shows it.
+    pub fn expressive(&self) -> bool {
+        expression::any(&self.strengths)
     }
     pub fn orientation(&self, index: usize) -> Option<[f64; 4]> {
         self.world.get(index).map(Q::to_array)
@@ -174,6 +181,9 @@ pub(crate) fn product(qs: &[Q]) -> Q {
     qs.iter().copied().fold(Q::identity(), compose)
 }
 
+/// The shoulders ride up on the ribs. How far is our choice: 2 mm in a quiet breath.
+const SHRUG_DEG_PER_L: f64 = 1.5;
+
 impl Body {
     pub fn bind_frame(&self) -> Frame {
         Frame {
@@ -182,6 +192,8 @@ impl Body {
             world: vec![Q::identity(); JOINTS],
             heads: self.joints.iter().map(|b| b.head_m).collect(),
             shift: [0.; 3],
+            strengths: [0.; SLOTS],
+            breath_l: 0.,
         }
     }
 
@@ -249,15 +261,23 @@ impl Body {
                 axis(Y, -s * a("hip_out")),
             ]);
             local[hip + 2] = axis(X, a("knee"));
-            local[hip + 4] = axis(X, -dorsiflexion);
+            local[hip + 4] = product(&[axis(X, -dorsiflexion), axis(Y, s * a("invert"))]);
             for toe in [5, 7, 10, 13, 16] {
                 local[hip + toe] = axis(X, -a("toes"));
             }
             self.arm(p, side, &mut local);
             let eye = self.index(&format!("eye.{}", side.suffix()))?;
-            local[eye] = product(&[axis(Z, p.angle("eyes")), axis(X, -p.angle("eyes_up"))]);
+            // Both eyes tilt about the line through them first. Whatever they look at, near or far
+            // to the side, then needs the same height of both.
+            local[eye] = product(&[
+                axis(X, -p.angle("eyes_up")),
+                axis(Z, p.angle("eyes") - s * p.angle("converge")),
+            ]);
         }
-        Ok(self.forward(local, p.support, p.translation_m))
+        let mut frame = self.forward(local, p.support, p.translation_m);
+        frame.strengths = expression::strengths(&p.expression, p.angle("jaw"))?;
+        frame.breath_l = p.breath_l;
+        Ok(frame)
     }
 
     fn arm(&self, p: &Pose, side: Side, q: &mut [Q]) {
@@ -273,7 +293,7 @@ impl Body {
         let lateral = a("abduct");
         let elevation = lift.max(0.).hypot(lateral.max(0.));
         let (assist, _) = collar(elevation);
-        let shrug = axis(Y, -s * assist);
+        let shrug = axis(Y, -s * (assist + SHRUG_DEG_PER_L * p.breath_l));
         q[base - 2] = shrug;
         let upper = product(&[
             axis(X, -lift),
@@ -347,6 +367,8 @@ impl Body {
             world,
             heads,
             shift,
+            strengths: [0.; SLOTS],
+            breath_l: 0.,
         }
     }
 

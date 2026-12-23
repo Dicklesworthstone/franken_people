@@ -14,7 +14,8 @@ import subprocess
 
 import numpy as np
 
-PEOPLE=(("adult","stand"),("woman","seated"),("muscular","squat"),("boy","reach"))
+PEOPLE=(("adult","stand",()),("woman","seated",()),("muscular","squat",()),("boy","reach",()),
+        ("woman","stand",("corner_pull=0.8","right.brow_raise_outer=1","pucker=0.3","lid_close=0.4")))
 SKIN=("body","nails","face","pinna_L","pinna_R")
 MATERIAL={"body":"Body skin","face":"Epidermis","globe_L":"Corneal film and sclera","globe_R":"Corneal film and sclera",
           "hair":"Hair","nails":"Nail plate"}
@@ -61,7 +62,8 @@ def read(path):
         meshes[mesh.get("name") or "body"]={
             **{k:table(i) for k,i in primitive["attributes"].items()},
             "faces":table(primitive["indices"]).reshape(-1,3).astype(np.int64),
-            "targets":[table(t["POSITION"]) for t in primitive.get("targets",[])],
+            "targets":{name:np.hstack([table(t["POSITION"]),table(t["NORMAL"])]) for name,t in zip(
+                (mesh.get("extras") or {}).get("targetNames") or map(str,range(256)),primitive.get("targets",[]))},
             "material":doc["materials"][primitive["material"]]["name"],
             "extras":primitive.get("extras",{}),
         }
@@ -73,31 +75,30 @@ def keys(points):
     return [p.tobytes() for p in np.ascontiguousarray(points)+0.]
 
 
+def skin(meshes):
+    """Names of the parts of the skin. What an expression moves is drawn apart, as name_moving_side."""
+    return [n for part in SKIN for n in meshes if n==part or n.startswith(part+"_moving")]
+
+
 def closed(meshes):
     """The parts share every edge, once in each direction."""
     edges=Counter()
-    for name in SKIN:
-        if name in meshes:
-            key=keys(meshes[name]["POSITION"])
-            for a,b,c in meshes[name]["faces"].tolist():
-                a,b,c=key[a],key[b],key[c]
-                edges.update(((a,b),(b,c),(c,a)))
+    for name in skin(meshes):
+        key=keys(meshes[name]["POSITION"])
+        for a,b,c in meshes[name]["faces"].tolist():
+            a,b,c=key[a],key[b],key[c]
+            edges.update(((a,b),(b,c),(c,a)))
     odd=sum(n!=1 or (b,a) not in edges for (a,b),n in edges.items())
     need(not odd,f"{odd} open or repeated edges")
     return len(edges)//2
 
 
 def seams(meshes):
-    """Where two parts meet, they agree on normal, rig and, between skin and skin, colour."""
-    seen,shifted={},{}
-    count=turn=tone=share=0
-    for name in SKIN:
-        if name not in meshes:
-            continue
+    """Where two parts meet, they agree on normal, rig, shapes and, between skin and skin, colour."""
+    seen={}
+    count=turn=tone=share=moving=0
+    for name in skin(meshes):
         m=meshes[name]
-        moved=np.zeros(len(m["POSITION"]),bool)
-        for delta in m["targets"]:
-            moved|=np.abs(delta).max(1)>0
         own={}
         for i,key in enumerate(keys(m["POSITION"])):
             own[key]=i
@@ -106,7 +107,13 @@ def seams(meshes):
             other,k=seen[key]
             o=meshes[other]
             count+=1
-            need(not moved[i] and not shifted[other][k],f"a pose correction parts {name} from {other}")
+            # A shape that only one of them has must leave the join alone.
+            still=np.zeros((1,6))
+            for shape in {**m["targets"],**o["targets"]}:
+                here,there=m["targets"].get(shape,still),o["targets"].get(shape,still)
+                here,there=here[i%len(here)],there[k%len(there)]
+                need(np.array_equal(here,there),f"{shape} parts {name} from {other}")
+                moving+=bool(here[:3].any())
             turn=max(turn,float(np.abs(m["NORMAL"][i]-o["NORMAL"][k]).max()))
             rigs=[]
             for part,j in ((m,i),(o,k)):
@@ -116,14 +123,13 @@ def seams(meshes):
             share=max(share,float(np.abs(rigs[0]-rigs[1]).max()))
             if "nails" not in (name,other) and "COLOR_0" in m and "COLOR_0" in o:
                 tone=max(tone,float(np.abs(m["COLOR_0"][i]-o["COLOR_0"][k]).max()))
-        shifted[name]=moved
         for key,i in own.items():
             seen.setdefault(key,(name,i))
     need(count>200,f"only {count} shared points")
     need(turn<1e-6,f"normals differ by {turn}")
     need(share<1e-6,f"joint shares differ by {share}")
     need(tone<1/255,f"colour differs by {tone}")
-    return {"shared_points":count,"normal":turn,"joint_share":share,"colour":tone}
+    return {"shared_points":count,"shared_moves":moving,"normal":turn,"joint_share":share,"colour":tone}
 
 
 def same_body(meshes,plain):
@@ -161,7 +167,8 @@ def check(meshes,plain,adult):
     for name,material in MATERIAL.items():
         if name in ("body","nails") and not adult:
             continue
-        need(name in meshes and meshes[name]["material"]==material,f"{name} is not {material}")
+        need(name in meshes and all(m["material"]==material for n,m in meshes.items()
+                                    if n==name or n.startswith(name+"_moving")),f"{name} is not {material}")
     need(adult or "nails" not in meshes and meshes["body"]["material"]=="Neutral anatomical inspection",
          "a young body is not plain")
     return {"edges":closed(meshes),"body_points":same_body(meshes,plain),**seams(meshes)}
@@ -192,12 +199,23 @@ def faults(meshes,plain,adult):
         yield "no nails",{k:v for k,v in meshes.items() if k!="nails"}
         paler=face["COLOR_0"].copy()*.97
         yield "a head 3% darker",broken(face={**face,"COLOR_0":paler})
+    for name in skin(meshes):
+        if "_moving" not in name:
+            continue
+        part=meshes[name]
+        for what,axes in (("shape",slice(0,3)),("shading",slice(3,6))):
+            bent={k:v.copy() for k,v in part["targets"].items()}
+            for delta in bent.values():
+                delta[:,axes]*=.9
+            yield f"a {what} that stops short in {name}",broken(**{name:{**part,"targets":bent}})
 
 
-def inspect(exe,folder,who,pose):
+def inspect(exe,folder,who,pose,face):
     """Export one person twice and check the pair. Returns the line to print."""
-    paths=[folder/f"{who}-{detail}.glb" for detail in ("person","surface")]
-    runs=[subprocess.Popen([exe,"pose","--example",who,"--preset",pose,"--detail",out.stem.split("-")[1],"-o",out],
+    paths=[folder/f"{who}-{pose}-{detail}.glb" for detail in ("person","surface")]
+    acts=[a for f in face for a in ("--express",f)]
+    runs=[subprocess.Popen([exe,"pose","--example",who,"--preset",pose,"--detail",out.stem.split("-")[-1],"-o",out,
+                            *(acts if out==paths[0] else [])],
                            stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True) for out in paths]
     for run in runs:
         _,problem=run.communicate()
@@ -207,6 +225,7 @@ def inspect(exe,folder,who,pose):
     plain,=plain.values()
     adult=who!="boy"
     result=check(meshes,plain,adult)
+    need(bool(result["shared_moves"])==bool(face),"expression and moving joins do not go together")
     refused=0
     for name,bad in faults(meshes,plain,adult):
         try:
@@ -226,7 +245,7 @@ def main():
     exe=args.people.resolve()
     args.folder.mkdir(parents=True)
     with ProcessPoolExecutor(len(PEOPLE)) as pool:
-        jobs=[pool.submit(inspect,exe,args.folder,who,pose) for who,pose in PEOPLE]
+        jobs=[pool.submit(inspect,exe,args.folder,*person) for person in PEOPLE]
         for job in jobs:
             print(json.dumps(job.result()),flush=True)
     print(json.dumps({"ok":True,"people":len(PEOPLE),"tolerance_m":TOLERANCE_M}))

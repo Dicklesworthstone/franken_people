@@ -135,5 +135,8 @@ pub(crate) fn output(
     if let Some(report) = sole_motion {
         artifact["sole_motion"] = report;
     }
+    if !whole && ext != "json" && samples.iter().any(|s| s.frame.expressive()) {
+        artifact["expression_shown"] = json!(false);
+    }
     Ok(artifact)
 }

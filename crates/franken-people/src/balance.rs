@@ -1,6 +1,6 @@
 //! Keep the weight of a figure over two planted feet. The ankles, the hips and the tilt of
 //! the pelvis share the correction, so the feet stay flat and the knees keep their angle.
-use crate::{Body, CONTACT_BAND_M, Point, Pose, Result, Segment, math::*};
+use crate::{Body, CONTACT_BAND_M, Frame, Point, Pose, Result, Segment, math::*};
 
 /// Share of half the length of the feet that the centre of mass may use. What remains is
 /// left for the push that starting and stopping need.
@@ -19,6 +19,7 @@ fn softer(a: f64, b: f64) -> f64 {
     0.5 * (a + b - (a - b).hypot(6.))
 }
 
+/// What the centre of mass needs from a body that stands.
 pub(crate) struct Stance {
     segments: Vec<Segment>,
     /// Middle and half length of the soles along Y, in metres.
@@ -27,15 +28,17 @@ pub(crate) struct Stance {
 }
 
 impl Stance {
-    fn weight(&self, body: &Body, pose: &Pose) -> Result<Point> {
-        let frame = body.articulate(pose)?;
+    pub(crate) fn weight(&self, body: &Body, pose: &Pose) -> Result<Point> {
+        Ok(self.weight_in(body, &body.articulate(pose)?))
+    }
+    pub(crate) fn weight_in(&self, body: &Body, frame: &Frame) -> Point {
         let (sum, mass) = self.segments.iter().fold(([0.; 3], 0.), |(sum, mass), s| {
             (
-                add(sum, mul(s.centre(body, &frame), s.mass_kg)),
+                add(sum, mul(s.centre(body, frame), s.mass_kg)),
                 mass + s.mass_kg,
             )
         });
-        Ok(mul(sum, 1. / mass))
+        mul(sum, 1. / mass)
     }
 }
 
@@ -75,7 +78,7 @@ fn hinge(pose: &Pose, lean: f64) -> Pose {
 }
 
 impl Body {
-    fn stance(&self) -> Result<&Stance> {
+    pub(crate) fn stance(&self) -> Result<&Stance> {
         if let Some(found) = self.stance.get() {
             return Ok(found);
         }

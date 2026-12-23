@@ -47,7 +47,7 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
     if let (Some(b), Some(doc)) = (&body, &document) {
         if let Some(m) = a.motion.as_deref() {
             let fps = a.fps.unwrap_or(24);
-            let (c, _) = Clip::named(b, m, a.seconds.unwrap_or(2.5), fps, None)?;
+            let (c, _) = Clip::named(b, m, a.seconds.unwrap_or(Clip::usual_s(m)), fps, None)?;
             let (s, r) = c.sample_with(b, fps, || checkpoint(cx))?;
             samples = s;
             trace = json!(r);

@@ -2,6 +2,7 @@
 //! Every strand is a narrow opaque ribbon, so no viewer has to sort transparency.
 //! Regions are written in rest millimetres and strands follow the fitted head.
 use super::{
+    express::{Acting, Shapes, Strand},
     mesh::fitted,
     micro::{bell, noise},
     pack::Part,
@@ -433,6 +434,8 @@ struct Ribbons {
     faces: Vec<u32>,
     /// Strands of the brows. They come after the scalp and before the lashes.
     brows: usize,
+    /// Brows and lashes, which follow the skin that a facial action moves.
+    strands: Vec<Strand>,
 }
 
 /// How one ribbon is drawn along its length.
@@ -512,6 +515,34 @@ impl Ribbons {
             }
         }
         self.loose.resize(self.at.len(), [0.; 2]);
+    }
+
+    /// Take the ribbons from point `first` on. The scalp hair comes before the brows and lashes.
+    fn split_off(&mut self, first: usize) -> Self {
+        let cut = self.faces.partition_point(|&i| (i as usize) < first);
+        let faces = self.faces.split_off(cut);
+        Self {
+            at: self.at.split_off(first),
+            normal: self.normal.split_off(first),
+            colour: self.colour.split_off(first),
+            joints: self.joints.split_off(4 * first),
+            weights: self.weights.split_off(first),
+            loose: self.loose.split_off(first),
+            faces: faces.iter().map(|i| i - first as u32).collect(),
+            brows: std::mem::take(&mut self.brows),
+            strands: std::mem::take(&mut self.strands),
+        }
+    }
+
+    /// Record that everything since `first` grows from one place on the resting skin.
+    fn rooted(&mut self, first: usize, rest: Point, root: Point, lash: bool) {
+        let points = [first, self.at.len()];
+        self.strands.push(Strand {
+            lash,
+            points,
+            rest,
+            root,
+        });
     }
 
     /// Record how the last strand hangs, row by row.
@@ -702,8 +733,7 @@ impl Groomer<'_> {
 
     /// Straight hair, parted on one side, that falls past the ears.
     fn bob(&mut self, r: &Root, dice: &mut Dice) {
-        let part = PART + 3.4 * noise(r.rest[1] / 11., 3.5, 2048)
-            + 1.6 * dice.swing();
+        let part = PART + 3.4 * noise(r.rest[1] / 11., 3.5, 2048) + 1.6 * dice.swing();
         // Hairs next to the part fall across it, so it shows only a thin line of scalp.
         let gap = (r.rest[0] - part).abs();
         let across = dice.next() < 0.45 * smooth(gap, 5., 0.5);
@@ -734,8 +764,16 @@ impl Groomer<'_> {
         let rows = (along / 16.).clamp(6., 15.).ceil() as usize + 1;
         let step = along * self.scale / (rows - 1) as f64;
         let layer = 0.55 * own.next() + 0.45 * dice.next();
-        let flyaway = if dice.next() < 0.024 { dice.between(2., 9.) } else { 0. };
-        let wave = 0.32 * own.swing() + 0.12 * dice.swing();
+        let flyaway = if dice.next() < 0.024 {
+            dice.between(2., 9.)
+        } else {
+            0.
+        };
+        // Where the front curls off a part, a full flyaway leaves a
+        // strand suspended across the brow. Keep it near the lock until
+        // the turn at the temple. The outer layers keep their free ends.
+        let fringe = smooth(r.rest[1], -31., -65.) * smooth(r.rest[2], 1710., 1750.);
+        let wave = (0.32 * own.swing() + 0.12 * dice.swing()) * (1. - 0.54 * fringe);
         let phase = TAU * own.next();
         // Neighbouring hairs gather into locks that close towards their ends.
         let mut gather = mul(sub(centre, r.rest), self.scale);
@@ -749,7 +787,11 @@ impl Groomer<'_> {
         let crown = smooth(r.rest[2], 1704., 1787.);
         let mut v = unit(add(
             mul(r.normal, 0.29 + 0.48 * crown),
-            [side * crown * (1. - back), 0.24 + 0.9 * back + 0.19 * own.swing(), crown - 1.],
+            [
+                side * crown * (1. - back),
+                0.24 + 0.9 * back + 0.19 * own.swing(),
+                crown - 1.,
+            ],
         ));
         let mut path = vec![p];
         let mut clears = vec![0.];
@@ -772,7 +814,8 @@ impl Groomer<'_> {
             // Keep the face open.
             let d = sub(p, self.shell.centre);
             let az = d[0].atan2(-d[1]).to_degrees();
-            let open = smooth(az.abs(), 80., 62.) * smooth(-d[2], -48. * self.scale, 0.);
+            let open =
+                smooth(az.abs(), 80., 62.) * smooth(-d[2], -(48. + 14. * fringe) * self.scale, 0.);
             let around = unit([-d[1], d[0], 0.]);
             let around = mul(around, if az >= 0. { 1. } else { -1. });
             let curl = (phase + 1.3 * TAU * s).sin();
@@ -786,7 +829,8 @@ impl Groomer<'_> {
             let stack = (0.09 * run).min(12. * self.scale)
                 * (0.55 + 0.9 * layer)
                 * (1. - 0.55 * smooth(s, 0.7, 1.));
-            let clear = (0.6 + flyaway * (PI * s).sin()) * self.scale + stack;
+            let stray = flyaway * (1. - 0.87 * fringe * smooth(s, 0.78, 0.51));
+            let clear = (0.6 + stray * (PI * s).sin()) * self.scale + stack;
             let next = self.shell.lift(next, clear);
             v = unit(sub(next, p));
             // Clearing an ear moves the hair outward once. It must not keep going.
@@ -807,7 +851,7 @@ impl Groomer<'_> {
         for _ in 0..4 {
             let mut left = path[0];
             for k in 1..rows - 1 {
-                let mid = mix(left, path[k+1], 0.5);
+                let mid = mix(left, path[k + 1], 0.5);
                 left = path[k];
                 path[k] = self.shell.lift(mix(left, mid, 0.64), clears[k]);
             }
@@ -1111,8 +1155,10 @@ impl Groomer<'_> {
         };
         let (j, w) = self.bind(r.bind);
         let j = j.to_vec();
+        let first = self.out.at.len();
         self.out.push(&path, |_, _| [0., -1., 0.], &look, (&j, w));
         self.out.brows += 1;
+        self.out.rooted(first, r.rest, r.at, false);
     }
 }
 
@@ -1142,15 +1188,35 @@ fn is(part: &Part, kind: &str) -> bool {
     part.sections[0].name.starts_with(kind)
 }
 
-/// Build all hair as one mesh primitive that uses `material`.
+/// All hair of one head, ready to be drawn.
+pub(super) struct Drawn {
+    pub primitive: Value,
+    pub sway: Sway,
+    /// Brows and lashes with their shapes, when the face acts.
+    pub moving: Option<(Value, Shapes)>,
+}
+
+/// Build all hair as one mesh primitive that uses `material`, or as two when the face acts.
 pub(super) fn primitive(
     body: &Body,
     parts: &[Part],
     growth: &Growth,
+    acting: Option<&Acting>,
     material: usize,
     data: &mut Buffer,
-) -> Option<(Value, Sway)> {
-    grow(body, parts, growth).map(|(r, sway)| (write(r, material, data), sway))
+) -> Option<Drawn> {
+    let (mut hair, sway) = grow(body, parts, growth)?;
+    let moving = acting.map(|a| {
+        let first = hair.strands.first().map_or(hair.at.len(), |s| s.points[0]);
+        let own = hair.split_off(first);
+        let shapes = a.strands(&own.strands, first, &own.at, &own.normal, data);
+        (write(own, material, data), shapes)
+    });
+    Some(Drawn {
+        primitive: write(hair, material, data),
+        sway,
+        moving,
+    })
 }
 
 /// Every strand of scalp hair, brow and lash on the fitted head, in millimetres, and the
@@ -1315,6 +1381,33 @@ mod tests {
     fn strands(b: &Body) -> Ribbons {
         let parts = super::super::pack::parts().unwrap();
         grow(b, parts, &Growth::new(b)).unwrap().0
+    }
+
+    #[test]
+    fn nape_fades_across_at_least_fifteen_millimetres() {
+        for style in [Hair::Crop, Hair::Bob, Hair::Ponytail, Hair::Coils] {
+            let g = Growth::new(&body(WOMAN, style, Tone::Warm));
+            // Cross the irregular boundary in the rest chart. Follow a
+            // vertical column behind each ear as well as the midline.
+            for x in [-35., -17., 0., 17., 35.] {
+                let mut fade = Vec::new();
+                for i in 0..220 {
+                    let z = 1585. + 0.25 * f64::from(i);
+                    let p = [x, 76., z];
+                    let density = if style == Hair::Crop {
+                        g.faded(p)
+                    } else {
+                        g.cover(p)
+                    };
+                    if density > 0. && density < 1. {
+                        fade.push(z);
+                    }
+                }
+                assert!(!fade.is_empty(), "no nape at {x}, {style:?}");
+                let length = fade.last().unwrap() - fade[0];
+                assert!(length >= 15., "{style:?} at {x} fades in {length} mm");
+            }
+        }
     }
 
     #[test]
@@ -1581,7 +1674,8 @@ mod tests {
             let parts = super::super::pack::parts().unwrap();
             let growth = Growth::new(&b);
             let mut data = Buffer::default();
-            let (part, _) = primitive(&b, parts, &growth, 5, &mut data).unwrap();
+            let drawn = primitive(&b, parts, &growth, None, 5, &mut data).unwrap();
+            let part = drawn.primitive;
             assert_eq!(part["material"], 5);
             let frame = b.pose(&Pose::preset("stand").unwrap()).unwrap();
             let glb = b.portrait_glb(&[Sample { time_s: 0., frame }]).unwrap();

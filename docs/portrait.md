@@ -5,12 +5,13 @@ Export the same synthetic subject twice to see what the jaw moves. Use new desti
 ```bash
 people portrait --example adult --preset stand -o closed.glb
 people portrait --example adult --preset stand --set jaw=15 -o open.glb
+people portrait --example adult --preset stand --set jaw=8 --express corner_pull=0.8 --express lid_close=0.4 -o laugh.glb
 python3 scripts/check_lids.py closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_lashes.py -- closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_brows.py -- closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/test_lashes.py -- closed.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/test_lashes.py -- --brows closed.glb
-blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- closed.glb open.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- closed.glb open.glb laugh.glb
 blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_mouth.py -- closed.glb
 ```
 
@@ -57,6 +58,49 @@ The [neutral mouth check](../scripts/check_mouth.py) looks for a slit that the f
 `python3 scripts/check_lips.py target/release/people out/lips` measures the resting lips and the height of the brows of eight adults from the front. The line between the lips and the red of the lips must end within 1 mm of each other, because a line that runs on past the red looks like a cut in the cheek. The width of the mouth and the height of the red must lie within two standard deviations of a [survey of 100 adults](references.md#lips), and so must the share of the upper lip in it, by an older study of 89. It also plants a mouth whose red is a tenth narrower, which must fail. How far the lips stand out is not checked, because no published range by sex was found. The lower edge of the brows, straight above the pupil, must clear the upper lid by the [published height](references.md#brows) for each sex on average, within half a standard deviation. The run of the brow towards nose and temple is drawn by eye.
 
 The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles per subject. Keep failures even when the still looks plausible. A closed mesh and a moving jaw do not establish a lip seal under load, expression, speech, developmental fidelity or photographic quality.
+
+## Move the face
+
+A pose can carry 34 facial actions. Each is named for what it does, and `people limits` lists it with the muscle behind it. Fourteen exist on both sides. Without a side, a name sets both.
+
+```bash
+people portrait --example woman --express corner_pull=0.8 --express cheek_raise=0.5 -o smile.glb
+people portrait --example man --express left.lid_close=1 --express left.cheek_raise=0.7 -o wink.glb
+people pose --example man --detail person --express lip_seal=1 --set jaw=5 -o hum.glb
+```
+
+In a pose or clip file they stand under `"expression"`, as in `{"angles_deg":{"jaw":5},"expression":{"left.lid_close":1}}`. A clip blends them like joint angles. Strengths run from 0 to 1. Only the detailed head shows them, so use `portrait` or `--detail person`.
+
+`people portrait --example woman --motion face -o face.glb` plays a blink, a smile, a frown, a second blink and the lip shapes of "ah", "oo" and "ee". It takes 8 seconds and rests after that if you ask for more. The blinks and the start of the smile have [measured times](references.md#timing-of-the-face).
+
+Skin slides over the face, brows and lashes ride along, and lids travel over the eye. Two actions that need the same skin share it. A shut eye takes the lid back from `lid_raise`, for example, and `pucker` leaves little of `lip_stretch`. `lip_seal` holds the lips together while the jaw opens by up to 6°. An open jaw also changes the shape of the lips by itself.
+
+The GLB holds each action that it uses as a morph target. Lids, pucker, seal and jaw have a second target, `.half`, for the middle of the way. The skin that moves is drawn as `face_moving_left` and `face_moving_right`, because a viewer keeps every target for every point of a mesh. FrankenThreeD takes 16.8 million numbers per mesh and drops its shadows beyond that. All 34 actions together stay below.
+
+```bash
+python3 scripts/check_face.py target/release/people out/face-man --example man
+python3 scripts/test_face.py out/face-man
+```
+
+The [face check](../scripts/check_face.py) exports 868 poses: every action, every pair at half and full strength, 22 common groups of three and 17 whole expressions. It also takes every frame of the `face` motion, whose parts have to come in their order. It applies the shapes and joints itself and looks at the skin that comes out.
+
+Run it again with `--example woman` in a fresh folder for the second fit. Set `--jobs 2` to limit memory use. The check recovers rest from the bind transforms, since the first frame may already be moving. It traces the gap between the lips out from the centre at five depths relative to the fitted upper incisors. This keeps the trace on the same slit when a line also cuts a pocket above a mouth corner. The lip volume measurement still requires both walls within 15 mm at every sample. Each lid is measured against the globe in that frame.
+
+| It measures | Limit |
+|---|---|
+| Triangles turned against the skin around them, and gaps between points that are one at rest | None |
+| One lip inside the other, one lid inside the other | 0.05 mm |
+| A tooth inside a lip | 0.1 mm |
+| Change in the volume of a lip | 5% |
+| Free height of an eye that is told to shut, and how far sealed lips stand apart | 0.1 mm |
+| Movement outside the region of an action, and the least that it must move inside | 0.1 mm, and 1.5 to 6 mm |
+| Skin sinking where bone lies under it | 2 to 5 mm, by [place](references.md#skin-over-the-bones-of-the-face) |
+| Growth of the brow in height, and bends between lower lip and chin | 30%, and 2 mm per mm |
+| Speed of any point of the skin during the motion | 243 mm/s |
+
+It writes every value to `report.json` and exits with 1 after a fault. The [damage test](../scripts/test_face.py) plants faults such as a torn corner, a lid that stays open or a swollen lip. It also moves the front teeth out of place and diverts the seam above a mouth corner. The check has to find each fault.
+
+**What this does not show.** The model has no skull, so sinking is judged against published thicknesses and not against a bone. The regions, pulls and shares are authored by eye. No video of a real face has been compared yet. A living eyelid keeps spare skin folded under the brow, and this mesh does not. So a band about 4 mm high above the eye stretches two to four times when a brow rises or a lid shuts. With both at once, its shadows look slightly jagged in a close-up. The clear tear film may fold at the corners of a closing eye. Wrinkles do not change with age, and there is no tongue.
 
 ## Compare the profile through a jaw sweep
 

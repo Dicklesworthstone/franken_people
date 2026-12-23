@@ -386,7 +386,8 @@ mod tests {
         let parts = crate::portrait::pack::parts().unwrap();
         let mut data = Buffer::default();
         let growth = hair::Growth::new(&b);
-        let (_, sway) = hair::primitive(&b, parts, &growth, 4, &mut data).unwrap();
+        let drawn = hair::primitive(&b, parts, &growth, None, 4, &mut data).unwrap();
+        let sway = drawn.sway;
         (b, sway)
     }
 

@@ -164,6 +164,7 @@ impl Posture {
             || self.pose_file.is_some()
             || !self.edits.is_empty()
             || !self.pinch.is_empty()
+            || !self.express.is_empty()
     }
 
     pub(crate) fn pinches(&self) -> Result<Vec<(Side, Pinch)>> {
@@ -215,6 +216,9 @@ impl Posture {
         };
         for edit in &self.edits {
             p.edit(edit)?;
+        }
+        for action in &self.express {
+            p.express(action)?;
         }
         p.validate()?;
         let pinches = self.pinches()?;

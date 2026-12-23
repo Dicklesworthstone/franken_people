@@ -1,5 +1,6 @@
 use super::{
     atlas::Sheet,
+    express::{Acting, Shapes},
     hair::Growth,
     pack::Part,
     person::{Weld, drawn},
@@ -97,36 +98,48 @@ fn chart(part: &Part, kind: Surface) -> (Vec<usize>, Vec<[f64; 2]>, Vec<[u32; 3]
     (sources, coords, faces)
 }
 
-/// The part on this body's own head, in millimetres.
-pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
-    part.rest_mm
-        .iter()
-        .map(|&p| {
-            let region = if p[2] < 1567. {
-                Region::Body
-            } else {
-                Region::Head
-            };
-            let v = body.shape.map(region, mul(p, 0.001));
-            mul(v, 1000.)
-        })
-        .collect()
+/// A point of the authored head on this body's own head, in millimetres.
+pub(super) fn seat(body: &Body, p: Point) -> Point {
+    let region = if p[2] < 1567. {
+        Region::Body
+    } else {
+        Region::Head
+    };
+    mul(body.shape.map(region, mul(p, 0.001)), 1000.)
 }
 
-/// One draw for each section of a part. On a welded figure the skin takes its place and its
-/// normals from the joined surface, and stops at the cut.
-pub(super) fn primitives<'a>(
+/// The part on this body's own head, in millimetres.
+pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
+    part.rest_mm.iter().map(|&p| seat(body, p)).collect()
+}
+
+/// What decides how a part looks on one person in one clip.
+pub(super) struct Look<'a> {
+    pub skin: &'a Skin,
+    pub growth: &'a Growth,
+    pub weld: Option<&'a Weld>,
+    pub acting: Option<&'a Acting<'a>>,
+    pub sheet: &'a Sheet,
+}
+
+/// One draw for each section of a part, and two more for the skin of it that facial actions move.
+/// On a welded figure the skin takes its place and its normals from the joined surface, and stops at
+/// the cut.
+pub(super) fn primitives(
     body: &Body,
-    part: &'a Part,
-    skin: &Skin,
-    growth: &Growth,
-    weld: Option<&Weld>,
-    sheet: &Sheet,
+    part: &Part,
+    look: &Look,
     data: &mut Buffer,
-) -> Vec<(&'a str, Value)> {
+) -> Vec<(String, Value, Shapes)> {
+    let Look {
+        skin,
+        growth,
+        sheet,
+        ..
+    } = look;
     let primary = &part.sections[0];
     let kind = Surface::for_name(&primary.name);
-    let weld = weld.filter(|_| kind == Surface::Face);
+    let weld = look.weld.filter(|_| kind == Surface::Face);
     let (mapped, ns) = match weld {
         Some(w) => (Cow::Borrowed(&w.points), Cow::Borrowed(&w.normals)),
         None => {
@@ -174,9 +187,35 @@ pub(super) fn primitives<'a>(
     };
     // Keep the face and both ears independently addressable in glTF. Each carries only the
     // points it draws, with the same normal, tangent, colour and rig attributes at each join.
+    let mut starts = Vec::with_capacity(3 * part.sections.len());
     let mut offset = 0;
-    let mut draws = Vec::with_capacity(part.sections.len());
     for s in &part.sections {
+        starts.extend(["", "_moving_left", "_moving_right"].map(|piece| (s, offset, piece)));
+        offset += s.triangles;
+    }
+    let bends = match look.acting {
+        Some(a) if matches!(kind, Surface::Face | Surface::Tear) => a.bends(part, &mapped),
+        _ => Vec::new(),
+    };
+    let moves: Vec<_> = (0..part.rest_mm.len())
+        .map(|i| bends.iter().any(|b| b.moves(i)))
+        .collect();
+    // A viewer keeps every shape for every point of a mesh, up to a limit. So the skin that moves is
+    // drawn apart from the rest, and in two halves, as most actions reach one side only. A tear
+    // line stays in one piece.
+    let piece = |f: &[u32; 3]| {
+        if kind != Surface::Face || !f.iter().any(|&i| moves[i as usize]) {
+            return "";
+        }
+        let x: f64 = f.iter().map(|&i| part.rest_mm[i as usize][0]).sum();
+        if x >= 0. {
+            "_moving_left"
+        } else {
+            "_moving_right"
+        }
+    };
+    let mut draws = Vec::with_capacity(starts.len());
+    for (s, offset, own) in starts {
         let end = offset + s.triangles;
         let mut slots = vec![u32::MAX; sources.len()];
         let mut used = Vec::new();
@@ -184,6 +223,7 @@ pub(super) fn primitives<'a>(
         for (_, face) in part.faces[offset..end]
             .iter()
             .zip(&faces[offset..end])
+            .filter(|(rest, _)| piece(rest) == own)
             .filter(|(rest, _)| weld.is_none() || drawn(part, rest.as_slice()))
         {
             for &i in face {
@@ -194,6 +234,9 @@ pub(super) fn primitives<'a>(
                 }
                 indices.extend(slot.to_le_bytes());
             }
+        }
+        if used.is_empty() {
+            continue;
         }
         let from = || used.iter().map(|&k| sources[k]);
         let joints: Vec<_> = from()
@@ -223,8 +266,8 @@ pub(super) fn primitives<'a>(
             "attributes": attr, "indices": idx, "material": kind.material(),
             "extras": {"part": s.name}
         });
-        draws.push((s.name.as_str(), primitive));
-        offset = end;
+        let shapes = Shapes::of(&bends, &from().collect::<Vec<_>>(), data);
+        draws.push((format!("{}{own}", s.name), primitive, shapes));
     }
     draws
 }

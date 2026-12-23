@@ -1,6 +1,6 @@
 //! Hand targets, segment mass, balance and inverse loads for browsers and Node.
 use crate::{Model, limit, motion, posture, wire};
-use franken_people::{Carry, Error, Goal, Pinch, Result, Side};
+use franken_people::{Carry, Clip, Error, Goal, Pinch, Result, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -86,12 +86,9 @@ impl Model {
     fn demand(&self, input: &str) -> Result<String> {
         let l: Loads = read(input)?;
         let fps = l.fps.unwrap_or(24);
-        let clip = motion(
-            &self.0,
-            &text(&l.motion, "squat"),
-            l.seconds.unwrap_or(2.5),
-            fps,
-        )?;
+        let name = text(&l.motion, "squat");
+        let seconds = l.seconds.unwrap_or(Clip::usual_s(&name));
+        let clip = motion(&self.0, &name, seconds, fps)?;
         Ok(json!(self.0.loads(&clip, fps, &l.carried, || Ok(()))?).to_string())
     }
 }

@@ -82,6 +82,8 @@ impl Timeline {
             || self.seconds.is_some()
             || self.fps.is_some()
             || self.speed.is_some()
+            || self.seed.is_some()
+            || self.look.is_some()
             || h.site.is_some()
             || hands.iter().any(|v| !v.is_empty())
     }
@@ -101,16 +103,38 @@ impl Timeline {
                 } else {
                     "squat"
                 };
+                let name = self.motion.as_deref().unwrap_or(fallback);
                 let (clip, gait) = Clip::named(
                     body,
-                    self.motion.as_deref().unwrap_or(fallback),
-                    self.seconds.unwrap_or(2.5),
+                    name,
+                    self.seconds.unwrap_or(Clip::usual_s(name)),
                     self.fps.unwrap_or(24),
                     self.speed,
                 )?;
                 (clip, None, gait)
             }
         };
+        if let Some(seed) = self.seed {
+            let Some(alive) = &mut clip.alive else {
+                return Err(usage(
+                    "A seed needs a living stand",
+                    "Use it with --motion stand or --motion wait.",
+                ));
+            };
+            alive.seed = seed;
+            if let Some(look) = &mut clip.look {
+                look.seed = seed;
+            }
+        }
+        if let Some(seed) = self.look {
+            let look = clip.look.get_or_insert_with(|| Look::new(seed));
+            look.seed = seed;
+            // The expression study already keys both blinks. An extra one
+            // can straddle frame zero or interrupt a commanded close.
+            if self.motion.as_deref() == Some("face") {
+                look.blinks_per_min = 0.;
+            }
+        }
         let goals = self.hands.goals()?;
         if !goals.is_empty() {
             clip.holds.push(Hold {

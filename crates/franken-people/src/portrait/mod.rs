@@ -2,10 +2,12 @@
 //! Mouth, eye, ear and eyelid motion remain subject to separate validation.
 mod atlas;
 mod detail;
+mod express;
 mod hair;
 mod limbs;
 mod mesh;
 mod micro;
+pub(crate) use micro::noise;
 mod pack;
 mod person;
 mod pigment;
@@ -79,6 +81,9 @@ impl Body {
         let face = whole.then_some(head);
         let weld = face.map(|f| person::Weld::new(self, f));
         let skin = pigment::Skin::new(self);
+        let acting = express::Acting::new(self, head, samples);
+        // Node, mesh and shapes of everything that a facial action moves.
+        let mut shaped = Vec::new();
         let growth = hair::Growth::new(self);
         let (pieces, [colour, relief]) =
             visage::Visage::new(self, &growth).paint(head, whole, sheet)?;
@@ -111,9 +116,15 @@ impl Body {
             }
         }
         for part in parts {
-            for (name, primitive) in
-                mesh::primitives(self, part, &skin, &growth, weld.as_ref(), &pieces, &mut b)
-            {
+            let look = mesh::Look {
+                skin: &skin,
+                growth: &growth,
+                weld: weld.as_ref(),
+                acting: acting.as_ref(),
+                sheet: &pieces,
+            };
+            for (name, primitive, shapes) in mesh::primitives(self, part, &look, &mut b) {
+                shaped.push(([nodes.len(), meshes.len()], shapes));
                 roots.push(nodes.len());
                 nodes.push(
                     json!({"name":format!("Portrait / {name}"),"skin":0,"mesh":meshes.len()}),
@@ -121,7 +132,20 @@ impl Body {
                 meshes.push(json!({"name":name,"primitives":[primitive]}));
             }
         }
-        if let Some((primitive, sway)) = hair::primitive(self, parts, &growth, HAIR, &mut b) {
+        if let Some(hair::Drawn {
+            primitive,
+            sway,
+            moving,
+        }) = hair::primitive(self, parts, &growth, acting.as_ref(), HAIR, &mut b)
+        {
+            if let Some((primitive, shapes)) = moving {
+                shaped.push(([nodes.len(), meshes.len()], shapes));
+                roots.push(nodes.len());
+                nodes.push(
+                    json!({"name":"Portrait / brows and lashes","skin":0,"mesh":meshes.len()}),
+                );
+                meshes.push(json!({"name":"brows","primitives":[primitive]}));
+            }
             // Loose hair hangs from joints of its own.
             if sway.joints() > 0 {
                 let turns = sway.swing(self, samples);
@@ -185,6 +209,9 @@ impl Body {
         }
         if whole {
             self.write_flexion_in(&mut b, &mut doc, samples, Some(&order));
+        }
+        for (place, shapes) in &shaped {
+            shapes.attach(&mut doc, *place, samples, &mut b);
         }
         b.pack(doc)
     }

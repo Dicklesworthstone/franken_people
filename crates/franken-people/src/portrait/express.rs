@@ -1,0 +1,588 @@
+//! Write the facial actions of a clip as morph targets of the detailed head. Skin, tear lines,
+//! brows and lashes each get the shapes that move them, and share one set of strengths.
+use super::{mesh::seat, pack::Part};
+use crate::{
+    Body, Point, Sample,
+    expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved, on_eye},
+    gltf::{Buffer, weight_channel},
+    math::{add, axis, cross, dot, mul, normals, rot, sub},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
+
+/// Share by which a point of a part follows the jaw.
+fn share(part: &Part, i: usize, jaw: u8) -> f64 {
+    let joints = part.joints[4 * i..4 * i + 4].iter().zip(part.weights[i]);
+    joints.filter(|(j, _)| **j == jaw).map(|(_, w)| w).sum()
+}
+
+/// Smoothed surfaces of the authored face.
+fn base(face: &Part, jaw: u8) -> &'static Base {
+    static BASE: OnceLock<Base> = OnceLock::new();
+    BASE.get_or_init(|| {
+        let marks = face.rest_mm.iter().zip(&face.landmarks).enumerate();
+        let points = marks.map(|(i, (&p, mark))| (p, mark.recess != 0., share(face, i, jaw)));
+        Base::new(&points.collect::<Vec<_>>())
+    })
+}
+
+/// A strand of a brow or a lash row. It moves with its root and keeps its shape.
+pub(super) struct Strand {
+    pub lash: bool,
+    /// First point and the one after the last.
+    pub points: [usize; 2],
+    pub rest: Point,
+    pub root: Point,
+}
+
+/// Fitted displacements of the points of a part, and the changes of their normals.
+pub(super) struct Bend {
+    channel: Channel,
+    shift: Vec<Point>,
+    turned: Vec<Point>,
+}
+
+impl Bend {
+    pub(super) fn moves(&self, i: usize) -> bool {
+        self.shift[i] != [0.; 3] || self.turned[i] != [0.; 3]
+    }
+}
+
+/// The shapes of one mesh: its morph targets, and the channel behind each.
+pub(super) struct Shapes {
+    targets: Vec<Value>,
+    channels: Vec<Channel>,
+}
+
+/// The channels that a clip uses.
+pub(super) struct Acting<'a> {
+    body: &'a Body,
+    base: &'static Base,
+    active: Vec<Channel>,
+    jaw: u8,
+    fit: Fit<'a>,
+}
+
+/// Cosine between a triangle and the skin around it, from the normals at its corners.
+fn facing(points: &[Point], normal: &[Point], f: &[u32; 3]) -> f64 {
+    let [a, b, c] = f.map(|i| points[i as usize]);
+    let own = cross(sub(b, a), sub(c, a));
+    let near = f.iter().fold([0.; 3], |n, &i| add(n, normal[i as usize]));
+    dot(own, near) / (dot(own, own) * dot(near, near)).sqrt().max(1e-30)
+}
+
+/// Least height of a triangle in millimetres.
+fn height(points: &[Point], f: &[u32; 3]) -> f64 {
+    let [a, b, c] = f.map(|i| points[i as usize]);
+    let sides = [sub(b, a), sub(c, b), sub(a, c)];
+    let area = dot(cross(sides[0], sides[1]), cross(sides[0], sides[1])).sqrt();
+    let longest = sides.iter().map(|&s| dot(s, s)).fold(0., f64::max).sqrt();
+    area / longest.max(1e-30)
+}
+
+/// Let the thin triangles that a shape almost turns move as one. The corner across from the longest
+/// side may leave that side by a small part of the height only. Shapes add up, so a mix of a few of
+/// them does not turn such a triangle either. Points that a shape leaves alone stay.
+fn stiffen(points: &[Point], faces: &[[u32; 3]], flat: &[[u32; 3]], shift: &mut Vec<Point>) {
+    /// Triangles lower than this can turn, in millimetres.
+    const THIN: f64 = 0.5;
+    /// Part of its height by which a corner may leave the longest side.
+    const SLACK: f64 = 0.25;
+    const ROUNDS: usize = 8;
+    let start = shift.clone();
+    let free: Vec<_> = start.iter().map(|d| *d != [0.; 3]).collect();
+    let risky: Vec<_> = flat
+        .iter()
+        .filter(|f| f.iter().any(|&i| free[i as usize]) && height(points, f) < THIN)
+        .collect();
+    let mut bars = BTreeMap::new();
+    for _ in 0..ROUNDS {
+        let bent: Vec<_> = points
+            .iter()
+            .zip(&*shift)
+            .map(|(&p, &d)| add(p, mul(d, 2.)))
+            .collect();
+        let normal = normals(&bent, faces);
+        let before = bars.len();
+        for f in &risky {
+            if facing(&bent, &normal, f) > 0.2 {
+                continue;
+            }
+            let long = |k: usize| {
+                let side = sub(points[f[(k + 1) % 3] as usize], points[f[k] as usize]);
+                dot(side, side)
+            };
+            let k = (0..3).fold(0, |a, b| if long(b) > long(a) { b } else { a });
+            let [a, b, c] = [0, 1, 2].map(|i| f[(k + i) % 3] as usize);
+            let along = dot(sub(points[c], points[a]), sub(points[b], points[a])) / long(k);
+            bars.insert(
+                [a, b, c],
+                ([along - 1., -along, 1.], SLACK * height(points, f)),
+            );
+        }
+        if bars.len() == before {
+            return;
+        }
+        shift.clone_from(&start);
+        for _ in 0..200 {
+            let mut done = true;
+            for (at, (share, most)) in &bars {
+                let mut off = [0.; 3];
+                for (&i, &s) in at.iter().zip(share) {
+                    off = add(off, mul(shift[i], s));
+                }
+                let far = dot(off, off).sqrt();
+                let give = at.iter().zip(share).filter(|(i, _)| free[**i]);
+                let sum: f64 = give.clone().map(|(_, s)| s * s).sum();
+                if far <= 1.02 * most || sum == 0. {
+                    continue;
+                }
+                done = false;
+                for (&i, &s) in give {
+                    shift[i] = sub(shift[i], mul(off, (1. - most / far) * s / sum));
+                }
+            }
+            if done {
+                break;
+            }
+        }
+    }
+}
+
+/// Even out a shape where it would turn a triangle over, as in the narrow pockets at the corners
+/// of the eyes and the mouth, where one row of points stays and the next one goes. `flat` are the
+/// triangles that lie in the skin at rest, and `pose` is what the joints do to a point that has
+/// moved. A pass that does not help is undone.
+fn even(
+    points: &[Point],
+    faces: &[[u32; 3]],
+    flat: &[[u32; 3]],
+    shift: &mut Vec<Point>,
+    pose: impl Fn(usize, Point) -> Point,
+) {
+    const PASSES: usize = 24;
+    const LEAST: f64 = 0.3;
+    let mut best = ((usize::MAX, 0.), shift.clone());
+    for pass in 0..=PASSES {
+        let bent: Vec<_> = (0..points.len())
+            .map(|i| pose(i, add(points[i], shift[i])))
+            .collect();
+        let normal = normals(&bent, faces);
+        let mut lack = (0, 0.);
+        let mut tight: BTreeSet<u32> = BTreeSet::new();
+        for f in flat {
+            let to = facing(&bent, &normal, f);
+            if to < LEAST && f.iter().any(|&i| shift[i as usize] != [0.; 3]) {
+                lack.0 += usize::from(to < 0.);
+                lack.1 += LEAST - to;
+                tight.extend(f);
+            }
+        }
+        if lack < best.0 {
+            best = (lack, shift.clone());
+        }
+        if tight.is_empty() || pass == PASSES {
+            break;
+        }
+        let mut mean: BTreeMap<u32, (Point, f64)> = BTreeMap::new();
+        for f in faces {
+            for (k, i) in f.iter().enumerate().filter(|(_, i)| tight.contains(i)) {
+                let near = [f[(k + 1) % 3], f[(k + 2) % 3]].map(|j| shift[j as usize]);
+                let sum = mean.entry(*i).or_default();
+                *sum = (add(sum.0, add(near[0], near[1])), sum.1 + 2.);
+            }
+        }
+        for (i, (sum, count)) in mean {
+            let own = &mut shift[i as usize];
+            *own = mul(add(*own, mul(sum, 1. / count)), 0.5);
+        }
+    }
+    *shift = best.1;
+}
+
+impl<'a> Acting<'a> {
+    pub(super) fn new(body: &'a Body, face: &Part, samples: &[Sample]) -> Option<Self> {
+        let used = |c: &Channel| samples.iter().any(|s| c.weight(&s.frame.strengths) > 0.);
+        let active: Vec<_> = channels().filter(used).collect();
+        let jaw = body.index("jaw").ok()?;
+        (!active.is_empty()).then(|| Self {
+            body,
+            base: base(face, jaw as u8),
+            active,
+            jaw: jaw as u8,
+            fit: Fit::new(
+                move |p| seat(body, p),
+                mul(body.joints()[jaw].head_m, 1000.),
+            ),
+        })
+    }
+
+    /// Fitted displacement in millimetres of every point of a part.
+    fn shifts(&self, channel: Channel, part: &Part) -> Option<Vec<Point>> {
+        let mut any = false;
+        // The clear film has a front and a back. Both go with the eye behind them, or they cross.
+        let film = part.sections[0].name.starts_with("film");
+        let shifts = part
+            .rest_mm
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| {
+                let p = if film { on_eye(p) } else { p };
+                match moved(self.base, channel, p, (share(part, i, self.jaw), &self.fit)) {
+                    Some(to) => {
+                        any = true;
+                        sub(seat(self.body, to), seat(self.body, p))
+                    }
+                    None => [0.; 3],
+                }
+            })
+            .collect();
+        any.then_some(shifts)
+    }
+
+    /// What every channel does to a part of the head.
+    pub(super) fn bends(&self, part: &Part, mapped: &[Point]) -> Vec<Bend> {
+        let rest = normals(mapped, &part.faces);
+        let flat: Vec<_> = part
+            .faces
+            .iter()
+            .filter(|f| facing(mapped, &rest, f) > 0.5 && height(mapped, f) > 0.03)
+            .copied()
+            .collect();
+        let bend = |&channel: &Channel| {
+            let mut shift = self.shifts(channel, part)?;
+            let (hinge, turn) = (self.fit.jaw(), axis([1., 0., 0.], channel.jaw_deg()));
+            even(mapped, &part.faces, &flat, &mut shift, |i, p| {
+                let arm = sub(p, hinge);
+                add(p, mul(sub(rot(turn, arm), arm), share(part, i, self.jaw)))
+            });
+            if channel.of_mouth() {
+                stiffen(mapped, &part.faces, &flat, &mut shift);
+            }
+            let bent: Vec<_> = mapped
+                .iter()
+                .zip(&shift)
+                .map(|(&p, &d)| add(p, d))
+                .collect();
+            let turned = normals(&bent, &part.faces);
+            let turned = turned.iter().zip(&rest).map(|(&n, &r)| sub(n, r)).collect();
+            Some(Bend {
+                channel,
+                shift,
+                turned,
+            })
+        };
+        self.active.iter().filter_map(bend).collect()
+    }
+
+    /// Shapes of the strands that grow from moving skin. `skip` points come before them.
+    pub(super) fn strands(
+        &self,
+        strands: &[Strand],
+        skip: usize,
+        at: &[Point],
+        normal: &[Point],
+        data: &mut Buffer,
+    ) -> Shapes {
+        let mut shapes = Shapes::none();
+        for &channel in &self.active {
+            let mut shift = vec![[0.; 3]; at.len()];
+            let mut turned = shift.clone();
+            let mut any = false;
+            for s in strands {
+                let goes = |p: Point| {
+                    let to = match s.lash {
+                        true => moved(self.base, channel, p, (0., &self.fit)),
+                        false => brow_moved(self.base, channel, p, &self.fit),
+                    }?;
+                    Some((to, sub(seat(self.body, to), seat(self.body, p))))
+                };
+                let Some((to, by)) = goes(s.rest) else {
+                    continue;
+                };
+                any = true;
+                let [first, end] = s.points.map(|i| i - skip);
+                let turn = if s.lash {
+                    axis([1., 0., 0.], lash_turn(s.rest, to).to_degrees())
+                } else {
+                    // The hair lies on the skin and turns with it, about the line of sight.
+                    let [x, _, z] = sub(at[end - 1], s.root);
+                    let tip = goes([s.rest[0] + x, s.rest[1], s.rest[2] + z]);
+                    let far = tip.map_or([0.; 3], |t| t.1);
+                    let (tx, tz) = (x + far[0] - by[0], z + far[2] - by[2]);
+                    let angle = (z * tx - x * tz).atan2(x * tx + z * tz);
+                    axis([0., 1., 0.], angle.to_degrees())
+                };
+                for i in first..end {
+                    let arm = sub(at[i], s.root);
+                    shift[i] = add(by, sub(rot(turn, arm), arm));
+                    turned[i] = sub(rot(turn, normal[i]), normal[i]);
+                }
+            }
+            if any {
+                shapes.push(
+                    channel,
+                    shift.into_iter(),
+                    turned.into_iter(),
+                    at.len(),
+                    data,
+                );
+            }
+        }
+        shapes
+    }
+}
+
+impl Shapes {
+    pub(super) fn none() -> Self {
+        Self {
+            targets: Vec::new(),
+            channels: Vec::new(),
+        }
+    }
+
+    /// Shapes of the points that a mesh draws, in the order of `from`.
+    pub(super) fn of(bends: &[Bend], from: &[usize], data: &mut Buffer) -> Self {
+        let mut shapes = Self::none();
+        for b in bends {
+            if from.iter().any(|&i| b.moves(i)) {
+                shapes.push(
+                    b.channel,
+                    from.iter().map(|&i| b.shift[i]),
+                    from.iter().map(|&i| b.turned[i]),
+                    from.len(),
+                    data,
+                );
+            }
+        }
+        shapes
+    }
+
+    fn push(
+        &mut self,
+        channel: Channel,
+        shift_mm: impl Iterator<Item = Point>,
+        turned: impl Iterator<Item = Point>,
+        count: usize,
+        data: &mut Buffer,
+    ) {
+        let position = data.sparse_delta(shift_mm.map(|d| mul(d, 0.001)), count, true);
+        let normal = data.sparse_delta(turned, count, false);
+        self.targets
+            .push(json!({"POSITION":position,"NORMAL":normal}));
+        self.channels.push(channel);
+    }
+
+    /// Attach the shapes to the first primitive of a mesh, with the strengths of the first
+    /// sample. A clip animates them on the node that draws the mesh.
+    pub(super) fn attach(
+        &self,
+        doc: &mut Value,
+        [node, mesh]: [usize; 2],
+        samples: &[Sample],
+        data: &mut Buffer,
+    ) {
+        if self.channels.is_empty() {
+            return;
+        }
+        let at = |s: &Sample| {
+            self.channels
+                .iter()
+                .map(|c| c.weight(&s.frame.strengths))
+                .collect::<Vec<_>>()
+        };
+        let names: Vec<_> = self.channels.iter().map(|c| c.name()).collect();
+        let mesh = &mut doc["meshes"][mesh];
+        mesh["primitives"][0]["targets"] = json!(self.targets);
+        mesh["extras"]["targetNames"] = json!(names);
+        mesh["weights"] = json!(at(&samples[0]));
+        let rows: Vec<_> = samples.iter().map(at).collect();
+        if rows.windows(2).any(|w| w[0] != w[1]) {
+            let output = data.floats(
+                rows.into_iter().flatten().map(|w| [w]),
+                "SCALAR",
+                false,
+                false,
+            );
+            weight_channel(doc, node, output);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EXAMPLE_ADULT, Pose, math::dist, parse, portrait::pack};
+
+    /// A flat sheet with one very thin triangle in the middle, whose free corner is 5 um from the
+    /// opposite side.
+    fn sheet() -> (Vec<Point>, Vec<[u32; 3]>) {
+        let points = vec![
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [0.5, 0.005, 0.],
+            [0.5, 1., 0.],
+            [0.5, -1., 0.],
+        ];
+        let faces = vec![[0, 1, 2], [0, 2, 3], [2, 1, 3], [1, 0, 4]];
+        (points, faces)
+    }
+
+    fn after(points: &[Point], shift: &[Point]) -> Vec<Point> {
+        points.iter().zip(shift).map(|(&p, &d)| add(p, d)).collect()
+    }
+
+    fn turned(points: &[Point], faces: &[[u32; 3]]) -> usize {
+        let up = |f: &&[u32; 3]| {
+            let [a, b, c] = f.map(|i| points[i as usize]);
+            cross(sub(b, a), sub(c, a))[2] < 0.
+        };
+        faces.iter().filter(up).count()
+    }
+
+    #[test]
+    fn thin_triangles_go_along_instead_of_turning() {
+        let (points, faces) = sheet();
+        // The corner is pushed down through the side across from it.
+        let push = vec![[0.; 3], [0.; 3], [0., -0.02, 0.], [0.; 3], [0.; 3]];
+        assert_eq!(turned(&after(&points, &push), &faces), 1);
+        let mut shift = push.clone();
+        stiffen(&points, &faces, &faces, &mut shift);
+        assert_eq!(turned(&after(&points, &shift), &faces), 0);
+        // Points that the shape leaves alone stay.
+        assert!([0, 1, 3, 4].iter().all(|&i| shift[i] == [0.; 3]));
+        // A shape that turns nothing is not touched.
+        let easy = vec![[0.2, 0.1, 0.]; 5];
+        let mut shift = easy.clone();
+        stiffen(&points, &faces, &faces, &mut shift);
+        assert_eq!(shift, easy);
+    }
+
+    #[test]
+    fn a_shape_is_evened_out_where_it_folds() {
+        let (mut points, faces) = sheet();
+        points[2][1] = 0.3;
+        let push = vec![[0.; 3], [0.; 3], [0., -0.35, 0.], [0.; 3], [0.; 3]];
+        assert_eq!(turned(&after(&points, &push), &faces), 1);
+        let mut shift = push.clone();
+        even(&points, &faces, &faces, &mut shift, |_, p| p);
+        assert_eq!(turned(&after(&points, &shift), &faces), 0);
+        let easy = vec![[0.2, 0.1, 0.]; 5];
+        let mut shift = easy.clone();
+        even(&points, &faces, &faces, &mut shift, |_, p| p);
+        assert_eq!(shift, easy);
+    }
+
+    fn document(glb: &[u8]) -> Value {
+        let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&glb[20..20 + length]).unwrap()
+    }
+
+    fn shown(body: &Body, set: &[&str]) -> Vec<Sample> {
+        let mut pose = Pose::default();
+        for text in set {
+            pose.express(text).unwrap();
+        }
+        let frame = body.pose(&pose).unwrap();
+        vec![Sample { time_s: 0., frame }]
+    }
+
+    #[test]
+    fn an_export_has_the_shapes_that_it_uses_and_no_others() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let rest = body.portrait_glb(&shown(&body, &[])).unwrap();
+        // An action without strength writes the very same file.
+        assert!(rest == body.portrait_glb(&shown(&body, &["pucker=0"])).unwrap());
+        let of = |doc: &Value, name: &str| -> Option<(usize, Vec<String>)> {
+            let mut meshes = doc["meshes"].as_array().unwrap().iter();
+            let mesh = meshes.find(|m| m["name"] == name)?;
+            let points = mesh["primitives"][0]["attributes"]["POSITION"]
+                .as_u64()
+                .unwrap();
+            let points = doc["accessors"][points as usize]["count"].as_u64().unwrap();
+            let names = mesh["extras"]["targetNames"].as_array();
+            let names = names
+                .into_iter()
+                .flatten()
+                .map(|n| n.as_str().unwrap().to_owned());
+            Some((points as usize, names.collect()))
+        };
+        let still = document(&rest);
+        assert!(of(&still, "face").unwrap().1.is_empty());
+        assert!(of(&still, "face_moving_left").is_none() && of(&still, "brows").is_none());
+
+        let winking = |text| document(&body.portrait_glb(&shown(&body, &[text])).unwrap());
+        // A lid that is all the way down has no use for the shape of the middle.
+        let shut = winking("left.lid_close=1");
+        assert_eq!(of(&shut, "face_moving_left").unwrap().1, ["left.lid_close"]);
+        let wink = winking("left.lid_close=0.7");
+        let shut = ["left.lid_close.half", "left.lid_close"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(of(&wink, "face_moving_left").unwrap().1, shut);
+        assert!(of(&wink, "face_moving_right").is_none());
+        assert!(of(&wink, "face").unwrap().1.is_empty());
+        assert_eq!(of(&wink, "film_L").unwrap().1, shut);
+        assert!(of(&wink, "film_R").unwrap().1.is_empty());
+
+        // Every action at once has to stay within what a viewer takes for one mesh.
+        const MOST: usize = 1 << 24;
+        let all: Vec<_> = crate::face_actions()
+            .iter()
+            .map(|a| format!("{}=0.3", a.name))
+            .collect();
+        let all: Vec<_> = all.iter().map(String::as_str).collect();
+        let mut samples = shown(&body, &all);
+        let mut open = Pose::default();
+        open.edit("jaw=5").unwrap();
+        open.express("lip_seal=0.5").unwrap();
+        let frame = body.pose(&open).unwrap();
+        samples.push(Sample { time_s: 1., frame });
+        let doc = document(&body.portrait_glb(&samples).unwrap());
+        for name in ["face", "face_moving_left", "face_moving_right", "brows"] {
+            let (points, shapes) = of(&doc, name).unwrap();
+            // Attributes of a point take at most 24 numbers, each shape a shift and a normal.
+            assert!(
+                points * (24 + 6 * shapes.len()) < MOST,
+                "{name}: {points} x {}",
+                shapes.len()
+            );
+        }
+    }
+
+    /// The same action on the other side does the same to the other side of the face.
+    #[test]
+    fn both_sides_move_alike() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let face = &pack::parts().unwrap()[2];
+        let mapped = super::super::mesh::fitted(&body, face);
+        let all: Vec<_> = crate::face_actions()
+            .iter()
+            .filter(|a| a.name.contains('.'))
+            .map(|a| format!("{}=1", a.name))
+            .collect();
+        let all: Vec<_> = all.iter().map(String::as_str).collect();
+        let samples = shown(&body, &all);
+        let acting = Acting::new(&body, face, &samples).unwrap();
+        let mut most = BTreeMap::new();
+        for bend in acting.bends(face, &mapped) {
+            let side = bend.channel.side();
+            let name = bend.channel.name();
+            let far = bend.shift.iter().zip(&face.rest_mm);
+            for (&d, p) in far {
+                // Lips are one piece, so one side takes a little of the other along.
+                let size = dist(d, [0.; 3]);
+                assert!(size == 0. || p[0] * side > -27., "{name} {p:?} {d:?}");
+                let peak: &mut f64 = most.entry(name.clone()).or_default();
+                *peak = peak.max(size);
+            }
+        }
+        for (name, left) in most.iter().filter(|(k, _)| k.starts_with("left.")) {
+            let right = most[&name.replace("left.", "right.")];
+            assert!((left - right).abs() < 0.25 * left, "{name} {left} {right}");
+        }
+    }
+}

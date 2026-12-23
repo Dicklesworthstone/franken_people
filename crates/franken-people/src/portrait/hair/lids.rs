@@ -82,7 +82,10 @@ impl Groomer<'_> {
             let j = t.floor() as usize;
             let mut root = mix(centre[j], centre[j + 1], t.fract());
             let offset = if upper { 0.83 } else { 0.77 };
-            root[2] += self.scale * up * (offset + 0.14 * dice.swing());
+            let out = up * (offset + 0.14 * dice.swing());
+            root[2] += self.scale * out;
+            let mut rest = film.rest_mm[(t.round() as usize) * RING];
+            rest[2] += out;
             let Some(y) = self.lids.front(root) else {
                 continue;
             };
@@ -130,12 +133,14 @@ impl Groomer<'_> {
                 twist: 0.,
             };
             let k = t.round() as usize * RING;
+            let first = self.out.at.len();
             self.out.push(
                 &path,
                 |_, _| facing,
                 &look,
                 (&film.joints[k * 4..k * 4 + 4], film.weights[k]),
             );
+            self.out.rooted(first, rest, root, true);
         }
     }
 }

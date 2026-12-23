@@ -6,7 +6,8 @@ use crate::{
     Body, Frame, JOINTS, Point, Side, Support,
     basis::Region,
     flexion::{
-        ELBOW, FLANK, NAMES, REACH, elbow_reference, flank_reference, knee_knots, reach_reference,
+        BREATH, ELBOW, FLANK, NAMES, REACH, elbow_reference, flank_reference, knee_knots,
+        reach_reference,
     },
     math::{Q, add, axis, cross, dot, mul, normals, rot, sub, unit},
     rig::{TRUNK, inverse},
@@ -160,7 +161,7 @@ impl Body {
             }
         }
 
-        for (key, first) in (REACH..NAMES.len()).step_by(2).enumerate() {
+        for (key, first) in (REACH..BREATH[0]).step_by(2).enumerate() {
             let pair = [first, first + 1];
             if used(pair) {
                 let mut local = vec![Q::identity(); JOINTS];
@@ -179,6 +180,20 @@ impl Body {
                 }
                 let frame = self.forward(local, Support::Free, [0.; 3]);
                 split(pair, &self.normal_delta(&frame, &rest), false);
+            }
+        }
+
+        for channel in BREATH {
+            if active.contains(&channel) {
+                // The normals of half a litre, a usual breath, for a weight of one litre.
+                let mut weights = [0.; NAMES.len()];
+                weights[channel] = 0.5;
+                let mut field = normals(&self.envelope_bind(weights), self.triangles());
+                for (n, &base) in field.iter_mut().zip(&rest) {
+                    let d = mul(sub(*n, base), 2.);
+                    *n = if dot(d, d) <= 1e-20 { [0.; 3] } else { d };
+                }
+                emit(channel, &field);
             }
         }
     }

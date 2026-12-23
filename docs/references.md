@@ -83,6 +83,32 @@ The [NIOSH survey of 2003](https://data.cdc.gov/d/c2hx-eeis) measured 3,997 US w
 
 Chin, brow ridge, slope of the forehead, bridge and tip of the nose, fullness of lips and cheeks and the small differences between left and right have no survey behind them. Their spread is our estimate. A child's face varies by the same shares, but around the authored proportions, since both surveys have only adults.
 
+## Skin over the bones of the face
+
+The [face check](portrait.md#move-the-face) lets skin over bone sink by the published mean thickness less one standard deviation. More could put it into the bone.
+
+| Place | Thickness | Allowed | Source |
+|---|---|---|---|
+| Upper rim of the orbit | 7.0 ± 2.0 mm | 5.0 mm | [Hona and Stephan, 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10861615/), pooled adults, table 3 |
+| Lower end of the nasal bone | 3.0 ± 1.0 mm | 2.0 mm | the same |
+| Cheekbone | 7.5 ± 3.0 mm | 4.5 mm | the same |
+| Below the orbit | 6.5 ± 3.0 mm | 3.5 mm | the same |
+| Forehead | 3.98 ± 1.43 mm in women to 4.84 ± 1.66 mm in men | 2.5 mm | [Sultanova and others, 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13241017/), CT of 300 living adults, table 3 |
+
+The rim is taken 15 mm above the middle of the eye. That follows from an orbit [about 33 mm high](https://pmc.ncbi.nlm.nih.gov/articles/PMC3035858), in which the eye lies [1 to 2 mm nearer the roof](https://ojp.gov/ncjrs/virtual-library/abstracts/placement-human-eyeball-and-canthi-craniofacial-identification). We read only extracts of these two.
+
+## Timing of the face
+
+`--motion face` takes three of its times from measurements. We set the others, and all strengths, by eye.
+
+| What | Time | Source |
+|---|---|---|
+| Lids shut, stay shut and open to 97% | 76 ms, 58 ms, and 299 ms from the start | High-speed film of 25 adults who blinked on command, [Kwon and others, 2013](https://pmc.ncbi.nlm.nih.gov/articles/PMC4043155) |
+| Lids open the rest of the way | 273 ms | the same |
+| Corners of the mouth rise in an unasked smile | 0.60 s, and 0.17 s between the two sides | 57 adults, [Schmidt and others, 2009](https://pmc.ncbi.nlm.nih.gov/articles/PMC2843933), table 1 |
+
+The smile study does not say which side was slower. We chose the left. In the same blink study a closing lid reached 243 mm/s on average. The [face check](portrait.md#move-the-face) lets no point of the skin move faster than that during the motion.
+
 ## Photo and video comparison
 
 The [squat replay](squat.md) compares both synthetic fits with the two views below. It includes the front and side measurements, the limits of the comparison and an 8 Hz case where the exported sole moves too far between keys. The older table on this page describes the earlier prototype.

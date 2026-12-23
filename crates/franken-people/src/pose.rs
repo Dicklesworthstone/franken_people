@@ -1,5 +1,5 @@
 //! A bounded, sparse pose language. Every angle is in degrees, every translation in metres.
-use crate::{Error, Point, Result, bounded, hand};
+use crate::{Error, Point, Result, bounded, expression, hand};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -14,6 +14,9 @@ pub enum Support {
     Right,
     Free,
 }
+
+/// A deep breath of a tall adult. The shape of the trunk was only compared with quiet ones.
+const MAX_BREATH_L: f64 = 3.;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Control {
@@ -48,6 +51,7 @@ pub fn controls() -> &'static [Control] {
             ("jaw", 0., 32., "open jaw"),
             ("eyes", -28., 28., "look left"),
             ("eyes_up", -25., 25., "look up"),
+            ("converge", -3., 25., "turn each eye to the nose"),
         ] {
             add(name.to_string(), min, max, direction);
         }
@@ -58,6 +62,7 @@ pub fn controls() -> &'static [Control] {
                 ("turnout", -25., 50., "external rotation"),
                 ("knee", 0., 130., "bend knee"),
                 ("ankle", -45., 30., "dorsiflex"),
+                ("invert", -15., 30., "turn sole inward"),
                 ("toes", -15., 55., "extend toes"),
                 ("shoulder", -40., 170., "raise arm forward"),
                 ("abduct", -12., 165., "raise arm laterally"),
@@ -121,6 +126,16 @@ pub struct Pose {
     /// down. It needs free support, because planted feet already place the body.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation_xyzw: Option<[f64; 4]>,
+    /// Strength of each facial action from 0 to 1. Only the detailed head shows them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub expression: BTreeMap<String, f64>,
+    /// Air in the lungs above the resting level, in litres. It widens the trunk by as much.
+    #[serde(skip_serializing_if = "at_rest")]
+    pub breath_l: f64,
+}
+
+fn at_rest(litres: &f64) -> bool {
+    *litres == 0.
 }
 
 impl Pose {
@@ -154,6 +169,13 @@ impl Pose {
         Ok(())
     }
 
+    /// Set an angle, held at the limits of the joint.
+    pub(crate) fn set_within(&mut self, key: &str, angle: f64) -> Result<()> {
+        let limit = controls().iter().find(|x| x.name == key);
+        let limit = limit.ok_or_else(|| unknown(key))?;
+        self.set(key, angle.clamp(limit.min_deg, limit.max_deg))
+    }
+
     /// Accept a single path, such as left.knee=60, or a bilateral shortcut like knee=60.
     pub fn edit(&mut self, assignment: &str) -> Result<()> {
         let (name, n) = assignment.split_once('=').ok_or_else(|| {
@@ -180,7 +202,13 @@ impl Pose {
         Ok(())
     }
 
+    /// Set a facial action on both sides with `lid_close=1`, or on one with `left.lid_close=1`.
+    pub fn express(&mut self, assignment: &str) -> Result<()> {
+        expression::edit(&mut self.expression, assignment)
+    }
+
     pub fn validate(&self) -> Result<()> {
+        expression::strengths(&self.expression, 0.)?;
         for (key, &angle) in &self.angles_deg {
             let limit = controls()
                 .iter()
@@ -191,6 +219,7 @@ impl Pose {
         for v in self.translation_m {
             bounded("translation_m", v, -1000., 1000.)?;
         }
+        bounded("breath_l", self.breath_l, 0., MAX_BREATH_L)?;
         if let Some(q) = self.rotation_xyzw {
             let size = q.iter().map(|x| x * x).sum::<f64>().sqrt();
             // Written so that a missing number fails too.
@@ -251,6 +280,21 @@ impl Pose {
                     "Reduce hip or hip_out.",
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// Let the fingers hang in their own curl, the little finger most, and sway by some degrees.
+    /// The middle joints bend most, as in resting hands (Lee and Jung 2014). The angles are our
+    /// choice.
+    pub(crate) fn rest_hand(&mut self, side: &str, sway_deg: f64) -> Result<()> {
+        for (finger, curl) in [
+            ("index", 28.),
+            ("middle", 34.),
+            ("ring", 38.),
+            ("little", 40.),
+        ] {
+            self.set(&format!("{side}.{finger}"), curl + sway_deg)?;
         }
         Ok(())
     }

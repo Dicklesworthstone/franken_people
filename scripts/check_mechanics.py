@@ -204,7 +204,7 @@ def verify_walk(invoke, root):
     assert held["least_balance_margin_mm"] > 10
     assert invoke("animate", "-i", "rail.json")["motion"] == held
     fields = invoke("schema", "clip")["properties"]
-    assert {"keys", "easing", "holds", "balance", "note"} == set(fields)
+    assert {"keys", "easing", "holds", "balance", "alive", "look", "note"} == set(fields)
     assert "walk" in invoke("presets")["motions"]
 
 

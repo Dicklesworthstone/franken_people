@@ -108,6 +108,11 @@ fn emit(verb: &str, data: Value, machine: bool, dry_run: bool) -> Result<()> {
                 data["artifact"]["bytes"]
             ));
         }
+        if data.pointer("/artifact/expression_shown") == Some(&json!(false)) {
+            report.push_str(
+                "\nThis file does not show the facial actions. Add --detail person to see them.",
+            );
+        }
         report.push_str(&format!("\nAssumptions    {}", f["warnings"]));
         return write_stdout(&report);
     }

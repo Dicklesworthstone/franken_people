@@ -10,6 +10,7 @@ use crate::{
 };
 use std::{borrow::Cow, sync::OnceLock};
 
+mod breath;
 mod elbow;
 mod flank;
 mod hip;
@@ -21,10 +22,15 @@ use knee::Knees;
 pub(crate) use knee::{knots as knee_knots, weights as knee_weights};
 pub(crate) use shoulder::reference as reach_reference;
 
-pub(crate) const NAMES: [&str; 24] = [
+pub(crate) const NAMES: [&str; 26] = [
     "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R", "Groin.L",
     "Groin.R", "Reach.L", "Reach.R", "Lift.L", "Lift.R", "High.L", "High.R", "Flank.L", "Flank.R",
-    "Elbow.L", "Elbow.R", "Crook.L", "Crook.R", "Clasp.L", "Clasp.R",
+    "Elbow.L", "Elbow.R", "Crook.L", "Crook.R", "Clasp.L", "Clasp.R", "Ribs", "Belly",
+];
+/// Channels whose weight is a volume of air in litres.
+pub(crate) const BREATH: [usize; 2] = [
+    ELBOW + 2 * elbow::BEND.len(),
+    ELBOW + 2 * elbow::BEND.len() + 1,
 ];
 pub(crate) type Channels = [f64; NAMES.len()];
 /// The first shoulder channel. Two follow for each elevation, then those of an arm at the flank
@@ -41,6 +47,7 @@ pub(crate) struct Bends {
     shoulders: [OnceLock<Pair>; shoulder::REACH.len()],
     flanks: OnceLock<Pair>,
     elbows: [OnceLock<Pair>; elbow::BEND.len()],
+    breath: OnceLock<Pair>,
 }
 
 #[derive(Default)]
@@ -179,6 +186,9 @@ impl Body {
                 output[ELBOW + 2 * k + side] = weight;
             }
         }
+        for (channel, litres) in BREATH.into_iter().zip(breath::weights(frame.breath_l)) {
+            output[channel] = litres;
+        }
         output
     }
 
@@ -214,6 +224,12 @@ impl Body {
                     let elbows = cache.get_or_init(|| elbow::fit(self, key));
                     elbows.apply(out.to_mut(), side, bend);
                 }
+            }
+        }
+        for (part, channel) in BREATH.into_iter().enumerate() {
+            if weights[channel] != 0. {
+                let breath = self.bends.breath.get_or_init(|| breath::fit(self));
+                breath.apply(out.to_mut(), part, weights[channel]);
             }
         }
         out
@@ -257,6 +273,26 @@ mod tests {
         assert!(moved > 0);
         let child = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
         assert_eq!(child.flexion_weights(&child.pose(&p).unwrap()), [0.; 4]);
+    }
+
+    #[test]
+    fn elbow_and_breath_share_a_pose_without_sharing_channels() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let weights = |p: &Pose| body.envelope_weights(&body.pose(p).unwrap());
+        let mut p = Pose::preset("stand").unwrap();
+        p.set("right.elbow", 105.).unwrap();
+        let bent = weights(&p);
+        assert!(bent[ELBOW..BREATH[0]].iter().any(|&w| w > 0.));
+        assert_eq!(bent[BREATH[0]..], [0., 0.]);
+        p.breath_l = 0.5;
+        let both = weights(&p);
+        assert_eq!(both[..BREATH[0]], bent[..BREATH[0]]);
+        assert_eq!(both[BREATH[0]..], breath::weights(p.breath_l));
+        assert!(both[BREATH[0]..].iter().all(|&w| w > 0.));
+        p.set("right.elbow", 0.).unwrap();
+        let air = weights(&p);
+        assert_eq!(both[BREATH[0]..], air[BREATH[0]..]);
+        assert!(air[ELBOW..BREATH[0]].iter().all(|&w| w == 0.));
     }
 
     #[test]

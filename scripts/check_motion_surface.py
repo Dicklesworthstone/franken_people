@@ -90,7 +90,10 @@ class Export:
             # Separate named draw calls can make up a single skinned surface.
             meshes = {m["name"]:m for m in doc["meshes"]}
             assert len(meshes) == len(doc["meshes"])
-            mesh, *extras = [meshes[name] for name in shared_meshes]
+            # Skin that expressions move is drawn apart from the rest, as name_moving_side.
+            pieces = [n for name in shared_meshes
+                      for n in [name,*(k for k in meshes if k.startswith(name+"_moving"))]]
+            mesh, *extras = [meshes[name] for name in pieces]
         skin, self.parents = fitted_rig(doc, shared_meshes is not None)
         primitive, = mesh["primitives"]
         self.joints = skin["joints"]
@@ -99,20 +102,29 @@ class Export:
         draws = [primitive]
         for part in extras:
             draw, = part["primitives"]
-            assert draw["attributes"].keys()==attr.keys() and "targets" not in draw
+            assert draw["attributes"].keys()==attr.keys()
             draws.append(draw)
         # Each draw has its own points. Number them one after another.
         def gather(key):
             return np.concatenate([self.read(draw["attributes"][key]) for draw in draws])
         self.vertices = gather("POSITION")
         self.normals = gather("NORMAL")
-        self.targets = [self.read(entry["POSITION"]) for entry in primitive.get("targets",[])]
-        self.default = np.array(mesh.get("weights",[]),dtype=float)
-        assert len(self.default) == len(self.targets)
+        # Each draw has its own shapes and strengths too. A shape leaves the points of other draws.
+        self.targets, self.strengths = [], []
         indices, offset = [], 0
-        for draw in draws:
+        for part,draw in zip([mesh,*extras],draws):
+            shapes = draw.get("targets",[])
+            weights = part.get("weights",[])
+            assert len(weights) == len(shapes)
+            self.strengths.append((doc["meshes"].index(part),np.array(weights,dtype=float)))
+            count = self.doc["accessors"][draw["attributes"]["POSITION"]]["count"]
+            for entry in shapes:
+                target = np.zeros_like(self.vertices)
+                target[offset:offset+count] = self.read(entry["POSITION"])
+                self.targets.append(target)
             indices.append(self.read(draw["indices"])+offset)
-            offset += self.doc["accessors"][draw["attributes"]["POSITION"]]["count"]
+            offset += count
+        self.default = np.concatenate([weights for _,weights in self.strengths])
         self.faces = np.concatenate(indices).reshape(-1,3)
         self.faces_list = self.faces.tolist()
         self.groups = sum(k.startswith("WEIGHTS_") for k in attr)
@@ -139,8 +151,13 @@ class Export:
                 assert key not in self.channels and key[1] in ("rotation","translation","weights")
                 values = self.read(sampler["output"])
                 if key[1]=="weights":
-                    assert self.nodes[key[0]]["mesh"]==0
-                    values = values.reshape(len(times),len(self.targets))
+                    of = self.nodes[key[0]]["mesh"]
+                    own = [len(weights) for m,weights in self.strengths if m==of]
+                    if not own:
+                        assert shared_meshes is not None
+                        continue
+                    key = (of,"weights")
+                    values = values.reshape(len(times),own[0])
                 assert len(values)==len(times)
                 self.channels[key] = values
         if self.times is None:
@@ -190,11 +207,13 @@ class Export:
         matrices = world@self.binds
         vertices = self.vertices
         if self.targets:
-            control = self.default
-            for (_,path),values in self.channels.items():
-                if path=="weights":
-                    control = values[index] if fraction==0 else interpolate(
-                        values[index],values[index+1],fraction,path)
+            control = []
+            for mesh,weights in self.strengths:
+                values = self.channels.get((mesh,"weights"))
+                if values is not None:
+                    weights = values[index] if fraction==0 else interpolate(
+                        values[index],values[index+1],fraction,"weights")
+                control.extend(weights)
             vertices = self.vertices.copy()
             for weight,target in zip(control,self.targets,strict=True):
                 vertices += weight*target

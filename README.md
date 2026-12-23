@@ -25,7 +25,7 @@ Builds run without a model repository or texture library. Photographs, video and
 
 ## Status
 
-**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A [portrait study](docs/portrait.md) has joined ears, procedural skin, eyes, hair, brows, lashes and a mouth with movable lower teeth. `--detail person` joins that head to the posable body in one file. The skin still looks synthetic, and the body has less detail than the head. Facial expression and speech remain open work.
+**The current build is an anatomical workbench.** It fits an original, closed [Sculta surface](assets/README.md) to a described person, poses it on a 107-joint rig and exports animated GLBs. The [internal solids](tools/build_atlas.py) share its coordinates. The inspection surface has no clothing, textures or painted details. A [portrait study](docs/portrait.md) has joined ears, procedural skin, eyes, hair, brows, lashes and a mouth with movable lower teeth. `--detail person` joins that head to the posable body in one file. Facial controls can move the eyes, lids, brows and lips. The skin still looks synthetic, and the body has less detail than the head. The demonstration includes three mouth shapes. It cannot speak or match recorded dialogue.
 
 **Photographic appearance and predictive mechanics are open work.** A camera can reveal an incorrect silhouette even when the mesh is closed and every joint obeys its limits. The [design plan](COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md) and [tracker](.beads/issues.jsonl) cover the remaining work. The old prototype used a different body revision. Refit from measurements before reusing a saved subject.
 
@@ -33,9 +33,9 @@ Builds run without a model repository or texture library. Photographs, video and
 
 | | Here now | In part | Missing | See for yourself |
 |---|---|---|---|---|
-| Appearance | A closed skin for ages 2 to 110. Skin color, eyes, teeth and hair with `--detail person` | The body has less detail than the head, and both still look synthetic | Facial expression and speech | `people create --example woman --detail person -o woman.glb --dry-run --json` |
+| Appearance | A closed skin for ages 2 to 110. Skin color, eyes, teeth and hair with `--detail person` | The body has less detail than the head, and both still look synthetic. 34 [facial actions](docs/portrait.md#move-the-face), not yet compared with video of a real face | Speech | `people create --example woman --detail person -o woman.glb --dry-run --json` |
 | Anatomy | 113 of an adult's 206 bones: spine, ribs, pelvis, legs and feet. 23 discs and 35 cartilages | 52 muscles, 10 tendons and 10 ligaments, only in the hips and legs | The other 93 bones: 29 of the skull, jaw, ears and throat, 2 collarbones, 2 shoulder blades and 60 of the arms and hands. Muscles above the hips. Organs, vessels and nerves | `people anatomy --layer bone --json` |
-| Movement | 107 joints, 79 controls, 10 poses and 9 motions. Hands reach for a target and pinch | As an arm rises, the collarbone lifts in place of the shoulder blade, and further than a real one | Keeping one part of the body out of another. A pose or clip can still make them cross | `people limits --json` |
+| Movement | 107 joints, 82 controls, 10 poses and 12 motions. Hands reach for a target and pinch. People who wait [sway, breathe and shift their weight](docs/standing.md) | As an arm rises, the collarbone lifts in place of the shoulder blade, and further than a real one | Keeping one part of the body out of another. A pose or clip can still make them cross | `people limits --json` |
 | Mechanics | Weight and inertia of 15 segments, balance, and the ground force under a motion | Joint moments, which come out well above measured ones [in a walk](#limitations). FrankenSim drives the fingertip and the lip and lung examples. An optional program lets a person [fall, slump or stand](docs/build.md#let-gravity-act) | Muscle forces, flesh that gives way under load, and injury | `people loads --example adult --motion squat --json` |
 
 Leave out `--dry-run` to write the file. A [test](crates/fp-cli/tests/readme.rs) runs these commands and compares the numbers.
@@ -156,11 +156,12 @@ These flags work with every command:
 | `portrait` | Export the unfinished head study as a GLB | `people portrait --example adult --tone brown --hair coils -o head.glb` |
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
+| `portrait --express` | Move the face with named actions | `people portrait --example woman --express corner_pull=0.8 --express cheek_raise=0.5 -o smile.glb` |
 | `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
 | `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
 | `pose --pinch` | Close a thumb on a finger | `people pose --example adult --pinch right=index -o pinch.glb` |
 | `presets` | List poses, motions and examples | `people presets` |
-| `limits` | List all 79 controls with signs and ranges | `people limits --json` |
+| `limits` | List all 82 controls with signs and ranges | `people limits --json` |
 
 Choose one subject source per command: a quoted sentence, `--example`, `--input FILE` (`-` for stdin), or typed flags:
 
@@ -168,11 +169,15 @@ Choose one subject source per command: a quoted sentence, `--example`, `--input 
 people parse --sex male --age 34 --height "5'11" --weight 185lb --body-fat 12 --legs long --json
 ```
 
-Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin` and `drive`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
+Poses are `stand`, `a-pose`, `t-pose`, `seated`, `squat`, `reach`, `drive`, `piano`, `violin` and `plie`. Motions are `squat`, `walk`, `reach`, `wave`, `plie`, `prep`, `piano`, `violin`, `drive`, `face`, `stand` and `wait`. `--set knee=60` bends both knees and `--set left.knee=60` bends one.
 
 `--pinch right=index` closes the right thumb on the pad of the index finger. The angles are solved for that person's hand, inside the joint limits. The fingers are `index`, `middle`, `ring`, `little` and `key`, which is the thumb side of the bent index finger. Repeat the flag for the other hand. `pose` then reports where the pads touch. With `reach`, `--site pinch` brings that point to the target: `people reach --example woman --pinch right=middle --right=-0.15,-0.42,1.15 --site pinch -o held.glb`.
 
+`--express corner_pull=0.8` pulls both corners of the mouth up and `--express left.lid_close=1` shuts one eye. Strengths run from 0 to 1, and `people limits` lists the actions with their muscles. Only the detailed head shows them, in `portrait` and with `--detail person`. In a clip they go under `"expression"` and blend between keys. `--motion face` plays a blink, a smile, a frown and three shapes of speech. [How it works and what is checked](docs/portrait.md#move-the-face).
+
 `--motion walk` builds a gait for the fitted legs, with heel strike, a planted foot and toe-off. It shifts the pelvis within each stride so the feet can carry the motion. The squat leans at the ankles, hips and spine for the same reason. In your own clip, `"balance": true` does this for any motion with both feet planted. `--speed` sets it in metres per second. On any motion, `--left X,Y,Z` and `--right X,Y,Z` hold the hands still, for example on a rail during a squat.
+
+`--motion stand` adds sway and breathing. `--motion wait` also shifts the weight between the feet. Both motions aim to hold the feet still and loop smoothly. Use `--seed 7` for another sequence. The sway model draws on [measurements of 47 young adults](docs/standing.md) and currently applies that fit at every age. The eyes [jump, hold still and blink](docs/looking.md). Add `--look 3` to use that gaze in another motion.
 
 GLB files carry the fitted skeleton. Reader support for multiple weight sets varies. The plié uses bilateral turnout with planted feet. Use `--set knee=48` to set its depth. Fitted leg lengths determine hip and ankle angles. Reports distinguish movement during a clip from displacement relative to the forward-facing bind stance.
 

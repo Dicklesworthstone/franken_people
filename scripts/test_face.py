@@ -1,0 +1,173 @@
+"""Damage poses that check_face.py has passed, in memory, and see that it finds every fault.
+
+python3 scripts/test_face.py out/face-check
+The folder is one that check_face.py wrote. Its files are read and not changed.
+"""
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+import check_face as check
+
+
+class Poses:
+    """Poses of a checked folder, by name."""
+
+    def __init__(self, folder):
+        report = json.loads((folder / "report.json").read_text())
+        self.frames = [r for r in report["rows"] if "time_s" in r]
+        self.at, self.heads = {}, {}
+        for name, file in report["files"].items():
+            path = folder / name
+            assert sha256(path.read_bytes()).hexdigest() == file["sha256"], f"{name} has changed"
+            self.heads[name] = check.Head(path)
+            for i, key in enumerate(file["poses"]):
+                self.at.setdefault(key[0], (name, i, key))
+        name, _, _ = self.at["rest"]
+        self.rest = self.heads[name].rest()
+        self.skin = check.Skin(self.heads[name], self.rest)
+
+    def get(self, name):
+        file, i, key = self.at[name]
+        return self.heads[file].pose(i), key
+
+
+def check_slit(skin, rest):
+    """Lateral lines must hit the inner lip too, even on a face with a second pocket."""
+    teeth = np.vstack([rest["upper_1_" + side] for side in "LR"])
+    try:
+        skin.find_seam(teeth - [0., 30., 0.])
+    except check.Fault as error:
+        assert "slit" in str(error), error
+        print(json.dumps(dict(damage="teeth in front of the lips", found=str(error))))
+    else:
+        raise AssertionError("accepted an unanchored lip seam")
+    # Simulate following a pocket above the lip near one corner.
+    try:
+        check.Lip(skin.rest, skin.faces, lambda x: 1631. if x == 18 else skin.seam(x), 1)
+    except check.Fault as error:
+        assert "behind the lip" in str(error), error
+        print(json.dumps(dict(damage="lost inner wall at the corner", found=str(error))))
+    else:
+        raise AssertionError("accepted a lip that runs through the head")
+
+
+def main(folder):
+    poses = Poses(folder)
+    skin, rest = poses.skin, poses.rest
+    check_slit(skin, rest)
+    fade = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
+
+    def verdict(posed, key):
+        return check.faults(skin.open, check.measure(skin, posed, key))
+
+    def move(posed, by):
+        """Shift points of the skin by a function of their places at rest."""
+        return {**posed, **{n: posed[n] + by(*rest[n].T) for n in skin.parts}}
+
+    def expect(label, reason, found):
+        assert any(reason in f for f in found), f"accepted {label}: {found[:3]}"
+        print(json.dumps(dict(damage=label, found=next(f for f in found if reason in f))))
+
+    def plant(label, reason, pose, damage):
+        posed, key = poses.get(pose)
+        before = verdict(posed, key)
+        assert not any(reason in f for f in before), f"{pose} already has this fault: {before[:3]}"
+        expect(label, reason, verdict(damage(posed), key))
+
+    along = lambda axis, size: size[:, None] * np.eye(3)[axis]
+    d = lambda x, z: z - np.array([skin.seam(v) for v in np.clip(x, -19, 19)])
+    middle = lambda x: fade(np.abs(x), 18, 12)
+
+    # Actions that do nothing, reach the wrong side or stop halfway.
+    plant("action without a shape", "moves only", "left.corner_pull", lambda p: rest)
+    other, _ = poses.get("right.corner_pull")
+    plant("action on the other side", "movement outside the region", "left.corner_pull", lambda p: other)
+    half, _ = poses.get("lid_close 0.5")
+    plant("lids that stay open", "free height of the shut left eye", "lid_close", lambda p: half)
+    both, _ = poses.get("lid_close")
+    plant("wink that shuts both eyes", "change of the right eye", "left.lid_close", lambda p: both)
+
+    # Damaged skin.
+    twins = np.flatnonzero(np.bincount(skin.back) > 1)
+    twin = int(twins[np.argmin(np.linalg.norm(skin.rest[twins] - [23., -85., 1618.], axis=1))])
+    offsets = np.cumsum([0] + [len(rest[n]) for n in skin.parts])
+
+    def shift(posed, points, by):
+        """Shift single points of the skin, given by their numbers over all of its meshes."""
+        out = dict(posed)
+        for n, start in zip(skin.parts, offsets):
+            own = points[(points >= start) & (points < start + len(rest[n]))] - start
+            out[n] = posed[n].copy()
+            out[n][own] += by
+        return out
+
+    plant("torn corner of the mouth", "torn skin", "corner_pull",
+          lambda p: shift(p, np.flatnonzero(skin.back == twin)[:1], [0., .01, 0.]))
+    cheek = np.linalg.norm(skin.rest[skin.faces].mean(1) - [40., -70., 1650.], axis=1)
+    a, b, c = skin.faces[np.argmin(np.where(skin.flat, cheek, np.inf))]
+    over = 2 * ((skin.rest[b] + skin.rest[c]) / 2 - skin.rest[a])
+    plant("turned triangle", "folded triangles", "rest",
+          lambda p: shift(p, np.flatnonzero(skin.back == a), over))
+
+    # Lips and teeth.
+    plant("crossing lips", "lip inside lip", "rest", lambda p: move(p, lambda x, y, z: along(
+        2, -1.5 * middle(x) * (d(x, z) > 0) * fade(d(x, z), 14, 8) * fade(y, -70, -80))))
+    for name, sign in (("upper", 1), ("lower", -1)):
+        front = lambda x, y, z: middle(x) * fade(sign * d(x, z), 0, 1) * fade(sign * d(x, z), 14, 9) * fade(y, -90, -92)
+        plant(f"swollen {name} lip", f"volume change of the {name} lip", "rest",
+              lambda p: move(p, lambda x, y, z: along(1, -1.5 * front(x, y, z))))
+    tooth = "upper_1_L"  # About 2 mm behind the lip at rest.
+    plant("tooth in a lip", "tooth inside lip", "rest", lambda p: {**p, tooth: p[tooth] - [0., 2.5, 0.]})
+    plant("shelf below the lips", "step below the lips", "rest",
+          lambda p: move(p, lambda x, y, z: along(1, 4. * (z < 1588) * fade(z, 1560, 1570))))
+
+    # Eyes and brows.
+    # Shut lids meet on a line about 1.5 mm below the middle of the eye.
+    plant("crossing lids", "left lid inside lid", "lid_close", lambda p: {**p, **{n: p[n] - along(2, .5 * (
+        (np.hypot(p[n][:, 0] - 32.1, p[n][:, 2] - 1690) < 8) & (rest[n][:, 2] > 1688.3) & (rest[n][:, 1] < -60)))
+        for n in skin.parts}})
+    # The upper lid is about 4 mm thick at this height.
+    plant("eye through a lid", "columns of the left eye that show twice", "rest", lambda p: move(
+        p, lambda x, y, z: along(1, 5. * (np.hypot(x - 32.1, z - 1694) < 1))))
+    plant("stretched brow", "growth of the brow", "brow_raise_outer",
+          lambda p: {**p, "brows": p["brows"] + along(2, 3. * fade(rest["brows"][:, 2], 1698, 1701))})
+    for name, (most, where) in check.BONE.items():
+        plant(f"skin in the bone: {name}", f"skin sinks at the {name}", "rest",
+              lambda p: move(p, lambda x, y, z: along(1, 1.6 * most * where(np.abs(x), z))))
+
+    # A motion that jumps, one with a lid that stops halfway, and one whose smile lasts to the end.
+    names = [r["key"] for r in poses.frames]
+    here = next(i for i, r in enumerate(poses.frames) if r["time_s"] > 2.)
+    seconds = poses.frames[here]["time_s"] - poses.frames[here - 1]["time_s"]
+    before, key = poses.get(names[here - 1])
+    # The film splits the face along other seams than the poses, so it has a skin of its own.
+    film = poses.heads[poses.at[names[here]][0]]
+    start = film.pose(0)
+    moving = check.Skin(film, start)
+    for label, posed in (("still", poses.get(names[here])[0]), ("jump", start)):
+        row = {**check.measure(moving, posed, key), "speed": check.speed(moving, before, posed, seconds)}
+        found = [f for f in check.faults(moving.open, row) if "speed of the skin" in f]
+        assert bool(found) == (label == "jump"), (label, found)
+    expect("smile that ends in one frame", "speed of the skin", found)
+    assert not check.played(poses.frames), check.played(poses.frames)
+    stuck = [{**r, "eyes": {s: [max(e[0], 2.), e[1]] for s, e in r["eyes"].items()}} for r in poses.frames]
+    expect("blink that stops halfway", "no blink", check.played(stuck))
+    expect("motion without an end", "no rest at the end", check.played(poses.frames[:-20]))
+
+    # A seal that does nothing, and one that has nothing to do.
+    rows = [check.measure(skin, *poses.get(n)) for n in ("mm", "jaw", "mm, jaw at half", "jaw at half")]
+    assert not check.seals(rows), check.seals(rows)
+    unsealed = [{**r, "key": k} for r, k in zip([rows[1], rows[1], *rows[2:]], (r["key"] for r in rows))]
+    expect("seal without effect", "mm: lips", check.seals(unsealed))
+    closed = [{**r, "key": k} for r, k in zip([rows[0], rows[0], *rows[2:]], (r["key"] for r in rows))]
+    expect("jaw that parts no lips", "the seal proves nothing", check.seals(closed))
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("enable assertions for the planted faults")
+    main(Path(sys.argv[1]))

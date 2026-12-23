@@ -97,7 +97,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         ),
         Action::Limits => (
             "limits",
-            json!({"units":"deg","controls":controls(),"policy":"Conservative authoring limits. Combined elevation bounds also apply. No individual medical inference."}),
+            json!({"units":"deg","controls":controls(),"face":face_actions(),"policy":"Conservative authoring limits. Combined elevation bounds also apply. No individual medical inference."}),
         ),
         Action::Parse(subject) => {
             let (doc, units) = subject.source()?;

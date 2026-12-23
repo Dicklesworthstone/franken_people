@@ -1,14 +1,17 @@
 //! Deterministic, bounded clips with a continuous time API and explicit endpoints.
 use crate::{
-    Body, Error, Frame, Goal, Point, Pose, Result, Side, Support, bounded,
+    Alive, Body, Error, Frame, Goal, Look, Point, Pose, Result, Side, Support, bounded,
     math::{Q, dist, mix, turn},
     reach::validate_goals,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod face;
+pub(crate) use face::blink;
 
 pub const CLIPS: &[&str] = &[
-    "squat", "walk", "reach", "wave", "plie", "prep", "piano", "violin", "drive",
+    "squat", "walk", "reach", "wave", "plie", "prep", "piano", "violin", "drive", "face", "stand",
+    "wait",
 ];
 pub const MAX_SAMPLES: usize = 1801;
 pub const MAX_KEYS: usize = 256;
@@ -63,6 +66,12 @@ pub struct Clip {
     /// Lean from the ankles and hips to keep the weight over both planted feet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub balance: bool,
+    /// Sway, breathe and move the weight on top of the keys, over planted feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alive: Option<Alive>,
+    /// Let the eyes wander and blink on top of the keys. Any motion can have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// Where the clip comes from and what it does not claim. Exports carry it along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -116,7 +125,16 @@ fn pose_between(a: &Pose, b: &Pose, t: f64) -> Pose {
         support: a.support,
         translation_m: mix(a.translation_m, b.translation_m, t),
         rotation_xyzw: turn_between(a.rotation_xyzw, b.rotation_xyzw, t),
+        expression: blend(&a.expression, &b.expression, t),
+        breath_l: a.breath_l + (b.breath_l - a.breath_l) * t,
     }
+}
+
+/// A facial action that one of the poses leaves out has no strength there.
+fn blend(a: &BTreeMap<String, f64>, b: &BTreeMap<String, f64>, t: f64) -> BTreeMap<String, f64> {
+    let of = |m: &BTreeMap<String, f64>, k: &str| m.get(k).copied().unwrap_or(0.);
+    let mix = |k: &String| (k.clone(), of(a, k) * (1. - t) + of(b, k) * t);
+    a.keys().chain(b.keys()).map(mix).collect()
 }
 
 /// The shorter way round between two turns of the whole body, at a constant rate.
@@ -186,6 +204,15 @@ fn edits(mut pose: Pose, changes: &[&str]) -> Result<Pose> {
 }
 
 impl Clip {
+    /// Length of a named motion when nobody asks for another, in seconds.
+    pub fn usual_s(name: &str) -> f64 {
+        match name {
+            "face" => face::LENGTH_S,
+            "stand" | "wait" => 30.,
+            _ => 2.5,
+        }
+    }
+
     /// Any motion from `CLIPS`. A walk depends on the body and on its speed, and it comes
     /// with one key per frame. The other motions ignore both.
     pub fn named(
@@ -211,6 +238,18 @@ impl Clip {
 
     /// A motion that is the same for every body. Use `named` for a walk.
     pub fn preset(name: &str, duration_s: f64) -> Result<Self> {
+        if name == "face" {
+            // It keeps its own times, because a slow blink is not a blink.
+            bounded("duration_s", duration_s, face::LENGTH_S, 120.)?;
+            let result = Self {
+                keys: face::keys(duration_s)?,
+                easing: Easing::Linear,
+                note: Some(face::NOTE.into()),
+                ..Self::default()
+            };
+            result.validate()?;
+            return Ok(result);
+        }
         bounded("duration_s", duration_s, 0.1, 120.)?;
         let stand = Pose::preset("stand")?;
         let mut keys = Vec::new();
@@ -301,6 +340,14 @@ impl Clip {
                 add(0.8, edits(Pose::preset("prep")?, &["twist=26"])?);
                 add(1., stand);
             }
+            "stand" | "wait" => {
+                let mut easy = stand;
+                for side in ["left", "right"] {
+                    easy.rest_hand(side, 0.)?;
+                }
+                add(0., easy.clone());
+                add(1., easy);
+            }
             "piano" => {
                 let ready = Pose::preset("piano")?;
                 add(0., ready.clone());
@@ -373,6 +420,14 @@ impl Clip {
         let result = Self {
             keys,
             balance: name == "squat",
+            alive: match name {
+                "stand" => Some(Alive::new(1, false)),
+                "wait" => Some(Alive::new(1, true)),
+                _ => None,
+            },
+            look: matches!(name, "stand" | "wait").then(|| Look::new(1)),
+            note: matches!(name, "stand" | "wait")
+                .then(|| format!("{} {}", crate::stand::NOTE, crate::look::NOTE)),
             ..Self::default()
         };
         result.validate()?;
@@ -449,6 +504,19 @@ impl Clip {
                 "Use the both support mode on every key, or remove balance.",
             ));
         }
+        if let Some(look) = &self.look {
+            look.validate()?;
+        }
+        if let Some(alive) = &self.alive {
+            alive.validate(self.duration())?;
+            if self.keys[0].pose.support != Support::Both {
+                return Err(Error::new(
+                    "invalid_clip",
+                    "A living stand needs both feet planted",
+                    "Use the both support mode on every key, or remove alive.",
+                ));
+            }
+        }
         self.validate_holds()
     }
 
@@ -500,6 +568,11 @@ impl Clip {
         if self.balance {
             pose = body.poised(&pose)?;
         }
+        let mut still = None;
+        if let Some(alive) = &self.alive {
+            let swaying = body.alive(&pose, alive, t, self.duration())?;
+            still = Some(std::mem::replace(&mut pose, swaying));
+        }
         for h in &self.holds {
             let to = h.to_s.unwrap_or_else(|| self.duration());
             let outside = (h.from_s - t).max(t - to).max(0.);
@@ -532,6 +605,11 @@ impl Clip {
                         .insert(key.clone(), start + (value - start) * weight);
                 }
             }
+        }
+        // Last, because everything before it can move the head.
+        if let Some(look) = &self.look {
+            let still = still.as_ref().unwrap_or(&pose);
+            pose = body.look(&pose, still, look, t, self.duration())?;
         }
         Ok(pose)
     }
@@ -622,6 +700,8 @@ impl Clip {
         let mut hold_error = None;
         let mut margin: Option<f64> = None;
         let mut last: Option<Pose> = None;
+        let solved =
+            self.balance || self.alive.is_some() || self.look.is_some() || !self.holds.is_empty();
         for (index, time_s) in times.into_iter().enumerate() {
             checkpoint()?;
             let pose = self.resolve(b, time_s)?;
@@ -642,7 +722,7 @@ impl Clip {
             touch.push(soles.at(b, &frame));
             if let Some(before) = samples.last() {
                 let dt = time_s - before.time_s;
-                if let Some(old) = last.filter(|_| self.balance || !self.holds.is_empty()) {
+                if let Some(old) = last.filter(|_| solved) {
                     // A solved pose has no closed-form rate, so measure its angles.
                     for (key, &value) in &pose.angles_deg {
                         let rate = (value - old.angle(key)).abs() / dt;
@@ -697,6 +777,54 @@ impl Clip {
 mod tests {
     use super::*;
     use crate::{EXAMPLE_ADULT, EXAMPLE_CHILD, parse};
+    /// An action that only one key names grows from nothing, without a jump at either key.
+    #[test]
+    fn expressions_blend_between_keys() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let mut smile = Pose::default();
+        smile.express("corner_pull=0.8").unwrap();
+        let mut blink = smile.clone();
+        blink.express("lid_close=1").unwrap();
+        let keys = [Pose::default(), smile, blink, Pose::default()];
+        let clip = Clip {
+            easing: Easing::Smooth,
+            holds: vec![],
+            balance: false,
+            alive: None,
+            look: None,
+            note: None,
+            keys: (0..)
+                .map(f64::from)
+                .zip(keys)
+                .map(|(time_s, pose)| Key { time_s, pose })
+                .collect(),
+        };
+        let at = |t: f64, name: &str| {
+            clip.at(t)
+                .unwrap()
+                .expression
+                .get(name)
+                .copied()
+                .unwrap_or(0.)
+        };
+        assert_eq!(
+            [at(0., "left.corner_pull"), at(1., "left.corner_pull")],
+            [0., 0.8]
+        );
+        assert!((at(0.5, "left.corner_pull") - 0.4).abs() < 1e-12);
+        assert_eq!(
+            [at(0.5, "left.lid_close"), at(1.5, "left.lid_close")],
+            [0., 0.5]
+        );
+        assert!((at(1.5, "right.corner_pull") - 0.8).abs() < 1e-12);
+        let (samples, _) = clip.sample(&body, 60).unwrap();
+        for pair in samples.windows(2) {
+            let steps = pair[0].frame.strengths.iter().zip(&pair[1].frame.strengths);
+            // The steepest part of the easing goes 1.875 times as fast as its mean.
+            assert!(steps.map(|(a, b)| (a - b).abs()).fold(0., f64::max) < 1.9 / 60.);
+        }
+    }
+
     #[test]
     fn sparse_phalanx_overrides_interpolate_from_inherited_angles() {
         let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
@@ -710,6 +838,8 @@ mod tests {
             easing: Easing::Smooth,
             holds: vec![],
             balance: false,
+            alive: None,
+            look: None,
             note: None,
             keys: vec![
                 Key {
@@ -776,9 +906,10 @@ mod tests {
                     .is_err()
             );
             for clip in CLIPS {
-                let (c, gait) = Clip::named(&b, clip, 2., 12, None).unwrap();
+                let seconds = Clip::usual_s(clip);
+                let (c, gait) = Clip::named(&b, clip, seconds, 12, None).unwrap();
                 c.sample(&b, 12).unwrap();
-                assert_eq!(gait.is_some(), Clip::preset(clip, 2.).is_err());
+                assert_eq!(gait.is_some(), Clip::preset(clip, seconds).is_err());
             }
         }
     }

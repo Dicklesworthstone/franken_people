@@ -133,7 +133,7 @@ pub(crate) enum Action {
             value_name = "X,Y,Z",
             value_delimiter = ',',
             required = true,
-            allow_negative_numbers = true
+            allow_hyphen_values = true
         )]
         point: Vec<f64>,
     },
@@ -347,6 +347,10 @@ pub(crate) struct Posture {
     /// side of the index finger. Repeat for the other hand.
     #[arg(long, value_name = "HAND=FINGER")]
     pub pinch: Vec<String>,
+    /// Repeatable facial action and its strength from 0 to 1, e.g. lid_close=1 or
+    /// left.brow_raise_outer=0.6. Only the detailed head shows them. See people limits.
+    #[arg(long, value_name = "ACTION=STRENGTH")]
+    pub express: Vec<String>,
     /// Read a complete JSON pose in place of a preset.
     #[arg(long, value_name = "FILE", conflicts_with = "preset")]
     pub pose_file: Option<PathBuf>,
@@ -360,7 +364,7 @@ pub(crate) struct Hands {
         long,
         value_name = "X,Y,Z",
         value_delimiter = ',',
-        allow_negative_numbers = true
+        allow_hyphen_values = true
     )]
     pub left: Vec<f64>,
     /// Target for the right hand, in metres.
@@ -368,7 +372,7 @@ pub(crate) struct Hands {
         long,
         value_name = "X,Y,Z",
         value_delimiter = ',',
-        allow_negative_numbers = true
+        allow_hyphen_values = true
     )]
     pub right: Vec<f64>,
     /// The part of the hand that meets the target. Default is the palm.
@@ -379,7 +383,7 @@ pub(crate) struct Hands {
         long,
         value_name = "X,Y,Z",
         value_delimiter = ',',
-        allow_negative_numbers = true
+        allow_hyphen_values = true
     )]
     pub facing: Vec<f64>,
     /// Direction that the elbow should favour, seen from the shoulder.
@@ -387,7 +391,7 @@ pub(crate) struct Hands {
         long,
         value_name = "X,Y,Z",
         value_delimiter = ',',
-        allow_negative_numbers = true
+        allow_hyphen_values = true
     )]
     pub elbow_toward: Vec<f64>,
 }
@@ -417,7 +421,7 @@ pub(crate) struct Timeline {
     /// JSON timeline with times in seconds and sparse poses in degrees.
     #[arg(long, value_name = "FILE", conflicts_with = "seconds")]
     pub clip: Option<PathBuf>,
-    /// Preset duration in seconds. Default is 2.5.
+    /// Preset duration in seconds. Default is 2.5, 8 for the face, 30 for stand and wait.
     #[arg(long, visible_alias = "duration")]
     pub seconds: Option<f64>,
     /// Each key interval gets ceil(seconds × fps) steps. Includes every key.
@@ -426,6 +430,12 @@ pub(crate) struct Timeline {
     /// Walking speed in metres per second. Default suits the leg length.
     #[arg(long, value_name = "M_PER_S", conflicts_with = "clip")]
     pub speed: Option<f64>,
+    /// Another number gives stand and wait another sway, breath, change of legs and gaze.
+    #[arg(long, value_name = "NUMBER")]
+    pub seed: Option<u64>,
+    /// Let the eyes look around. The face study keeps its two timed blinks.
+    #[arg(long, value_name = "NUMBER")]
+    pub look: Option<u64>,
     /// A hand target here holds that hand still for the whole motion.
     #[command(flatten)]
     pub hands: Hands,
@@ -524,5 +534,24 @@ mod tests {
     fn every_command_is_well_formed() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_list_may_start_with_a_minus() {
+        let read = |line: &str| Cli::try_parse_from(line.split(' '));
+        for line in [
+            "people probe --example man --point -0.1,-0.3,1.2",
+            "people measure --example man --section -0.1,0,1.2 --normal -1,0,0",
+            "people animate --example man --motion squat --left -0.2,-0.36,1.05 --right -0.2,-0.36,1.05",
+        ] {
+            if let Err(e) = read(line) {
+                panic!("{line}: {e}");
+            }
+        }
+        // The next option is not taken for a number.
+        let e = read("people probe --example man --point --json")
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("--point"), "{e}");
     }
 }

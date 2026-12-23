@@ -393,6 +393,8 @@ impl Walk {
             ] {
                 pose.set(&format!("{name}.{key}"), value)?;
             }
+            // Loose fingers trail the arm.
+            pose.rest_hand(name, -0.2 * swing * (turn - 0.8).cos())?;
         }
         let [turn, drop] = self.pelvis(t);
         let chest = CHEST_TURN * self.vigour * (TAU * t / self.stride).cos();
