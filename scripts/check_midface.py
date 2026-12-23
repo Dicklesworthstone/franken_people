@@ -27,8 +27,54 @@ MIN_RISE_M = .0005
 MAX_RIDGE_RAD = np.deg2rad(20.)
 
 
-def measure_grid(surface, unit):
-    if surface.shape != (len(Y), len(X)) or not np.isfinite(surface).all():
+def outside_cheek(points, faces, sign, unit):
+    """Test a missed ray against the actual outer edge at its height.
+
+    A narrow jaw can end before the bottom corners of the diagnostic
+    map. Intersect triangles horizontally, independently of meridian.
+    A gap on the inside of that outline still fails the vertical cut.
+    """
+    x, y = sign*points[:, 0], points[:, 1]
+    edge = []
+    for h in Y*unit:
+        above = (y > h)[faces]
+        cut = faces[above.any(axis=1) & ~above.all(axis=1)]
+        i, j = cut.ravel(), np.roll(cut, -1, axis=1).ravel()
+        hit = (y[i] > h) != (y[j] > h)
+        i, j = i[hit], j[hit]
+        if not len(i):
+            raise ValueError("missing horizontal facial section")
+        t = (h-y[i])/(y[j]-y[i])
+        edge.append(np.max(x[i]+t*(x[j]-x[i])))
+    return X[None, :]*unit > np.asarray(edge)[:, None]
+
+
+def frontal_grid(points, faces, sign, unit):
+    outside = None
+    grid = np.full((len(Y), len(X)), np.nan)
+    for j, x in enumerate(sign*X*unit):
+        try:
+            grid[:, j] = meridian(points, faces, x, Y*unit)
+        except AssertionError:
+            if outside is None:
+                outside = outside_cheek(points, faces, sign, unit)
+            inside = ~outside[:, j]
+            if inside.all():
+                raise
+            grid[inside, j] = meridian(points, faces, x, Y[inside]*unit)
+    return grid, outside
+
+
+def measure_grid(surface, unit, outside=None):
+    if outside is None:
+        outside = np.zeros((len(Y), len(X)), dtype=bool)
+    # Require every measured chord and its full stencil. Only the unscored
+    # lower outer corners can fall outside the silhouette. Keep those null
+    # in both maps, including turns that would need the missing samples.
+    corner = (Y[:, None] < -32) & (X[None, :] > 50)
+    if (surface.shape != corner.shape or outside.shape != corner.shape
+            or np.any(outside & ~corner) or np.any(outside[:, :-1] & ~outside[:, 1:])
+            or not np.array_equal(np.isnan(surface), outside) or np.isinf(surface).any()):
         raise ValueError("incomplete frontal grid")
 
     def patch(a, b, u, v):
@@ -57,7 +103,9 @@ def measure_grid(surface, unit):
     hollow = np.minimum(lower[:-10], lower[10:])-lower[5:-5]
     return dict(cheek_rise_m=float(np.median(rise)), temple_ridge_rad=ridge,
                 under_lid_recess_m=float(max(0., hollow.max())),
-                turns_rad=turn.tolist(), depth_m=surface.tolist())
+                outside_samples=int(outside.sum()),
+                turns_rad=np.ma.masked_invalid(turn).tolist(),
+                depth_m=np.ma.masked_invalid(surface).tolist())
 
 
 def faults(metrics):
@@ -68,6 +116,8 @@ def faults(metrics):
 
 
 def negative_controls():
+    if not __debug__:
+        raise RuntimeError("enable assertions for profile checks")
     flat = np.zeros((len(Y), len(X)))
     if "flat cheek" not in faults(measure_grid(flat, .001)):
         raise ValueError("accepted a flat cheek")
@@ -78,6 +128,23 @@ def negative_controls():
     groove[:, X == 56] = 0.
     if "continuous brow to temple ridge" in faults(measure_grid(groove, .001)):
         raise ValueError("reported an interrupted crease as continuous")
+    # A sloping outline cuts the outer corner. It must leave missing
+    # measurements explicit and can never excuse a gap within the face.
+    plane = np.array([[0., -50., 1.], [60., -50., 1.], [70., 40., 1.], [0., 40., 1.]])
+    grid, outside = frontal_grid(plane*.001, np.array([[0, 1, 2], [0, 2, 3]]), 1, .001)
+    data = measure_grid(grid, .001, outside)
+    if (data['depth_m'][0][-1] is not None or data['turns_rad'][0][-1] is not None
+            or data['depth_m'][20][-1] is None or not data['outside_samples']):
+        raise ValueError("lost the silhouette in the diagnostic map")
+    holes = [(0, -3, False), (0, -3, True), (30, -1, True), (20, 4, False)]
+    for row, col, mark in holes:
+        damaged, mask = grid.copy(), outside.copy()
+        damaged[row, col], mask[row, col] = np.nan, mark
+        try:
+            measure_grid(damaged, .001, mask)
+        except ValueError:
+            continue
+        raise ValueError("accepted an incomplete section")
     origin = np.zeros(3)
     if not np.isclose(included([1., 0., 0.], origin, [0., 1., 0.]), np.pi/2):
         raise ValueError("incorrect angle between perpendicular segments")
@@ -87,6 +154,7 @@ def negative_controls():
         pass
     else:
         raise ValueError("measured a jaw angle with a missing side")
+    return 4 + len(holes)
 
 
 def included(a, b, c):
@@ -189,8 +257,8 @@ def inspect(path):
     info["subnasal_yz_m"] = profile["subnasal_m"][1:]
     errors = []
     for sign, name in ((1., "left"), (-1., "right")):
-        grid = np.stack([meridian(face, model.faces, sign*x*unit, Y*unit) for x in X], axis=1)
-        data = measure_grid(grid, unit)
+        grid, outside = frontal_grid(face, model.faces, sign, unit)
+        data = measure_grid(grid, unit, outside)
         # Project the malar contour under the outer canthus relative
         # to a vertical through the subnasal point, in the head frame.
         malar = grid[(Y >= -32) & (Y <= -18), X.tolist().index(46)]
@@ -212,13 +280,13 @@ def main():
     parser.add_argument("report", type=Path)
     parser.add_argument("portraits", nargs="+", type=Path)
     args = parser.parse_args()
-    negative_controls()
-    with args.report.open("x") as stream, ProcessPoolExecutor(max_workers=2) as pool:
+    controls = negative_controls()
+    with args.report.open("x", encoding="utf-8") as stream, ProcessPoolExecutor(max_workers=2) as pool:
         checks = list(pool.map(check, args.portraits))
         for row in checks:
             print("FAIL" if row["exit"] else "ok", row["path"], *row["errors"], flush=True)
         status = int(any(row["exit"] for row in checks) or len(checks) != len(args.portraits))
-        json.dump(dict(command=sys.argv, cases=checks, negative_controls=4,
+        json.dump(dict(command=sys.argv, cases=checks, negative_controls=controls,
                        frame="eye midpoint, +X anatomical left, +Y up, +Z anterior",
                        units={"length": "m", "angle": "rad"},
                        minimum_rise_m=MIN_RISE_M, maximum_turn_rad=MAX_RIDGE_RAD,
