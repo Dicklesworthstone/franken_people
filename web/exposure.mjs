@@ -3,7 +3,7 @@
 import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin } from '/skin.mjs';
-import { cone, createTracer, within } from '/bounce.mjs';
+import { choose, cone, createTracer, within } from '/bounce.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
 const HEADROOM = 256;
@@ -11,6 +11,8 @@ const HEADROOM = 256;
 const FAR = 12;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
 const NEAREST = .1;
+/** Rays that look for a place, for each lamp that reflected light gets. */
+const SEARCH = 12;
 
 /** Points that fill a cube of any dimension evenly, however many are taken (Roberts, 2018). */
 export function spread(dimensions) {
@@ -138,7 +140,7 @@ export async function createExposure(renderer, canvas) {
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    pose, exposure = 1, skins = [], bounce = 0}) {
+    pose, exposure = 1, skins = [], bounce = 0, search = SEARCH}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
     const background = scene.background, black = new T.Color(0);
@@ -262,15 +264,15 @@ export async function createExposure(renderer, canvas) {
       camera.updateMatrixWorld();
       // The last frame has left the skin without its colour, and black skin reflects nothing.
       bright();
-      const cast = createTracer(scene), chance = spread(7), area = cosine => 2 * Math.PI * (1 - cosine);
+      const cast = createTracer(scene), chance = spread(8), area = cosine => 2 * Math.PI * (1 - cosine);
       const view = camera.getWorldDirection(new T.Vector3()).multiplyScalar(distance).add(camera.position);
       const close = Math.min(.75 * pitch * height * distance, radius);
       const sources = [...lamps, null], light = sources.map(l => l ? l.lux : 4 * sky.lux);
       const total = light.reduce((a, b) => a + b, 0), landed = [];
       let rays = 0;
       // Many rays pass the person by. They count, but need no frame.
-      while (landed.length < bounce && rays < 16 * bounce) {
-        const [s, t, u, v, pick, edge, turn] = chance(rays++);
+      while (rays < search * bounce) {
+        const [s, t, u, v, pick, edge, turn, keep] = chance(rays++);
         let k = 0, left = pick * total;
         while (k < sources.length - 1 && left >= light[k]) left -= light[k++];
         if (!light[k]) continue;
@@ -293,16 +295,33 @@ export async function createExposure(renderer, canvas) {
         if (!hit || Math.max(...hit.share) <= 0) continue;
         const power = spot.intensity * total / light[k] / density / Math.PI;
         const color = spot.color.toArray().map((c, i) => c * hit.share[i]), at = hit.point.addScaledVector(hit.normal, 1e-3);
-        // Each ray stands for a piece of the surface. One more ray finds what lies ahead of that piece.
+        // Each ray stands for a piece of the surface.
         const piece = hit.distance ** 2 / density / Math.max(.05, -along.dot(hit.normal));
-        const next = cast(at, within(hit.normal, 0, 1 - Math.sqrt(1 - turn), s));
-        landed.push({at, normal: hit.normal, color, power, edge, piece, ahead: next?.distance ?? Infinity});
+        landed.push({at, normal: hit.normal, color, power, edge, piece, keep, ahead: [turn, s]});
       }
+      // Ask what the picture shows, and give most lamps to the places that matter there.
+      const seen = [], glance = spread(2);
+      for (let i = 0; i < 1024; i++) {
+        const [x, y] = glance(i), to = new T.Vector3(2 * x - 1, 2 * y - 1, .5).unproject(camera);
+        const hit = cast(camera.position, to.sub(camera.position).normalize());
+        if (hit) seen.push(hit);
+      }
+      const reached = piece => Math.max(.003, .5 * Math.sqrt(piece / rays));
+      const kept = choose(landed.map(l => ({at: l.at, normal: l.normal, color: l.color.map(c => l.power * c),
+        limit: reached(l.piece), keep: l.keep})), seen, bounce).map(({index, odds, tint}) => {
+        const l = landed[index], hue = l.color.map((c, i) => c * tint[i]);
+        // The renderer takes no colour above 1.
+        const top = Math.max(...hue) || 1;
+        return {...l, power: l.power * top / odds, piece: l.piece / odds, color: hue.map(c => c / top)};
+      });
       // A lamp cannot stand for a piece of surface to things nearer than half its width, so there it grows no brighter.
       // Count the light that this takes away.
       let sent = 0, lost = 0;
-      for (const l of landed) {
-        l.limit = Math.max(.003, .5 * Math.sqrt(l.piece / rays));
+      for (const l of kept) {
+        l.limit = reached(l.piece);
+        // One more ray finds what lies ahead of the piece.
+        const [turn, s] = l.ahead;
+        l.ahead = cast(l.at, within(l.normal, 0, 1 - Math.sqrt(1 - turn), s))?.distance ?? Infinity;
         const light = l.power * Math.max(...l.color);
         sent += light;
         lost += light * Math.max(0, 1 - (l.ahead / l.limit) ** 2);
@@ -321,7 +340,7 @@ export async function createExposure(renderer, canvas) {
       const unlit = () => { for (const {m} of own) matte(m).color.set(0); };
       // Hair and eyes reflect too. A pixel that they share with skin must know which light is theirs.
       const both = own.length ? [[sum, scene, lit], [shine, scene, unlit]] : [[sum, scene]];
-      for (const [j, {at, normal, color, power, edge, limit}] of landed.entries()) {
+      for (const [j, {at, normal, color, power, edge, limit}] of kept.entries()) {
         const zoom = NEAREST / limit;
         spot.position.copy(at);
         spot.target.position.copy(at).add(normal);
@@ -343,7 +362,7 @@ export async function createExposure(renderer, canvas) {
       spot.penumbra = 0;
       bright();
       spot.target.position.copy(aim);
-      return {frames: landed.length, rays, lost: sent ? lost / sent : 0};
+      return {frames: kept.length, rays, landed: landed.length, lost: sent ? lost / sent : 0};
     }
 
     let n = 0;

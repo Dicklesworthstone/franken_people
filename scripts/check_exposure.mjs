@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,black,room}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -80,7 +80,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,
+  const taken=await photograph({scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,
     skins:skin==='spread'?[material]:[]});
   const light=await read();
   if(errors.length)throw Error(errors.join('\n'));
@@ -176,11 +176,20 @@ try {
   record('share of the light lost at the wall',corner.taken.reflected.lost,0,.03);
 
   // Inside a matte ball reflected light is the same everywhere: what comes in, times the share returned, over the whole area.
-  // At any one spot 512 lamps scatter by about four percent around that. So compare the mean of a wide view.
+  // Compare the mean of a wide view.
   const ball={boxes:[],lamps:[{at:[0,1,1e-4],half:[1e-4,1e-4],lux:16,color:0xffffff}],sky:dark,count:16,span:.6,room:.8,radius:1};
   const [direct,both]=[await page.evaluate(row,ball),await page.evaluate(row,{...ball,bounce:512})];
   const enters=16*2*Math.PI*(1-Math.sqrt(1-.8**2))/(4*Math.PI*.8**2);
   record('first reflection inside a matte ball',both.light.reduce((sum,v,i)=>sum+v-direct.light[i],0)/512/(open*direct.albedo*enters),1,.03);
+
+  // Light that is the same everywhere shows every lamp that stands out. Without a search each ray that lands gets a lamp.
+  const scatter=shot=>{
+    const got=shot.light.map((v,i)=>v-direct.light[i]),mean=got.reduce((x,y)=>x+y)/got.length;
+    return Math.sqrt(got.reduce((sum,v)=>sum+(v/mean-1)**2,0)/got.length);
+  };
+  record('scatter of light inside a matte ball',scatter(both),0,.01);
+  const blind=scatter(await page.evaluate(row,{...ball,bounce:512,search:1}));
+  assert(blind>.02,'lamps wherever a ray lands went unnoticed: '+blind);
 
   // Skin is drawn twice, once without its colour. It must still send light back in that colour.
   const flesh={...ball,skin:'spread'};

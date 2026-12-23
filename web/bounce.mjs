@@ -99,6 +99,53 @@ export function createTracer(scene) {
   };
 }
 
+/**
+ * Choose which of many places get a lamp. Most rays land on floor and wall, far from the skin that the picture shows.
+ * There a few lamps do, but close to it each one draws its own edge. So a place comes up as often as it adds to the
+ * error of the picture, judged at the points in `seen`, and carries the light of those left out for it.
+ * That leaves the mean as it was (Talbot and others, Importance Resampling for Global Illumination, 2005).
+ *
+ * Every place has {at, normal, color, limit, keep}: its light in red, green and blue, the distance below which it grows
+ * no brighter, and a number from 0 to 1 that stays with its ray. So a lamp does not come and go while a film moves on
+ * a little. Returns {index, odds, tint} for about `count` of them. Divide the light by the odds and multiply it by the
+ * tint. By chance the lamps would come out a few percent too bright, too dark or too red as a whole. The tint gives
+ * them together the light that all places send to the points in `seen`.
+ */
+export function choose(places, seen, count) {
+  const bright = places.map(p => Math.max(...p.color));
+  const given = (i, {point, normal: facing}) => {
+    const {at, normal, limit} = places[i], light = bright[i];
+    const x = point.x - at.x, y = point.y - at.y, z = point.z - at.z, square = x * x + y * y + z * z;
+    const out = x * normal.x + y * normal.y + z * normal.z, into = -(x * facing.x + y * facing.y + z * facing.z);
+    return out > 0 && into > 0 ? light * out * into / square / Math.max(square, limit * limit) : 0;
+  };
+  // The eye sees ratios. So an error counts against the light that its point gets from all places.
+  const total = list => list.reduce((a, b) => a + b, 0);
+  const shares = places.map(() => new Float64Array(seen.length));
+  seen.forEach((p, k) => {
+    const got = places.map((_, i) => given(i, p)), lit = total(got);
+    if (lit) got.forEach((v, i) => { shares[i][k] = v / lit; });
+  });
+  const pull = shares.map(row => Math.hypot(...row)), near = total(pull) || 1, all = total(bright) || 1;
+  // The points are only samples. So a fifth of the lamps goes by light alone.
+  const wish = places.map((_, i) => .8 * pull[i] / near + .2 * bright[i] / all);
+  // Nothing can come up more often than always. Share what that leaves over among the rest.
+  let scale = places.length > count ? count : Infinity;
+  for (let i = 0; i < 50 && scale < Infinity; i++) {
+    const got = total(wish.map(w => Math.min(1, scale * w)));
+    if (got >= count * (1 - 1e-9)) break;
+    scale *= count / got;
+  }
+  const kept = places.map((p, index) => ({index, odds: scale < Infinity ? Math.min(1, scale * wish[index]) : 1}))
+    .filter(({index, odds}) => places[index].keep < odds);
+  const worth = shares.map(total);
+  const tint = [0, 1, 2].map(c => {
+    const send = i => bright[i] && worth[i] * places[i].color[c] / bright[i];
+    return total(places.map((_, i) => send(i))) / total(kept.map(({index, odds}) => send(index) / odds)) || 1;
+  });
+  return kept.map(k => ({...k, tint: tint.map(v => Number.isFinite(v) ? v : 1)}));
+}
+
 // A lamp with a hard edge would draw that edge on whatever it lights. So its light fades from an angle with cosine c
 // to one with cosine SOFT * c. This is how often each c must come up for the mean of many such lamps to be a cosine,
 // which is how a matte surface shines. It follows from setting that mean equal to a cosine.
