@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const PACK: &[u8] = include_bytes!("../../../../assets/portrait.fpsolid");
 pub const PORTRAIT_SHA256: &str =
-    "1ee3a164e8c7d31bcf895b85a70f5904b9c3e0939644407bf80d94d787eeaea9";
+    "e65a610993baf05cb1fd761b4416ff3530a9794a6e8e24e012230558a11f31f8";
 
 /// Consecutive vertices and triangles assigned to a named draw. A triangle
 /// can also reference earlier vertices in this solid, e.g. at the ear root.

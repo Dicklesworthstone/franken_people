@@ -24,7 +24,7 @@
   },
   "jobs": {
     "base_of_nose": {
-      "obj": "cb6e1df3b35a9d32910662aa4ab8356560a06b9b2a186fcd367c254d0cfaa3b4",
+      "obj": "f0f73d3a71017d8d72b0a46406af6062f3132fa59053a236343336f5cbc37450",
       "parts": {
         "alar": [
           9798,
@@ -32,7 +32,7 @@
           1
         ]
       },
-      "source": "5a2afdb19e33da84f8bd2d0cb6f23dfcaa0fcc668aaf5d7a7221bd9eb345bbae"
+      "source": "2d359d2e63ea1ed2cb00e75a3a3779d5d0f4220d1b1029dc8c3e4f2e473b8702"
     },
     "feet": {
       "obj": "5951cec0e6df3d7c39ce5617b5e504622dd93bbcfda059507c48f8d83350dbd4",
@@ -219,7 +219,7 @@
       "source": "06890d6ae7d5b98e18e705db7a1930ca3d32f7bd914df162ff83d65f2f6e8261"
     },
     "oral_folds": {
-      "obj": "4dea9b7e108ab6d63dfa4c905a2eb2524b6a90f380ee4d6fb5dbefd648e175e7",
+      "obj": "976753839eac0c6ecced30124e786859f79934e0009245a2043081d314a27821",
       "parts": {
         "vestibule": [
           9894,
@@ -227,10 +227,10 @@
           1
         ]
       },
-      "source": "814e07bf15eeedd32a521eed63c384490af3d8ee36a08b2c5f61de19fee84270"
+      "source": "5465988506472c527cc95d6c4bbb115714548e6e08f5d25d31a40be4f94c5c82"
     },
     "skull": {
-      "obj": "0d4b63758908a0c497c3a98c98ae7858f8795c61aad9506476a4204c32ec5368",
+      "obj": "2dd5e565914585eac5cb85eb790821035afa4222f38040cc63f40b12ac3db054",
       "parts": {
         "ear_L": [
           1406,
@@ -248,7 +248,7 @@
           1
         ]
       },
-      "source": "1c47b8ffdd8cdc574eb0aaa8d5427684c8dd5a700031eb5624db51a6f20a993d"
+      "source": "66fae12678ad72bafe2570f1a704fdd0faefe0f968a38edd89e8957134080539"
     },
     "torso": {
       "obj": "7e2068836a3d6bc4301221b162f730526ae8739cce042f055bc6c709d8ccc444",
@@ -275,7 +275,7 @@
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "a9f764115dd5296f69c41645c755f4db13ac707ab187d6baa5f9e1de5f04aafe",
-  "triangles": 325324,
-  "vertices": 162664
+  "sha256": "53fb8bac2effca6d59baa012ac52cd0f4915277f5f00117eeeb2050264adc06a",
+  "triangles": 325090,
+  "vertices": 162547
 }

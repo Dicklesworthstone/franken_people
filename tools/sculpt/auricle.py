@@ -5,8 +5,8 @@ from .engine import profile,between,bell,loft
 
 # z-height relative to the centre, anterior limit, posterior limit, lateral axis.
 OUTLINE=[
-    (-33.35,8.4,10.48,70.),(-32,3.6,14.9,70),
-    (-28.8,.36,18,69.7),(-23.4,-2.1,23,69.),
+    (-33.35,7.1,9.15,68.8),(-32,2.7,14.2,68.9),
+    (-28.8,-1.4,17.8,68.8),(-23.4,-3.2,22.65,68.3),
     (-15.5,-3.1,29.0,68.),(-4,-2.6,34.7,69.),
     (2,-3.7,36.6,70.2),(12,-4.17,38.34,71.),
     (18,-2.4,38.16,71.5),(24,1.42,36.8,72.6),
@@ -23,7 +23,7 @@ def pinna(h,t):
     # even where the bowl is thin. The root curls in behind the tragus.
     width=between(h,-34.1,-27.)**.35*between(h,35.45,30.5)**.38
     spread=between(h,-31,-6)
-    radius=4.42+1.84*bell(h,-24.1,7.36)
+    radius=4.42+1.27*bell(h,-23.1,8.31)
     x=centre+(.20+.133*spread)*(y-14.)+width*radius*u
     root=between(y,17.7,-1)*bell(h,2.45,18.)
     x-=root*(1.75+5.35*between(u,.44,-.55))
@@ -41,7 +41,7 @@ def pinna(h,t):
         edge=rounded(rounded(posterior-y,34.7-h),y-anterior+15*between(h,15,3))
         helix=3.73*bell(edge,2.61,3.36)*between(h,-23,-8)
         scapha=-2.09*bell(edge,7.75,2.72)*between(h,-24,-8)
-        crus=3.25*bell(h,6.7+.014*(y-11)**2,2.12)*bell(y,8,8.24)
+        crus=2.85*bell(h,6.1+.022*(y-14)**2,2.32)*bell(y,8,8.06)
         # Paired crura divide above the bowl of the concha.
         track=22.98+.16*h- .018*(h+3)**2
         stem=3.72*bell(y,track,3.77)*between(h,-20,-11)*between(h,20,11)
@@ -85,8 +85,13 @@ def ear(side,n,rows,surface):
             bone=abs(u+(w-u)*(y-v)/(t-v))
             x+=side*.26*bell(h,14,9)+5.4*bell(y,5.,13.)*bell(h,1.,21.)
             x+=1.74*bell(y,29.,8.)*bell(h,14.,14.)
-            gap=x-bone-1.52
-            x=bone+1.52+.5*(gap+hypot(gap,2.38))
+            # The lobule rolls into the cheek above the free lower margin.
+            # Its medial root tapers inside the low temporal port.
+            root=between(h,-10.,-29.)*between(y,23.,10.)
+            x-=1.95*root*between(cos(a),.55,-.52)
+            floor=1.52-.98*root
+            gap=x-bone-floor
+            x=bone+floor+.5*(gap+hypot(gap,2.38-1.06*root))
             ring.append((side*x,y))
         rings.append((z,ring))
     return loft(rings)

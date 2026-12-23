@@ -159,11 +159,12 @@ impl Shape {
         let malar = bump(z, 1661., 18.) * bump(r, 44., 21.) * anterior;
         // Narrow the lower border ahead of the gonion. The survey sets
         // the breadth across the angles independently of this contour.
-        let border = bump(z, 1595. + 0.36 * (r - 28.), 22.)
-            * bump(r, 39., 20.)
-            * plane;
-        let jaw = 0.106 * angle + 0.137 * chin + 0.066 * border;
-        let brow = bump(z, 1700. + 2.3 * bump(r, 37., 15.), 9.3);
+        let border = bump(z, 1595. + 0.36 * (r - 28.), 22.) * bump(r, 39., 20.) * plane;
+        let jaw = 0.092 * angle + 0.091 * chin + 0.046 * border;
+        // Let the brow taper into the vault. A narrow horizontal recess
+        // casts a bar of shadow above both eyebrows on a smooth forehead.
+        let brow =
+            bump(z, 1699. + 2.3 * bump(r, 37., 15.), 13.8) * (0.46 + 0.54 * bump(r, 29., 30.));
         let bridge = bump(z, 1667., 25.) * bump(x, 0., 14.);
         let nose = bump(z, 1647., 15.) * bump(x, 0., 21.);
         let temple = bump(z, 1698., 47.) * side;
@@ -208,8 +209,8 @@ impl Shape {
             * smooth(z, 1682., 1677.)
             * plane;
         let front = plane
-            * (f * (3.4 * brow + 2.74 * bridge + 1.4 * nose + 6.2 * chin
-                - 2.55 * bump(z, 1734., 37.)
+            * (f * (2.48 * brow + 2.74 * bridge + 2.17 * nose + 5.9 * chin
+                - 2.98 * bump(z, 1736., 31.)
                 - 1.26 * lips)
                 + j * (4.14 * bridge + 1.7 * nose + 5.4 * brow + 6.72 * chin - 4.52 * vault
                     + 1.8 * lips))
@@ -219,7 +220,7 @@ impl Shape {
             - j * (0.54 * malar + 7.86 * pad + 2.03 * fold - 2.41 * shelf)
             - soft;
         let lift = f
-            * (3.2 * nose * plane
+            * (1.65 * nose * plane
                 + 5.32 * chin
                 + 2.43 * angle * side
                 + 1.6 * bump(z, 1688., 16.) * bump(r, 44., 11.) * plane)
@@ -443,19 +444,24 @@ impl Shape {
         // A drop: long gentle slopes above and beside, a full lower half and a fold beneath
         // it. The sternum stays flat between the two.
         let radius = x.abs();
-        let rise = z - (1291. - 8. * self.adipose - 0.10 * (radius - 90.));
-        let reach = if rise > 0. {
-            128.
-        } else {
-            52. + 6. * self.adipose
-        };
-        let across = (radius - 92.) / if radius > 92. { 78. } else { 74. };
+        // The Sculta trunk has a pectoral margin cut into it. Carry the
+        // volume over that line without stacking the crease through the pad.
+        let line = 1309. + 0.0016 * (radius - 72.).powi(2);
+        let blend = smooth(z, line - 54., line + 60.) - smooth(z, line - 10., line + 18.);
+        let margin = (13. * bump(radius, 76., 75.) * bump(z, 1360., 77.) * blend
+            + 3. * bump(z, line, 7.) * bump(radius, 77., 62.))
+            * smooth(y, 0., -102.);
+        let centre = 88. + 0.12 * (z - 1290.);
+        let rise = z - (1290. - 8. * self.adipose - 0.10 * (radius - centre));
+        let reach = lerp(57. + 6. * self.adipose, 130., smooth(rise, -17., 25.));
+        let width = 81. + 11. * smooth(radius - centre, -14., 29.);
+        let across = (radius - centre) / width;
         let near = (1. - across.powi(2) - (rise / reach).powi(2)).max(0.);
-        let low = smooth(rise, 12., -34.);
-        let bell = lerp(near * near * (3. - 2. * near), near.powf(0.8), low);
-        let pad = ((46. + 14. * self.adipose) * bell
-            + 8. * bump(z, 1325., 54.) * bump(radius, 80., 63.))
-            * front;
+        let pad = ((54. + 13. * self.adipose) * near.powf(1.32)
+            + 4. * bump(z, 1293., 31.) * bump(radius, 80., 61.)
+            + 4. * bump(z, 1344., 71.) * bump(radius, 110., 60.))
+            * front
+            + margin;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
         let thorax = -f * lerp(legacy, pad, self.adult);
         // Hand the generic projection over to the more specific pectoral
@@ -471,9 +477,15 @@ impl Shape {
             * bump(z, 854., 123.)
             * smooth(y, 12., 87.)
             * ((6. + 6. * f) * bump(x.abs(), 92., 59.)
+                + 9. * f * bump(z, 945., 103.) * bump(x.abs(), 84., 75.)
                 - 6. * bump(x, 0., 20.)
                 - 9. * bump(x, 0., 9.) * smooth(z, 835., 865.) * smooth(z, 985., 925.))
-            + self.gluteal([x, y, z]);
+            + self.gluteal([x, y, z])
+            // Spread the posterior peak up the ilium. The extra projection
+            // on the lateral half of the seat fades before the gluteal fold.
+            + self.adult * f * smooth(y, 26., 90.)
+                * (6.5 * bump(z, 981., 51.) * bump(radius, 76., 88.)
+                    - 13.2 * bump(z, 895., 72.) * bump(radius, 78., 75.));
         // Leave space for the humerus below the glenoid, including a
         // fitted arm in adduction. Keep the clavicle and shoulder independent.
         let axilla = (22. + 14. * j - (18. - 7. * self.stocky) * coverage
@@ -620,6 +632,12 @@ impl Shape {
             out[0] *=
                 1. + side * (self.girth.hips * crest + self.girth.waist * bump(z, 1135., 165.));
             out[1] *= 1. + self.girth.corner * level * bump(radius, 145., 50.);
+            // An oval narrows at the flank and gains front-to-back depth.
+            // Preserve its area before the final whole-body mass solve.
+            let flank = self.adult * f * (1. - 0.72 * self.stocky);
+            let oval = 1. - flank * 0.046 * bump(z, 1114., 97.);
+            out[0] *= oval;
+            out[1] /= oval;
         }
         out.map(|a| a * (self.height / 1800.))
     }

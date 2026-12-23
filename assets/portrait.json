@@ -68,7 +68,7 @@
       "source": "fbcd6ffd8389e2a6bd65f8d7bd74114f26523e4632d4a07d6e32f9cba3f64dd1"
     },
     "base_of_nose": {
-      "obj": "be6ccfaa3d186a235bea518cd830d70b342e2c00c901e9f1b72fb73608828294",
+      "obj": "ec1de3aefdb5b4c140354fa089b7c02082ea4c328021b42e2e05afb709f7002d",
       "parts": {
         "alar": [
           9164,
@@ -76,10 +76,10 @@
           1
         ]
       },
-      "source": "0a1579e19ff3b7028ad387e117b3fd22a1152a01b47f33c381c0070e9b77c9c7"
+      "source": "2c40acaf291694a9047e80ba47c3e48f51fb25e6460ba7f29324fbbe6bf46cf6"
     },
     "oral_folds": {
-      "obj": "d6cc2898a3a53a125487ca3d4d8755d44d2f51d1d745d62ac51ded90583feb02",
+      "obj": "6b920342e6656d38d6047f5dd79784ad934e05309e80e7a941c0f571a011ace4",
       "parts": {
         "vestibule": [
           17222,
@@ -87,10 +87,10 @@
           1
         ]
       },
-      "source": "0365112c1bbf8ce6cff3abf38c4c86c0163260c0fe2ce755a2647dc82952e535"
+      "source": "f6be2ba7024696bf77794642c7b0ba5a166f022106a536773f0d368592b337a5"
     },
     "portrait_parts": {
-      "obj": "30aa2839a6090de0b83a127504dada63288da01fedad5adf17af8ee58126f0b6",
+      "obj": "d3190a3373987bb02b797b66d9074e3da2bf75985e6ebd4979d5048f85d8e772",
       "parts": {
         "corner_L": [
           926,
@@ -148,13 +148,13 @@
           1
         ]
       },
-      "source": "40681e846fc1e2fffb72e43daec8c4398cb43ed03616720cfa8d1e2559cb2fe7"
+      "source": "de507b99d10f1d7f79d140b9e827f4fd308ff251bad5bd323af53b35ea1b6ad7"
     }
   },
   "length_unit": "micrometre",
   "rows": 359,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "1ee3a164e8c7d31bcf895b85a70f5904b9c3e0939644407bf80d94d787eeaea9",
+  "sha256": "e65a610993baf05cb1fd761b4416ff3530a9794a6e8e24e012230558a11f31f8",
   "triangulated": [
     [
       [
@@ -173,18 +173,18 @@
     [
       [
         "face",
-        150649,
-        300766
+        150369,
+        300178
       ],
       [
         "pinna_L",
-        12924,
-        26112
+        12564,
+        25406
       ],
       [
         "pinna_R",
-        12924,
-        26112
+        12564,
+        25406
       ]
     ],
     [

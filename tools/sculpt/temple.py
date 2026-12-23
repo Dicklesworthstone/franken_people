@@ -6,7 +6,7 @@ from .join import pairs
 
 COLUMNS=38
 ROWS=36
-LOW=8
+LOW=5
 HIGH=26
 BACK=18
 FRONT=29
@@ -19,7 +19,7 @@ def skull_parts():
 
 def ports(n,zs):
     row=lambda z: min(range(len(zs)),key=lambda i: abs(z-zs[i]))
-    low,high=row(1641.),row(1692.)
+    low,high=row(1637.25),row(1692.)
     a,b=round(308*n/N),round(326*n/N)
     return [(low,high,a,b),(low,high,n-b,n-a)]
 

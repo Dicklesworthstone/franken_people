@@ -1,4 +1,5 @@
 """Sculpt the facial planes with smooth paired strokes in millimetres."""
+from functools import lru_cache
 from math import exp, hypot
 from .engine import between
 
@@ -86,13 +87,13 @@ PLANES=(
     (2,-94,1611,16,19,3,0,0.05,0,2.5),  # lower roll
     (21,-88,1617,6.8,23,7,0,0,0,-2.36),  # lip wing
     (25.8,-85,1618,6,19,5,0,-0.14,0,0.35),  # corners
-    (0,-92,1606,19,27,6,0,-0.14,0,1.82),  # chin furrow
-    (0,-95,1590,22,28,16,0,0,0,0.22),  # chin peak
+    (0,-92,1606,21,27,5.8,0,-0.09,0,0.21),  # chin furrow
+    (0,-95,1592,21,28,14,0,0,0,0.64),  # chin peak
     (0,-95,1588,4,19,8.4,0,0,0,0.38),  # cleft
-    (16,-89,1590,16,32,13,0,0.1,0,-4.17),  # mental plane
-    (0,-79,1576,23,33,13,0,0.16,0,0.92),  # under chin
-    (20,-86,1608,8.8,23,8,-0.72,0,0,2.63),  # depressor
-    (30,-79,1598,12,30,15,0.14,0,0,2.08),  # side chin
+    (16,-89,1592,16,32,14,0,0.1,0,-2.35),  # mental plane
+    (0,-79,1576,26,36,12,0,0.13,0,-1.12),  # under chin
+    (20,-86,1608,9.4,23,9,-0.51,0,0,1.14),  # depressor
+    (30,-79,1598,14,32,16,0.14,0,0,1.20),  # side chin
     (41,-69,1634,16,32,23,.21,.12,0,1.16),  # buccal fat pad
     (27,-82,1612,4.3,22,11,0.21,0,0,0.4902),  # dimple
     (33,-81,1634,10,26,15,-0.38,0,0,-2.14),  # cheek pad
@@ -111,8 +112,8 @@ PLANES=(
     (18,-89,1698,12,19,7,0,-0.11,0,.56),  # brow inner
     (35,-86,1700,16,23,8,0,0.09,0,1.51),  # brow arch
     (48,-74,1698,11,23,7,0,-0.34,0,1.49),  # brow tail
-    (9,-90,1702,5,18,9,0.18,0,0,-0.78),  # frown
-    (22,-87,1720,29,36,23,0,0,0,3.46),  # forehead
+    (9,-90,1702,6.5,22,11,0.18,0,0,0.01),  # frown
+    (22,-87,1720,32,39,26,0,0,0,2.18),  # forehead
     (51,-62,1721,16,32,21,0,0,0,1.97),  # lateral forehead
     (21,-88,1588,15,35,15,0,0.29,-0.63,0),  # chin corner
     (36,-74,1597,17,33,18,0,0,0.13,0),  # lower jaw
@@ -142,7 +143,7 @@ def finish(x,y,z):
     r=hypot(x,1.)
     w=between(z,1566.5,1579.)*between(z,1783.,1744.)
     w*=1.-orbital_mask(r,y,z)
-    if not w:return x,y
+    if not w:return x,midface(abs(x),y,z)
     a=b=0.
     for low,high,cx,cy,cz,dx,dy,dz,lean,rise,spread,depth in LAYERS:
         if z<low or z>high:continue
@@ -153,4 +154,63 @@ def finish(x,y,z):
         h=exp(-d)
         a+=h*spread
         b+=h*depth
-    return x+x/hypot(x,7.)*a*w,y-b*w
+    x+=x/hypot(x,7.)*a*w
+    return x,midface(abs(x),y-b*w,z)
+
+
+# Uniform cubic B-spline control lattice, in mm. One section every 8 mm
+# from z=1616, one spoke every 8 mm from x=10. Values are anterior
+# depths. The high point passes outwards and upwards along the cheekbone.
+# The cheek pad falls off over the lower, narrower part of the maxilla.
+MALAR=(
+    (96,93,87,81,73,62,46,17),
+    (95,93,86,81,73,62,47,18),
+    (94,91,87,82,74,63,49,20),
+    (95,92,88,83,75,64,51,23),
+    (97,94,89,84,76,66,54,28),
+    (96,92,89,84,77,68,58,34),
+    (95,91,88,85,80,71,61,40),
+    (91,86,85,84,80,72,62,43),
+    (87,80,81,81.4,77.5,70.5,61,43),
+    (85,78,78,78,74,67,59,42),
+    (92,89,87,84,79,69,60,43),
+    (94,94,92,89,83,75,64,44),
+    (92,92,90,87,81,73,61,41),
+    (89,89,87,84,78,69,57,38),
+    (87,86,84,81,75,67,55,35))
+
+
+def spline(values,distance):
+    u=distance/8
+    i=int(u)
+    t=u-i
+    a,b,c,d=values[i-1:i+3]
+    return (a*(1-t)**3+b*(4-6*t*t+3*t**3)+c*(1+3*t+3*t*t-3*t**3)+d*t**3)/6
+
+
+@lru_cache(maxsize=2048)
+def malar_section(z):
+    row=tuple(spline(column,z-1616.) for column in zip(*MALAR,strict=True))
+    # End tangents for the feathered margins at nose and temple.
+    return (2*row[0]-row[1],*row,2*row[-1]-row[-2],3*row[-1]-2*row[-2])
+
+
+def midface(r,y,z):
+    # Leave the muzzle, nose, free eyelids and corneal support on their
+    # own charts. Fade over the temple before the meridians turn back.
+    inner=16.+5.*between(z,1665.,1639.)
+    w=between(r,inner,inner+12.)*between(r,69.,56.)*between(y,-12.,-37.)
+    w*=between(z,1628.,1647.)*between(z,1720.,1703.)
+    if not w:return y
+    u=r-32.1
+    v=z-1688.3-.067*u
+    orbit=hypot(.34*u,v)
+    lower=between(v,2.,-3.)
+    # End the crease around the eye at the outer corner. Further out,
+    # continue the cheekbone into the temple on a single smooth section.
+    tail=between(r,46.86,53.1)
+    w*=tail+(1.-tail)*between(orbit,7.6-2.96*lower,17.4-7.5*lower)
+    if not w:return y
+    row=malar_section(z)
+    depth=spline(row,r-2.)
+    return y-w*(y+depth)

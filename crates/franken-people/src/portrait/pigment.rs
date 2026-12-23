@@ -324,9 +324,7 @@ impl Skin {
                     + 0.25 * bell(r, 26., 3.6) * bell(d, 0., 2.77));
         let oral = smooth(z, 1632., 1629.) * mark.recess;
         let nasal = mark.recess - oral;
-        let shadow = (1. - 0.82 * seam)
-            * (1. - 0.993 * smooth(nasal, 0., 0.32))
-            * occlusion;
+        let shadow = (1. - 0.82 * seam) * (1. - 0.993 * smooth(nasal, 0., 0.32)) * occlusion;
         let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);
         let surface = mul(linear(mix(pigment, [51., 36., 29.], follicles)), shadow);

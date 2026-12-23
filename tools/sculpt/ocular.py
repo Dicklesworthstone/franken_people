@@ -61,8 +61,8 @@ def orbit(x,z,y,inspection=False):
     hood=(3.13+1.45*bell(u,5,10))*bell(v,arc+2.53,4.09)
     roll=.96*bell(v,inferior-1.73,2.48)
     rim=.39*bell(edge,.78,.82)
-    bag=.39*bell(v,inferior-4.13+.003*u*u-.082*u,1.19)*bell(u,1,13.)
-    fold=(crease+bag-roll-rim-hood)*along
+    transition=.17*bell(v,inferior-4.73+.003*u*u-.082*u,2.32)*bell(u,1,13.)
+    fold=(crease+transition-roll-rim-hood)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
     well=4.15*between(margin,.69,-.94)
@@ -76,7 +76,7 @@ def orbit(x,z,y,inspection=False):
     surface-=.82*bell(u,8.7,7.4)*bell(v,-6.6+.18*u,4.2)*between(edge,.8,3.)
     # The lateral lid is continuous with a smooth pad under the brow.
     surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
-    surface-=1.87*bell(u,14.7,6.8)*bell(v,-5.2,6.1)
+    surface-=1.32*bell(u,14.7,7.8)*bell(v,-5.,6.5)
     # Support the fold from beneath. A crease added after the globe sag
     # can otherwise cut through it on the temporal side. Blend this smooth
     # minimum out beyond the projected equator, then carve the opening.

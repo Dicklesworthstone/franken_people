@@ -19,7 +19,7 @@ fn mix(a: f64, b: f64, t: f64) -> f64 {
     a + t * (b - a)
 }
 
-pub(super) fn noise(x: f64, y: f64, period: i32) -> f64 {
+pub(crate) fn noise(x: f64, y: f64, period: i32) -> f64 {
     let ix = x.floor() as i32;
     let iy = y.floor() as i32;
     let a = smooth(x - x.floor(), 0., 1.);
@@ -117,12 +117,15 @@ fn eye(x: f64, y: f64, pigment: f64) -> Point {
         bell(t.fract().abs(), 0.5, 0.036)
     };
     let vessels = (vessel(39., 0.39) + 0.56 * vessel(72., 0.86)) * smooth(r, 5.84, 13.);
-    let blood = 24. * vessels;
+    // The outer sclera warms into the conjunctiva. The vascular
+    // colour strengthens below the thin outer margin of the lids.
+    let edge = smooth(r, 7., 14.);
+    let blood = 29. * vessels + 24. * edge;
     let rim = bell(r, 5.96, 0.65);
     let sclera = [
-        216. - blood * 0.39 - rim * 46.,
-        207. - blood - rim * 38.,
-        199. - blood - rim * 26.,
+        207. - blood * 0.41 - rim * 55.,
+        200. - blood - rim * 48.,
+        194. - blood * 0.96 - rim * 37.,
     ];
     if r >= 6.06 {
         return sclera;
@@ -138,7 +141,7 @@ fn eye(x: f64, y: f64, pigment: f64) -> Point {
     let ring = bell(r, 4.98 + broad * 0.14, 0.081) * 0.21;
     let melanin = bell(r, 2.86 + 0.17 * broad, 0.91);
     let crypt = smooth(strand(84., -0.18), -0.39, -0.89) * bell(r, 3.69, 0.54);
-    let light = (0.65 + 0.43 * fibre + 0.31 * gold - ring - 0.34 * crypt) * smooth(r, 5.89, 4.95);
+    let light = (0.69 + 0.52 * fibre + 0.28 * gold - ring - 0.39 * crypt) * smooth(r, 5.89, 4.95);
     let iris = [
         31. + light * (58. + 33. * melanin),
         32. + light * (78. - 8. * melanin),
@@ -151,8 +154,8 @@ fn eye(x: f64, y: f64, pigment: f64) -> Point {
         8. + light * 17.,
     ];
     let iris = crate::math::mix(iris, brown, pigment);
-    let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.046 * fine, 2.03, 2.17));
-    crate::math::mix(iris, sclera, smooth(r, 5.48, 6.06))
+    let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.046 * fine, 2.17, 2.30));
+    crate::math::mix(iris, sclera, smooth(r + 0.041 * fine, 5.39, 6.06))
 }
 
 /// Pigment in the iris, from 0 for blue to 1 for dark brown. Darker skin nearly always comes with

@@ -9,8 +9,8 @@ CRANIUM = (
     (1490,179.,85,10,.025,-65),(1506,161,79,12,.02,-54),
     (1523,105,74,15,.025,-44),(1544,63,71,15,.015,-41),
     (1555,56,70,15,.017,-40),(1565,54,70,14,.061,-44.6),
-    (1569,53.6,70.4,13,.139,-54.2),(1576,54,70.8,12,.248,-80.3),
-    (1585,54.7,73,10,.215,-90.8),(1596,56.7,77,8,.20,-91.4),
+    (1569,53.6,70.4,13,.139,-54.2),(1576,54,70.8,12,.219,-78.2),
+    (1585,54.7,73,10,.212,-90.05),(1596,56.7,77,8,.20,-91.4),
     (1607,59.7,80,6,.172,-89.2),(1619,61.,85,5,.146,-89.7),
     (1638,63.6,94,7,.175,-89.1),(1662,66.8,101,10,.221,-85.2),
     (1674,69.9,104,11,.229,-83.5),(1687,71.6,105,13,.223,-82.9),
@@ -50,7 +50,7 @@ def skull(a,z):
         # The tip of the chin is below and well anterior to the angle.
         # Move the turn up and back around the ramus. Do not carry a
         # flat ring around the throat at the height of the menton.
-        line=1569.5+27.8*(1-v**2.14)+.8*bell(v,.56,.29)
+        line=1569.5+31.7*(1-v**2.14)+.8*bell(v,.56,.29)
         along=between(z,line-15,line+14)
         throat=-41.+2.*bell(z,1585,24)
         throat-=3.6*bell(r,21+.34*(z-1480),9)*bell(z,1536,52)
@@ -62,7 +62,12 @@ def skull(a,z):
         # Gonial angle and front edge of the masseter.
         y+=1.77*bell(r,48,10.5)*bell(z,1616,20)*between(v,.18,.70)
         x*=1.-.027*bell(z,1589+23*(1-v),17)*bell(a,0,1.11)
+        # Round the lower corners of the jaw into the body of the
+        # mandible. Keep the independent oral sheet's boundary fixed.
         x*=1.+.076*bell(z,1607,19)*bell(v,.54,.31)
+        jaw=1.-between(r,55.,34.)*between(z,1596.,1609.)
+        x*=1.-jaw*(.051*bell(z,1598.,21.)*bell(v,.79,.32)
+                     +.021*bell(z,1611.,25.)*bell(v,.54,.27))
     # Temporal hollow above the zygomatic arch and a small side difference.
     x*=1+(.021*bell(z,1615,21)-.05*bell(z,1694,22)
           -.026*bell(z,1721,29))*bell(y,-30,39)

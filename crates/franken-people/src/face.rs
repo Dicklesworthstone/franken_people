@@ -277,7 +277,7 @@ impl Face {
         let nasal = smooth(z, 1693., 1655.) * smooth(z, 1630., 1641.) * smooth(a, 29., 10.);
         let ahead = tip * nasal * smooth(y, -86., -110.)
             + f[0] * bump(z, 1588., 16.) * smooth(a, 34., 6.) * face
-            + f[1] * bump(z, 1704., 10.) * smooth(a, 58., 30.) * face
+            + f[1] * bump(z, 1703. + 2. * bump(a, 29., 16.), 16.) * smooth(a, 61., 29.) * face
             - f[2] * smooth(z, 1706., 1776.) * smooth(y, -14., -78.)
             + f[3] * bump(z, 1671., 11.) * smooth(a, 15., 3.) * smooth(y, -84., -98.)
             + 0.9 * f[5] * bump(z, 1619., 9.) * smooth(a, 27., 7.) * face
