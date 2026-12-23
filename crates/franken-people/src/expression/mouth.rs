@@ -361,13 +361,26 @@ fn lip_goes(lips: &Lips, own: f64, [x, d, low]: [f64; 3], seal: bool) -> f64 {
         }
 }
 
+/// The lip slides over the teeth. The lower return of the lining is
+/// attached beneath them. Carrying that return with a smile lifts it
+/// through the base of the lateral incisor and canine.
+fn free_lining([x, y, z]: Point, jaw: f64) -> f64 {
+    let lower_arch = -81.4 + 0.026 * x * x;
+    let attached = smooth(jaw, 0.74, 0.985)
+        * smooth(y - lower_arch, -1.91, 2.17)
+        * smooth(x.abs(), 20., 16.)
+        * smooth(z, 1598., 1604.)
+        * smooth(z, 1633., 1628.);
+    1. - attached
+}
+
 /// Lips under a jaw that opens to `deg`. The joint moves the result, so this returns the place
 /// that the joint takes to the right spot.
 fn opened(base: &Base, at: Point, own: f64, fit: &Fit, deg: f64, seal: bool) -> Point {
     const H: f64 = 0.75;
     let [x, y, z] = at;
     let behind = y - base.relaxed.at([x, z]);
-    let reach = smooth(behind, 23., 14.);
+    let reach = smooth(behind, 23., 14.) * free_lining(at, own);
     let low = smooth(own, 0.14, 0.44);
     let goes = |own, z: f64| lip_goes(&base.lips, own, [x, z - seam(x), low], seal);
     let share = own + reach * (goes(own, z) - own);
@@ -505,7 +518,7 @@ pub(super) fn moved(
     // The back of the mouth stays where it is.
     let front = base.relaxed.at([x, z]);
     let behind = y - front;
-    let mut reach = smooth(behind, 23., 10.) * smooth(y, -24., -46.);
+    let mut reach = smooth(behind, 23., 10.) * smooth(y, -24., -46.) * free_lining(at, jaw);
     if reach == 0. || !(1560. ..1690.).contains(&z) {
         return at;
     }
@@ -594,6 +607,16 @@ pub(super) fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_lower_fold_stays_with_the_jaw_while_the_lip_can_slide() {
+        assert_eq!(free_lining([3., -84.9, 1604.5], 1.), 1.);
+        for x in [-14., -9., 9., 14.] {
+            assert_eq!(free_lining([x, -74., 1606.], 1.), 0.);
+            assert_eq!(free_lining([x, -88., 1612.], 1.), 1.);
+            assert_eq!(free_lining([x, -74., 1627.], 0.), 1.);
+        }
+    }
 
     #[test]
     fn pucker_lines_are_shallow_uneven_and_end_above_the_chin() {

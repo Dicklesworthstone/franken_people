@@ -79,7 +79,7 @@
       "source": "457e3d7d3a8036412e993935349dab3af14a5a9fc070386f2144c153c2d158a6"
     },
     "oral_folds": {
-      "obj": "1ae3802a438144426bced4fae207995d01ff7778d696f3f88b738f16e894725d",
+      "obj": "a01df00acf1c19c597ac841e15599053698cb635dfc03ed65dcfb144f0aa8d76",
       "parts": {
         "vestibule": [
           17222,
@@ -87,7 +87,7 @@
           1
         ]
       },
-      "source": "3c14f5a1be708a17b98acf0ca915dd77702510194579ef7ede3b13e477c8542e"
+      "source": "17124a56ae1bb320de1f8bd259bb402858d9d217fb328e52f9cdbb674195e5fb"
     },
     "portrait_parts": {
       "obj": "bf8c1ef00b986464ad073bb056f8eaf5f65ba69adc521eb0be923a860dd11182",
@@ -154,7 +154,7 @@
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "776882e9eee1e52e11d71370c4f638da4d6e3a3c54302bfd79dbc102db6f133e",
+  "sha256": "99ee8866095ea6c1eee51ca5a56c3b70747c1ed0a7f47901aaf7ab81ecf76fc7",
   "triangulated": [
     [
       [

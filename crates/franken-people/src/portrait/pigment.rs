@@ -362,11 +362,20 @@ impl Skin {
         if oral == 0. {
             return surface;
         }
-        let cavity = smooth(y, -91., -71.);
-        // Keep a warm lining in shadow. Occlusion and distance from
-        // the opening already reduce the light reaching these surfaces.
-        let mucosa = mix([124., 62., 61.], [42., 17., 21.], cavity);
-        let lining = mul(linear(mucosa), 1. - 0.6 * cavity);
+        // The floor of the mouth sits behind the lower incisors. Its
+        // crest faces the opening. Give it its own vascular colour and
+        // let the sides and rear of the cavity fall back into shadow.
+        let inside = smooth(y, -85., -76.);
+        let cavity = smooth(y, -91., -63.);
+        let lining = mix([125., 60., 61.], [74., 25., 30.], cavity);
+        let floor = inside
+            * smooth(r, 17.5, 9.2)
+            * smooth(d, 6., 2.7)
+            * smooth(d, -12., -6.)
+            * smooth(y, -57.5, -67.);
+        let rose = 11. * map(0.8) + 6. * map(1.35) - 10. * bell(x, 0.32, 0.94);
+        let mucosa = mix(lining, [167. + rose, 70. + rose, 78. + rose], floor);
+        let lining = mul(linear(mucosa), 1. - 0.27 * cavity);
         mix(surface, lining, smooth(oral, 0., 0.89))
     }
 }

@@ -39,6 +39,46 @@ VESTIBULE=(
     (1.46,6.92,.09),(1.62,5.86,-.07),SECTION[16])
 
 
+# Continuation of the lower lining behind the incisors. The rounded
+# surface moves with the mandible at the front, then recedes towards
+# the roof. It models only the visible contour in the portrait.
+FLOOR=(
+    (-.72,16.91,-14.10),(-.54,22.31,-13.8),(-.45,25.41,-10.99),
+    (-.36,26.14,-4.41),(-.27,26.98,.36),(-.18,29.74,2.85),
+    (-.09,33.38,2.57),(0.,37.71,3.21),(.09,38.94,4.46),
+    (.18,37.32,5.92),(.27,33.21,7.67),(.36,28.3,9.7))
+
+FLOOR_BIND=(
+    (-.54,1.),(-.45,1.),(-.36,.95),(-.27,.806),(-.18,.705),
+    (-.09,.633),(0.,.5),(.09,.29),(.18,.109),(.27,0.))
+
+
+def interior_arc(x,q,depth,h,datum):
+    """Round the cheek return and turn the floor into the posterior wall."""
+    r=abs(x)
+    back=between(q,-.26,.065)*between(q,.39,.12)
+    breadth=between(r,18.4,8.34)
+    if -.72<q<.36:
+        d,z=profile(FLOOR,q)
+        dorsum=between(q,-.54,-.27)*between(q,.09,-.09)
+        # The advancing edge rounds back on either side of the arch.
+        d+=.026*r*r*between(q,-.67,-.46)*between(q,-.067,-.27)
+        z-=dorsum*(.52*bell(x,.34,1.6)+.014*x*x)
+        depth+=(d-depth)*breadth
+        h+=(z-h)*breadth
+    # A broad turn before the last fold breaks up the straight return
+    # across the cheek without pulling the roof into the upper canines.
+    s=r/18.
+    arc=-59.13-3.04*s*s-.48*s**6-17.*(q-.067)**2
+    # At the corners the cheek must take the turn with the lips. If
+    # the posterior arch reaches those last columns the mobile margin
+    # folds through the closed end of the slit when the mandible drops.
+    cheek=between(q,-.54,-.04)*between(q,.45,.095)*between(r,11.45,21.24)
+    side=depth-4.05*cheek
+    depth=side+(depth+(arc-datum-depth)*back-side)*between(r,20.11,18.66)
+    return depth,h
+
+
 def attach(studio,solid,n,zs,*,lining,close_up=False):
     if len(solid.points)!=n*len(zs):raise ValueError('unexpected oral grid')
     rows=[i for i,z in enumerate(zs) if 1609<z<1628]
@@ -72,8 +112,9 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
             # changes height relative to the asymmetric line of the lips.
             w=between(r,29.1,22.84)*between(abs(q),7.8,4.1)
             fold=between(r,22.35,19.2)
-            h=lip+(lining_z-lip)*fold
-            behind=depth+(inner-depth)*fold
+            d,rise=interior_arc(x,q,inner,lining_z,.5*(low+high)) if interior else (inner,lining_z)
+            h=lip+(rise-lip)*fold
+            behind=depth+(d-depth)*fold
             turn=between(r,23.15,20.12)
             # Close the fissure laterally before blending to the outer
             # meridian. A full-height return leaves pinholes at both ends.
@@ -114,6 +155,10 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
                 # A point on the inner roof has different attachment from
                 # a nearby point on the mobile lip. Preserve its chart.
                 arch=between(q,.28,-.25)
+                if interior:
+                    # The underside goes with the jaw. Let the crest
+                    # trail it as the floor turns towards the rear wall.
+                    arch+=(profile(FLOOR_BIND,q)[0]-arch)*between(r,17.8,9.2)
                 aperture=max(0.,1.-(r/25.8)**2)**.72
                 corner=.53*between(q,8.,-8.)
                 roll=corner+(.69*between(q,1.,-1.)-corner)*aperture
