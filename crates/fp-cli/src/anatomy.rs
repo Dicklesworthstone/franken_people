@@ -118,7 +118,7 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
         artifact = publish(cx, path, &bytes, dry)?;
     }
     let next = (a.offset as usize).saturating_add(records.len());
-    Ok(json!({
+    let mut data = json!({
         "source":{"edition":"Sculta 2","credit":CREDIT,"license":LICENSE,"url":SOURCE,"sha256":ATLAS_SHA256,
              "elements":atlas.elements().len(),"groups":atlas.groups().len(),"layers":atlas.layers()},
         "registration":reg.as_ref().map(Registration::report),"id":body.as_ref().map(Body::person).map(|p|&p.id),
@@ -127,5 +127,7 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
         "space":if subject{"registered"}else{"reference"},"axes":"X left, Y posterior, Z up in metres. GLB maps to [X,Z,-Y].",
         "qualification":"Original Sculta studies. Coverage is partial and structures are schematic. No individual tissue mechanics or injury inference.",
         "motion":trace,"artifact":artifact
-    }))
+    });
+    franken_people::add_playback(&mut data, &samples)?;
+    Ok(data)
 }

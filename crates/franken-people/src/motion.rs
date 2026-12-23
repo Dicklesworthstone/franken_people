@@ -16,7 +16,7 @@ pub const CLIPS: &[&str] = &[
 pub const MAX_SAMPLES: usize = 1801;
 pub const MAX_KEYS: usize = 256;
 /// Longest note of a clip in bytes.
-const MAX_NOTE: usize = 2000;
+pub const MAX_NOTE_BYTES: usize = 2000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +75,10 @@ pub struct Clip {
     /// Where the clip comes from and what it does not claim. Exports carry it along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Checked by the reader or set by a generator. A standalone JSON clip
+    /// carries no fit or timing claims, only its keys, controls and note.
+    #[serde(skip)]
+    pub source: crate::MotionSource,
 }
 
 /// A trace is deliberately small enough to keep velocities and contact statistics together.
@@ -233,7 +237,9 @@ impl Clip {
                 "Use the speed with the walk motion.",
             ));
         }
-        Ok((Self::preset(name, duration_s)?, None))
+        let mut clip = Self::preset(name, duration_s)?;
+        clip.source.for_fit(body, fps);
+        Ok((clip, None))
     }
 
     /// A motion that is the same for every body. Use `named` for a walk.
@@ -248,7 +254,7 @@ impl Clip {
                 ..Self::default()
             };
             result.validate()?;
-            return Ok(result);
+            return result.generated(name, None);
         }
         bounded("duration_s", duration_s, 0.1, 120.)?;
         let stand = Pose::preset("stand")?;
@@ -431,7 +437,7 @@ impl Clip {
             ..Self::default()
         };
         result.validate()?;
-        Ok(result)
+        result.generated(name, None)
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -490,10 +496,10 @@ impl Clip {
                 }
             }
         }
-        if self.note.as_ref().is_some_and(|n| n.len() > MAX_NOTE) {
+        if self.note.as_ref().is_some_and(|n| n.len() > MAX_NOTE_BYTES) {
             return Err(Error::new(
                 "invalid_clip",
-                format!("The note exceeds {MAX_NOTE} bytes"),
+                format!("The note exceeds {MAX_NOTE_BYTES} UTF-8 bytes"),
                 "Shorten the note.",
             ));
         }
@@ -769,6 +775,8 @@ impl Clip {
             root_at_midpoint_m: root,
             max_step_s,
         };
+        let playback = self.playback(b, fps, samples.len(), duration, "keys_and_substeps")?;
+        crate::playback::bind(&mut samples, playback, self.note.clone());
         Ok((samples, report))
     }
 }
@@ -793,6 +801,7 @@ mod tests {
             alive: None,
             look: None,
             note: None,
+            source: Default::default(),
             keys: (0..)
                 .map(f64::from)
                 .zip(keys)
@@ -841,6 +850,7 @@ mod tests {
             alive: None,
             look: None,
             note: None,
+            source: Default::default(),
             keys: vec![
                 Key {
                     time_s: 0.,

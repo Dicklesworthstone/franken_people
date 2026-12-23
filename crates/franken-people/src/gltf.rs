@@ -218,6 +218,7 @@ impl Body {
             "skins":[{"name":"Fitted rig","inverseBindMatrices":inverse_binds,"skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}],
             "meshes":meshes,"materials":materials
         });
+        crate::add_playback(&mut doc["asset"]["extras"], samples)?;
         let motion = if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);
             let report = support::measure(self, samples, weights);
@@ -231,7 +232,7 @@ impl Body {
     }
 }
 
-pub(crate) fn validate_samples(body: &Body, samples: &[Sample]) -> Result<()> {
+pub(crate) fn validate_times(samples: &[Sample]) -> Result<()> {
     if samples.is_empty()
         || samples.len() > MAX_SAMPLES
         || samples[0].time_s != 0.
@@ -248,6 +249,11 @@ pub(crate) fn validate_samples(body: &Body, samples: &[Sample]) -> Result<()> {
             "Use an ordered clip beginning at 0 and ending within 120 seconds.",
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn validate_samples(body: &Body, samples: &[Sample]) -> Result<()> {
+    validate_times(samples)?;
     for sample in samples {
         sample.frame.check(body)?;
     }

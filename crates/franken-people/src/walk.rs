@@ -582,7 +582,7 @@ impl Clip {
             }
         };
         Ok((
-            clip,
+            clip.generated("walk", Some((body, fps)))?,
             Gait {
                 speed_m_s: speed,
                 step_length_m: step,

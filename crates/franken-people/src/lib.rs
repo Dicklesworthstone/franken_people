@@ -41,7 +41,11 @@ mod rig;
 pub use pose::{Control, POSES, Pose, Support, controls};
 pub use rig::{Frame, Landmark, Side};
 mod motion;
-pub use motion::{CLIPS, Clip, Easing, Hold, Key, MAX_KEYS, MAX_SAMPLES, MotionReport, Sample};
+mod playback;
+pub use motion::{
+    CLIPS, Clip, Easing, Hold, Key, MAX_KEYS, MAX_NOTE_BYTES, MAX_SAMPLES, MotionReport, Sample,
+};
+pub use playback::{MotionSource, Playback, add_playback};
 mod loads;
 pub use loads::{Carry, FootLoad, GRAVITY_M_S2, JointLoad, LoadReport, LoadSample};
 mod look;

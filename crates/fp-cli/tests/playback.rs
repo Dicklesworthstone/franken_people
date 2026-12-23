@@ -78,3 +78,81 @@ fn surface_animation_publishes_the_same_playback_measurements_it_packs() {
     assert!(document.get("sole_motion").is_none());
     assert!(read(&[]).is_null());
 }
+
+#[test]
+fn a_warning_travels_with_the_keys_when_the_subject_and_clock_change() {
+    let root = tempfile::Builder::new()
+        .prefix("warning-")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap()
+        .keep();
+    let note = "Synthetic motion. No injury estimate. é 🖐";
+    let clip = serde_json::json!({
+        "note":note,
+        "keys":[
+            {"time_s":0,"pose":{"support":"free"}},
+            {"time_s":0.2,"pose":{"support":"free","angles_deg":{"jaw":3}}}
+        ]
+    });
+    fs::write(root.join("bare.json"), clip.to_string()).unwrap();
+    let take = |command: &str, who: &str, path: &str, fps: &str, file: &str| -> Value {
+        let bytes = run(
+            &root,
+            &[
+                command,
+                "--example",
+                who,
+                "--clip",
+                path,
+                "--fps",
+                fps,
+                "-o",
+                file,
+                "--json",
+            ],
+        );
+        let response: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(response["ok"], true);
+        let data = &response["data"];
+        assert_eq!(data["note"], note);
+        assert_eq!(data["playback"]["fit_id"], data["person"]["id"]);
+        assert_eq!(data["playback"]["scope"], "kinematics_only");
+        assert_eq!(data["playback"]["inherited_evidence"], false);
+        data["playback"].clone()
+    };
+    let original = take("animate", "adult", "bare.json", "10", "motion.json");
+    assert_eq!(original["source"]["kind"], "bare");
+    assert!(original["retargeted"].is_null());
+    let mut saved: Value =
+        serde_json::from_slice(&fs::read(root.join("motion.json")).unwrap()).unwrap();
+    assert_eq!(saved["clip"]["note"], note);
+    assert_eq!(saved["report"]["note"], note);
+    assert_eq!(saved["report"]["playback"], original);
+    saved["report"] = serde_json::json!({"note":"wrong", "loads":1, "inherited_evidence":true});
+    fs::write(root.join("untrusted.json"), saved.to_string()).unwrap();
+    for command in ["animate", "portrait"] {
+        let name = format!("{command}.glb");
+        let replay = take(command, "woman", "untrusted.json", "20", name.as_str());
+        assert_eq!(replay["source"]["kind"], "motion_document");
+        assert_eq!(replay["source"]["fit_id"], original["fit_id"]);
+        assert_eq!(replay["source"]["model"], saved["model"]);
+        assert_eq!(replay["source"]["basis_sha256"], saved["basis_sha256"]);
+        assert_eq!(replay["source"]["fps"], 10);
+        assert_eq!(replay["fps"], 20);
+        assert_eq!(replay["rate_changed"], true);
+        assert_eq!(replay["retargeted"], true);
+        assert_eq!(replay["clip_edited"], false);
+        assert_eq!(replay["samples"], 5);
+        let bytes = fs::read(root.join(&name)).unwrap();
+        assert_eq!(&bytes[..4], b"glTF");
+        let read = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(read(4), 2);
+        assert_eq!(read(8), bytes.len());
+        assert_eq!(&bytes[16..20], b"JSON");
+        let doc: Value = serde_json::from_slice(&bytes[20..20 + read(12)]).unwrap();
+        let fields = &doc["asset"]["extras"];
+        assert_eq!(fields["playback"], replay);
+        assert_eq!(fields["note"], note);
+        assert!(fields.get("loads").is_none());
+    }
+}

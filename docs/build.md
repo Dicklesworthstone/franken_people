@@ -124,7 +124,18 @@ A man, a woman, a girl of eight and a heavy man were dropped, let go and held up
 - The four dropped people, the woman and the girl came to rest flat on their backs. The two men who were let go sat down and folded over their legs. Half the step gave the same poses, with the centre of mass within 3 mm in height and 68 mm along the floor.
 - The saved clip puts every limb within 90 mm of the solver. Skin goes up to 23 mm into the ground, because flesh does not flatten here.
 
-**What it does not show.** Small changes can decide whether someone ends up on their back or folded over. Floor and flesh are rigid, so the push of an impact is only given as a mean over 10 ms, and none of these numbers predicts an injury. The clip summarizes these limits in its `note`. `people animate` writes that text to `asset.extras.note` in the GLB. Moving portraits and Wasm animations currently omit it. Keep the clip and solver report with those exports.
+**Limits of the study.** Small changes can decide whether someone ends up on their back or folded over. Floor and flesh are rigid, so the solver reports the push of an impact as a mean over 10 ms. None of these numbers predicts an injury. The clip summarizes these limits in its `note`. Keep the clip and the full solver report with any exports.
+
+### Motion playback
+
+```bash
+people animate "28y man 178cm 78kg" --clip slump.json -o saved.json --json
+people portrait --example woman --clip saved.json --fps 20 -o replay.glb --json
+```
+
+For an animation or a moving portrait, compare the CLI's `data.note` and `data.playback` with `asset.extras.note` and `asset.extras.playback` in the GLB. The saved JSON puts them under `report` and keeps the original warning in `clip.note`. Only the clip supplies the warning. Changing a saved report cannot change that text. In Node, pass the JSON string to `Model.animate` or `Model.animate_portrait` with a duration and a frame rate. The duration applies only to a named motion. A clip supplies its own key times.
+
+`source` records the declared fit, model, basis digest and rate where known. A model or basis pin that disagrees with the installed data stops the export. With a bare clip the missing fields and comparisons are `null`. The outer fields record the fitted person and requested rate for this take. Keys can add samples between clock ticks. Use the glTF time accessor for the exact grid. Replaying on another fit moves the controls to that body. Contact sites, loads and other fit-dependent results must be measured again. The `loads` report records its own uniform sampling grid.
 
 ## Viewer
 

@@ -41,19 +41,9 @@ pub(crate) fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 pub(crate) fn timeline(path: &Path) -> Result<(Clip, Option<u32>)> {
-    let input: Value = read(path)?;
-    if input.get("schema").is_some() {
-        let doc = Document::decode(input)?;
-        let clip = doc.clip.ok_or_else(|| {
-            Error::new(
-                "invalid_clip",
-                "The document has no timeline",
-                "Pass a saved motion or a JSON object with keys.",
-            )
-        })?;
-        return Ok((clip, doc.fps));
-    }
-    Ok((serde_json::from_value(input).map_err(Error::json)?, None))
+    let clip = Clip::decode(read(path)?)?;
+    let fps = clip.saved_fps();
+    Ok((clip, fps))
 }
 
 impl Subject {

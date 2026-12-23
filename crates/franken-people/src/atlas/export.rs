@@ -352,6 +352,7 @@ impl Atlas<'_> {
         let mut registration = None;
         if let Some((b, samples)) = fitted {
             validate_samples(b, samples)?;
+            crate::add_playback(&mut doc["asset"]["extras"], samples)?;
             scene.nodes = joint_nodes(b, &samples[0].frame);
             scene.roots.push(0);
             let reg = Registration::new(b);

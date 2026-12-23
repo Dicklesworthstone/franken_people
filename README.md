@@ -274,7 +274,11 @@ Add `"easing":"linear"` for dense keys that should not slow down at each one. Ad
 
 Each key is a complete pose and unspecified angles are zero. Times start at zero and increase by at least 1 ms. A clip needs 2 to 256 keys and can run for up to 120 seconds and 1,801 samples.
 
-To lay a person down, turn the whole body: `{"support":"free","rotation_xyzw":[-0.7071,0,0,0.7071]}` puts them on their back. `translation_m` then sets the height. A `note` next to `keys` can hold up to 2,000 UTF-8 bytes. `people animate` keeps it in motion JSON and adds it to the GLB. Keep the source clip when sharing a moving portrait or a Wasm animation. Those exports currently drop the note.
+To lay a person on their back, turn the whole body with `{"support":"free","rotation_xyzw":[-0.7071,0,0,0.7071]}`. Then use `translation_m` to set the height.
+
+A `note` beside `keys` can hold up to 2,000 UTF-8 bytes after JSON escape decoding. Saved motions keep the text with the clip. Native and Wasm animations, including moving portraits, carry it in `asset.extras.note`. A player can ignore these fields. Keep the clip and any solver report with the file.
+
+Read `asset.extras.playback` to see which fit and clock produced the delivered frames. Its `source` describes the input motion. A bare clip leaves its origin unknown. Replaying keys on a different person sets `retargeted`, and changing the rate sets `rate_changed`. A replay carries no previous contact measurements, forces or bounds. [See how to inspect a saved motion](docs/build.md#motion-playback).
 
 ## Architecture
 

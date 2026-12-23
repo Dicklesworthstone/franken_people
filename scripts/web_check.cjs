@@ -13,18 +13,48 @@ async function verify(bytes,name){
     assert.equal(numErrors,0);
     assert.equal(numWarnings,0);
 }
+async function warnings(model,person,fit){
+    const clip={note:'Synthetic motion. No injury estimate. é',keys:[
+        {time_s:0,pose:{support:'free'}},
+        {time_s:.2,pose:{support:'free',angles_deg:{jaw:3}}}
+    ]};
+    const saved={schema:'frankenpeople.motion/1',clip,request:person.request,fps:10,
+        model:fit.model,basis_sha256:fit.basis_sha256,report:{note:'wrong',inherited_evidence:true}};
+    for(const [operation,input] of [['animate',clip],['animate_portrait',saved]]){
+        const bytes=model[operation](JSON.stringify(input),1,20);
+        const out=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+        assert.equal(out.readUInt32LE(8),bytes.length);
+        const doc=JSON.parse(out.subarray(20,20+out.readUInt32LE(12)));
+        const {note,playback:p}=doc.asset.extras;
+        assert.equal(note,clip.note);
+        assert.equal(p.source.kind,input===clip?'bare':'motion_document');
+        assert.equal(p.source.fit_id,input===clip?null:person.id);
+        assert.equal(p.fit_id,person.id);
+        assert.equal(p.rate_changed,input===clip?null:true);
+        assert.equal(p.samples,5);
+        assert.equal(p.scope,'kinematics_only');
+        assert.equal(p.inherited_evidence,false);
+        await verify(bytes,operation+'-note');
+    }
+    const replay=value=>model.animate(JSON.stringify(value),1,10);
+    assert.throws(()=>replay({...saved,basis_sha256:'0'.repeat(64)}),/model_mismatch/);
+    assert.throws(()=>replay({...clip,note:'é'.repeat(1001)}),/2000|2,000/);
+}
 async function main(){
     const options=JSON.parse(fp.capabilities());
     assert.equal(options.basis_sha256,facts.sha256);
+    assert.equal(options.limits.note_utf8_bytes,2000);
+    assert(options.animation.includes('animate_portrait'));
     for(const [i,desc] of examples.entries()){
         const model=new fp.Model(desc);
         try{
-            const {fit}=JSON.parse(model.inspect());
+            const {fit,person}=JSON.parse(model.inspect());
             assert.equal(fit.vertices,facts.vertices);
             assert.equal(fit.joints,facts.joints);
             assert(Math.abs(fit.height_error_m)<1e-10 && Math.abs(fit.mass_error_kg)<1e-6);
             assert.throws(()=>model.pose('{"angles_deg":{"left.knee":-4}}'),/joint_limit/);
             assert.throws(()=>model.anatomy(atlas.subarray(1),'{"layers":["bone"]}'),/asset/);
+            if(i===0)await warnings(model,person,fit);
             for(const pose of ['stand','piano'])await verify(model.pose(pose),i+'-'+pose);
             for(const clip of ['plie','squat'])await verify(model.animate(clip,2.5,24),i+'-'+clip);
             await verify(model.anatomy(atlas,'{"layers":["all"],"overlay":true}'),i+'-layers');

@@ -57,6 +57,7 @@ pub struct Frame {
     pub(crate) shift: Point,
     pub(crate) strengths: Strengths,
     pub(crate) breath_l: f64,
+    pub(crate) tick: Option<crate::playback::Tick>,
 }
 
 #[derive(Debug, Serialize)]
@@ -188,6 +189,7 @@ impl Body {
     pub fn bind_frame(&self) -> Frame {
         Frame {
             body_id: self.person.id.clone(),
+            tick: None,
             local: vec![Q::identity(); JOINTS],
             world: vec![Q::identity(); JOINTS],
             heads: self.joints.iter().map(|b| b.head_m).collect(),
@@ -363,6 +365,7 @@ impl Body {
         }
         Frame {
             body_id: self.person.id.clone(),
+            tick: None,
             local,
             world,
             heads,

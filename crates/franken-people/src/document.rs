@@ -32,10 +32,8 @@ struct Record {
     // into an absent value.
     #[serde(rename = "id")]
     _id: Option<String>,
-    #[serde(rename = "model")]
-    _model: Option<String>,
-    #[serde(rename = "basis_sha256")]
-    _basis: Option<String>,
+    model: Option<String>,
+    basis_sha256: Option<String>,
     #[serde(rename = "report")]
     _report: Option<serde::de::IgnoredAny>,
 }
@@ -131,11 +129,25 @@ impl Document {
             Some(schema) if matches!(schema.as_str(), Some(SUBJECT_SCHEMA | MOTION_SCHEMA)) => {
                 let person = measurements(&value["request"], "/request")?;
                 evidence(&value, "", &person)?;
-                let r: Record = serde_json::from_value(value).map_err(Error::json)?;
+                let preset = value
+                    .pointer("/report/playback/source/name")
+                    .and_then(Value::as_str)
+                    .filter(|name| crate::CLIPS.contains(name))
+                    .map(str::to_owned);
+                let mut r: Record = serde_json::from_value(value).map_err(Error::json)?;
                 if r.schema == SUBJECT_SCHEMA && (r.clip.is_some() || r.fps.is_some())
                     || r.schema == MOTION_SCHEMA && (r.pose.is_some() || r.clip.is_none())
                 {
                     return Err(invalid());
+                }
+                if let Some(clip) = &mut r.clip {
+                    clip.saved(
+                        person.id,
+                        r.model.is_some(),
+                        r.basis_sha256.is_some(),
+                        r.fps,
+                        preset.as_deref(),
+                    )?;
                 }
                 Self {
                     request: person.request,

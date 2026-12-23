@@ -64,6 +64,10 @@ pub struct JointLoad {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LoadReport {
+    /// Only the source kinematics. The solver recomputes all loads.
+    pub playback: crate::Playback,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub kind: &'static str,
     pub body_mass_kg: f64,
     pub carried: Vec<Carry>,
@@ -504,6 +508,8 @@ impl Body {
             history.iter().fold(start, |m, s| pick(m, s.force_n[2])) / weight
         };
         Ok(LoadReport {
+            playback: clip.playback(self, fps, history.len(), end, "uniform_load_samples")?,
+            note: clip.note.clone(),
             kind: "inverse_dynamics_of_authored_motion",
             body_mass_kg: solver.model.mass_kg,
             carried: carried.to_vec(),

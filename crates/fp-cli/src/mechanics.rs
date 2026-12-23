@@ -182,15 +182,14 @@ pub(crate) fn animate(cx: &Cx, export: &Export, time: &Timeline, dry: bool) -> R
     let body = input.body()?;
     let m = time.motion(&input, &body)?;
     let (samples, report) = m.clip.sample_with(&body, m.fps, || checkpoint(cx))?;
-    let doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":m.clip,"fps":m.fps,"report":report});
+    let mut doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":m.clip,"fps":m.fps,"report":report});
+    add_playback(&mut doc["report"], &samples)?;
     let artifact = output(cx, export, &body, &samples, doc, dry)?;
     let mut data = json!({"person":body.person(),"fit":body.report(),"motion":report,"appearance":body.appearance(),"artifact":artifact});
     if let Some(gait) = m.gait {
         data["gait"] = json!(gait);
     }
-    if let Some(note) = &m.clip.note {
-        data["note"] = json!(note);
-    }
+    add_playback(&mut data, &samples)?;
     Ok(data)
 }
 

@@ -224,14 +224,15 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             let input = export.document()?;
             let pose = posture.evaluate(&input)?;
             let body = input.body()?;
-            let (samples, motion) = if timeline.given() {
-                let (samples, report) =
-                    mechanics::portrait_motion(cx, &input, &body, posture, timeline)?;
-                (samples, json!(report))
-            } else {
-                let frame = body.pose(&pose)?;
-                (vec![Sample { time_s: 0., frame }], Value::Null)
-            };
+            let (samples, motion) =
+                if timeline.given() || (input.clip.is_some() && !posture.given()) {
+                    let (samples, report) =
+                        mechanics::portrait_motion(cx, &input, &body, posture, timeline)?;
+                    (samples, json!(report))
+                } else {
+                    let frame = body.pose(&pose)?;
+                    (vec![Sample { time_s: 0., frame }], Value::Null)
+                };
             let artifact = if let Some(path) = export.out.as_deref() {
                 if !path
                     .extension()
@@ -255,6 +256,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
                 data["pose"] = json!(pose);
             } else {
                 data["motion"] = motion;
+                franken_people::add_playback(&mut data, &samples)?;
             }
             ("portrait", data)
         }

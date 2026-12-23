@@ -43,7 +43,7 @@ fn posture(input: &str) -> Result<Pose> {
 fn motion(body: &Body, input: &str, duration_s: f64, fps: u32) -> Result<Clip> {
     limit(input)?;
     if input.trim_start().starts_with('{') {
-        franken_people::read_json(input.as_bytes())
+        Clip::decode(franken_people::json_input(input.as_bytes())?)
     } else {
         Ok(Clip::named(body, input, duration_s, fps, None)?.0)
     }
@@ -54,6 +54,16 @@ fn motion(body: &Body, input: &str, duration_s: f64, fps: u32) -> Result<Clip> {
 pub struct Model(Body);
 
 impl Model {
+    fn samples(
+        &self,
+        input: &str,
+        duration_s: f64,
+        fps: u32,
+    ) -> Result<Vec<franken_people::Sample>> {
+        let clip = motion(&self.0, input, duration_s, fps)?;
+        Ok(clip.sample(&self.0, fps)?.0)
+    }
+
     fn frame(&self, input: &str) -> Result<franken_people::Frame> {
         if input == "fitted_bind" {
             Ok(self.0.bind_frame())
@@ -138,9 +148,20 @@ impl Model {
         duration_s: f64,
         fps: u32,
     ) -> std::result::Result<Vec<u8>, JsValue> {
-        let clip = motion(&self.0, input, duration_s, fps).map_err(wire)?;
-        let (samples, _) = clip.sample(&self.0, fps).map_err(wire)?;
+        let samples = self.samples(input, duration_s, fps).map_err(wire)?;
         self.0.glb(&samples, Weights::Four).map_err(wire)
+    }
+
+    /// Moving head study. As in animate, only a named motion uses duration_s.
+    /// A clip or saved motion supplies its own key times.
+    pub fn animate_portrait(
+        &self,
+        input: &str,
+        duration_s: f64,
+        fps: u32,
+    ) -> std::result::Result<Vec<u8>, JsValue> {
+        let samples = self.samples(input, duration_s, fps).map_err(wire)?;
+        self.0.portrait_glb(&samples).map_err(wire)
     }
 
     pub fn obj(&self, pose: &str) -> std::result::Result<String, JsValue> {
@@ -223,6 +244,7 @@ impl Model {
 pub fn capabilities() -> String {
     json!({"schema":"frankenpeople.wasm/1","controls":franken_people::controls(),
         "poses":franken_people::POSES,"motions":franken_people::CLIPS,
+        "animation":["animate","animate_portrait"],"limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES},
         "reference_pose":"fitted_bind","section":{"plane":["origin_m","normal"],"units":"m"},
         "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"]})
     .to_string()

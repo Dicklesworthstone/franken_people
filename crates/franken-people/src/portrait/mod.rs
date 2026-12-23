@@ -213,6 +213,7 @@ impl Body {
         for (place, shapes) in &shaped {
             shapes.attach(&mut doc, *place, samples, &mut b);
         }
+        crate::add_playback(&mut doc["asset"]["extras"], samples)?;
         b.pack(doc)
     }
 }

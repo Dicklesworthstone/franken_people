@@ -23,7 +23,7 @@ pub(crate) fn capabilities() -> Value {
         "examples":[EXAMPLE_ADULT,EXAMPLE_CHILD,EXAMPLE_MUSCULAR],"poses":POSES,"motions":CLIPS,
         "exports":["json","obj","glb"],"units":{"length":"m","mass":"kg","time":"s","angle":"deg","force":"N"},
         "axes":"right handed. +X left, -Y front, +Z up. glTF maps to [X,Z,-Y].",
-        "limits":{"keys":MAX_KEYS,"samples":MAX_SAMPLES,"description_bytes":MAX_DESCRIPTION_BYTES,"json_bytes":MAX_INPUT_BYTES},
+        "limits":{"keys":MAX_KEYS,"samples":MAX_SAMPLES,"description_bytes":MAX_DESCRIPTION_BYTES,"json_bytes":MAX_INPUT_BYTES,"note_utf8_bytes":MAX_NOTE_BYTES},
         "exits":{"0":"success","2":"usage or invalid input","3":"infeasible or outside model","4":"file, asset or database failure","5":"missing record or conflict","6":"cancelled","70":"internal failure"},
         "persistence":"explicit local FrankenSQLite only","network":false,
         "qualifications":{"pose":"bounded kinematics","mass":"uniform density proxy","body_fat":"requested budget and shape heuristic","injury_prediction":false},
@@ -127,7 +127,8 @@ pub(crate) fn schema(kind: Schema) -> Value {
                 "seed":{"type":"integer","minimum":0,"maximum":u64::MAX},
                 "at_m":{"anyOf":[triple,{"type":"null"}]},
                 "wander":number(0.,2.),"blinks_per_min":number(0.,40.)}},
-            "note":{"type":"string","maxLength":2000}},
+            "note":{"type":"string","maxLength":MAX_NOTE_BYTES,"x-maxUtf8Bytes":MAX_NOTE_BYTES,
+            "description":"Up to 2000 UTF-8 bytes after JSON escape decoding. Travels in asset.extras.note with the sampled clip."}},
             "description":"Begin at zero. Separate times by at least 1 ms. Support mode must be constant. Each key describes a complete pose. Smooth easing stops at every key. A hold keeps hands on fixed targets and eases onto them over blend_s. Balance leans the ankles, hips and trunk to keep the weight over both planted feet. Alive lets a stand sway, breathe and shift its weight. Look lets the eyes wander and blink in any clip."})
         }
     };
