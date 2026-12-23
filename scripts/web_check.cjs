@@ -1,6 +1,6 @@
 // Exercise the public JS binding and pass the actual emitted bytes to Khronos glTF Validator.
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
-const [modulePath,validatorPath]=process.argv.slice(2);
+const [modulePath,validatorPath,...motions]=process.argv.slice(2);
 const fp=require(path.resolve(modulePath));
 const validator=validatorPath?require(path.resolve(validatorPath)):require('gltf-validator');
 const atlas=fs.readFileSync(path.resolve(__dirname,'../assets/anatomy.fpsolid'));
@@ -13,12 +13,10 @@ async function verify(bytes,name){
     assert.equal(numErrors,0);
     assert.equal(numWarnings,0);
 }
-async function warnings(model,person,fit){
-    const clip={note:'Synthetic motion. No injury estimate. é',keys:[
-        {time_s:0,pose:{support:'free'}},
-        {time_s:.2,pose:{support:'free',angles_deg:{jaw:3}}}
-    ]};
-    const saved={schema:'frankenpeople.motion/1',clip,request:person.request,fps:10,
+async function warnings(model,person,fit,motion){
+    const clip=motion?.clip??JSON.parse(fs.readFileSync(path.join(__dirname,'../crates/fp-cli/tests/playback_clip.json')));
+    assert.equal(typeof clip.note,'string');
+    const saved=motion??{schema:'frankenpeople.motion/1',clip,request:person.request,fps:10,
         model:fit.model,basis_sha256:fit.basis_sha256,report:{note:'wrong',inherited_evidence:true}};
     for(const [operation,input] of [['animate',clip],['animate_portrait',saved]]){
         const bytes=model[operation](JSON.stringify(input),1,20);
@@ -30,8 +28,11 @@ async function warnings(model,person,fit){
         assert.equal(p.source.kind,input===clip?'bare':'motion_document');
         assert.equal(p.source.fit_id,input===clip?null:person.id);
         assert.equal(p.fit_id,person.id);
-        assert.equal(p.rate_changed,input===clip?null:true);
-        assert.equal(p.samples,5);
+        assert.equal(p.rate_changed,input===clip?null:saved.fps!==20);
+        assert.equal(p.retargeted,input===clip?null:false);
+        if(!motion)assert.equal(p.samples,5);
+        assert.equal(p.duration_s,clip.keys.at(-1).time_s);
+        assert.equal(p.fps,20);
         assert.equal(p.scope,'kinematics_only');
         assert.equal(p.inherited_evidence,false);
         await verify(bytes,operation+'-note');
@@ -45,6 +46,17 @@ async function main(){
     assert.equal(options.basis_sha256,facts.sha256);
     assert.equal(options.limits.note_utf8_bytes,2000);
     assert(options.animation.includes('animate_portrait'));
+    // Optional motion documents written by people animate, including
+    // playback of the clip saved by the separate, locked fp-mbd build.
+    for(const file of motions){
+        const saved=JSON.parse(fs.readFileSync(file));
+        assert.equal(saved.schema,'frankenpeople.motion/1');
+        const model=new fp.Model(JSON.stringify(saved.request));
+        try{
+            const {fit,person}=JSON.parse(model.inspect());
+            await warnings(model,person,fit,saved);
+        }finally{model.free();}
+    }
     for(const [i,desc] of examples.entries()){
         const model=new fp.Model(desc);
         try{

@@ -7,7 +7,7 @@ check is independent of the equations used to author either surface.
 """
 import argparse
 import json
-from math import ceil, floor, inf, isfinite
+from math import atan, ceil, degrees, floor, hypot, inf, isfinite
 from pathlib import Path
 from struct import unpack_from, iter_unpack
 
@@ -82,6 +82,18 @@ def centre(mesh):
     return x,z
 
 
+def corneal_tilt(lens, scale):
+    """Angle from anterior, using surface depths alone at the centre of a neutral eye."""
+    # Opposite rays one chart millimetre from the centre cancel the
+    # even part of the corneal bulge. Both distances scale with the eye.
+    x,z = COLUMNS,ROWS
+    left,right = lens[x+DEN][z],lens[x-DEN][z]
+    up,down = lens[x][z+DEN],lens[x][z-DEN]
+    if not all(map(isfinite, (left,right,up,down))):
+        raise ValueError('missing central cornea')
+    return degrees(atan(hypot(left-right,up-down)/(2*scale)))
+
+
 def opening(face, globe, scale):
     x,z = centre(globe)
     skin = first_hit(face,x,z,scale)
@@ -107,7 +119,8 @@ def opening(face, globe, scale):
                 raise ValueError('opening outside the lid chart')
             gaps.append(g[j]-s[j])
     aperture = [b-a for u,a,b in intervals if abs(u)<=4.]
-    return dict(continuous_columns=len(intervals)-sum(k>0 for _,k in fragmented),
+    return dict(corneal_tilt_deg=corneal_tilt(lens, scale),
+                continuous_columns=len(intervals)-sum(k>0 for _,k in fragmented),
                 central_height=min(aperture,default=0.),
                 min_roll_mm=min(gaps,default=0.),fragmented=fragmented[:5])
 
@@ -120,7 +133,10 @@ def check(path):
     scale = (breadth('L')+breadth('R'))/61.2
     if not .3<scale<2.:raise ValueError('implausible size of the eyes')
     eyes = [opening(meshes['face'],meshes['globe_'+side],scale) for side in 'LR']
-    ok = all(not eye['fragmented'] and 5.<=eye['central_height']<=10.
+    # The authored central normal points forward. Allow half a degree
+    # for triangulation, packing and the slight asymmetry of the lens.
+    ok = all(eye['corneal_tilt_deg']<=.5
+             and not eye['fragmented'] and 5.<=eye['central_height']<=10.
              and eye['min_roll_mm']>0 for eye in eyes)
     print(json.dumps(dict(path=str(path), scale=scale, eyes=eyes, passed=ok)))
     return ok
