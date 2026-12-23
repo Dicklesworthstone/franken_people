@@ -1,0 +1,7 @@
+{
+  "note": "Synthetic motion. No injury estimate. é 🖐",
+  "keys": [
+    {"time_s": 0, "pose": {"support": "free"}},
+    {"time_s": 0.2, "pose": {"support": "free", "angles_deg": {"jaw": 3}}}
+  ]
+}

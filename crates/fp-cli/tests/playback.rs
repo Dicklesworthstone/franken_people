@@ -87,14 +87,8 @@ fn a_warning_travels_with_the_keys_when_the_subject_and_clock_change() {
         .unwrap()
         .keep();
     let note = "Synthetic motion. No injury estimate. é 🖐";
-    let clip = serde_json::json!({
-        "note":note,
-        "keys":[
-            {"time_s":0,"pose":{"support":"free"}},
-            {"time_s":0.2,"pose":{"support":"free","angles_deg":{"jaw":3}}}
-        ]
-    });
-    fs::write(root.join("bare.json"), clip.to_string()).unwrap();
+    // The binding test replays these exact bytes too.
+    fs::write(root.join("bare.json"), include_bytes!("playback_clip.json")).unwrap();
     let take = |command: &str, who: &str, path: &str, fps: &str, file: &str| -> Value {
         let bytes = run(
             &root,
@@ -155,4 +149,13 @@ fn a_warning_travels_with_the_keys_when_the_subject_and_clock_change() {
         assert_eq!(fields["note"], note);
         assert!(fields.get("loads").is_none());
     }
+    let old = saved.as_object_mut().unwrap();
+    old.remove("basis_sha256");
+    old.remove("model");
+    fs::write(root.join("unpinned.json"), saved.to_string()).unwrap();
+    let p = take("animate", "woman", "unpinned.json", "10", "unpinned.glb");
+    assert_eq!(p["source"]["fit_id"], original["fit_id"]);
+    assert!(p["source"]["model"].is_null() && p["source"]["basis_sha256"].is_null());
+    assert_eq!(p["retargeted"], true);
+    assert_eq!(p["rate_changed"], false);
 }
