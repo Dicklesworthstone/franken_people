@@ -107,21 +107,31 @@ fn a_relaxed_person_slumps_and_the_clip_shows_it() {
     // Follow the solver's warning through the public high-level playback
     // path. Reopen the GLB without consulting the command's report.
     let (samples, _) = clip.sample(&body, plan.fps).unwrap();
-    let bytes = body.glb(&samples, franken_people::Weights::Four).unwrap();
-    assert_eq!(&bytes[..4], b"glTF");
-    assert_eq!(&bytes[16..20], b"JSON");
-    let size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    let doc: serde_json::Value = serde_json::from_slice(&bytes[20..20 + size]).unwrap();
-    let extras = &doc["asset"]["extras"];
-    assert_eq!(extras["note"], fall.qualification);
-    let playback = &extras["playback"];
-    assert_eq!(playback["scope"], "kinematics_only");
-    assert_eq!(playback["source"]["kind"], "bare");
-    assert_eq!(playback["fit_id"], body.person().id);
-    assert_eq!(playback["inherited_evidence"], false);
-    assert_eq!(playback["samples"], samples.len());
-    assert_eq!(playback["fps"], plan.fps);
-    assert!(extras.get("loads").is_none());
+    let mut expected = None;
+    let mut inspect = |bytes: Vec<u8>| {
+        let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!((word(4), word(8)), (2, bytes.len()));
+        assert_eq!(&bytes[16..20], b"JSON");
+        let end = 20 + word(12);
+        assert_eq!((end % 4, word(end)), (0, bytes.len() - end - 8));
+        assert_eq!(&bytes[end + 4..end + 8], b"BIN\0");
+        let doc: serde_json::Value = serde_json::from_slice(&bytes[20..end]).unwrap();
+        let extras = &doc["asset"]["extras"];
+        assert_eq!(extras["note"], fall.qualification);
+        let playback = &extras["playback"];
+        assert_eq!(playback["scope"], "kinematics_only");
+        assert_eq!(playback["source"]["kind"], "bare");
+        assert_eq!(playback["fit_id"], body.person().id);
+        assert_eq!(playback["inherited_evidence"], false);
+        assert_eq!(playback["samples"], samples.len());
+        assert_eq!(playback["fps"], plan.fps);
+        assert!(extras.get("loads").is_none());
+        assert_eq!(expected.get_or_insert_with(|| playback.clone()), playback);
+    };
+    inspect(body.glb(&samples, franken_people::Weights::Four).unwrap());
+    inspect(body.portrait_glb(&samples).unwrap());
+    inspect(body.person_glb(&samples).unwrap());
     assert!(gap.worst_offset.offset_m < 0.08, "{gap:?}");
     assert!(gap.deepest_skin_mm < 30., "{gap:?}");
 }
