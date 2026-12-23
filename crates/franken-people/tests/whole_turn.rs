@@ -112,6 +112,48 @@ fn a_note_is_kept_and_an_endless_one_is_refused() {
 }
 
 #[test]
+fn replay_metadata_in_the_detailed_head_and_person_matches_the_actual_samples() {
+    let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+    let source = parse("26y woman 165cm 60kg").unwrap().resolve().unwrap();
+    let warning = "Synthetic motion. No injury estimate. é 🖐";
+    let clip = Clip::decode(serde_json::json!({
+        "schema": "frankenpeople.motion/1", "request": source.request, "fps": 10,
+        "report": {"note":"discard this", "force_n":1, "inherited_evidence":true},
+        "clip": {"note":warning, "keys":[
+            {"time_s":0., "pose":{"support":"free"}},
+            {"time_s":0.071, "pose":{"support":"free", "angles_deg":{"jaw":2}}},
+            {"time_s":0.23, "pose":{"support":"free", "angles_deg":{"jaw":3}}}
+        ]}
+    }))
+    .unwrap();
+    let (samples, _) = clip.sample(&body, 20).unwrap();
+    assert_eq!(samples.len(), 7);
+    let mut first = None;
+    for export in [Body::portrait_glb, Body::person_glb] {
+        let bytes = export(&body, &samples).unwrap();
+        let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!((word(4), word(8)), (2, bytes.len()));
+        assert_eq!(&bytes[16..20], b"JSON");
+        let doc: serde_json::Value = serde_json::from_slice(&bytes[20..20 + word(12)]).unwrap();
+        let extras = &doc["asset"]["extras"];
+        assert_eq!(extras["note"], warning);
+        assert!(extras.get("force_n").is_none() && extras.get("loads").is_none());
+        let p = &extras["playback"];
+        assert_eq!(p["source"]["fit_id"], source.id);
+        assert_eq!(p["source"]["fps"], 10);
+        assert_eq!(p["fit_id"], body.person().id);
+        assert_eq!(p["fps"], 20);
+        assert_eq!(p["samples"], samples.len());
+        assert_eq!(p["retargeted"], true);
+        assert_eq!(p["rate_changed"], true);
+        assert_eq!(p["inherited_evidence"], false);
+        assert_eq!(p["scope"], "kinematics_only");
+        assert_eq!(first.get_or_insert_with(|| p.clone()), p);
+    }
+}
+
+#[test]
 fn a_note_stays_with_the_exported_file_and_changes_nothing_else() {
     let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
     let plain = body.posed_glb(&body.bind_frame()).unwrap();
