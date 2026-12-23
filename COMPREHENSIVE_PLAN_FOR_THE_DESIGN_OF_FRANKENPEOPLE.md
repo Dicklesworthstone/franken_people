@@ -13,47 +13,155 @@ The previous experiment used external body assets. Its geometry, rig data, rende
 <!-- reality:begin -->
 ## Where the project really stands
 
-Checked on 2026-12-22 at `5811a1b`, with FrankenThreeD `9df78a6f` and FrankenSim `d80b141f7c` plus its uncommitted changes. Contact sheets, measurements and logs are in `out/reality-2026-12-22` on the owner's Mac. Replace this section when it is next measured. Do not append to it.
+**The workbench is real. The shared person is still missing.** A useful test is to follow one fingertip. The rig can reach a point and the surface can report a triangle. A separate pad model can produce a force from a depth. No recorded key yet moves because that fitted pad hit it, with the equal and opposite load returning to the same finger while a separately fitted sleeve follows that arm. A playable piano clip cannot answer that question. **Keep the existing consumers in place.**
 
-**In short.** One day of work closed most of the renderer gaps. A description now becomes one posable person with skin, eyes and hair, photographed with real soft light and filmed. The result reads as a good game character. It does not read as a photograph, and what gives it away is mostly shape and motion, not the renderer. The anatomy still ends at the ribs. FrankenSim can now check a body and, off main, drop one; it does not yet move one.
+Measured 2026-12-23 UTC at `dbc57def1198eba05fd4b8887361a8a623d43e6c`. The scope is the [README](README.md), all the design families below, the [consumer ledger](docs/consumers.md) and the evidence rules in [AGENTS.md](AGENTS.md). Replace this section on the next measurement. Keep failures and earlier measurements with their own source revisions. The previous assessment is in this file at `dbc57de`, with its local logs and images under `out/reality-2026-12-22/`.
 
-| Goal | Status | Evidence | Next |
-|---|---|---|---|
-| Fit a described adult to height and mass | Working | Mass closes exactly. Ten girths and breadths follow surveys | A08 |
-| Weight in the right places | Partial | Trunk holds 53% of a man's mass against 43% published, each thigh 10.9% against 14.2% | K02, C06.1 |
-| Fit children | Working on main, better shapes unlanded | Every child step of the acceptance script passes | K01 |
-| Main passes its own checks | Broken here | 158 tests, lint, formatting and the asset rebuild pass. `scripts/accept.py` fails: the chest tape includes an arm | L04 |
-| Portable rigged and animated export | Working | Independent reader, seam, lid, lash, brow and mouth checks pass. A person takes 56 to 63 MB | H06.2 |
-| Photographic whole person | Partial | One export joins head, skin, eyes, hair and body. Reads as a game character | H14.1, H14 |
-| Rendering through FrankenThreeD | Mostly working | Scattering, soft shadows and truthful receipts verified again. No reflected light; hair breaks into a pattern at a distance | H15, H11.1, H05 |
-| Photographic face | Partial | Pinched mouth, gap under the earlobe, flat midface, lids without thickness, no visible pores | G02.2 to G02.4, G03.1, H17 |
-| Every skin tone | Partial | Blush is one fixed amount for all tones and turns to red patches on deep skin | H17, H09 |
-| Different people | Partial | Twelve numbered faces read as siblings. A woman has the man's skull | K09 |
-| Age | Partial | At 72: grey hair and spots, and the skin and shape of 30 | K10 |
-| Believable body shape | Partial | Notched armpits, flat back, ruled midline, moulded knees and toes | K11 |
-| Facial expression | Not on main | Jaw, gaze and head only. Actions are being built | K08 |
-| Footage | Working, short | 58 frames of a walk in 17 s with none dropped | H14.1, H12 |
-| Complete anatomy | Partial | 243 parts. No skull, jaw, shoulder girdle, arm or hand bones. All 52 muscles are in the hips and legs. No organs, vessels, nerves, fat or skin layers | C03.1 to C06.5 |
-| Surface that follows the anatomy | Wrong approach | Surface relief and the muscles beneath are still unrelated | C06.1, K06 |
-| Human range of movement | Partial | Pelvis moves. Collarbone and blade do not. The thumb is finished off main. Elbows bend until the arm cuts itself | K04, K05, K12 |
-| Physically possible motion | Partial | The squat balances. The walk leaves the feet in 2 of 61 samples for two of six adults, and in all 61 with 20 kg in one hand | J03, J10 |
-| Measured gait | Partial | Hip and ankle moments are up to twice laboratory peaks. Walking at 2 m/s is refused, and nobody can run | J06, J11 |
-| Body dynamics in FrankenSim | Partial | Inverse dynamics agree on main. Falling is finished off main. No body is driven by its own strength | J04, J05, J12 |
-| Muscle and flesh mechanics | Not started | Body volume changes by up to 8.7% between poses. Nothing lags, wobbles or flattens | J07, J13, J14 |
-| Kitchen, vehicle, dance and instruments | Stub | Authored clips with nothing to touch | F01–F07 |
-| Replacement for other human models | Not started | No consumer has switched | F08–F10 |
-| Photographic acceptance | Not started | No picture has been scored or compared blind | H08, G08 |
+**What changed since `5811a1b`.** The saddle thumb and pinch (`5a00307`), adult skin maps (`db52b74`), moving-arm weights (`e2a34f3`), optional falls (`bf6dbc1`), README inventory (`33cd6a2`), chest-tape change (`6a9d5c0`) and fast-check omission notice (`c48c5bd`) are in the tree. The studio now models one reflected bounce. The remaining work is to qualify the delivered paths and join them. Do not re-land old patches or carry an earlier failure forward without replaying it.
 
-**Would finishing the 113 open tasks have closed the gap?** No, for four reasons.
+### Evidence from this run
 
-1. *Goals without a task.* Nobody owned different faces, ageing, reflected light, the look of a camera, soft tissue in motion, fast walking and running, leaning against a load, external anatomy, or a program that says which source built it.
-2. *Tasks too big to start.* Skull, shoulder girdle, arm and hand bones sat inside single tasks behind long chains. Only 8 of 113 unfinished tasks were ready, and none of them touched the face.
-3. *A tracker behind the code.* Several renderer tasks were nearly done and still blocked others. The table of joint strength was blocked only by the task it belongs to.
-4. *Finished work that cannot land.* The skin sheets, the thumb, the falls and the README table are done. They wait for files held by an agent who is away until 28 December.
+**Source and execution.** The four default workspace crates use Rust 2024 with unsafe code forbidden. `fp-mbd` is a separate workspace with its own lock. No release tag was present and the crates disable publication. Neither the package version nor the model family identifies a build. The installed `people` reported `0.1.0` and `frankenpeople.body/6` with body `d21897f24ee2`. Its 71 controls fail the first check of today's `scripts/accept.py`, which requires 79. The checkout's body digest starts `d27ccf1e3696`. The installed binary was left alone.
 
-**What gives it away, in order.** By eye, across 91 photographs and one film: (1) the face, above all mouth, lids and the sameness of every face; (2) hair at a distance; (3) stillness, with a rigid trunk, frozen hands and a fixed stare; (4) skin colour without pores or true variation; (5) the shoulder, back and feet; (6) black creases where light should bounce. A better skin shader comes after all of these.
+**Build check.** `cargo fmt --all --check` passed. The managed workspace test, warnings-denied Clippy and combined release/CLI/Wasm requests were refused for worker capacity (exit 103, no command started). This leaves those current results **unverified**. A successful check on a different source tree would not settle L04. The optional solver also needs its own run. Use the [build recipe](docs/build.md) with the tracked locks, both documented public pins and a separate report for any development siblings. The public build request used FrankenThreeD `48a9e48c0d64` and FrankenSim `6a5cb443dd50` as inputs. The development pair was `b45cb6bb5873` and `dd065750a4a7`. Record worker admission separately from payload exit.
 
-**Order of work.** First land what is finished and make main pass: L04, H07.1, K05, J04, L03. Film the rough take at once and after each landing: H14.1. Then the first shot: G02.2, G02.3, G02.4, G03.1, G04.1, H11.1, H15, H17, F08.1, with K08 and J09, scored by H08.1. In parallel, three tracks that do not touch those files: bones and muscles (C03.1, C04.1, C04.2, C06.1), motion (J03.1, J06.1, J05.1, J12) and flesh (J07.1). Then K09, K10 and K11 give different people, ages and bodies. The blind comparison in G08 is still the only way to claim photorealism.
+**Authored solids.** Two fresh `scripts/rebuild.py` passes submitted the 23 recipe inputs to native Sculta in strict mode with filesystem loads disabled. All three packs and their three receipts matched byte for byte on both passes. `scripts/check_authoring.py` passed six tests. `scripts/check_sections.py` independently recovered 18,432 packed rays across six adult groups per pass, maximum rounding difference 0.00501 mm or less. `scripts/test_sections.py` rejected ten damaged inputs. Neither run exercised a juvenile section family. These comparisons measure reproduction of the authored sections, with no population inference.
+
+**A new counterexample inside the body.** The reference shell had zero nonadjacent triangle pairs in `scripts/mesh_overlap.py`. The packed anatomy had zero such pairs *within* each of its 243 solids. Across solids, **403 of 29,403 unordered pairs had a strict surface crossing**, including 50 of 6,328 bone pairs (26 in the foot and ankle region, 24 between ribs and vertebrae) and 74 of 1,326 muscle pairs. Two independent readers agreed on the pair set. One reader checked an exact interior crossing for every pair. It is possible for the shell and all individual solids to pass while distinct bones occupy the same space. Some soft-tissue crossings may represent intentional attachments. These are reference-space witnesses, without a conclusion about volume, a fitted pose, pressure or injury. M03.2–3 cover interface policy and moving checks.
+
+**How to reproduce the inventory.** This audit adds a [standard-library reader](scripts/check_atlas_pairs.py) and [independent replay](scripts/test_atlas_pairs.py). They operate on the reference coordinates before any fit. If `out/replay` already exists, choose a fresh path throughout. Set `SCULTA` as in the [asset instructions](assets/README.md).
+
+```sh
+python3 scripts/rebuild.py out/replay
+python3 scripts/check_atlas_pairs.py assets/anatomy.fpsolid
+python3 scripts/test_atlas_pairs.py assets/anatomy.fpsolid \
+  out/replay/first/anatomy/anatomy.fpsolid \
+  out/replay/second/anatomy/anatomy.fpsolid
+```
+
+An inventory exit of zero means the search completed. Read `crossing_pairs`. For each ordered witness, `indices` gives the source triangle, its local edge and the opposite triangle, all zero-based. `points_um` contains the two endpoints followed by the three target vertices. The five signed determinants are decimal strings to preserve precision. For example, edge 0 of triangle 10 on `TIBIA_L` crosses triangle 187 of `TALUS_L` at fraction 178658371/188660455 along the edge. Contact confined to a boundary, coplanarity and full containment need separate tests.
+
+For pack `75a5667900e5`, part boxes rejected 28,402 pairs. The search visited 128,239 triangle pairs before first hits or exhaustion. The three inventory reports had identical SHA-256 `dbc8adf92db0b90009c4702470b50fda90978664694684aba927eaf9d4fedd29`. A separate numerical check used Blender 5.3.0 Alpha's `BVHTree.FromPolygons` at zero epsilon on the same coordinates in millimetres. It matched all 403 pairs and their witness faces. No rendering was done in that check. The test pins the sorted pair list's digest `cb28fe1451c1f23995d929fa996b5de834f9cdb3d3b8e84807e737cd07c20746` to this source only and independently solves for each intersection using rational arithmetic. An additional seeded comparison against the rational test agreed on 96,000 synthetic segment cases and 480 mesh pairs (53,520 triangle pairs). The three-pack replay used 6.83 s of user CPU and 149 MB peak resident memory on the audit host. Keep the reference when a new pack changes the findings. Report both sets and review the differences.
+
+**What the camera saw.** Fresh [knee sections](studies/README.md) yielded 22 solids per side. The left front and rear views show the articular pads and the extensor path. The right orbit shows why a rear view alone hides the centre of the joint. In the unpainted authoring shell there is a step below the deltoid and a transverse shelf at the top of each thigh. The profile and rear views of the unpainted head show an abrupt light transition around the ear. These are construction views, before a subject fit. The right knee stayed still during a three-second orbit. All 72 distinct frames decoded at 24 fps. The studio recorded 72 GPU samples with median 1.61 ms and nearest-rank p95 7.12 ms on Metal at 576 × 672. That measures this rigid draw only. `scripts/check_exposure.mjs` passed 24 light checks including reflected light. `scripts/skin_light.py` at 200,000 photons gave spread lengths of 0.511, 0.232 and 0.183 mm against the shader's 0.510, 0.230 and 0.180 mm. All meet the existing 5% test for this homogeneous model. A dressed moving person remains a separate test.
+
+**Historical control, explicitly excluded from current passes.** A second local binary (`48109526cea3`) carried body `d78db9184d9e`, matching the pack at `5811a1b`. Replaying the two README sentences gave 1.8034 m and 83.91458845 kg for the man, 0.990448 m and 17.009713875 kg for the girl. Removing “long legs” reduced measured leg length by 51.06 mm at fixed requested height and mass. In the adult squat, left-sole travel at 8 fps was below 0.0001 mm at keys and **2.929 mm at midpoints**, exceeding the existing 2 mm limit. Travel was 0.338 mm at 24 fps. The child clips passed both rates. The independent interval check rejected one of four exports. `scripts/test_squat.py` rejected 23 planted faults per 24 fps file, checked 360 interior samples per clip and confirmed both original hashes. On five synthetic examples at 24 fps, unsupported samples were 0/305 for squat, 7/305 for walking and 303/305 for walking with a 20 kg left-hand point mass. These artificial loads test the reporter only. A zero exit can contain unsupported motion.
+
+**Fitted counterexample on that historical body.** The anatomy digest matched the current pack. M03.3 gives the export commands. In the `adult` and `woman` examples both standing and squatting, `check_registration.mjs` reported 58,168 tested bone vertices, zero outside the skin and zero ambiguous per GLB. Each standing export retained the same 50 bone pairs as the reference. Each squat retained 48, lost both fibula–talus crossings and added five (both femur–tibia, both femur–hip and C1–C2). **53 distinct bone pairs crossed inside a passing envelope.** Compare all 6,328 pairs in each export. Use exact nanometres for the nine-decimal OBJ and a common power-of-two denominator for the GLB reader’s binary64 first-frame positions after mapping back to body space. The largest corresponding vertex discrepancy across the four OBJ/GLB pairs was below 0.12 µm. Both formats agreed on every strict pair. The independent spatial search on the OBJs matched every witness face pair. No conclusion about present-day posed geometry or motion between these samples follows.
+
+**Even identical counts can conceal different geometry.** In the same historical fits, all 9,360 vertices from the 52 muscles passed the skin check in each pose. Both standing exports had the original 74 strict muscle pairs. Both squats had **92, with only 88 pairs in common**. For example, the adductor longus crossed the sartorius on both sides only in the `adult` squat. The adductor magnus crossed the gluteus maximus on both sides only in the `woman` squat. OBJ, GLB and an independent spatial search agreed. The registration test rejected all 18 damaged copies across the two `adult` poses, including one escaped point per pose. It measures a real property. Deciding which internal surfaces may meet still needs an interface rule.
+
+On the same older body the moving-hand camera test verified all 12 frames and rejected six altered records. In projection the thumb appears to meet the leg near the end. The independent swept-patch check bounded minimum separation over the full walk at 2.850–2.861 mm left and 2.787–2.798 mm right. The 0.8 s film starts at 1 s and misses both reported closest samples. Two additional 15-frame films at 60 Hz included those samples at frame 7. Both frontal views show a narrow gap at the reported samples. A ray from each recorded camera to each closest point on the decoded mesh shows both endpoints in front view. They project 11.86 pixels apart on the left and 11.58 on the right. In the four oblique thumb views at the same instants, one endpoint is hidden in every case. In later frames the silhouettes overlap. A silhouette comparison alone can reverse the verdict. The right view required a local camera-target change, detailed below. Three softbox views of the older moving head showed a comb-like hairline and a fixed stare. Recheck both on the candidate. No blind human judgement, clothing result or live-action match follows from any of these observations.
+
+### Vision checklist
+
+Each row covers the stated outcome only. References name tasks below or in the durable graph. A path like `fp-core/subject.rs` means `crates/fp-core/src/subject.rs`. Bare source names default to `crates/franken-people/src/`. Script and document names can omit their top-level directories. Read the references in the measured revision. C means the gap can invalidate a handoff or the release decision. M means it limits a promised application. After the slash, S is one isolated change, M spans a boundary, L needs several components and XL needs a programme of work or independent data.
+
+Four narrow checks were **WORKING** end to end. **PARTIAL** means code covers only part of the goal (28). **UNPROVEN** means the required exercise lacks current evidence (5). **NOT_STARTED** means no implementation of that particular outcome was found (12). **WRONG_APPROACH** marks a circular dependency for a predictive claim (1). There was no demonstrated **REGRESSED** case against the same qualified baseline and no **STUB** dispatch. Counts group very different obligations. They do not estimate completion or effort.
+
+| # | Testable outcome | Source and existing work | Status | Gap | Evidence and next check |
+|---:|---|---|---|---|---|
+| 1 | Rebuild original solids | A04 G01 L06 | WORKING | — | `tools/sculpt/engine.py` → `scripts/rebuild.py`, two clean passes. Rebuilding the compiler itself remains L06. |
+| 2 | Recover authored adult sections | A05 A06 · docs/forms | WORKING | — | `tools/sculpt/forms.py` and `check_sections.py`, six adult groups and ten rejected damaged controls. |
+| 3 | Install and identify this exact build | A01 L01 L02 L04–06 · README Installation | UNPROVEN | C/M | Locks and paths exist. The check script omits slow tests, acceptance and Wasm in fast mode. Record clean and dirty roots, compiler, asset and binary receipts separately. |
+| 4 | Resolve one request identically on every boundary | A02 A03 E06 E08 E09 · contract 1 | PARTIAL | C/M | `fp-core/subject.rs:102`, `fp-core/height.rs:31`, `document.rs:74`. Signed zeros, fractional ages and competing fields need M01. |
+| 5 | Fit the 34-year-old and move his legs consistently | A05 A07 K02 K03 · README opening | PARTIAL | C/L | `body.rs:86`, `shape.rs:610`, `skeleton.rs:102` solve a volume target and place the rig. Replay the length change, both pivots, inertia, surface and attachments together. |
+| 6 | Resolve the 42-month-old and test growth | A03 A09 C14 K01 · docs/growth-study | PARTIAL | C/XL | `fp-core/height.rs:19` interpolates the table. `shape.rs:53` blends proportions. No verified developmental internals or individual prediction interval. |
+| 7 | Measure on the actual posed or bind skin | A06 L04 · docs/measurements | PARTIAL | C/M | `measure.rs:340–394`, `girth.rs`, `check_tapes.py`. The independent loop must exclude the arms or report a missing chest tape. Recheck the full grid. |
+| 8 | Infer a fit with conflicting tapes and locks | A08 · README FAQ | NOT_STARTED | M/L | No observation optimizer in the request, fit or editor. Recover held-out dimensions and expose an incompatible lock. |
+| 9 | Generate calibrated, reproducible populations | A09 A10 K02 K09 K10 | PARTIAL | M/XL | `form.rs`, `face.rs`, `physique.rs` supply conditional controls. Need joint uncertainty, rejection rates, held-out cohorts and independent draws beyond faces. |
+| 10 | Pose, preserve side and limit all joints | A07 B01 B02 B05 K03–05 K12 | PARTIAL | C/L | `pose.rs:183`, `rig.rs:209`, `hand.rs`. 107 transforms, 79 controls, ten poses. Coupled stops, speed limits, scapular motion and self-contact remain incomplete. |
+| 11 | Reach and oppose a thumb | B04 K05 G06 D08 | PARTIAL | C/L | `reach.rs:814` uses a 0.5 mm target tolerance. `grip.rs:418,458` solves five pinch modes. A skin gap and midpoint do not identify a loaded phalanx or a grasp. |
+| 12 | Keep prescribed support through playback | B03 J02 E01 · docs/squat | PARTIAL | C/L | `motion.rs:569` and `gltf/support.rs:99` report samples before rounding. Independently bound delivered intervals and distinguish free motion from promised support (M05). |
+| 13 | Walk, carry, recover and run | J03 J05 J06 J09–11 D04 D05 | PARTIAL | C/XL | `walk.rs:500` and `balance.rs` author foot paths. `loads.rs:331` reports their support demands without correcting the motion. Need supported strides, phase data, changing loads, recovery and flight. |
+| 14 | Retarget recordings and learn transitions | B06 B07 | NOT_STARTED | M/XL | `Clip::named` and timed key replay supply neither marker retargeting nor a transition policy. Require held-out direction changes and foot/contact residuals. |
+| 15 | Search the original reference atlas | C01 C02 · studies/README | WORKING | — | The source catalogue yields 243 labelled solids and both 22-part knee sections. This row covers construction and selection by the study driver only. |
+| 16 | Complete the skeleton and articulated interfaces | C02–05 C08 K04 K07 K12 | PARTIAL | C/XL | `tools/sculpt/{axial,pelvis,lower}.py` and `atlas/mod.rs`. 113 of 206 bone entries, 35 cartilages, 23 discs. Missing 93 entries include the skull, shoulder girdles, arms and hands. M03 found 50 bone pairs crossing. Resolve interfaces in M03.2–3. |
+| 17 | Place organs, vessels, nerves and compartments | C09–11 C14 C15 | NOT_STARTED | C/XL | No corresponding layers in `assets/anatomy.json`. A breathing calculation does not supply located lungs. Require named boundaries, routes, development and omissions. |
+| 18 | Verify registration independently | C01 C16 G09 · contract 3 | PARTIAL | C/L | `atlas/transfer.rs` combines joint binding, attachment interpolation and nearby skin weights. CLI containment examines the first frame. Require withheld landmarks, orientations, swept tests and uncertainty. |
+| 19 | Compare against permitted MR measurements | G09 | UNPROVEN | M/M | `mri_geometry.py` passed synthetic grid checks. Recovered the pinned part for `check_mri.py:81–112`. `docs/mri.md` is missing. Match planes in C16 and repeat the independent readings. |
+| 20 | Derive relief from the tissues that act on it | C06 C12 C13 K06 K14 J07 J13 J14 | WRONG_APPROACH | C/XL | `shape.rs:224–328` draws relief while `atlas/transfer.rs` can move a muscle from the skin. This cannot independently predict bulging. Use a shared fitted volume and route, then validate a compressed fallback. |
+| 21 | Account for segment mass and balance | D01 D04 J01 J02 K02 | PARTIAL | C/L | `mass.rs:466,555` integrates 15 segments and a support hull. `loads.rs:518` discloses a lever split. Test segment fractions, inertia, force and moment residuals with independent data. |
+| 22 | Integrate gravity and contacts | D02 D03 J01 J04 J12 · docs/build | PARTIAL | C/XL | `fp-mbd/lib.rs:214`, `fp-mbd/cross.rs:254`, `fp-mbd/fall.rs:815`. Real solver bridge and rigid floor. No general moving-object loop, full ball-joint limits or verified world handoff. |
+| 23 | Drive the body with muscle force | C06 C07 D05 J05 J08 J12 | NOT_STARTED | C/XL | 52 hip and leg muscles, ten tendons and ten ligaments are geometry. Need moment arms, activation, finite strength, energy accounting and perturbation recovery. |
+| 24 | Run nominal fingertip and airway experiments | D06 D07 C10 F07 | PARTIAL | M/L | `biomechanics.rs:35,143` calls FrankenSim and budgets air. No individual material parameters, attached respiratory volumes or instrument feedback. |
+| 25 | Describe restraint demand without overclaiming | D09 D10 · README Limitations | PARTIAL | C/L | `pulse.rs:196–216` returns an energy balance and unknown endpoints for one mass and a belt. Verify a separate articulated seated occupant with local contacts. |
+| 26 | Qualify regional injury endpoints | D11–13 C14 · contract 6 | NOT_STARTED | C/XL | No validated bruise or fracture prediction. Require independent region, age, load-path and endpoint evidence. Missing support stays unknown. |
+| 27 | Export the moving fit intact | E01 H06 K11 · README Status | PARTIAL | C/L | `gltf.rs`, `portrait/{mod,person}.rs`, `tests/exchange.rs`. Skinning, corrective shapes and detailed head exist. Verify the independent decode at all detail levels and poses, including the seams and material points (M04). |
+| 28 | Supply a moving collision surface | E02 D03 K14 · contract 5 | PARTIAL | C/L | `collider.rs:123,247` reports signed distance, triangle, barycentrics and joint. A closest triangle at one instant cannot carry material history, velocity, refit validity or compliance (M04). |
+| 29 | View current construction under measured light | H05 H15 · docs/build | WORKING | — | `studio.mjs` rendered fresh source views and an orbit. `check_exposure.mjs` checked the light including the secondary bounce. No skin or timing claim for a posed person. |
+| 30 | Scrub motion, layers, sections and fields | E03 E04 L07 | PARTIAL | M/L | `studio.mjs`, `atlas/export.rs`, separate GLBs and cut studies. Need synchronised picking, clipping, errors and field overlays on a full moving fit within GPU limits. |
+| 31 | Show a plausible adult surface at every angle | K01 K02 K06 K11 K13 · Status | PARTIAL | M/XL | `tools/sculpt` and `flexion/` cover a subset. Address shoulder, trunk, foot and elbow defects with level cuts and motion. Decide protected scope before any further external anatomy. |
+| 32 | Produce distinctive faces over age and build | G02 K09 K10 H17 | PARTIAL | M/XL | `face.rs` has 12 correlated dimensions and ten target measurements. Of 18 additional controls, only two ear dimensions have surveyed spreads. `portrait/pigment.rs` is a colour study. Verify likeness, variation, age and repeatability blind. |
+| 33 | Animate expression, eyes, breathing and speech | B08 G03 K08 J09 H10 | PARTIAL | M/XL | `portrait/visage.rs`, `motion.rs` and lid, lip and mouth scripts. Jaw, gaze and a turning head leave blinks, coordinated expression, spontaneous motion and timed speech to demonstrate. |
+| 34 | Make hair and skin hold up in motion | G04 G05 G06 H07 H09 H11 H13 | PARTIAL | M/XL | `portrait/{hair,sway,micro,detail}.rs` and `gltf/shading.rs` implement geometry and maps. Need measured wet boundaries, grazing light, strand stability, skin strain, pad close-ups and varied lighting. |
+| 35 | Verify the actual renderer and camera path | G07 H01–04 H12 H15 H16 | PARTIAL | C/L | Inspect `studio.mjs`, `check_receipts.mjs` and per-frame GPU flags. Recheck scattering units, shadows, temporal samples and cadence on the detailed export. Separate live draw, accumulation, readback and encoding. |
+| 36 | Judge held-out live action and appearance | E05 E11 G08 H08 H14 | NOT_STARTED | C/XL | No completed independent comparison or adjudicated held-out series found. Preregister references, conditions and failures. Run both fixed and event-centred shots (M05). |
+| 37 | Discover and correct requests programmatically | E06 L03 L05 · README Command reference | PARTIAL | M/M | `fp-cli/{args,guide,execute,main}.rs`, `tests/readme.rs`. Check real help, schemas, exits, dry runs and revision display. Reconcile hair, face data and Wasm scope with implementation. |
+| 38 | Cancel without publishing partial data | E07 · contract 7 | PARTIAL | C/M | `fp-cli/artifact.rs:49` has staging and checkpoints. Check cancellation inside long work, races and disk errors. `fp-mbd/src/main.rs` writes directly to the new target. Include it in failure tests. |
+| 39 | Keep synthetic records local and recoverable | E08 · README Privacy | PARTIAL | C/M | `fp-cli/store.rs:37,108,130` uses FrankenSQLite with identity checks. Verify concurrent duplicate saves, corrupt or older rows, permissions and minimal logs. Preserve original records during M01. |
+| 40 | Replay the same result in browser and Node | E09 · README Browser or Node | PARTIAL | C/M | `fp-wasm/{lib,mechanics}.rs`, `scripts/web_check.cjs`. Includes reach, pinch, mass, balance and loads. Compare untrusted inputs, notices, parity, size and host cancellation (M01–02). |
+| 41 | Pass clean automated acceptance | E10 L01–08 · docs/build | UNPROVEN | C/M | `scripts/accept.py`, `check_commit.py`, `fp-cli/tests/`. Verify the exact tested tree, locks and command list. A stale installed binary failing early leaves later checks unknown. |
+| 42 | Meet cold, warm, batch and live budgets | E12 G07 H06.2 · contract 2 | UNPROVEN | M/L | No matching end-to-end distributions on the candidate. Compare time, peak memory, artifact size, error and availability across all four groups and detail levels, including misses. |
+| 43 | Succeed from only the binary and examples | E13 · README Quick start | UNPROVEN | M/M | `robot-docs` and recovery hints exist. Run a new operator through JSON, stdin, invalid pose and file conflict. Record first attempts, retries, unexpected writes and redacted replay. |
+| 44 | Exchange one contact at one time | F01 D08 · README opening | NOT_STARTED | C/L | No two-party record joining body, key, material site, clock, load, uncertainty and visible result. First cross-boundary experiment in M06. |
+| 45 | Cook at a work surface | F02 · docs/consumers | NOT_STARTED | M/XL | Demonstrate human and robot ownership of a tool through grasp, occlusion, food transfer and release at a measured counter. |
+| 46 | Enter and drive a cab | F03 D10 | NOT_STARTED | M/XL | The authored driving motion has no cab. Verify seat clearance, wheel and pedal reactions, lever travel and restraint response under motion. |
+| 47 | Dance a supported combination | F04 B03 B06 | PARTIAL | M/XL | A timed plié is available in `motion.rs`. Measure turnout, foot roll, phrasing, flight and landing against independent reference and load histories. |
+| 48 | Play keys, strings and wind instruments | F05 F06 F07 D06 D07 | NOT_STARTED | M/XL | Keyboard and bow poses and breath examples have no coupled instruments. Check key travel and release, string choice and bow slip, lip pressure, airflow and note timing separately. |
+| 49 | Dress, move and undress one wearer | F08 F08.1 E02 | NOT_STARTED | C/XL | No qualified FrankenTextiles return payload here. Verify patch velocities, panel coordinates, pressure, ease and wearer invariance with clothing absent and present. |
+| 50 | Migrate consumers with an exit path | F09 F10 · docs/consumers | NOT_STARTED | C/XL | No production cutover established in any of the four consumers. Pin versions, demonstrate replay and rollback per application, then decide retirement separately. |
+
+### Where evidence breaks
+
+**Which commands do real work?** `fp-cli/src/execute.rs:57–334` handles all 27. Discovery and diagnostics (`version`, `capabilities`, `robot-docs`, `doctor`, `schema`, `presets`, `limits`) return implemented data or checks. `discover` and `guide` are aliases. `parse`, `inspect`, `measure`, `anatomy`, `probe` and `joints` query requests and geometry. `create`, `portrait`, `pose`, `animate` and `reach` run fit, motion or export logic. `mass`, `balance`, `loads`, `breathe`, `finger` and `pulse` have distinct numerical models. `save`, `load` and `list` reach the store. Keyword, syntax-tree and call-path inspection found no Rust `todo!`, `unimplemented!`, empty function body or unsafe block. The five explicit panics found were in tests. A real handler can still return a result outside the model's competence. Read the qualifications and the unsupported-sample count even on success.
+
+**One subject can have two IDs.** For a direct `fp_core::Request` with female sex, age `2.00000000046` years, mass 14 kg, inferred height and defaults, compare `r.resolve()?` to `r.resolve()?.request.resolve()?`. Both normalize age to 2.0000000005. The reference uses the incoming age and rounds the two heights to 0.8571530000 and 0.8571530001 m. The serialized identity includes that height. This is an arithmetic reproduction from source. Earlier normalization on the CLI can hide it. Separately, on the installed executable, `build.arms` of 0.0 and −0.0 gave different IDs. A repeated `mass_kg`, two disagreeing request locations and a numeric `data.fit.basis_sha256` were accepted. An old **string** pin was rejected. The current paths convert to `serde_json::Value` before disambiguation, select the first request and ignore a pin of the wrong type in the CLI envelope. Pin the cases on current Rust, CLI and Wasm before changing persisted identities.
+
+**A simulation caveat can disappear.** `fp-mbd/src/clip.rs:400` writes the fall limitation to `Clip.note`. `fp-cli/src/artifact.rs:130` annotates the conventional animated GLB. `fp-wasm/src/lib.rs:137` passes sampled frames to the writer without the clip. The moving portrait in `fp-cli/src/execute.rs:212–260` goes directly to `portrait_glb` and publication. An appearance-study label cannot recover the missing source limitation. Both older binaries rejected `note` as an unknown field on all three CLI paths. The current finding comes from the writer call paths. It still needs an execution on this revision. Replaying a clip on a different fit also needs a clear account of which qualifications survive.
+
+**The patella input is reproducible. The MR comparison is open.** Synthetic, in-memory DICOM arrays exercised four orientations and all six orders of three planes at 2.5 × 0.6 × 1.25 mm spacing. The reader recovered all 24 grids, rejected 144 invalid point indices and refused 18 malformed inputs. Regular subsampling still describes a valid grid, so keep the archive hash and expected slice count checks. The comparison requires a 30,051-byte individual `PATELLA_R` OBJ in metres (`cb9ddf7e797f`). Neither set of 24 rebuilt OBJ files matched. Both `anatomy/knee0.obj` batches contain the right patella but fail that reference check. Use `people anatomy --reference --search PATELLA_R -o FILE.obj --json` on the packed atlas. The older executable reproduced the pinned bytes that `check_mri.py::reference` accepts. All 448 vertices and 892 faces matched the tracked pack and both rebuilds. The script points to `docs/mri.md`, absent here. Even with perfect readings the current whole-solid projection can differ from a slice by 5 mm on C16's synthetic sphere. No medical images were used in these checks. G09 remains unverified.
+
+**Can the original backlog finish the job? No.** The initial `br list --all --limit 0 --json` and export had 202 records, 23 closed, 41 in progress and 138 open. `br ready` returned 35. There were 36 open items without direct unfinished blockers, but G03.2 also had a blocked parent. All 172 coded plan headings had records. Another 24 coded records described finer work. Of 334 explicit blocking links, the transitive paths into F10 covered 158 records, 140 unfinished. **38 of the other 178 unfinished records had no blocking path into retirement.** The 39 parent links group work and give different scheduling results. Some omissions, such as optional tuning, may be reasonable. Others include scattering units, elbow clearance, supported carrying and detail reduction. A passing parent or a related link cannot decide their applicability.
+
+**Unowned obligations at entry (`NO_BEAD`).** Searching descriptions, acceptance criteria, notes and comments as well as titles found broad owners for each family. The missing requirements were narrower. No explicit check required identity to be a fixed point under re-resolution, clip limitations to survive every presentation path, a complete disposition of distinct solid pairs, or the same loaded site to remain identifiable after detail reduction. B03 already tests interpolation. The missing decision is what a user can claim for the **delivered** sampling rate and whether a review actually includes the worst event. F01 and F08 cover separate round trips. They do not require one synchronized, counterfactual key, garment and render trace. F10 needs an explicit accounting for work outside its prerequisites. M01–M07 assign those gaps without starting parallel replacements for the existing solvers.
+
+**What has reached other applications?** In read-only snapshots of FrankenTextiles `594ee941e5`, FrankenSim `dd065750a4`, FrankenThreeD `355a54dc8a` and FrankenRobotics `6d4b51791a`, the thirteen linked records were nine open, three deferred and one blocked. A search for the project and crate names in tracked Rust, manifests, Python and JS/TS found no named consumer integration there. Names alone would miss generic GLB loaders. The actual studio exercise proves a renderer path. It supplies no evidence of a physics, robotics or clothing cutover.
+
+**Disposition after review.** The 19 new records comprise nine implementation or diagnostic tasks and ten independent checks. All have explicit paths into F10. Seven additional links among existing issues bring eight of the 38 previously disconnected obligations into the decision. The remaining 30 still need an applicability decision for each proposed migration. M03 and M03.1 are complete for the audited source. Those results do not qualify any interface. Use `br ready --json` to check live availability. The initial and revised inventories include concurrent work in the shared tracker and can differ from a particular Git export.
+
+Of the original 38, the following eight now lead to F10. Each arrow points from a prerequisite to the task that requires it. For example, the link from J05.3 to D05 also brings in its existing prerequisite J05.2, giving J05.2 → J05.3 → D05 → B07 → F10. The 30 entries in the last column are the starting list for M07. Recompute it from the live graph before making a decision.
+
+| Area | Newly linked | Still outside the blocking paths |
+|---|---|---|
+| Appearance and light | G03.2, H02 | H06.2, H07.2, H07.3, H08.2, H08.3, H11.2 |
+| Dynamics and motion | J05.2, J05.3, J10 | J06.3, J07.2, J07.3, J07.4, J09.1, J09.2, J11, J13 |
+| Form and movement | K05.1, K12, K12.1 | K06.1, K06.2, K08.2, K08.3, K08.4, K09.3, K11, K11.1, K11.2, K11.3, K11.4, K11.5, K13 |
+| Documentation and editable surfaces | — | L03, fp-icy, fp-irj |
+
+### Order of work and replay
+
+1. **Get a trustworthy candidate.** L04–06, E06–10 and M01–02. Report the exact build on failure as well as success. Keep the installed executable separate. Replay both opening descriptions, the rejected inputs and the fall limitation before any cross-program comparison.
+2. **Measure before fitting around a failure.** Run M03 on the reference alongside C01, G09 and the regional work. An early catalogue lookup for a missing vessel or lung must say unsupported. Positive coverage follows C09 and C11 in C15. Requiring that geometry to finish C01 would make C16 and then C03 wait on their own outputs.
+3. **Make the same pad observable.** Work on B04, K05, E02 and K14 in parallel. Use M04 and M05 to follow one address and time interval into D08 and F01. Start with a deterministic two-body check. Retain the live key and separate garment for M06's final comparison.
+4. **Earn each wider claim.** Run C06–16 and J01–14 against separate held-out measurements. Keep the G/H/K camera and form work moving in parallel. Record a repeatable rough shot now, then a clothed take and the independent panels. Use M07 and F10 to assess each actual consumer. Unknown support or an unreviewed critical condition keeps its existing implementation in service.
+
+Local audit material is in `out/reality-20261223-dbc57de/` on the audit host. Open `review.html` offline to filter the 50 goals, search the crossing pairs, step through the hand films and trace prerequisites to F10. `evidence.json` holds the measurements and digests. The directory also includes the two rebuilds and raw receipts, independent geometry reports, the failed installed run, `historic/events.jsonl`, `capture.json` per shoot, original frames, films, RCH replies and the starting graph. Use fresh output directories on replay. The source solids came from Sculta `bdf85539`, executable digest prefix `dd66d8e4`. The studio used Chrome 159.0.8154.113, Metal and renderer Wasm digest prefix `911afb06fa2a`. Replay `scripts/rebuild.py`, both section checks, the [joint study](studies/README.md) and the following shots through `node scripts/studio.mjs INPUT --capture DIR`. Verify active flags on every frame. All four sets of source views used shadows and environment lighting with skin scattering off. Across all ten shoots the 138 PNG hashes matched the frame receipts. All requested feature flags agreed with execution. Decoding the four MP4s gave 114 frames in total. Their presentation times, shifted by each film's start time, agreed with the capture times to within 1 µs.
+
+| Input | Options | Purpose |
+|---|---|---|
+| `first/body/shell.obj` | `--stage off --width 704 --height 820 --shots body:0:0:0:1:11,body:90:0:0:1:11,body:180:0:0:1:11,hand:0:10` | Front, side, back and hand, daylight |
+| `first/portrait/portrait.obj` | `--stage off --light window --width 672 --height 688 --shots body:0:0:0:1.25,body:76:3:0:1.25,body:140:0:0:1.25` | Ear and jaw |
+| Left `joint.glb` | `--shots body:16:6:0:1.22,body:145:4:0:1.22` | Opposing stills |
+| Right `joint.glb` | `--film 24 --shots body:0:4:0:1.23:14,body:110:9:1:1.23:14,body:230:-6:2:1.23:14,body:360:4:3:1.23:14 --width 576 --height 672 --light window` | Camera orbit only |
+
+For the rate control, export `animate --example adult --motion squat --seconds 2.5 --fps 8 -o FILE.glb --json`, vary adult/child and 8/24, then run `python3 scripts/check_squat.py --require-sole-report --intervals FILE.glb` on each. For the hand, use the [growth study](docs/growth-study.md) two-second walk at 60 Hz, compare the fixed camera window to `scripts/check_swing.py` with the **matching** `body.fpsolid`, and inspect the bracket around each minimum. Preserve the historical failure separately if the new candidate passes.
+
+For the historical hand-only follow-up (`2bc7582e21a9`), the left time was 0.10208333469927311 s and the right time 0.45390624133870006 s. Each film runs from six frames before the sample to nine frames after it, end exclusive, using `--film 60 --width 672 --height 624 --light window --preset studio --staging none --stage off` and `hand:0:0:TIME:0.93:11` at both ends. The environment ran. Shadow maps and skin scattering were off. The unmodified viewer follows the left hand. For the right study only, the local copy of `web/studio.mjs` targeted `finger3-1.R` and `finger1-3.R` in place of the left joints. The subject, motion and renderer were unchanged. For the stills, take the hand at the sample and two frames either side, then `thumb:AZ:3:TIME:1.74:11` at the sample. The left azimuths were −12°, 0° and 24°, with signs reversed on the right. To check visibility, skin the file at `closest_sample.key` and `fraction`, map `(x,y,z)` to `(x,z,−y)`, and compare first-hit distance along both sight lines with each endpoint's distance. At the first oblique angle the leg hides its closest point by about 24 mm along that ray. At the other, the hand hides its point by about 3 mm. The camera variation is a diagnostic, outside the fixed comparison.
+
+For the older moving portrait use `portrait --example woman --hair ponytail --motion walk --seconds 2 --fps 24 -o FILE.glb` and `--width 700 --height 748 --photo 64 --bounce 32 --light softbox --shots face:0:1:0:1.03:16,face:68:3:1.23:1.03:16,face:152:-3:1.9:1.03:16`. Shadows and skin scattering ran. The environment was off.
+
+As a separate control, replay `scripts/check_receipts.mjs` on that head at 480 × 600, daylight, face azimuth 20°, elevation 0°, 26° vertical field of view, time zero. The local copy retained the altered file, six pictures, results and refusal. The normal live draw ran shadows, environment and scattering. The still used 32 lamp samples, shadows and scattering. Omitting the thickness hint disabled the request. Withholding shadows or either scattering step registered the corresponding missing feature. A 1,024-byte deformation budget gave `ANIMATION_GPU_LIMIT`. Three unchanged repeats of each baseline produced identical PNG bytes on this setup. This checks the diagnostics for specific planted faults. It places no bound on physical accuracy.
 <!-- reality:end -->
 
 ## Original construction and photographic acceptance
@@ -91,7 +199,7 @@ Use cranial sections, orbital rims, zygoma, infraorbital troughs, philtrum, verm
 
 ### G03 · Build articulated eyes, lids, lashes and wet boundaries
 
-`fp-1pl` · P0 · Requires G02
+`fp-1pl` · P0 · Requires G02, G03.1
 
 People notice fixed highlights, gaze errors and lifeless blinks immediately.
 
@@ -102,7 +210,7 @@ Author sclera, iris, pupil, corneal bulge, canthi, eyelid margin, crease, tear m
 
 ### G04 · Grow original hair from scalp and brow curves
 
-`fp-2gl` · P0 · Requires G02
+`fp-2gl` · P0
 
 Hair needs volume, irregular roots and fine directional highlights at the silhouette.
 
@@ -135,7 +243,7 @@ Construct each digit and web, palmar arch, thenar and hypothenar pads, nail plat
 
 ### G07 · Render real-time motion with the actual FrankenThreeD pipeline
 
-`fp-mdp` · P0 · Requires A05, E03, H01, H03, H04, H05, H12
+`fp-mdp` · P0 · Requires A05, E03, H01, H03, H04, H05, H12, H02
 
 A substitute offline image cannot verify live video realism.
 
@@ -148,13 +256,15 @@ Photographs and films already sum many frames with true soft shadows (H04, H12).
 
 ### G08 · Run an independent live-action comparison for appearance and behavior
 
-`fp-2fz` · P0 · Requires G03, G04, G05, G06, G07, H07, H08, H09, H10, H11, H14, K08
+`fp-2fz` · P0 · Requires G03, G04, G05, G06, G07, H07, H08, H09, H10, H11, H14, K08, G03.2, H15, H16, H17, K09, K10, M05.3
 
 Readable anatomy alone can still look like an artificial mannequin.
 
 Freeze a protocol before scoring. Hold out references and unedited outputs across skin tones, age, stature, hair, facial movement, hands, and dressed action. Include unprompted perception of realism and time-localized artifact reports. Keep quantitative, technical and human evidence separate.
 
-Decide the claim and the sample first. The claim is that people pick the photograph no more than 55% of the time. If they truly cannot tell, showing that with 95% confidence and an 80% chance of success takes about 620 answers for each condition. A confidence sequence, a bound that stays valid at every look, lets the panel stop early when the answer is plain, usually because the render lost. Count people as well as answers, since answers from one person are not independent.
+**A concrete check on power.** For the existing target of at most 55% correct identification of the photograph, a fixed, one-sided test can use 620 independent randomized comparisons in one condition. Let K count correct choices. Accept this numerical criterion at K ≤ 320. The exact binomial lower tail Σᵢ₌₀³²⁰ C(620,i) pⁱ(1−p)⁶²⁰⁻ⁱ is 0.04917 at p = 0.55 and 0.80048 at p = 0.50. Reproduce it with `sum(comb(620,i)*p**i*(1-p)**(620-i) for i in range(321))`. Confidence and power are different quantities. The threshold assumes one prespecified look and independent units. A strongly reversed preference also needs investigation for cues.
+
+**Repeated reviewers change the test.** If 155 observers each repeat the same answer four times, 620 responses reduce to 155 independent choices. Under p = 0.55 the event K ≤ 320 now has probability `Pr(Binomial(155,0.55) ≤ 80) = 0.22129`. Simulate null and alternative panels with both observer and scene reuse, missing responses and all planned looks. Either sample independent units or calibrate an analysis that accounts for both clusters before recruiting. Freeze the target conditions, required per-condition power, invalidation rules, stopping rule and any multiplicity adjustment before scoring. A fixed horizon cutoff is invalid for repeated peeks. Keep H08.2 revision preferences and H08.3 tuning off the final references and panel. Unseen, missing or underpowered required conditions remain unqualified.
 
 - **Unit and negative tests**  Randomize consented comparisons and log attempted, missing and unusable observations. Verify crops, compression and shot length match and that no evaluation photograph or frame enters the appearance generator.
 - **End-to-end evidence**  Review synchronized temporal strips, real-time clips and camera changes. Report every condition separately. Any obvious mannequin impression, swimming detail, dead gaze, impossible gesture, clipped digit or absent human panel keeps the photographic claim open.
@@ -175,11 +285,13 @@ Use only permitted anonymized reference volumes. Read modality, orientation, phy
 
 The target is live action. These items make the renderer able to show skin, eyes and hair, give the project one complete person to film, and measure progress between human reviews. Cross-repository work goes through FrankenThreeD's own tracker.
 
+Earlier checks below describe the inputs and failures that motivated each task. Treat undated observations as historical until reproduced on the candidate. The dated assessment above and the live issue graph take precedence over a readiness label or a contributor's earlier checkout. `Requires` lists direct blockers. `Feeds` names intended uses, including work that can proceed independently.
+
 ### H01 · Put exported skin on the FrankenThreeD path that scatters light
 
-`fp-d4s` · P0 · Nearly done · Feeds G07, H14
+`fp-d4s` · P0 · Feeds G07, H14
 
-Light passes through real skin. Today the renderer can do that and no FrankenPeople head can reach it.
+The first material setup prevented the head from reaching the skin-scattering path. Retain the failure as a negative control.
 
 Skin now takes the path that scatters, in the live view and in photographs. FrankenThreeD 2194ebf1 admits physical materials whose only extras are index of refraction, specular and clearcoat, and decides per object. `check_receipts.mjs` plants a missing pass and catches it; we reran it on 2026-12-22 and it passed. Transparent materials, anisotropy, sheen and transmission are still refused, one object at a time.
 
@@ -191,7 +303,7 @@ Left to do. Capture the adult head under window, rim and softbox light with scat
 
 ### H02 · Correct the length units in FrankenThreeD skin scattering
 
-`fp-oyl` · P0 · Nearly done · Feeds H01, H09
+`fp-oyl` · P0 · Feeds H01, H09
 
 The scattering table expects curvature per millimetre and receives a number about 350 times too large.
 
@@ -205,7 +317,7 @@ Left to do. Compare pictures of materials that are not skin, byte for byte, befo
 
 ### H03 · Make capture receipts report the passes that actually ran
 
-`fp-6hq` · P0 · Nearly done · Feeds H01, G07, H08, E03
+`fp-6hq` · P0 · Feeds H01, G07, H08, E03
 
 A receipt that lists shadows and studio lighting when neither ran will certify the wrong image.
 
@@ -219,7 +331,7 @@ Left to do. Time per pass and shadow texel size in the live view, which need tel
 
 ### H04 · Give close-ups shadows and occlusion at portrait scale
 
-`fp-u22` · P0 · Done for photographs · Feeds G07, H14
+`fp-u22` · P0 · Feeds G07, H14
 
 The soft shadow under a nose and inside an ear is most of what makes a face look solid.
 
@@ -233,7 +345,7 @@ Left to do. Capture ear, nostril, eyelid, lips and fingers under each light, the
 
 ### H05 · Light the studio with sized lamps, a computed surround and a real exposure
 
-`fp-82e` · P0 · Partly done · Feeds G07, H14
+`fp-82e` · P0 · Feeds G07, H14
 
 Photographs are recognisable by their light: large soft sources, a surround reflected in the eyes, and a lens with an exposure.
 
@@ -247,11 +359,11 @@ Left to do. Set exposure from aperture, shutter and sensitivity. Add the authore
 
 ### H06 · Export one posable person with the detailed head, skin, eyes and hands
 
-`fp-grt` · P0 · In progress · Feeds H14
+`fp-grt` · P0 · Feeds H14
 
-There is no file today that contains a realistic person. There is a painted head and, separately, a grey body.
+The first exports separated the painted head from the grey body. H06.1 joined them. H06.2 still needs to qualify smaller representations.
 
-`--detail person` on `create`, `pose` and `animate` exports one posable person with head, skin, eyes, teeth, brows and hair. `check_person.py` passed again on four people in four poses with no seam. The file is large: 56 to 63 MB. Of 58 MB for the average man, indices take 12, positions 9, normals 9, weights 9, colours 7 and tangents 5. The skin sheets that wait to land raise it to 98 to 110 MB.
+`--detail person` on `create`, `pose` and `animate` exports one posable person with head, skin, eyes, teeth, brows and hair. Before H07.1, `check_person.py` passed on four people in four poses with no seam. Files occupied 56 to 63 MB. Of 58 MB for the average man, indices took 12, positions 9, normals 9, weights 9, colours 7 and tangents 5. The skin-sheet candidate occupied 98 to 110 MB. Remeasure size and seams on the exact candidate.
 
 Left to do. Detail levels with stated budgets (H06.2). Aim for at most 40 MB full, 10 MB medium and 3 MB light, using 16-bit positions and normals, short indices per part and standard mesh compression, with an uncompressed option for exact work.
 
@@ -261,13 +373,13 @@ Left to do. Detail levels with stated budgets (H06.2). Aim for at most 40 MB ful
 
 ### H07 · Cover the whole body in skin detail that never visibly repeats
 
-`fp-2l0` · P0 · In progress · Requires H06 · Feeds H13, H14, G08
+`fp-2l0` · P0 · Requires H06.1 · Feeds H13, H14, G08
 
 Skin on a forehead, a knuckle and a sole differ, and the eye finds a repeated tile at once.
 
-On main, adults have nails, pale palms and redder joints, colour is stored per vertex, and fine relief is still one 512-pixel tile that repeats every 32 mm. Horizontal blotch bands show on the trunk, and no pores show at portrait distance. WildStork's 4,096-pixel sheets for head and body are built and checked and wait for files that WildCliff holds.
+Before H07.1, adult colour was stored per vertex and a 512-pixel tile repeated every 32 mm. The trunk showed horizontal bands and close portraits lacked visible pores. The adult sheets are now in `db52b74`. Check each available age and level separately.
 
-Left to do. Land the sheets (H07.1). Remove the step in colour between face and chest and the known seam difference of up to 65 levels. Then the ten regional exemplars (H07.2) and roughness at a distance (H07.3). Face colour is H17.
+Recheck the colour step between face and chest and the earlier seam difference of up to 65 levels. Then verify the ten regional exemplars (H07.2) and roughness at a distance (H07.3). Face colour is H17.
 
 - **Unit and negative tests**  Autocorrelation of a rendered 200 mm patch shows no peak at the exemplar period. Mean and variance survive blending within 2%. Averaged roughness at four viewing distances matches a supersampled reference within 5%. Rest-space coordinates do not move with pose.
 - **End-to-end evidence**  Capture ten regions at macro, portrait and full-body distance under a grazing moving lamp. Log map sizes, memory, texel density per region and the autocorrelation plots. Inspect seams between regions.
@@ -275,7 +387,7 @@ Left to do. Land the sheets (H07.1). Remove the step in colour between face and 
 
 ### H08 · Score every change against measurements of real people
 
-`fp-p7z` · P0 · Ready to start · Feeds H14, G08
+`fp-p7z` · P0 · Feeds H14, G08
 
 Without a number that moves, each round of face work is judged by whoever looked last.
 
@@ -291,7 +403,7 @@ Split into H08.1 and H08.2 and H08.3, which can be worked on separately.
 
 ### H08.1 · Freeze the shot list, the references and the score
 
-`fp-7rr` · P0 · Ready to start · Part of H08 · Feeds H08.2, H14
+`fp-7rr` · P0 · Part of H08 · Feeds H08.2, H14
 
 Two people looking at the same render disagree about whether it improved. A fixed camera and a fixed number do not.
 
@@ -311,7 +423,7 @@ A change that its author likes is often a change that nobody else can see.
 
 No revision has been compared blind. The final comparison in G08 needs an independent panel and will be run rarely.
 
-Show pairs of the same shot from two revisions in random order and side. Record which looks more like a photograph and where the fault is. Fit a Bradley–Terry model, which turns pairwise choices into one strength per revision. Test with an e-value, a running measure of evidence that stays valid however often it is checked, so a session can stop at 20 to 1 without inflating errors.
+Show pairs of the same shot from two revisions in random order and side. Record which looks more like a photograph and where the fault is. Fit a Bradley–Terry model, which turns pairwise choices into one strength per revision. Use a nonnegative evidence process with initial value one and conditional expectation of each new multiplier at most one under the null. For a single predeclared comparison, crossing 20 then bounds false rejection by 5% over all looks. Verify the conditional model against clustered and ordered responses. An ordinary repeatedly refitted preference score alone carries no such guarantee.
 
 - **Unit and negative tests**  Simulated reviewers who choose at random pass the 20 to 1 line in under 5% of 10,000 sessions, checked after every answer. A true 70% preference is found in a median of fewer than 60 pairs. Swapping sides changes nothing. A repeated file is rejected.
 - **End-to-end evidence**  Run one session on two real revisions. Save the order, every answer, the running evidence, the fitted strengths and the marked faults.
@@ -333,7 +445,7 @@ Expose these constants as named settings with a physical range from the literatu
 
 ### H09 · Shade skin with two highlights and scattering set by its pigments
 
-`fp-6nu` · P0 · Partly done · Requires H17 · Feeds G08
+`fp-6nu` · P0 · Requires H17 · Feeds G08
 
 Skin has an oily film over a rougher layer, and red light travels several times further through it than blue.
 
@@ -347,7 +459,7 @@ Left to do. Derive spread and colour together from melanin, blood and layer thic
 
 ### H10 · Refract the iris through a wet cornea
 
-`fp-vsw` · P0 · Ready to start · Requires G03.1 · Feeds G08
+`fp-vsw` · P0 · Requires G03.1 · Feeds G08
 
 People judge life in the eyes first, and a flat painted iris looks painted from any angle but straight ahead.
 
@@ -361,7 +473,7 @@ Author a recessed iris disc and a separate cornea shell with the correct bulge, 
 
 ### H11 · Shade hair as fibres that catch, pass and share light
 
-`fp-fij` · P0 · Ready to start · Feeds G08
+`fp-fij` · P0 · Feeds G08
 
 Hair has a white highlight near the root side, a coloured one beyond it, and a glow when lit from behind.
 
@@ -377,7 +489,7 @@ Split into H11.1 and H11.2, which can be worked on separately.
 
 ### H11.1 · Draw hair thinner than a pixel without a pattern
 
-`fp-r15` · P0 · Ready to start · Part of H11 · Feeds H14, H11.2
+`fp-r15` · P0 · Part of H11 · Feeds H14, H11.2
 
 At body distance the hair is the first thing that says video game.
 
@@ -405,7 +517,7 @@ Implement surface reflection, transmission and internal reflection for a fibre w
 
 ### H12 · Capture motion as full-rate frames with a lens and a shutter
 
-`fp-0tg` · P0 · Mostly done · Feeds G07, H14
+`fp-0tg` · P0 · Feeds G07, H14
 
 The target is footage of a person, and the studio can only save stills.
 
@@ -433,7 +545,7 @@ Compute stretch of each surface patch from rest to posed shape. Where skin is co
 
 ### H14 · Film one believable person turning, looking and walking
 
-`fp-ggv` · P0 · Waiting · Requires H01, H04, H05, H06, H07, H08.1, H11.1, H12, H14.1, H15, H17, G02.2, G02.3, G02.4, G03.1, G04.1, K02, K08, J09, F08.1 · Feeds G08
+`fp-ggv` · P0 · Requires H01, H04, H05, H06, H07, H08.1, H11.1, H12, H14.1, H15, H17, G02.2, G02.3, G02.4, G03.1, G04.1, K02, K08, J09, F08.1 · Feeds G08
 
 One complete shot exposes faults that a dozen component studies hide.
 
@@ -447,7 +559,7 @@ Produce one 10 s take from the public command line: an adult with hair and compl
 
 ### H14.1 · Film the rough take now, and again after every landing
 
-`fp-y29` · P0 · Ready to start · Part of H14 · Feeds H14
+`fp-y29` · P0 · Part of H14 · Feeds H14
 
 Thirteen tasks stood between today and the first complete shot. The tools to film a rough one already exist.
 
@@ -461,13 +573,13 @@ Write one command that films a fixed 10 s take from main: turn, meet the camera,
 
 ### H15 · Let light bounce between skin, floor and walls
 
-`fp-n9i` · P0 · Ready to start · Feeds H14, G08
+`fp-n9i` · P0 · Feeds H14, G08
 
 Light skin returns more than half the red light that reaches it. Between two folds that light lands again, so real creases glow warm where ours turn black.
 
-`scripts/studio.mjs --photo` sums frames that each hold one shadowed lamp. That gives true soft shadows and no reflected light at all; WildStork's note on fp-u22 says so. The armpit, the gap under the earlobe and the inner thighs photograph as black holes.
+The original one-lamp accumulation left the armpit, earlobe gap and inner thighs black. `scripts/studio.mjs --photo` now supports a reflected bounce. The exposure fixture includes colour transfer. Qualify the response on the posed person as well.
 
-Use the sum that already exists. In a share of the frames, cast a ray from a lamp, find where it lands on the posed person, floor or backdrop, and place a small cosine lamp there with the colour that surface reflects. This is instant radiosity, one bounce at a time. A spotlight cannot cover a hemisphere, so split it into narrower ones with their solid angles counted. Choose landing points from an even sequence, limit the brightening near a corner, and report the energy that limit removes. FrankenThreeD's `animation_raycast.mjs` can find the points. Order the frames so that a run can stop early at a stated noise level.
+Verify the sampled bounce against this design. In a share of the frames, cast a ray from a lamp, find where it lands on the posed person, floor or backdrop, and place a small cosine lamp there with the colour that surface reflects. This is instant radiosity, one bounce at a time. A spotlight cannot cover a hemisphere, so split it into narrower ones with their solid angles counted. Choose landing points from an even sequence, limit the brightening near a corner, and report the energy that limit removes. FrankenThreeD's `animation_raycast.mjs` can find the points. Order the frames so that a run can stop early at a stated noise level.
 
 - **Unit and negative tests**  Two plates at a right angle match the closed-form form factor within 3%. Inside a matte sphere of reflectance r, the first bounce adds r times the direct light within 3%. No picture is brighter than an even surround allows. A black room gives the old picture exactly. A red wall must tint a white ball, or the test fails.
 - **End-to-end evidence**  Photograph armpit, ear, neck under the chin, clasped fingers and the squat with bounce off and on. Log frame shares, removed energy, noise against frame count and time. Compare crease colour with the references of H08.1.
@@ -499,7 +611,7 @@ Describe skin by two amounts, melanin and blood, with maps over the face. Comput
 
 - **Unit and negative tests**  A set rise in blood changes the ratio of returned green to red by the same factor, within 10%, at five melanin levels. The present code must fail that test. The colour fields of two face numbers correlate below 0.2 after the regional mean is removed. Regional colours stay inside published ranges for each tone. Numbering a face still changes no measurement.
 - **End-to-end evidence**  Photograph five tones and eight numbered faces from the front, the side and close up under softbox and daylight. Log Lab values by region against published means, pore contrast at each distance and map memory.
-- **Keep in mind**  WildStork's skin sheets (H07.1) are finished and waiting to land, and already follow published Lab means. Start from them. Photographs taken with the unlanded build show body skin yellower than the face: the step in a* and b* from cheek to chest is 4.8 for the man and 4.6 for the woman, against 4.2 and 3.2 on main. Close that step first. If two pigments cannot reach the published colour of a region, add bilirubin yellow before any free tint.
+- **Keep in mind**  Compare H07.1 with its predecessor on the same camera and light. In the earlier trial the body was yellower than the face. The cheek-to-chest step in a* and b* was 4.8 for the man and 4.6 for the woman, against 4.2 and 3.2 before the change. Close that step first. If two pigments cannot reach the published colour of a region, add bilirubin yellow before any free tint.
 
 ### F08.1 · Dress one person in FrankenTextiles clothing for the film
 
@@ -507,7 +619,7 @@ Describe skin by two amounts, melanin and blood, with maps over the face. Comput
 
 The film shows a person in ordinary life, and that person wears clothes.
 
-H14 asks for a clothed-looking take and no task before it supplies clothing. F08 covers garments in general and waits for flesh mechanics and activity contacts. FrankenTextiles drapes a drafted garment on a body today; its README records the known-answer tests.
+F08.1 supplies the separate garment for the clothed take in H14. F08 covers garments in general and waits for flesh mechanics and activity contacts. FrankenTextiles can drape a drafted garment on a body. Its README records the known-answer tests.
 
 Hand FrankenTextiles one adult as a versioned wearer: skin, a slightly offset collider, tapes and the motion of the H14 take at a fixed rate. Receive a plain T-shirt and trousers as separate geometry with their own material, one mesh per frame or a skinned form with corrections. Put both in the studio scene. Hide skin that cloth covers, and record which triangles.
 
@@ -521,11 +633,11 @@ Better light on the wrong shape is a better picture of a mannequin. These items 
 
 ### K01 · Remove the cut armpits and adult torso from child bodies
 
-`fp-k4s` · P0 · In progress · Feeds A09
+`fp-k4s` · P0 · Feeds A09
 
 A child has to look like a child before any pediatric claim is worth making.
 
-Child bodies on main pass every child step of the acceptance script. WildCliff's candidate gives young bodies their own sections. It passes 162 of 162 motions without a crossing and holds armpit and groin edges under 42 degrees across six ages and both sexes. It is not on main, and its author is away until 28 December.
+An earlier candidate reported 162 of 162 motions without a crossing and armpit and groin edges under 42 degrees across six ages and both sexes. Repeat on the identified build and compare the actual authored sections. The existence of a growth study and of a height table does not demonstrate developmental anatomy.
 
 Give prepubertal bodies their own trunk, shoulder, hip and limb sections in place of a scaled adult. Blend into the adult families through adolescence. Remove muscle relief below the ages at which it appears. Repair the axillary and inguinal transitions at the source sections.
 
@@ -535,7 +647,7 @@ Give prepubertal bodies their own trunk, shoulder, hip and limb sections in plac
 
 ### K02 · Fit body weight with regional fat instead of one widening factor
 
-`fp-rnt` · P0 · In progress · Feeds A09, H14, K06, K10.1, K11.3
+`fp-rnt` · P0 · Feeds A09, H14, K06, K10.1, K11.3
 
 Two people of equal height and weight differ mostly in where they carry it.
 
@@ -549,7 +661,7 @@ Left to do. Move segment masses inside two standard deviations of published valu
 
 ### K03 · Let the pelvis tilt, drop and rotate
 
-`fp-b27` · P0 · In progress · Feeds J03, J06, B05
+`fp-b27` · P0 · Feeds J03, J06, B05
 
 The pelvis drives walking, sitting, lifting and dancing. Ours slides but cannot turn.
 
@@ -563,11 +675,11 @@ Left to do. Compare the shares of hip and spine in bending with published ratios
 
 ### K04 · Move the collarbone and shoulder blade with the arm
 
-`fp-b3p` · P1 · Ready to start · Feeds B05
+`fp-b3p` · P1 · Feeds B05
 
 About a third of raising an arm comes from the shoulder blade.
 
-The rig has joints for collarbone and shoulder blade. No preset or control moves them, and there is no bone in either (C04.1). On 2026-12-22 a T-pose added 4.9% to the average man's volume and 4.4% to the woman's, and flexion past the shoulder limit is refused because the blade cannot help.
+`rig.rs::collar` supplies clavicle assistance during arm elevation. A separate registered moving blade remains open in C04.1 and K04. At the 2026-12-22 checkpoint a T-pose added 4.9% to the average man's volume and 4.4% to the woman's. Retain the end-range refusal and measure the new split of motion.
 
 Couple clavicle elevation and protraction and scapular rotation to arm elevation by published rhythm curves, with a separate shrug and reach control. Constrain the blade to glide on the ribcage. Rebind the shoulder skin to follow it.
 
@@ -577,13 +689,13 @@ Couple clavicle elevation and protraction and scapular rotation to arm elevation
 
 ### K05 · Give the thumb a saddle joint so it can oppose
 
-`fp-w0r` · P0 · Finished, waiting to land · Feeds G06, D08, C04.3
+`fp-w0r` · P0 · Feeds G06, D08, C04.3
 
 A hand that cannot touch thumb to finger cannot hold a knife, a bow or a pen.
 
-PinkCreek's saddle thumb (9ed28e3) reaches every fingertip, solves pinch for a person's own hand, and passes the full gate. It changes nine files that WildCliff has reserved. A thumb curled flat on the palm still turns over up to 47 triangles.
+The saddle thumb and pinch are in `5a00307`. The earlier candidate reached each fingertip but a thumb curled flat on the palm turned over up to 47 triangles.
 
-Left to do. Land it. Then clear the last inverted triangles in the curled thumb.
+Reproduce the inversion count on the candidate, repair any remaining folds, and recheck the loaded site through M04.
 
 - **Unit and negative tests**  The thumb pad reaches each fingertip on hands of three sizes. Rotation follows from the two free angles. No joint passes its limit and the web of the thumb does not invert.
 - **End-to-end evidence**  Export pinch, key grip, cylinder grip and flat hand for three people. Log pad distance, contact normals, joint angles and skin overlap in the web.
@@ -591,7 +703,7 @@ Left to do. Land it. Then clear the last inverted triangles in the curled thumb.
 
 ### K06 · Shape the skin from the bone, muscle and fat beneath it
 
-`fp-09l` · P1 · Waiting · Requires K02, C12.1, C06.2, C06.3 · Feeds C15
+`fp-09l` · P1 · Requires K02, C12.1, C06.2, C06.3 · Feeds C15
 
 Surface anatomy is the visible result of what lies under the skin. Ours is drawn on.
 
@@ -609,11 +721,11 @@ Solve the resting skin as an elastic membrane wrapped over bones and muscles wit
 
 ### K08 · Move the face with named muscle actions
 
-`fp-n5q` · P0 · In progress · Feeds H14, G08, B08
+`fp-n5q` · P0 · Feeds H14, G08, B08
 
 A face that only opens its jaw is a mask, however good its skin.
 
-On main the face has jaw, gaze and head motion only. PinkCreek has lids, mouth, skin sliding and timing in a separate tree, with its own checker (`check_face.py`).
+The measured checkout has jaw, gaze and head motion. Recheck each named action, skin slide and timing control in the delivered export before crediting a separate study.
 
 Author about thirty independent actions named for the muscles that cause them, such as inner brow raise, lid tighten, cheek raise, nose wrinkle, lip corner pull, lip press and lip part. Give each a pull direction, an attachment area and a falloff along the skin. Slide skin over the skull and never through it. Correct the pairs that interact, above all lids with cheeks and lips with jaw. Add gentle asymmetry and different onset and release timing.
 
@@ -623,11 +735,11 @@ Author about thirty independent actions named for the muscles that cause them, s
 
 ### K09 · Give every person a face of their own
 
-`fp-677` · P1 · Ready in part · Feeds G08, A10
+`fp-677` · P1 · Feeds G08, A10
 
-A crowd made here looks like one family. A woman has the man's skull.
+The earlier panel of numbered faces appeared closely related. Test distinguishability across seeds and condition on the fitted body.
 
-A face number draws 12 surveyed head dimensions with their correlations and 18 free features with estimated spreads (`face.rs`). Eyelids, iris size, brow shape, lip shape and ear folds barely change, so twelve numbered faces read as siblings. One number gives a man and a woman the same deviations, because both use the same draws. Values stop at two standard deviations.
+`face.rs` draws 12 correlated dimensions. Ten have target landmarks. Of the 18 further variations, two use surveyed ear spreads and 16 use estimated spreads. Earlier views showed little variation in lids, iris size, brows, lips and ear folds. The same seed draws the same deviations across sexes. Measure the realized distributions after fitting and clipping.
 
 Three parts: a joint distribution of facial measurements from published surveys (K09.1), separate Sculta controls for the features people recognise each other by (K09.2), and proof that faces are told apart and read as the intended sex (K09.3).
 
@@ -637,7 +749,7 @@ Three parts: a joint distribution of facial measurements from published surveys 
 
 ### K09.1 · Build the distribution of faces from published surveys
 
-`fp-036` · P1 · Ready to start · Part of K09 · Feeds K09.2
+`fp-036` · P1 · Part of K09 · Feeds K09.2
 
 Features vary together. A wide jaw with a narrow nose is rare for a reason, and independent draws ignore it.
 
@@ -679,11 +791,11 @@ Render 40 people bald, in one skin tone and one light. Measure the distance betw
 
 ### K10 · Let faces and bodies grow old
 
-`fp-lca` · P1 · Requires K09.2 · Feeds A09, G08
+`fp-lca` · P1 · Requires K09.2, K10.1, K10.2 · Feeds A09, G08
 
 The 72-year-old looks like a 30-year-old with grey hair and spots.
 
-Age changes hair colour, freckles and a few shading terms. Skin is as tight at 72 as at 28. No open task owns wrinkles, sag or posture with age; A09 qualifies growth and composition.
+The earlier age study changed hair colour, freckles and a few shading terms. Skin appeared as tight at 72 as at 28. K10 owns wrinkles, sag and posture with age. A09 qualifies growth and composition.
 
 Two parts: the slow changes of shape (K10.1) and the folds of skin (K10.2). Both follow one age setting, with a second setting for sun and weathering, because people of one age differ widely.
 
@@ -711,7 +823,7 @@ Add published rates for ear length (about 0.22 mm a year), nose tip droop, thinn
 
 Wrinkles are a mechanical event. Skin is a stiff film on a soft bed, and it buckles at a spacing set by its thickness.
 
-Lip and age lines exist only as painted maps in the unlanded skin sheets. Nothing connects them to the muscle that made them, so a smile cannot deepen them.
+The skin sheets include painted detail. Without a link to the motion that made a line, a smile cannot deepen it.
 
 Choose fold lines at right angles to the pull of each facial muscle and along published skin tension lines elsewhere. Solve one smooth direction field over the surface from those anchors. Set the spacing by the film rule: wavelength = 2πh(E_f/3E_s)^(1/3), with h the stiff layer's thickness and E_f and E_s the plane-strain stiffness of film and bed. Set the depth from how far compression exceeds the critical strain, plus a permanent part that grows with age and sun. Fine lines, crow's feet and forehead folds then come from three layer thicknesses. Store relief and keep the largest folds as geometry.
 
@@ -721,7 +833,7 @@ Choose fold lines at right angles to the pull of each facial muscle and along pu
 
 ### K11 · Repair the adult body that photographs expose
 
-`fp-h9e` · P1 · Ready in part · Feeds H14, K06
+`fp-h9e` · P1 · Feeds H14, K06
 
 The body reads as a mannequin because of a handful of shapes, and each can be named.
 
@@ -731,7 +843,7 @@ Four regional repairs in the source sections and shape fields: shoulder and armp
 
 - **Unit and negative tests**  Each part has its own. Together: mass, height, tapes, joints and all existing fit tests hold, and the packed assets rebuild byte for byte.
 - **End-to-end evidence**  The shot list before and after, on six adults, under raking light and as grey geometry.
-- **Keep in mind**  WildCliff holds unlanded changes to these sources (fp-icy, fp-irj, fp-k4s) and is away until 28 December. Read the notes on those issues and take their candidate as the base where it already fixes a fault.
+- **Keep in mind**  Check the latest evidence on fp-icy, fp-irj and fp-k4s before editing these sources. Reproduce each regional correction independently on the shared model.
 
 ### K11.1 · Rebuild the shoulder, armpit and collarbone
 
@@ -791,7 +903,7 @@ Author the kneecap, the muscle bulges above it, the tendon and the pads beside i
 
 ### K12 · Stop a bent elbow from passing through the upper arm
 
-`fp-g6h` · P1 · Ready to start · Feeds B05, J07.3
+`fp-g6h` · P1 · Feeds B05, J07.3
 
 The program accepts an elbow angle at which its own forearm cuts into its own upper arm.
 
@@ -819,7 +931,7 @@ First record the owner's decision on what the adult surface should include and w
 
 ### G02.2 · Correct the lips and the corners of the mouth
 
-`fp-tse` · P0 · Ready to start · Part of G02 · Feeds K08.2, H14, K09.2
+`fp-tse` · P0 · Part of G02 · Feeds K08.2, H14, K09.2
 
 In profile the mouth looks pinched shut, and the line between the lips runs out past them.
 
@@ -829,11 +941,11 @@ End the lip seam in a rounded corner with the small muscular knot beside it. Giv
 
 - **Unit and negative tests**  The seam ends within 1 mm of the end of the red lip. Lip heights, width and projection in profile lie within published adult ranges by sex. Jaw opening from 0 to 32 degrees has no crossing. A lip narrower than its seam must fail.
 - **End-to-end evidence**  Front, oblique, profile and close views of eight adults with the mouth closed, parted and open. Log each measurement and rebuild digests.
-- **Keep in mind**  WildCliff's face candidate M, recorded on fp-6b7, resolves the jaw at end range and is not on main. Start from it. PinkCreek is moving lips in K08.2, so agree on the resting shape first. Sources: `tools/sculpt/oral.py` and `face.py`.
+- **Keep in mind**  Compare the end-range result of candidate M recorded on fp-6b7 with the current jaw. Agree on the rest shape with K08.2 before testing the lip actions. See `tools/sculpt/oral.py` and `face.py`.
 
 ### G02.3 · Attach the ear and let light treat it as skin
 
-`fp-dv8` · P0 · Ready to start · Part of G02 · Feeds H14, K09.2
+`fp-dv8` · P0 · Part of G02 · Feeds H14, K09.2
 
 The ear looks like a separate piece of orange plastic with a black slot under it.
 
@@ -847,7 +959,7 @@ Join the lobe to the head along a real attachment line, with free and attached f
 
 ### G02.4 · Round the midface and clear the crease from brow to ear
 
-`fp-6q2` · P0 · Ready to start · Part of G02 · Feeds H14, K09.2
+`fp-6q2` · P0 · Part of G02 · Feeds H14, K09.2
 
 The face is a set of flat planes with hard edges between them.
 
@@ -861,7 +973,7 @@ Author the cheekbone, the cheek pad and the soft change from lower lid to cheek.
 
 ### G03.1 · Give eyelids thickness, a tear line and a shaded white
 
-`fp-oez` · P0 · Ready to start · Part of G03 · Feeds H10, H14, K09.2
+`fp-oez` · P0 · Part of G03 · Feeds H10, H14, K09.2
 
 An eye without a wet edge looks like a sticker.
 
@@ -875,7 +987,7 @@ Give each lid margin its 2 mm shelf with the lash line on the outer edge. Run a 
 
 ### G04.1 · Finish the haircut at the nape, the bob and grey hair
 
-`fp-7id` · P0 · Ready to start · Part of G04 · Feeds H14
+`fp-7id` · P0 · Part of G04 · Feeds H14
 
 A haircut that ends in a ruled line looks like a cap.
 
@@ -885,15 +997,15 @@ Taper density and length at nape, temples and forehead, with fine short hairs pa
 
 - **Unit and negative tests**  Density at the nape falls to zero over at least 15 mm. No clump boundary is straight for more than 10 mm in any view. Strand width does not depend on colour. Roots stay on the scalp in all styles and the hair motion tests still pass. The present nape fails the taper test.
 - **End-to-end evidence**  Crop, bob, ponytail and coils in dark and grey, from five views and in a head turn. Log density profiles, clump outlines, strand counts and collision results.
-- **Keep in mind**  Hair already landed on main in 1f19eab and bf3f348, so this no longer waits for the head sculpt. Its reservation has lapsed; ask before editing `hair.rs`.
+- **Keep in mind**  The existing hair path is in `1f19eab` and `bf3f348`. Coordinate `hair.rs` edits with current work.
 
 ### K14 · Name the regions of the skin once, for everyone
 
-`fp-zxig` · P1 · Ready to start · Feeds H08.1, H17, K09.2, C12.1, H13
+`fp-zxig` · P1 · Feeds H08.1, H17, K09.2, C12.1, H13
 
 Five tasks need to know where the cheek ends, and each is about to invent its own answer.
 
-Regions exist as separate formulas in `pigment.rs`, `limbs.rs`, `micro.rs`, the unlanded skin sheets, the unlanded facial actions and the girth rows. A lip in one is not the lip in another.
+Regions exist as separate formulas in `pigment.rs`, `limbs.rs`, `micro.rs`, the skin sheets, facial actions and girth rows. They can disagree on the location of a lip.
 
 Define one table of named skin regions as smooth weights over the resting surface: about 40 on the face and 40 on the body, each with a side, a parent and its neighbours. Weights are functions of rest position, sum to one everywhere and move with every fit. Serve the table to paint, relief, expression, fat, measurement and scoring, and add `people regions` to list them and export a coloured view.
 
@@ -907,7 +1019,7 @@ The atlas holds legs, pelvis, spine and ribs. The parts above and beyond them we
 
 ### C03.1 · Author the skull and jaw inside the fitted head
 
-`fp-za1` · P1 · Ready to start · Part of C03 · Feeds C08, C06.5, K08.3, K09.2
+`fp-za1` · P1 · Part of C03 · Feeds C08, C06.5, K08.3, K09.2
 
 The face slides over a skull, the jaw turns in a socket, and the head has neither.
 
@@ -921,7 +1033,7 @@ Author the vault, forehead, orbits, cheekbones, nasal opening, upper jaw, base w
 
 ### C03.2 · Give vertebrae, ribs and pelvis joints their real form
 
-`fp-ldkg` · P1 · Ready to start · Part of C03 · Feeds C06.3, C05
+`fp-ldkg` · P1 · Part of C03 · Feeds C06.3, C05
 
 Muscles and ligaments attach to the parts of a vertebra that ours do not have.
 
@@ -935,7 +1047,7 @@ Author body, arch, spinous process, side processes and the four joint faces for 
 
 ### C04.1 · Add the collarbone and shoulder blade
 
-`fp-p342` · P1 · Ready to start · Part of C04 · Feeds K04, C06.2, C06.3, K11.2
+`fp-p342` · P1 · Part of C04 · Feeds K04, C06.2, C06.3, K11.2
 
 The whole arm hangs from two bones that are missing.
 
@@ -949,7 +1061,7 @@ Author the S-shaped collarbone and the blade with its spine, acromion, coracoid,
 
 ### C04.2 · Add the bones of the upper arm and forearm
 
-`fp-4qpq` · P1 · Ready to start · Part of C04 · Feeds C06.2, C06.4, C04.3
+`fp-4qpq` · P1 · Part of C04 · Feeds C06.2, C06.4, C04.3
 
 The forearm turns because two bones cross. Ours has none.
 
@@ -973,11 +1085,11 @@ Author eight wrist bones, five hand bones and fourteen finger bones for each sid
 
 - **Unit and negative tests**  Exactly 27 bones a hand, named and mirrored. Joint centres match the rig within 0.5 mm. Fist, pinch and flat hand have no bone crossing and no bone outside the skin. The thumb saddle allows the K05 range. A missing or duplicated bone fails.
 - **End-to-end evidence**  Flat, fist, pinch and key grip from palm, back and side for three hand sizes. Log centre errors, clearances and skin depth over each knuckle.
-- **Keep in mind**  PinkCreek's saddle thumb changes the hand rig and is not on main. Wait for it.
+- **Keep in mind**  Use the saddle thumb in `5a00307`. Recheck transformed finger axes and actual skin clearance after fitting.
 
 ### C04.4 · Repair the heel, knee ends and foot bones
 
-`fp-sifz` · P1 · Ready to start · Part of C04 · Feeds C05
+`fp-sifz` · P1 · Part of C04 · Feeds C05
 
 The parts of the skeleton that carry the body are the crudest.
 
@@ -1083,7 +1195,7 @@ FrankenSim already solves articulated bodies, contact and soft solids. These ite
 
 ### J02 · Keep the default squat balanced over its feet
 
-`fp-7xj` · P0 · In progress
+`fp-7xj` · P0
 
 The first motion a new user plays is one that would tip a person over.
 
@@ -1097,7 +1209,7 @@ Left to do. Stop early with a reason when a joint limit prevents balance. Fast t
 
 ### J03 · Turn any authored clip into motion a body could perform
 
-`fp-3kt` · P1 · Ready in part · Requires J02, K03 · Feeds J05, B06, B07
+`fp-3kt` · P1 · Requires J02, K03, J01, J03.1, J03.2 · Feeds J05, B06, B07
 
 Reporting that a motion is impossible is useful. Returning the nearest possible one is what animators and robots need.
 
@@ -1113,7 +1225,7 @@ Split into J03.1 and J03.2, which can be worked on separately.
 
 ### J03.1 · Find the nearest path of the body's centre that the feet can support
 
-`fp-roso` · P1 · Ready to start · Part of J03 · Feeds J03.2, J10
+`fp-roso` · P1 · Part of J03 · Feeds J03.2, J10
 
 Most impossible motion can be seen from two curves: where the centre of mass goes and how fast the body turns.
 
@@ -1127,7 +1239,7 @@ For a clip and its contact schedule, find the centre of mass path and spin neare
 
 ### J03.2 · Recover the joint angles that follow the supported path
 
-`fp-qadf` · P1 · Part of J03 · Requires J03.1 · Feeds J05, J06.2, J10
+`fp-qadf` · P1 · Part of J03 · Requires J03.1, J01 · Feeds J05, J06.2, J10
 
 A path of the centre of mass is not yet a motion.
 
@@ -1141,13 +1253,13 @@ Find joint angles near the original whose centre of mass and spin follow the pat
 
 ### J04 · Let the body stand, slump, fall and land under gravity
 
-`fp-v9p` · P1 · Finished, waiting to land · Feeds D03, J05, J12
+`fp-v9p` · P1 · Requires J01 · Feeds D03, J05, J12
 
 The simplest proof that dynamics are real is a body that falls down when nobody holds it up.
 
-PinkCreek's falls (cb00c13) drop a person, let one go from standing, or hold them up. FrankenSim moves 15 links and solves contact with friction. Passive joints, stops and contact points come from this project. The result can be saved as a clip.
+The optional solver (`bf6dbc1`) can drop a person, let one go from standing or hold them up. FrankenSim moves 15 links and solves contact with friction. Passive joints, stops and contact points come from this project. The result can be saved as a clip.
 
-Left to do. Land it. Then J12 moves joint stops, passive terms and contacts into FrankenSim's own world.
+Verify the separate locked solver build, fall replay and limitations in M02. J12 moves joint stops, passive terms and contacts into FrankenSim's own world.
 
 - **Unit and negative tests**  Free fall matches the closed form. Total energy never rises without work. Contact force averages to body weight at rest. Halving the step changes the landing time by under 1%. No limb passes its limit or sinks more than 2 mm.
 - **End-to-end evidence**  Drop, slump and stand four body types. Log energy, momentum, contact forces, penetration, limit impulses and step refinement. Film each and check that resting positions look like a person lying down.
@@ -1155,7 +1267,7 @@ Left to do. Land it. Then J12 moves joint stops, passive terms and contacts into
 
 ### J05 · Follow a clip using only the strength a person has
 
-`fp-2ys` · P1 · Waiting · Requires J03, J04, J05.1 · Feeds D05
+`fp-2ys` · P1 · Requires J03, J04, J05.1 · Feeds D05
 
 Weight and effort become visible when the body has to work for each position.
 
@@ -1169,7 +1281,7 @@ At each step choose joint accelerations, contact forces and torques together, mi
 
 ### J06 · Match the walk to measured human gait
 
-`fp-j1o` · P1 · Ready in part · Requires K03 · Feeds D05
+`fp-j1o` · P1 · Requires K03, J01, J06.1, J06.2 · Feeds D05
 
 Everyone is an expert on how people walk.
 
@@ -1185,7 +1297,7 @@ Split into J06.1 and J06.2, which can be worked on separately.
 
 ### J06.1 · Collect gait curves and score the walk against them
 
-`fp-taoj` · P1 · Ready to start · Part of J06 · Feeds J06.2, J11
+`fp-taoj` · P1 · Part of J06 · Feeds J06.2, J11
 
 The walk has been called wrong three times, and each time from two or three numbers.
 
@@ -1213,7 +1325,7 @@ Write half a stride of the 15-link model as Fourier series, with the other half 
 
 ### J07 · Bake simulated flesh into shape corrections for the renderer
 
-`fp-3rt` · P1 · Ready to start · Feeds C13
+`fp-3rt` · P1 · Feeds C13
 
 Bent joints need flesh that keeps its volume. The viewer cannot run a tissue solver, and it does not have to.
 
@@ -1227,7 +1339,7 @@ Embed one thigh and knee in a coarse volume mesh with bone as moving boundary an
 
 ### J07.4 · Cancel the volume error of today's corrections with one pressure per region
 
-`fp-krzj` · P1 · Ready to start · Part of J07 · Feeds K11.1, J07.2
+`fp-krzj` · P1 · Part of J07 · Feeds K11.1, J07.2
 
 Solved flesh is months of work. Most of the error it would remove is one number per body region.
 
@@ -1241,7 +1353,7 @@ For each region that a joint bends, move the skin along its normal by a smooth w
 
 ### J08 · Collect leg muscle parameters with their sources
 
-`fp-u4m` · P1 · Ready to start · Feeds C07
+`fp-u4m` · P1 · Requires K07 · Feeds C07
 
 Muscle force needs numbers for fibre length, tendon length, area and fibre angle. The project has none.
 
@@ -1255,7 +1367,7 @@ Tabulate the leg muscles already in the catalog with architecture values from pu
 
 ### J09 · Keep a standing person alive with breath, sway and shifting weight
 
-`fp-yhv` · P0 · Ready in part · Feeds H14
+`fp-yhv` · P0 · Feeds H14
 
 Viewers recognise a statue in under a second. Living people never hold still.
 
@@ -1271,7 +1383,7 @@ Split into J09.1 and J09.2, which can be worked on separately.
 
 ### J09.1 · Breathe, sway and shift weight while standing
 
-`fp-rwjx` · P0 · Ready to start · Part of J09 · Feeds J09, H14.1
+`fp-rwjx` · P0 · Part of J09 · Feeds J09, H14.1
 
 A person who stands still is still moving everywhere.
 
@@ -1295,7 +1407,7 @@ Give gaze a target and let the eyes reach it in jumps whose peak speed follows t
 
 - **Unit and negative tests**  Jump speed and duration follow the published curve within 10%. Both eyes meet at the target within 0.2 degrees. Lids close fully in every blink and never cross. Blink intervals pass a test against the published distribution. No finger is straight at rest. A frozen gaze fails. The same seed repeats the clip.
 - **End-to-end evidence**  A 20 s portrait and a 10 s walk for two adults. Log gaze, speed against size, blinks, lid gap and finger angles, with a frame-by-frame sheet of one blink.
-- **Keep in mind**  Blinks need PinkCreek's lid action, which is not on main. Gaze and hands can be built first. G03 keeps the shape of lids and tears. B08 (fp-d62) keeps speech and planned gaze.
+- **Keep in mind**  Check that K08 supplies the lid action before enabling blinks. Gaze and hands can proceed independently. G03 keeps the shape of lids and tears. B08 (fp-d62) keeps speech and planned gaze.
 
 ### J10 · Lean and step so that a load can be carried
 
@@ -1327,7 +1439,7 @@ Raise the speed in J06.2 step by step from the last solution. Let pelvis turn, c
 
 ### J12 · Load the person into FrankenSim's world with limits, tendons and muscles
 
-`fp-qzbb` · P1 · Requires J04 · Feeds C06, C07, J05, D03
+`fp-qzbb` · P1 · Requires J04, J01 · Feeds C06, C07, J05, D03
 
 FrankenSim already steps bodies with contact, joint stops, wrapped tendons and muscles in one world. We rebuild parts of it by hand.
 
@@ -1337,7 +1449,7 @@ Write the fitted person as that model description in memory: links, inertias, jo
 
 - **Unit and negative tests**  Mass, centre and inertia survive to 1e-9. Free fall, pendulum and one-foot stance match the present bridge within 0.1%. A knee driven past its stop is held by the solver. Path length and moment arms equal our own within 1% for every leg muscle, and the arm equals the derivative of length. A muscle with a swapped origin fails.
 - **End-to-end evidence**  Load six adults. Drop, stand and swing each through both paths. Log differences, step time, solver receipts and every muscle that could not be expressed. Report how fast a second of motion runs, since J05 will call it thousands of times.
-- **Keep in mind**  FrankenSim's checkout carries hundreds of uncommitted changes. Pin a clean revision and record it. Keep this outside the default build, as `fp-mbd` is. PinkCreek's falls (cb00c13) are the closest code and are not on main. Stop rule: if a pinned clean revision cannot load the leg muscles, ship the skeleton with limits and contacts first and file the gap upstream.
+- **Keep in mind**  Pin a clean FrankenSim revision and record it. Keep this outside the default build with `fp-mbd`. Start with the falls in `bf6dbc1`. If a clean revision cannot load the leg muscles, show the skeleton with limits and contacts separately and record the missing capability upstream.
 
 ### J13 · Let soft tissue lag, wobble and settle
 
@@ -1381,13 +1493,13 @@ Small items that stop the record and the program from drifting apart.
 
 ### L03 · Say plainly in the README what the body still lacks
 
-`fp-f2d` · P1 · Finished, waiting to land
+`fp-f2d` · P1
 
 A reader should learn the limits before they find them.
 
-PinkCreek's table of what the body has and lacks (a795f04) waits behind the thumb. The README on main still does not list the missing bones and muscles.
+The README inventory landed in `33cd6a2`. Verify it using the same binary that ships and reconcile the descriptive text with the public bindings.
 
-Left to do. Land it, and add the rows this review found: no wrinkles with age, no external anatomy, no soft-tissue motion, no running, a walk that ignores a carried load.
+State the limitations of age detail, external coverage, soft-tissue motion, running and load response. Keep surveyed variation distinct from estimated controls, and identify the detailed export's hair and the Wasm mechanics subset.
 
 - **Unit and negative tests**  A test compares the table's counts with `people anatomy --json` and fails when they differ. Every command in the table runs.
 - **End-to-end evidence**  Follow the README from a clean checkout and log each command and result. Ask someone who has not seen the project to list what it cannot do.
@@ -1395,21 +1507,21 @@ Left to do. Land it, and add the rows this review found: no wrinkles with age, n
 
 ### L04 · Make the acceptance script pass on main
 
-`fp-t6wl` · P0 · Ready to start · Feeds E10, K11.1, K11.2, K11.3, K11.4
+`fp-t6wl` · P0 · Feeds E10, K11.1, K11.2, K11.3, K11.4
 
-Main fails its own acceptance run.
+The full acceptance run failed at the previous checkpoint. A current clean replay is required.
 
-At 5811a1b `python3 scripts/accept.py` exits 1 on the built-in adult with `chest tape includes left arm`. The check was added in 8d44ca0 and is right: with arms down the horizontal cut joins chest and upper arms into one loop. With that failure recorded and skipped, every later step passes. The fast set of `check_commit.py` leaves the acceptance run out, so a push does not notice.
+At `5811a1b`, `python3 scripts/accept.py` exited 1 on the adult with `chest tape includes left arm`. With arms down the horizontal cut joined chest and upper arms into one loop. An exploratory run skipped that failure and passed the remaining steps. Keep the complete gate.
 
-Land the repair that WildCliff describes on fp-cfu and fp-icy, which reshapes the armpit so that the tape closes around the trunk alone and returns a reason when it cannot. Then make `check_commit.py` print a clear line whenever the acceptance run was left out or last failed.
+`6a9d5c0` changed chest tape handling and `c48c5bd` announces omissions in fast checks. Recheck the actual cut and the reason for a missing value independently. Confirm the full command list, worker exit and artifact checks. Distinguish omitted acceptance from its last known result.
 
 - **Unit and negative tests**  The script passes on all built-in people. Chest girth for the six adults agrees with the independent section within 0.1 mm and with the survey within two standard deviations. A body whose arms touch the chest returns a reason and no number. Restoring the old armpit fails again.
 - **End-to-end evidence**  Run the full gate on the commit before and after. Save both logs, tapes for the grid, digests and exit codes.
-- **Keep in mind**  WildCliff is away until 28 December. Read the last notes on both issues before starting, and ask PinkCreek, who needs the same files for the thumb.
+- **Keep in mind**  Check the latest results on fp-cfu and fp-icy. Report the first failing invocation and retain the rest of the log. Worker refusal leaves the result unverified.
 
 ### L05 · Print the source revision in `people version`
 
-`fp-38uk` · P1 · Ready to start · Feeds E10, H08.1
+`fp-38uk` · P1 · Feeds E10, H08.1
 
 Nobody can tell which build made a file.
 
@@ -1423,7 +1535,7 @@ At build time record the commit, whether the tree had changes, the target and th
 
 ### L06 · Build the pinned Sculta as part of verification
 
-`fp-h4i2` · P1 · Ready to start · Feeds E10
+`fp-h4i2` · P1 · Feeds E10
 
 The promise that every shape regenerates from source is only as good as the last time someone tried.
 
@@ -1437,7 +1549,7 @@ Add an option that exports the pinned revision with `git archive` into the outpu
 
 ### L07 · Draw the whole anatomy overlay within the shader limit
 
-`fp-hky7` · P1 · Ready to start · Feeds E04
+`fp-hky7` · P1 · Feeds E04
 
 The one view that shows bones, muscles and skin together does not open.
 
@@ -1451,7 +1563,7 @@ Find which material exceeds the budget. Merge parts that share a material and a 
 
 ### L08 · Check the whole program by its symmetries
 
-`fp-3yse` · P1 · Ready to start · Feeds E10
+`fp-3yse` · P1 · Feeds E10
 
 Swapped sides, wrong signs and lost units hide from tests that compare against the program's own output. A symmetry needs no reference.
 
@@ -1462,6 +1574,298 @@ Add one test that sends related requests through the whole program and compares 
 - **Unit and negative tests**  Each relation has a planted fault that it must catch: a swapped side, a flipped axis, an inch read as a centimetre, a force that ignores mass. Tolerances are stated in millimetres and newtons and follow from the arithmetic.
 - **End-to-end evidence**  Run on six people and every preset in under a minute. Log the largest difference for each relation with the point or joint where it occurs.
 - **Keep in mind**  Write down the authored asymmetry of the face once and test against it, so that an accident cannot pass as a choice.
+## One person through every handoff
+
+These are the specific missing checks found at `dbc57de`. Numbers in parentheses refer to the vision checklist above. The short experiments can fail early, before building out a complete activity. Keep the source of every number visible from the consuming side. For each implementation there is a separate acceptance task. The dependency runs from the test to the capability under test.
+
+Use synthetic requests, real compiled assets and the existing readers where possible. Record the exact command, code and asset digests, input, frame, units, thresholds and their source, result, counts including unknowns, time and peak memory, exit and first failure. Keep original media and numerical failures. New scripts should explain a failed claim without a source checkout of another revision. Use `br ready --json` for availability. The order here follows the person through the system.
+
+### A change to one component has limited consequences
+
+| Change in a replay | Evidence that may survive after an identity check | Evidence to recompute |
+|---|---|---|
+| Equivalent unit spelling or field order | Canonical subject, fit and unchanged artifacts | Parser and envelope check |
+| Equal height, different source | Only separately established geometric equivalence | Subject identity, attribution and every subject-bound record |
+| Basis, growth reference, shape or attachment | Original input and its original result as history | Affected fit, registration, mass, site maps, transfers, motion and dependent qualifications |
+| Playback rate, retiming, weight truncation or level | Verified source geometry where still identical | Delivered path, clearance, time-dependent loads and any comparison using the changed representation |
+| Light, camera, shutter or encoder | Verified geometric traces with their original clock | Visibility, timing of displayed events, image comparisons and review |
+| Solver, garment or prop | Verified body identities and unaffected rest maps | Interaction trajectory, returns, load history and rendered interaction |
+| Changed scoring rule, reference set or eligibility | Raw inputs and observations still covered by their permissions | Affected claims under the new protocol, recorded beside their earlier results |
+
+Report the result of **execution**, the **measured property** and the **claim** separately. A command can run successfully, measure a crossing and leave the material response unknown. If a step is cancelled after producing a temporary result, record the last accepted sample and confirm no partial file, database row or duplicate downstream event is visible.
+
+**Which prerequisites matter?** Keep the first key control independent of F01. The real sleeve comparison comes after F05, F08 and the H03 receipt checks. Hold D05's loaded tray and push recovery for J10 and J05.3, B05's combined envelope for K12, and F05's finger and wrist claims for K05.1 and K12.1. G07 needs H02's scattering units and the closed-eye comparison in G08 needs G03.2. These are completion checks. Early experiments can proceed in parallel. A research option such as H08.3 tuning needs an explicit disposition in M07 only when assessing its use.
+
+### M01 · Resolve one identity before accepting a saved request
+
+`fp-r590` · P0 · M · Checklist 3–6, 37–40
+
+A direct female request with inferred height, 14 kg and age 2.00000000046 years rounds to age 2.0000000005. Request::resolve uses the original age for the first height, producing a different identity when the normalized request is resolved again. Different encodings of zero in build.arms can also split a record. CLI envelopes select the first request or ID and can ignore a non-string model pin.
+
+Validate the incoming domain before rounding. Retain the existing numeric precision per field. Canonicalize signed zero in all nine build controls without rounding distinct nonzero values together. Interpolate from normalized age, preserving the distinction between supplied and inferred height. Reject duplicate JSON object members before collapsing to a map. Validate every supplied request, identity, model and basis field, including nested alternatives. Preserve documented unpinned inputs. Fail conflicting or wrongly typed evidence with a field path and repair hint. Handle existing records by explicit compatible read or diagnosed opt-in migration. Never silently rekey a database.
+
+**Compatibility decision.** Parse a bounded byte stream into a duplicate-aware representation in every text entry point, including escaped names. A caller handing over an already materialized JSON object must be told that duplicate detection is no longer possible. Preserve existing IDs outside the demonstrated ambiguities. Before changing any identity rule, count affected synthetic rows and test the collision of two legacy rows that would become equal. Never guess which one to overwrite.
+
+- **Unit and negative tests**  Exercise both age endpoints and adjacent out-of-range values, half steps, equivalent metric and customary inputs, negative zero and missing versus supplied height. Round trip every accepted request twice. Invalid inputs must leave the output and store unchanged. Also reject inferred height at 5.00000000001 y before canonicalization can round it into the allowed interval.
+
+- **End-to-end evidence**  Use both README sentences, raw SI, stdin and a saved result on the library, CLI, Wasm and local store. Check normalized bytes, identity, height source and replay. Retain an older row and a conflicting row. Show the migration or refusal and the unchanged original.
+
+### M01.1 · Try to split one subject across Rust, CLI, Wasm and storage
+
+`fp-da9d` · P0 · M · Verification of M01 · Requires M01
+
+Build a versioned, synthetic input corpus with expected equivalence classes, distinct classes and refusals. Use independent decimal interpolation to check the first two girl table entries, 85.7153 and 86.5904 cm. Distinguish an optional missing pin from null, a number or a mismatched string. Check both raw text API and typed Request paths. Use the existing store for a single synthetic row. Wider concurrency and recovery qualification belongs to E08.
+
+**Transport tests.** Pass the exact same synthetic UTF-8 payload through file, stdin and Node, with whitespace, reordered members and an escaped duplicate name. Accept semantically identical replay subjects only when all supplied pins agree. Record a redacted mismatch path, never an actual user's measurements. Check byte limits before allocation and bounded depth before normalization.
+
+Original description cases are a 34-year-old man, 5 ft 11 in, 185 lb, 12% fat with long legs, and a 3.5-year-old girl of 37.5 lb with normal reference height. Test round-trip, changed pose and changed clothing separately from a changed build or reference.
+
+**Expected distinctions.** For inferred height at 2.00000000046 years, compare a second resolution of the normalized request. Under the existing decimal policy the rounded age is 2.0000000005 and the canonical reference height is 0.8571530001 m. Test both incoming values and replays, plus all nine build controls with signed zero and nonzero neighbours. Do not change IDs of unaffected requests. Keep a typed case outside the CLI since early parsing can hide the discrepancy.
+
+- **End-to-end evidence**  Add a cross-host identity replay beside scripts/web_check.cjs. Take a CLI path, generated Node bindings and a fresh store path. Start with the 42-month reference and one explicit 0.990448 m input, then run the decimal and envelope corpus. From a fresh directory run parse --input -, inspect, save and load, paired to native and generated Node/Wasm calls using the same bytes. Capture class, code, differing field, stored row count and byte deltas. A lost rejection or unexpected write fails the script.
+
+### M02 · Preserve motion limitations through every export and replay
+
+`fp-23c5` · P0 · M · Checklist 12, 22, 27, 37–40
+
+A fall carries Clip.note. The ordinary animate path annotates the GLB after sampling. Direct sample-to-writer paths in Model.animate and moving portraits lose the original note. A safety or model caveat must remain visible wherever the motion is used.
+
+Carry typed source, scope and limitations alongside sampled frames in a shared high-level export operation. Preserve Clip.note as bounded text, separately from measured status. Include model, body basis, fit identity when known, clock, frame and replay status. Make the ordinary JSON, detailed GLB, moving portrait, Wasm and native paths preserve the same source warning or report explicit lack of support. Keep bare clips usable. When adapting to another fit, declare the retarget and invalidate fit-dependent evidence.
+
+**What survives.** At `fp-cli/src/input.rs::timeline` a saved motion becomes just a clip and rate. Preserve the source there. Changing only the light preserves the kinematics. Changing the time grid invalidates playback and derived loads. A new fit invalidates addresses, contacts, forces and inherited bounds even if animation keys can be reused. Refit or reject incompatible model pins explicitly. A bare clip has unknown origin. Neither a copied note nor a successful retarget may reinstate prior evidence.
+
+**Byte limit.** Retain the 2,000-byte rule after escape decoding and teach discovery how to describe it. JSON Schema maxLength alone counts characters. A reader that rejects the field, as both older binaries did, must return a useful incompatibility error before writing anything.
+
+- **Unit and negative tests**  Test a warning with quotes, line breaks and Unicode, absent and oversized notes, conflicting identifiers, no samples, reversed time, failure before publication and raw kinematic samples with no source record. User text cannot grant a qualification.
+
+- **End-to-end evidence**  Send a tagged synthetic clip through animate, animate --detail person, portrait and Wasm. Decode JSON and GLB extras externally. Repeat on a changed fit, checking the retained source caveat, explicit scope change and unknown current loads. Preserve existing legitimate clip reuse.
+
+### M02.1 · Read the warning back from each delivered motion artifact
+
+`fp-w407` · P0 · M · Verification of M02 · Requires M02
+
+Test the high-level native, CLI and Node exports on one minimal bounded clip and a real separate fp-mbd fall. Compare the source, report, motion JSON and every supported GLB path by decoding the binary headers and extras independently. Treat unsupported combinations as typed refusals, never as passes of an export.
+
+**An easy mismatch to reproduce.** `fp-cli/src/guide.rs` advertises JSON Schema `maxLength: 2000`, which counts characters. `Clip::validate` checks UTF-8 bytes. Use 2,000 ASCII bytes, 1,000 and 1,001 copies of é, paired surrogate escapes and invalid Unicode. Keep the byte limit. Make discovery and runtime agree on the extra byte constraint. Exercise a version that rejects notes, a current reader and an unaware third-party GLB player. Verify the original file metadata independently of the player's display.
+
+- **End-to-end evidence**  Extend fp-cli/tests/playback.rs and scripts/web_check.cjs with the same motion JSON and a command that accepts a clip from the separate locked fp-mbd test run. Keep the actual return code and publication decision per writer. Create a fall, export both details and a moving head, and open each supported artifact through a second reader. Log origin, target fit, sampled interval, qualification state, warning location and missing paths. A missing solver leaves the real-fall row unverified. An injected string alone cannot close the task.
+
+### M03 · Enumerate strict crossings between original reference solids
+
+`fp-8loq` · P0 · S · Checklist 15–18, 20
+
+Testing each closed surface and asking whether it lies within the skin misses two structures passing through each other. The SCLANAT2 reference with digest 75a5667900e564d52a7aa4214f5a81b1c24821675a6b8a2b166c50f1c57eaa1f yielded 403 strict crossing pairs among 29,403. TIBIA_L triangle 10 edge 0 pierces TALUS_L triangle 187 (zero-based).
+
+Read the original integer micrometre coordinates and enumerate unordered part pairs. Cull disjoint boxes, then test both directions with exact signed tetrahedral volumes. Retain one reconstructible witness per strict edge-interior to face-interior piercing pair, source digest, IDs, layers and all pair denominators. A missing hit means only that no such witness was found. Do not collapse containment, touch or unresolved contacts into clearance. Verify the original Sculta credit, contiguous zlib streams and valid source grouping. Record the actual content digest independently of any stored claims. Syntactically valid new assets require fresh measurement.
+
+**Cost check.** Compare exhaustive triangle loops on tiny inputs to part boxes and per-triangle bounds. Use exact predicates on the survivors. Record all pairs, rejected boxes, candidate faces visited, peak memory and time. Dense coincident boxes are a worst case. Bound malformed input before allocation. Interrupted processing cannot yield a complete inventory.
+
+- **Unit and negative tests**  Use a crossing, an edge or vertex touch, coplanarity, containment, far boxes, reversed winding and face order. Reject malformed sizes, counts, indices, truncated payloads and duplicate part IDs. Verify the result without changing the pack. Include a segment of length one coordinate unit, near-coplanar large coordinates, a zero-area face, a corrupt index header, overlapping or trailing compressed ranges and an excessive claim of decoded bytes. Publish no partial list on failure.
+
+- **End-to-end evidence**  Run python3 scripts/check_atlas_pairs.py assets/anatomy.fpsolid and repeat on first/anatomy/anatomy.fpsolid and second/anatomy/anatomy.fpsolid under a fresh scripts/rebuild.py output. Require deterministic machine-readable output. Record timings and memory externally so they cannot change the report. Run the reader on both clean rebuild outputs and the tracked pack. Record digests, part and candidate counts, layer totals, strict pair set, integer vertices and determinant signs. Save failures and keep diagnostic findings distinct from parser exit status.
+
+### M03.1 · Independently replay every reference crossing witness
+
+`fp-3cei` · P0 · S · Verification of M03 · Requires M03
+
+Decode original bytes independently in tests and solve each reported segment against its triangle using rational arithmetic. Verify the segment parameter and all three barycentric coordinates lie strictly inside. Contrast acceleration with exhaustive enumeration on small asymmetric solids. Compare the original reference pair set to an independent BVH as a second check, without using a substitute renderer. A general triangle-overlap query can also include touching or coplanar cases. Resolve any additional candidates by the strict predicate before treating them as a disagreement. Keep the two raw sets.
+
+**Proof boundary.** The two compact controls are exact rational strict intersection and full source-pair coverage. No part, side, ID or pair may be skipped. Equality at either end of the segment or on any triangle edge is a negative in this test. Check the 29,403-pair denominator, including all pairs rejected by pruning. A no-witness pair carries no clearance, containment or anatomical verdict.
+
+- **End-to-end evidence**  Run python3 scripts/test_atlas_pairs.py on the audited pack and both fresh builds. Verify the actual command's status, stdout and failure path. For a separate broad-phase oracle use a second numerical mesh reader on the packed coordinates. Preserve the pair-set differences, even when empty. Run tests on temporary synthetic copies and two clean Sculta outputs. On the audited digest alone, explain any discrepancy from 243 parts, 403 crossing pairs, 50 bone pairs and 74 muscle pairs. Require identical pair identities and independent witnesses. A later input digest gets a fresh reported comparison, never a silent reset.
+
+### M03.2 · Decide which anatomical interfaces may meet and where
+
+`fp-foz0` · P0 · L · Checklist 16–20, 23 · Requires M03.1
+
+The reference measurement includes 26 foot and ankle bone pairs and 24 rib and vertebra pairs. A bone crossing and an intended musculotendinous attachment cannot be judged by one global distance threshold.
+
+Define a symmetric interface catalogue keyed by source, side, part pair and permitted local attachment patch. Separate forbidden penetration, apposition, intentional insertion, containment, uncertainty and missing evidence. Record units, measurement basis, direction and an independently justified error budget. Identify contained closed components and ambiguous boundary cases. Forbid blanket pair exceptions. Route actual geometry repairs to the owners of those Sculta regions.
+
+**Give the right owner a repairable finding.** Bind a permission to both surfaces and the measured neighborhood of the insertion. Resolve overlap with a forbidden region in favour of inspection. Report the earliest breach, its maximum extent if known, and each unresolved interval. Examine the TIBIA_L and TALUS_L witness before extending any permission. Recheck approved interfaces when either mesh or binding changes.
+
+- **Unit and negative tests**  Verify pair symmetry and patch locality. Mirror left and right, translate just beyond a permitted insertion, nest a small solid, duplicate an attachment and corrupt the source digest. Every undecided pair stays explicit. No body-wide assurance follows from a clean reference. Test coincidence, tangency, one part inside a hollow cavity and open or nonorientable input. Containment needs a validated interior rule. Boundary ambiguity cannot count as clearance.
+
+- **End-to-end evidence**  Reconcile the full pair inventory against policy, inspect the worst bone and soft-tissue witnesses in orthogonal sections from the same source, report dispositions by region and list every remaining unexplained pair with its owner and revision.
+
+### M03.3 · Challenge interface decisions on fitted and moving anatomy
+
+`fp-hwhh` · P1 · L · Verification of M03.2 · Requires M03.2, C16
+
+Obtain fitted vertices and topology from the public layer export. Compare rest, flexion, extension and intervening times with an independent reader and labelled sections. Bound swept intervals where supported, recording unresolved narrow events without credit. Include the ankle and rib interfaces and explicit unsupported developmental transfers. The deliverable is a calibrated detector with an honest report of defects. C03, C04 and C15 own subsequent repairs and regional qualification.
+
+**Scope check.** At the reference pose classify actual surfaces before recasting them as material contacts. At other times corroborate a triggered finding independently at least once inside the returned bracket. Deliberately change only an attachment permission to confirm the measured geometry report stays identical. Distinguish observed, bounded and ambiguous findings.
+
+**Historical control.** With body `d78db9184d9e` and atlas `75a5667900e5`, run `people anatomy --example adult --layer bone --preset stand --overlay -o FILE.glb --json`, repeat for `woman` and for `squat`, and export each again without the overlay to OBJ. Check `node scripts/check_registration.mjs FILE.glb`. All 58,168 bone vertices passed the envelope check per export. Both formats still gave 50 crossing pairs in each stance and 53 in each squat. Squatting added both femur–tibia pairs, both femur–hip pairs and C1–C2, and removed both fibula–talus pairs from the strict set. Test the ability to reproduce a changing pair set while all points remain inside the outer skin. These controls describe that older build. Remeasure the candidate independently.
+
+**Equal counts, different pairs.** On the same historical control, repeat those exports with `--layer muscle` and run `node scripts/check_registration.mjs --muscles FILE.glb`. Compare all 1,326 pairs and retain the part IDs. Each standing fit had the same 74 strict pairs as the reference. Each squat had 92, with only 88 in common. The adult squat retained 68 reference pairs and added 24. The woman squat retained 64 and added 28. Check both the missing and the additional names. Use `node scripts/test_registration.mjs FILE.glb NEW_DIR` with a fresh directory per adult pose to separate malformed input, an escaped vertex and an internal crossing. These witnesses alone cannot classify attachments.
+
+- **End-to-end evidence**  Extend the registration driver to accept the fit export, region policy, matching pack and a time window. Log tested and skipped pairs per frame and swept interval. Refuse to use an initial frame for a whole-clip claim. Run the two adult profiles and the growth example on independent builds. Save region, pair, sample or bracket, residual range, section view, input digest, policy state and uncertainty. A found error is useful test evidence. Positive regional qualification requires resolution or explicit exclusion.
+
+### M04 · Keep one material site across moving skin, collider and detail levels
+
+`fp-7wwi` · P0 · L · Checklist 5, 10–11, 27–28, 44, 49
+
+Collider::query returns a triangle, barycentrics and a dominant transform for the current frame. The joined head, truncation to four skin influences and an eventual clothing proxy can change topology or motion. Repeating a nearest-point query after motion may select an adjacent finger.
+
+Keep an authoritative rest-surface address with topology and fit fingerprints, side, region, primitive, triangle and barycentric coordinates. Preserve the anatomical correspondence state separately. Transfer via an explicit map for each derived mesh. Return point, oriented normal, velocity, coverage and error in named frames. Preserve source coordinates across seams. Invalidate on refit. An absent map makes that target unsupported.
+
+**At an address discontinuity**, retain the old site until an explicit release or transfer event. Store the old and new IDs and interpolation weights at seams. If several candidate patches are within the uncertainty bound, report the ambiguity. A closed hand must never acquire an adjacent finger's force history by being closer to the last sample.
+
+**Transfer and work.** For barycentric weights bᵢ and posed vertices xᵢ, x = Σ bᵢxᵢ. Hold b fixed at a material site. Transfer a force with the transpose, fᵢ = bᵢf. Then Σ fᵢ = f, Σ xᵢ × fᵢ = x × f and Σ fᵢ · vᵢ = f · v. A displaced proxy needs the additional moment and velocity from its changing offset. At a sliding sample account for Σ xᵢ dbᵢ/dt separately. Conflating that speed with material velocity would charge friction for a moving query on stationary skin.
+
+- **Unit and negative tests**  Check an interior point, seam and boundary, degenerate triangle, opposing fingertips, swapped side, rigid-motion covariance and a refit with unchanged vertex count. Distinguish an unmapped point from one on a nearby part. Refuse stale state before advancing a contact. A zero-area triangle cannot supply a normal. Compare an orientation-preserving basis change with a reflected fixture using the correct winding, side and axial-vector conventions.
+
+- **End-to-end evidence**  Carry a pad, wrist, elbow and sole through reach, pinch and squat. Compare the source and each supported export with an independent decoder, including the detailed person. Report distances, normal angle, velocity, unresolved points and coverage by region. Do not wait for an unreleased level to support the current pair.
+
+### M04.1 · Prove that a moving site survives export and fails after refit
+
+`fp-rzgq` · P0 · M · Verification of M04 · Requires M04
+
+Reconstruct the material point from public index, weight, inverse bind, animation and correction data. Compare the public source and the detailed surface, including four versus full weights where available. Test independent glTF [X,Z,−Y] conversion. Require explicit lack of coverage for unavailable proxies. Re-run for each new H06.2 and E02 representation before enabling that path.
+
+**Select a representation on error first.** Compare the rest map, a naive nearest-triangle assignment and a reduced mesh constrained to preserve the patch. Test first contact, a near tie, a seam and mid-flexion. Report position, angular, velocity and local stretch error per site, including the worst supported case and fraction unavailable. Among candidates passing the same site limits, prefer the smallest and fastest. Failing a critical site makes that level display-only for the interaction.
+
+**Mechanical check.** A point placed just above a seam can produce a nonzero returned moment even at zero normal velocity. Check the force resultant, moment about a second origin and virtual work independently. Move the nearest query over a motionless hand to verify no invented material velocity or tangential work.
+
+- **End-to-end evidence**  Add a site-map replay using the independent glTF reader. Accept a source dump, mapping, delivered GLB and public query transcript. On every available target verify both the forward and inverse lookup, the fingerprint and unsupported-site response. Record bind and animated position, orientation and velocity residuals by site, frame, level and source. Include misses, failures and extrema without omitting occluded sites. Replay all mutations. A coincident position with a mismatched address must fail.
+
+### M05 · Say when delivered motion preserves a promised contact
+
+`fp-ujpc` · P0 · L · Checklist 12–14, 27, 35–36
+
+A 2.5 s adult squat on the historical body d78db9184d9e held at keys yet travelled 2.929 mm at a midpoint at 8 fps. The same statistic at 24 fps was 0.338 mm. Exported channels and the player's interpolation define the delivered path. Measurements on the authoring samples alone cannot certify it.
+
+State the rate, playback interpolation, serialized precision, support patch, target, interval and result for each promised hold. Retain ordinary kinematic exports with honest status. Provide an explicit verified-delivery request that bounds the actual exported intervals or rejects before publication with a failing bracket and recovery. Keep the 2 mm squat criterion and the separate floor and clearance criteria. A budget limit means unknown.
+
+**Publication policy.** For the squat, travel must be strictly below 0.002 m and sole heights inside [−0.0015, 0.0015] m inclusive. A witnessed travel of exactly 2 mm fails. A height of exactly 1.5 mm alone does not. Pass only if the whole bound fits the permitted set. Fail a proved breach. Refine a straddling bound or report unknown. An ordinary export remains usable with a conspicuous unverified flag. A verified request can offer a new rate as a separate choice. No invisible rate change, clipping, interpolation change or relaxed limit.
+
+**Bound the interpolation error.** For a twice differentiable point path with ‖x″‖ ≤ A over h seconds, its maximum deviation from its endpoint chord is at most Ah²/8. Use both bodies' bounds for relative motion. Add decoded position and timing error, with a speed bound for time uncertainty. For a fixed target also bound the chord’s distance from the target. Split at keys and discontinuities and keep the worst endpoint or interior witness. `sole_bounds.py` works in key fraction and lacks directed rounding. Scale to the correct interval and keep numerical evidence distinct from a rigorous enclosure.
+
+- **Unit and negative tests**  Exercise one interval, endpoints, an interior extremum, shortest rotation, wrong interpolation, f32 rounding, nonuniform spacing, a changing support, missing weights, empty or truncated samples and exhaustion. Do not infer force or balance from passing geometry.
+
+- **End-to-end evidence**  Test adult and child 2.5 s squats at 8 and 24 fps and a deliberately perturbed interior key. Run scripts/check_squat.py --require-sole-report --intervals on the actual GLBs. Compare raw versus requested assurance and record bytes, rate, intervals, travel, floor minima, bounds and decision.
+
+### M05.1 · Falsify impossible playback guarantees with an independent player
+
+`fp-0u1y` · P0 · M · Verification of M05 · Requires M05
+
+Generate a small artificial trajectory with a known interior violation. Exercise both the existing full GLB reader and the requested delivery mode. Check the report against the decoded artifact and a second time evaluator. Confirm a feasible case is accepted and a failed verified request publishes nothing.
+
+**Compare equal promises.** Run uniform oversampling and targeted subdivision on the same source trajectories, decoded keys and required limits. Report how many trajectories each can actually classify at equal work, then compare the work needed for equal coverage. Keep a case where the worst time is neither a key nor a midpoint. Compare native and browser interpretation including float conversion, with unsupported transform stacks listed.
+
+**Analytical fixture.** A scalar drift of 12u(1−u) mm over normalized time u ∈ [0,1] starts and ends at zero and reaches 3 mm. The curvature bound of 24 mm per squared unit fraction gives exactly 3 mm over the whole interval and 0.75 mm per half, in addition to each half's chord. A second path 14u(1−u)² mm reaches only 1.75 mm at the midpoint but 56/27 mm at one third. A midpoint-only reader misses that breach. Include a bound just touching the threshold to force the rounding policy.
+
+**Decision under test.** Require displacement < 0.002 m, sole height between −0.0015 m and 0.0015 m inclusive, and no unaccounted or unresolved interval in a verified squat. Check both boundaries with representable values just inside and outside. Reject a replay carrying the correct name and ID but different interpolation bytes.
+
+- **End-to-end evidence**  Extend scripts/test_squat.py with a public binary mode for ordinary, requested and refused delivery. Capture the source motion document, output hashes and independent interval report for each rate. Include times expressed in seconds as well as playback fractions. Compare adult and child, both sides and both frame rates to a denser independent sweep on current clean assets. Preserve the older 8 fps result as a historical control. Fail false assurances even if both present-day clips pass. Print the earliest witness and worst bracket, counts, limits and external reader status.
+
+### M05.2 · Film the measured closest approach as well as the comparison shot
+
+`fp-9hgu` · P1 · M · Checklist 11–12, 34–36
+
+On the historical two-second 60 Hz walk, left and right closest samples lay near 0.102 and 0.454 seconds. The fixed 12-frame review covered 1.0–1.8 seconds. It passed the camera test while missing both events.
+
+Derive an additional shot list from the independent per-side event brackets on the exact delivered file. Retain the fixed comparison unchanged. Capture before, inside and after the bracket, including a camera that separates the two surfaces. Bind each frame to input, site, camera, light, time, enabled features and measurement digest. Report missing, occluded and unresolved events.
+
+**Protect comparability.** Fix the hero shots and exposure before looking at the new extrema. Select added shots by a deterministic rule over all measured events including both sides. Store the ordered source times, requested times and decoded frame times separately. Keep a still of any event shorter than one frame and label it diagnostic. Do not insert it into the full-rate evidence.
+
+**Two sides.** Add explicit side selection for the current left-only hand and thumb camera targets in web/studio.mjs. The historical walk with GLB digest 2bc7582e21a9dbda929b370cd87418f76635ee449ab0cead1b562de5116951eb returned samples at 0.10208333469927311 s and 0.45390624133870006 s. For each, 15 frames at 60 Hz starting six frames earlier include the sample at index 6. Recompute times on each new build. The fixed 1.0–1.8 s comparison remains unchanged.
+
+- **Unit and negative tests**  Exercise simultaneous and disjoint events, ties, zero and end times, intervals shorter than a video frame, timebases that do not divide and swapped sides. Keep motion time independent of orbit time. Do not use closest distance as a contact or force decision.
+
+- **End-to-end evidence**  Capture both review sets on a neutral hand-only study through FrankenThreeD. Retain original frames, full-rate playback and diagnostic stills at explicit times. Inspect both views against the reported distances. A passing camera test cannot replace human inspection.
+
+### M05.3 · Reject a perfect camera receipt that misses the event
+
+`fp-vnti` · P1 · S · Verification of M05.2 · Requires M05.2
+
+Independently reconstruct source time from the player's actual sample times and the decoded film presentation order. Match measurement side, event bracket, source bytes and raw frame receipts. If the bracket lies between encoded frames, require a separately labelled exact-time diagnostic in addition to neighbouring playback.
+
+**Camera check.** `web/studio.mjs` follows `finger3-1.L` for the hand and `finger1-3.L` for the thumb. Assert the actual joint and side at the measured sample. Decode the camera matrices and project both measured endpoints on the correct surfaces. Treat a missing view, occluded endpoint, clipped point or foreground surface as unobservable. Never infer 3D clearance from a pixel gap.
+
+- **End-to-end evidence**  Extend scripts/test_hand_film.py with a separate event check accepting the exact file, sweep result and per-side capture directories. Verify decoded timestamps, measured source time, side, frame hashes, lens, camera target and feature receipts before awarding coverage. Replay a two-second 60 Hz walk and the unchanged 12-frame control. Print predicted versus observed times, maximum offset, frame count, feature flags, event coverage and all mutation outcomes. Review decoded playback and the exact-time stills. Preserve the failures.
+
+### M06 · Trace a single key strike from fitted finger to reaction and picture
+
+`fp-grzf` · P0 · L · Checklist 11, 22, 24, 44, 47, 49–50 · Requires M04.1
+
+The opening promise connects a single fingertip to a piano key and to a dressed arm in view. Independent clips, a pad-depth calculation and separate round trips cannot show that the pictured finger caused a motion. An early experiment can expose the wrong site or time convention before wider adoption.
+
+Make one bounded, synthetic, reversible experiment using the public fitted patch, a passive translating key and a separately identified cuff boundary. Exercise approach, compression, release and separation in one ordered trace. Assign each body and reaction to one owner, record material points, clock, relative motion, load and uncertainty. Keep the test object outside the body. Feed findings into F01 and D08. Label an analytical key and cuff as fixtures. No garment physics or adoption credit follows. This control uses a prescribed analytic motion and the fitted site. It must be runnable before F01 and independent of a finished piano or garment.
+
+**Causal ordering.** For each accepted step, exchange positions and velocities, locate contact, propose one pair of signed impulses at a common time, and advance both sides once. A retry starts from the last accepted state including tangential memory. Trial impulses, abandoned steps and presentation frames cannot generate extra notes. Authoritative key travel and the sound event come from the instrument.
+
+**Independent mechanical identities.** With site velocity v = Jq̇ + ∂x/∂t and generalized load τ = Jᵀf, check f · v = τ · q̇ + f · ∂x/∂t. For a pair, measure power as f · (v₁ − v₂). It need not vanish during slip or compression. Include the material storage, dissipation, external drives and fixed support reactions. At impact compare integrated impulse and kinetic energy jumps, with exactly one accepted increment per owner. Separate momentum checks from energy checks.
+
+- **Unit and negative tests**  Hold the wrist path fixed and lift just the striking finger. The key event must disappear. Restore contact. With a prescribed constant test force at rest, halve the mass of the unconstrained test key and check its initial acceleration doubles before any stop. Then restore the coupled drive and recompute travel and reaction. Swap side, shift the clock, duplicate a load or relabel an unresolved bone and require a detected discrepancy. Check release clears history.
+
+- **End-to-end evidence**  Drive one fitted hand into and out of contact and replay the signed trace with a second reader. Show the key horizon, contact site and equal and opposite impulse before adding a consumer. Keep runs separated by fit and show that a changed body cannot reuse the old contact.
+
+### M06.1 · Replay the key strike against an independently solved control
+
+`fp-hetu` · P0 · M · Verification of M06 · Requires M06
+
+Solve an isolated prescribed contact independently and reconcile positions, times, force integral, reaction moment, actuator work, stored energy and loss on a common origin. Then replay the fitted fixture and an unloaded wrist-matched control. Express the same trial in a second rigid frame and with another presentation rate.
+
+**A hand-computable case.** Apply +2 N in Y at a site 0.03 m along X about a joint turning at 4 rad/s about +Z. Expect +0.06 N m, +0.12 m/s in Y and 0.24 W. Move the site another 0.01 m in X at the same angle and expect +0.08 N m and 0.32 W. An implementation applying both forces at the wrist fails even when net force agrees. Translate the origin, balance paired moments and compare with central differences of the independently reconstructed site.
+
+- **End-to-end evidence**  Add a trace replay alongside tests/exchange.rs accepting the two participants' separately recorded events and the analytical input. Fail if either trace is absent or empty, if every comparison was skipped, or if a previously applied impulse is repeated. Run both controls at step h and h/2 and record reference, uncertainty, work residuals, sample count, first divergence, event bracket and all accepted and rejected ownership combinations. A visually convincing clip without a force record must fail.
+
+### M06.2 · Replay the same strike with a real separate sleeve and renderer
+
+`fp-ndt9` · P1 · L · Verification of M06 · Requires M06.1, F05, F08, M05.1, M02.1, H03
+
+Use actual supported consumer revisions, a fitted synthetic adult, a separate FrankenTextiles garment, an instrument contact, the return load and a FrankenThreeD clothed capture. Identify matching fit, site, garment patch, clock, key transform and sound event. Compare a changed finger at the same wrist and a changed cuff at the same fit. Record a later refit with fresh maps. Do not edit sibling checkouts.
+
+**Failure attribution.** Compare a bare mechanical control, a prescribed cuff, a real sleeve under motion and a full replay. Use the same clock and independent instrument log. In a passive visualization pass dressing cannot change the trajectory. With two-way mechanics, record the changed trajectory and balance the additional garment reactions. Check the unchanged rest body and the removal of all garment state.
+
+**Clock test.** Choose one instrument sample that falls between camera frames. Map source seconds to sound samples and presentation intervals using declared rates, offsets and uncertainty. Require a one-to-one match of expected event identities, including re-strikes, and preserve the events at their source times. Inject a one-frame lead and a repeated event. Report the signed offset, matching ambiguity and uncompensated delay before any alignment.
+
+- **End-to-end evidence**  Add an integration replay that consumes versioned traces from the three owners and synchronized camera directories without modifying consumer repositories. Require a full ledger of expected responses, including the control with no key strike. Decode synchronized raw frames, sound-event log, solver trace and body and garment payloads independently. Inspect dressed action and a separate hand close-up before, during and after the press. Record contact and release discrepancies, garment slip and missing conditions. Provide reproduction and rollback instructions for each downstream pin.
+
+### M07 · Account for every qualification before a consumer retires its model
+
+`fp-0p7u` · P1 · M · Checklist 3, 19, 35–36, 40–43, 50
+
+In the initial graph 38 unfinished items were outside the explicit dependency closure of F10. Some concern live playback, elbow collisions, carrying loads, detail reduction and appearance. A related issue cannot decide whether a given migration needs that work.
+
+Construct a read-only comparison between the durable graph and a versioned per-consumer claim matrix. Distinguish required, excluded with reason, superseded with replacement proof and unknown. List every unresolved record outside the dependency closure. Keep hard blockers for actual prerequisites. Separate applicability, implementation status, evidence validity and the decision to switch. No changes to issue states from the checker. Read the graph from a snapshot. The report itself must never wait for F10 or depend on closing all the issues that it inspects.
+
+**What counts as a decision.** Freeze an expected list of applications, capabilities, critical conditions, revisions, clocks, tolerances and required checks independently of the live tracker. Join observations onto that list. A missing, repeated or stale row cannot vanish from the denominator. For every consumer show the first unmet prerequisite, its evidence owner, the smallest replay and which earlier implementation stays in service. F10 remains a human migration decision.
+
+**Invalidation examples.** An equivalent unit spelling preserves a normalized fit. A changed height source changes the identity. Changing only lighting calls for new visibility and image evidence. New maps or weight truncation call for a new site and playback check. A solver change invalidates interaction results and dependent captures. Revised eligibility, scoring or references require a fresh decision, preserving the earlier result and redacted raw evidence where permitted.
+
+- **Unit and negative tests**  Exercise a grouping-only child, a reopened prerequisite, a reference change, a missing sibling pin, a new unclassified task, a closed task with no replay, a cycle and a superseded issue. Require independent decisions for visuals, contact, dynamics and injury. An omitted applicable record blocks adoption. A completed audit or an exploratory diagnostic must never become a deployment permit. An opt-out must name the excluded claim, reviewer, rationale and revision.
+
+- **End-to-end evidence**  Run on the full export and on controlled copies for the four consumers. Report blocking paths, nonblocking omissions, evidence age by revision, reviewer and exact reason for each exclusion. A dry-run refusal is the expected present decision. Positive switch evidence stays with F10.
+
+### M07.1 · Prove retirement fails closed on missing or stale evidence
+
+`fp-9jd6` · P1 · M · Verification of M07 · Requires M07
+
+Construct a small synthetic graph with an independently enumerated path set. Compare checker output to a second graph traversal and the live br export. Check that an approved narrow use cannot grant a stronger or adjacent use. Separate a successful negative test from a successful migration. Exclude volatile dates and absolute work paths from stable comparison keys. Retain them in local provenance where appropriate. Reuse a result only if every input affecting the claim matches.
+
+**Expected populations.** Count every planned combination of consumer, claim, model, source, protocol and critical condition before executing tests. Require exactly one final disposition per combination. Keep all retries. A retry cannot silently erase a hard failure or create an extra success. Verify that deleting every observation of the weakest condition still leaves it in the report as missing.
+
+**Report a set difference.** Start from an independently frozen requirements list. Verify both missing evidence and evidence with no matching requirement. Repeat from a clean process with reordered issue and dependency rows and demand the same decisions. A report whose unsupported rows were filtered by a caller must never acquire a broader scope.
+
+- **End-to-end evidence**  Add a script that accepts a read-only issue export, expected claim list, evidence manifest and consumer revision pins. Test synthetic pass, broken obligation, missing manifest, valid exclusion, superseded record, refusal and all-current snapshot as separate cases. For each named consumer, capture the counted population, explicit closure, outstanding obligations, exclusions, complete input fingerprints and rollback path. Include one fully evidenced synthetic pass and one live refusal. Verify no change to the tracker, the user's private data or any sibling repository.
+
+### Experiments before choosing a default
+
+Compare paired candidates on the same frozen inputs, assets, tolerances and hardware, with a separate synthetic or analytical control whose result is known. Change one mechanism at a time. A lower average cost cannot compensate for a missed contact or an unexplained refusal.
+
+| Decision | Alternatives and control | Required observation |
+|---|---|---|
+| How to fit the shape | Current volume solve, regional composition and tissue-constrained fit. Hold height and total mass fixed | Withheld tapes, sectional areas, per-segment mass and inertia, landmark drift, bias by group and fits refused |
+| How to move a muscle | Current skin transfer, independent attachment path, then the compressed deformation. Keep one untouched insertion out of the fit | Line of action, excursion, thickness, volume, crossing and surface error. Change only activation at fixed pose to expose a circular test |
+| Which contact site to ship | Nearest triangle, rest map and constrained reduction on the same pinching hand | Address persistence, normal and velocity through a near tie, returned moment about the wrist, error and coverage at each level |
+| Which motion to deliver | Current sample rate, denser uniform keys, adaptive keys and honest refusal | Independent swept residual, missed events, feasible fraction, bytes and time. Separate a more accurate encoding from a changed motion |
+| What changes a picture | Hold pose, lens and lamp fixed. Vary only shape, relief, scattering or hair. Repeat under a held-out light and motion | Per-region error, temporal flicker and blind preference with identical crop and compression. A material calibration image cannot stand in for a dressed action |
+
+**Measure cost where the user pays it.** E12 should split cold process, model read, fit, pose, registration, query, write, import and first complete frame. On a warm process record setup separately, run paired orders AB and BA and keep every timing. For 24 and 60 Hz ten-second trials expect 240 and 600 presented frames respectively for the half-open interval. Report frame times against 41.67 and 16.67 ms, missing or duplicate presentations, p50, p95, maximum, sample count, peak memory and artifact size. The live path must account for the entire frame including updates. For accumulated capture report elapsed seconds per finished frame, shutter samples and light samples. Compare H06.2's 40, 10 and 3 MB targets on actual files. Keep host, worker and browser build receipts. Where no latency budget exists, publish distributions and agree a prospective budget with the consumer before claiming a pass.
+
 <!-- bridge:end -->
 
 ## Contracts and invariants
@@ -1514,7 +1918,7 @@ Each row groups five distinct ideas considered together. The first two in each r
 
 ## Dependency and release policy
 
-The issue codes in this plan correspond to 113 linked work items. The historical reasoning record precedes A01. G01–G09 supersede its source recommendations. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
+Issue codes link to the durable graph. Use the dated inventory above for the measured baseline and `br list --all --limit 0 --json` for current counts. The historical reasoning record precedes A01. G01–G09 supersede its source recommendations. F10 is the common decision point. Use priority 0 for a prerequisite of the first end-to-end person, 1 for functional completeness and 2 for dependent extensions. An implementation can be demonstrated while a qualification issue remains open. The final adoption decision requires all intended consumers and the external evidence applicable to their use.
 
 Before closing an item, run its focused unit, negative and end-to-end checks with actual generated solids and record the exact input, tool revision, exit status, denominator, observed quantities, residuals and failures. For a visual item inspect front, side and oblique views, the extrema and the transitions. Keep references and held-out checks separate. Prefer an independent reader to serializing and deserializing with the same implementation. Do not publish private records or media. Use synthetic profiles in reproducible examples.
 
@@ -1621,7 +2025,7 @@ Separate growth-chart, skeletal maturity and composition priors. Version referen
 
 ### A10 · Generate reproducible populations without erasing variation
 
-`fp-nad` · P2 · Requires A08
+`fp-nad` · P2 · Requires A08, K09
 
 A kitchen or wardrobe should not contain scaled clones.
 
@@ -1678,7 +2082,7 @@ Add a two-bone seed with pole vector and a bounded damped least squares refineme
 
 ### B05 · Track coupled joint envelopes and velocity limits
 
-`fp-4pn` · P1 · Requires B03, B04, K03, K04
+`fp-4pn` · P1 · Requires B03, B04, K03, K04, K12
 
 A set of individually valid angles can still create an impossible shoulder or folded hip.
 
@@ -1731,7 +2135,7 @@ An animation transform cannot stand in for a bone, tendon or organ.
 Construct structures from sections, sweeps, offsets and booleans in Sculta. Use stable original identifiers and searchable anatomy names with laterality, parent system, attachment frame, reference citations and uncertainty. Exclude prebuilt anatomy, meshes and imported segmentations. Distinguish schematic, constructed, observed and qualified properties.
 
 - **Unit and negative tests**  Check atomic ownership, membership, orientation, units, nonempty triangles, valid indices, unresolved laterality, missing anatomy and source reproducibility. Reject external loads and unknown identifiers explicitly.
-- **End-to-end evidence**  Inspect a named knee, rib, muscle, vessel, tendon and lung on two builds. Log wrong-compartment and surface errors with denominators, provenance and unsupported regions. Keep developmental anatomy unqualified until independently verified.
+- **End-to-end evidence**  On two builds inspect named knee, rib, muscle, vessel, tendon and lung lookups. For missing anatomy, require the supported catalogue's explicit absence result. Require positive vessel and lung inspections in C15 after C11 and C09. Log wrong-compartment and surface errors with denominators, provenance and unsupported regions. Keep developmental anatomy unqualified until independently verified.
 
 ### C02 · Build a Sculta knee study with attachments and opposing muscle paths
 
@@ -1746,7 +2150,7 @@ Model distal femur and condyles, tibia, fibula, patella, joint surfaces, menisci
 
 ### C03 · Construct axial anatomy including vertebrae and rib cage in Sculta
 
-`fp-dng` · P1 · Requires C16, K07
+`fp-dng` · P1 · Requires C16, K07, C03.1, C03.2
 
 Torso motion depends on joints between individual vertebrae and support from ribs and pelvis.
 
@@ -1757,7 +2161,7 @@ Author the skull, mandible, cervical through lumbar vertebrae, sacrum, coccyx, i
 
 ### C04 · Register detailed limb bones and cartilage
 
-`fp-gir` · P1 · Requires C16, C02
+`fp-gir` · P1 · Requires C16, C02, C04.1, C04.2, C04.3, C04.4
 
 Render rig segments split long bones for deformation and cannot substitute for cortical geometry.
 
@@ -1779,7 +2183,7 @@ Represent ligament bundles with attachment regions, slack, stiffness and tension
 
 ### C06 · Route muscle bellies, tendons, aponeuroses and fascia
 
-`fp-hn1` · P1 · Requires C04, C03, K07
+`fp-hn1` · P1 · Requires C04, C03, K07, C06.1, C06.2, C06.3, C06.4, C06.5
 
 A muscle must pull through an anatomically credible path across every pose.
 
@@ -1792,7 +2196,7 @@ C06.1 to C06.5 build this region by region. The bellies come from sharing a limb
 
 ### C07 · Advance musculotendon force and activation
 
-`fp-dee` · P1 · Requires C06, D01, J08
+`fp-dee` · P1 · Requires C06, D01, J08, J12
 
 Plausible effort changes under load, speed and fatigue.
 
@@ -1805,7 +2209,7 @@ FrankenSim now has activation, force-length, force-velocity and passive curves (
 
 ### C08 · Reconstruct skull, jaw, hyoid and oral soft tissue
 
-`fp-xr7` · P1 · Requires C03, C06
+`fp-xr7` · P1 · Requires C03, C06, C03.1
 
 Airflow and articulation require a moving airway and contact geometry.
 
@@ -1849,7 +2253,7 @@ Store arterial, venous, lymphatic and nerve paths, fascial planes, major plexuse
 
 ### C12 · Build deformable fat and skin layers from measurements
 
-`fp-n87` · P1 · Requires C04, C09, A09
+`fp-n87` · P1 · Requires C04, C09, A09, C12.1
 
 A body-fat percentage alone does not determine the regional distribution of fat.
 
@@ -1860,7 +2264,7 @@ Separate subcutaneous from visceral depots, dermis, epidermis, connective septa 
 
 ### C13 · Couple flesh deformation to contact and muscle bulging
 
-`fp-1cr` · P1 · Requires C12, C06, J07
+`fp-1cr` · P1 · Requires C12, C06, J07, J14
 
 Skinning alone loses volume around deep flexion and misses changing muscle shape.
 
@@ -1882,14 +2286,14 @@ Model growth plates, cranial development, dental stages, segment proportions, jo
 
 ### C15 · Complete regional anatomical coverage and cross-layer reconciliation
 
-`fp-6rj` · P2 · Requires C11, C13, C14, K06
+`fp-6rj` · P2 · Requires C11, C13, C14, K06, M03.3
 
 Users need a truthful answer to what exists in a specific region and how it behaves.
 
 Reconcile named Sculta structures, variants, non-rigid interfaces, fluids, appendages, eyes, ears and connective tissues against a versioned taxonomy. Record planned, illustrated, registered, simulated and qualified separately.
 
 - **Unit and negative tests**  Check dangling IDs, duplicate synonyms, contradictory sides, units, coverage denominators and mass assigned twice to nested tissues.
-- **End-to-end evidence**  Traverse every region in both directions from image to mesh and from load to tissue. Record omissions, sample provenance, unresolved topology and practical limits of resolution.
+- **End-to-end evidence**  Traverse every region in both directions from image to mesh and from load to tissue. Record omissions, sample provenance, unresolved topology and practical limits of resolution. Repeat the C01 vessel and lung lookups on two builds and require positive, independently checked structures. Include the interface verdicts and unknowns from M03.3.
 
 ### C16 · Verify Sculta anatomy correspondence on independent landmarks
 
@@ -1898,6 +2302,10 @@ Reconcile named Sculta structures, variants, non-rigid interfaces, fluids, appen
 Shape transfer can move a bone through the skin or move an organ across compartments even when body height matches.
 
 Fit a smooth deformation through many left and right landmarks plus the midline. Separate rigid segment motion from shape change. Keep per-part residuals, Jacobian signs, outside-skin fraction and unresolved classification. Use age-specific evidence for children.
+
+**Match the measurement to the plane.** At `dbc57de`, `scripts/check_mri.py::compare` projects the whole solid on a direction and subtracts a width observed on one slice. Treat this as a projection comparison. A sphere of radius 12.5 mm has a 25 mm projected width. A plane 7.5 mm off centre cuts a chord of 2√(12.5² − 7.5²) = 20 mm. Two exact 40-pixel readings at 0.5 mm per pixel give a 5 mm residual and a 2 mm reading allowance on that path. A matched-plane check must recover 20 mm and zero residual. Test the central and off-centre planes, orientation reversal, anisotropic spacing, an oblique cut, a missing plane and the metre to millimetre conversion.
+
+Replay `people anatomy --reference --search PATELLA_R -o FILE.obj --json` before using G09. The historical binary 48109526cea3 with atlas 75a5667900e5 reproduced all 30,051 bytes (SHA-256 cb9ddf7e797f54afe9438b0e764688e09a1a6f2d1cd7262d68d3923441ec2a20). All 448 vertices and 892 triangles matched both native builds. Recheck the candidate, preserve the old digest and restore the missing provenance and acquisition instructions in docs/mri.md. Keep a separate receipt for any changed part. Record both frames, handedness, slice offset, thickness, landmark rule and uncertainty. Compare a section or a bounded slice slab in the same frame. Verify independent repeated readings on withheld planes. If alignment is unknown, retain the measured projection and withhold the registration verdict. Keep all actual images and identifiers out of fixtures and logs.
 
 - **Unit and negative tests**  Withhold alternate anchors, perturb the correspondence table and detect inverted arms, folded cells, gaps and double-counted elements. Require agreement across source units.
 - **End-to-end evidence**  Compare adult profiles in orthogonal sections at rest and in motion. Log worst offending parts, calibration data, transfer uncertainty and withheld errors. Disable quantitative use where support is missing.
@@ -1950,7 +2358,7 @@ Differentiate center trajectories and angular momentum, include gravity and carr
 
 ### D05 · Track locomotion with bounded muscles and recovery
 
-`fp-f1j` · P1 · Requires D03, D04, C07, J05, J06
+`fp-f1j` · P1 · Requires D03, D04, C07, J05, J06, J05.3, J10
 
 The agent needs an honest failure when strength, balance or friction is insufficient.
 
@@ -2062,14 +2470,14 @@ Emit glTF 2.0 GLB with SI lengths, right-handed Y up, fitted hierarchy, inverse 
 
 ### E02 · Export an inspectable surface and a separate clothing collider
 
-`fp-tss` · P1 · Requires B02
+`fp-tss` · P0 · Requires B02
 
 A drape proxy may simplify digits and cannot replace the complete skin.
 
 Write triangle OBJ geometry for the posed figure and a separate checked clothing skin. Expose winding, units, origin, cap and hull policies. Distinguish successful conversion from no intersections.
 
 - **Unit and negative tests**  Test invalid indices, flipped winding detection, wrist and ankle cap policies and consistency with the source point map.
-- **End-to-end evidence**  Render the surface using Sculta and check front and side views. Report counts, bounding dimensions, shell status and contact limitations independently.
+- **End-to-end evidence**  Compile the surface in strict native Sculta with filesystem loads disabled, render it through FrankenThreeD and check front and side views. Report counts, bounding dimensions, shell status and contact limitations independently.
 
 ### E03 · Provide a local FrankenThreeD motion and layer viewer
 
@@ -2084,7 +2492,7 @@ Use the FrankenThreeD WebGPU renderer and verified active features for orbit, pa
 
 ### E04 · Inspect registered structures in section with contact fields
 
-`fp-t4i` · P1 · Requires C02, E03
+`fp-t4i` · P1 · Requires C02, E03, L07
 
 A compelling cutaway must explain what carries load and what is illustrative.
 
@@ -2124,7 +2532,7 @@ Large animation jobs must acknowledge failure and avoid overwriting work.
 Use an owned runtime context, bounded request and frame counts, cooperative cancellation at phase boundaries, explicit destinations and dry runs. Admit only complete artifacts and publish their digest. Fail on collisions.
 
 - **Unit and negative tests**  Test canceled work, invalid output paths, duplicate destinations, malformed and oversized JSON. Keep private model data out of logs.
-- **End-to-end evidence**  Run create, inspect, pose and animate with valid and corrupted input. Repeat a successful output path and prove the original survives. Record cancellation and publication separately.
+- **End-to-end evidence**  Run create, inspect, pose and animate with valid and corrupted input. Repeat a successful output path and prove the original survives. Record cancellation and publication separately. Inject short writes, cancellation and destination races in the separate `fp-mbd` clip writer as well.
 
 ### E08 · Persist normalized requests in FrankenSQLite
 
@@ -2150,7 +2558,7 @@ Expose narrow byte and JSON bindings. Admit model bytes once, cap sizes, avoid t
 
 ### E10 · Run logged CLI and artifact acceptance on a clean checkout
 
-`fp-0r1` · P1 · Requires E07, E01, E02, L01, L02
+`fp-0r1` · P1 · Requires E07, E01, E02, L01, L02, L04, L05, L06, L08, M01.1, M05.1
 
 Source checks cannot prove exported geometry, motion or failure recovery.
 
@@ -2196,7 +2604,7 @@ Give a fresh operator only the binary, two descriptions and target artifacts. Me
 
 ### F01 · Specify a common person, activity and contact protocol
 
-`fp-9zu` · P1 · Requires A06, B04, D08
+`fp-9zu` · P1 · Requires A06, B04, D08, M06.1
 
 A recipe, garment and instrument should all be able to use the same person identity and frame history.
 
@@ -2240,7 +2648,7 @@ Create an original phrase of plié, tendu, port de bras, relevé and landing. Pa
 
 ### F05 · Play a keyboard with two articulated hands
 
-`fp-yqb` · P1 · Requires D08, F01
+`fp-yqb` · P1 · Requires D08, F01, K05.1, K12.1
 
 A timed wrist path misses the contact and release that drive a note.
 
@@ -2284,7 +2692,7 @@ Expose one versioned wearer surface, measurement table, collision skin, regional
 
 ### F09 · Publish a consumer migration kit and compatibility suite
 
-`fp-vu7` · P1 · Requires F01, E08, E09, E10
+`fp-vu7` · P1 · Requires F01, E08, E09, E10, M02.1
 
 Retiring independent body models requires a measurable replacement for every consumer.
 
@@ -2295,7 +2703,7 @@ Inventory API families for kitchen, instruments, garments, vehicles, graphics an
 
 ### F10 · Qualify the shared implementation before retiring older human models
 
-`fp-6ga` · P1 · Requires A10, B07, B08, C15, D13, E04, E05, E11, E12, E13, F02, F03, F04, F05, F06, F07, F08, F09
+`fp-6ga` · P1 · Requires A10, B07, B08, C15, D13, E04, E05, E11, E12, E13, F02, F03, F04, F05, F06, F07, F08, F09, M06.2, M07.1
 
 The source of truth should earn each application through evidence and a reversible cutover.
 

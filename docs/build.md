@@ -53,6 +53,10 @@ node scripts/check_registration.mjs out/body.glb
 
 Verify the packed bytes against two independent source-only builds with `python3 scripts/rebuild.py out/verify`. For all four example bodies, run `python3 scripts/qualification.py target/release/people out/check --poses stand a-pose t-pose seated squat reach drive piano violin plie`. Each output has a log and verified hash. Run `blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/mesh_overlap.py -- out/check/*.obj` to inspect triangle intersections using Blender's independent BVH. This check reads coordinates only. Zero intersections at those poses cannot establish collision freedom throughout motion.
 
+Check distinct structures before fitting with `python3 scripts/check_atlas_pairs.py assets/anatomy.fpsolid`. A zero exit means the scan completed. Inspect `crossing_pairs` and the source triangles in `witnesses`. To replay the [reference findings](../COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md#evidence-from-this-run) on all three packs, run `python3 scripts/test_atlas_pairs.py assets/anatomy.fpsolid out/verify/first/anatomy/anatomy.fpsolid out/verify/second/anatomy/anatomy.fpsolid`. The scan cannot rule out containment or contact along a boundary.
+
+For the right patella input to `scripts/check_mri.py`, use `people anatomy --reference --search PATELLA_R -o out/PATELLA_R.obj --json`. This exports the single reference part in metres. The Sculta knee batch contains several parts in millimetres. Check the OBJ against the pinned digest before comparison. See the [measurement limits](../COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md#where-evidence-breaks) for the distinction between a full projection and a slice.
+
 ### Check a commit
 
 `python3 scripts/check_commit.py` tests a commit instead of your working tree. It makes its own checkout in `target/check-commit` with links to the siblings, so an uncommitted file can neither hide nor cause a failure.
@@ -120,7 +124,7 @@ A man, a woman, a girl of eight and a heavy man were dropped, let go and held up
 - The four dropped people, the woman and the girl came to rest flat on their backs. The two men who were let go sat down and folded over their legs. Half the step gave the same poses, with the centre of mass within 3 mm in height and 68 mm along the floor.
 - The saved clip puts every limb within 90 mm of the solver. Skin goes up to 23 mm into the ground, because flesh does not flatten here.
 
-**What it does not show.** Small changes can decide whether someone ends up on their back or folded over. Floor and flesh are rigid, so the push of an impact is only given as a mean over 10 ms, and none of these numbers predicts an injury. The clip says this in short in its `note`, and an exported GLB keeps that in `asset.extras.note`.
+**What it does not show.** Small changes can decide whether someone ends up on their back or folded over. Floor and flesh are rigid, so the push of an impact is only given as a mean over 10 ms, and none of these numbers predicts an injury. The clip summarizes these limits in its `note`. `people animate` writes that text to `asset.extras.note` in the GLB. Moving portraits and Wasm animations currently omit it. Keep the clip and solver report with those exports.
 
 ## Viewer
 
