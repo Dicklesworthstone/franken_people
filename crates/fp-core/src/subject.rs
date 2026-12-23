@@ -32,20 +32,28 @@ pub struct Build {
 }
 impl Build {
     pub fn validate(self) -> Result<()> {
+        self.normalized().map(|_| ())
+    }
+
+    fn normalized(mut self) -> Result<Self> {
         for (field, v) in [
-            ("arms", self.arms),
-            ("shoulders", self.shoulders),
-            ("chest", self.chest),
-            ("waist", self.waist),
-            ("hips", self.hips),
-            ("thigh", self.thigh),
-            ("calf", self.calf),
-            ("neck", self.neck),
-            ("torso", self.torso),
+            ("arms", &mut self.arms),
+            ("shoulders", &mut self.shoulders),
+            ("chest", &mut self.chest),
+            ("waist", &mut self.waist),
+            ("hips", &mut self.hips),
+            ("thigh", &mut self.thigh),
+            ("calf", &mut self.calf),
+            ("neck", &mut self.neck),
+            ("torso", &mut self.torso),
         ] {
-            bounded(field, v, -1.0, 1.0)?;
+            bounded(field, *v, -1.0, 1.0)?;
+            // Retain the full precision of the dimensionless controls.
+            if *v == 0.0 {
+                *v = 0.0;
+            }
         }
-        Ok(())
+        Ok(self)
     }
 }
 
@@ -99,10 +107,40 @@ fn canonical(x: f64) -> f64 {
 }
 
 impl Request {
+    fn identity(&self, height_m: f64, source: HeightSource) -> Result<String> {
+        let bytes = serde_json::to_vec(&("frankenpeople.request/1", self, height_m, source))
+            .map_err(Error::json)?;
+        Ok(format!("fp1_{}", digest(&bytes)))
+    }
+
+    /// Check an original stored request against its key before interpreting it
+    /// under today's rules. Returns the current identity, never a replacement
+    /// database key. Callers must distinguish it from the key they looked up.
+    pub fn resolve_stored(&self, stored_id: &str) -> Result<Person> {
+        let person = self.resolve()?;
+        if person.id != stored_id {
+            // Older writers kept signed build zeros and interpolated height
+            // before rounding age. Verify those exact bytes, never a guessed ID.
+            let mut old = person.request.clone();
+            old.build = self.build;
+            let height = match old.height_m {
+                Some(h) => h,
+                None => canonical(reference_height_m(self.sex, self.age_years)?),
+            };
+            if old.identity(height, person.height_source)? != stored_id {
+                return Err(Error::new(
+                    "identity_mismatch",
+                    "Stored ID does not match the recorded measurements",
+                    "Restore an intact copy of the record.",
+                ));
+            }
+        }
+        Ok(person)
+    }
+
     pub fn resolve(&self) -> Result<Person> {
         bounded("age_years", self.age_years, 2., 110.)?;
         bounded("mass_kg", self.mass_kg, 5., 350.)?;
-        self.build.validate()?;
         if let Some(f) = self.body_fat_percent {
             bounded("body_fat_percent", f, 0.5, 75.)?;
         }
@@ -110,6 +148,7 @@ impl Request {
             bounded("muscularity", m, 0., 1.)?;
         }
         let mut request = self.clone();
+        request.build = self.build.normalized()?;
         request.age_years = canonical(request.age_years);
         request.mass_kg = canonical(request.mass_kg);
         request.body_fat_percent = request.body_fat_percent.map(canonical);
@@ -120,17 +159,18 @@ impl Request {
                 request.height_m = Some(h);
                 (h, HeightSource::Supplied)
             }
-            None => (
-                canonical(reference_height_m(self.sex, self.age_years)?),
-                HeightSource::WhoMedian24To60Months,
-            ),
+            None => {
+                // A value just outside the reference must not round into it.
+                crate::height::check_age(self.age_years)?;
+                (
+                    canonical(reference_height_m(self.sex, request.age_years)?),
+                    HeightSource::WhoMedian24To60Months,
+                )
+            }
         };
-        let bytes =
-            serde_json::to_vec(&("frankenpeople.request/1", &request, height_m, height_source))
-                .map_err(Error::json)?;
         let fat = request.body_fat_percent.map(|x| x * request.mass_kg / 100.);
         Ok(Person {
-            id: format!("fp1_{}", digest(&bytes)),
+            id: request.identity(height_m, height_source)?,
             height_m,
             height_source,
             requested_fat_mass_kg: fat,

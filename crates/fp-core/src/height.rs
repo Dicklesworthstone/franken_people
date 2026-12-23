@@ -15,8 +15,7 @@ const GIRLS: [f64; 37] = [
     105.6148, 106.1748, 106.7295, 107.2788, 107.8227, 108.3613, 108.8948, 109.4233,
 ];
 
-/// A population median for a synthetic subject. Fractional months use linear interpolation.
-pub fn reference_height_m(sex: Sex, age_years: f64) -> Result<f64> {
+pub(crate) fn check_age(age_years: f64) -> Result<()> {
     if !(2.0..=5.0).contains(&age_years) {
         return Err(Error::new(
             "height_required",
@@ -24,6 +23,12 @@ pub fn reference_height_m(sex: Sex, age_years: f64) -> Result<f64> {
             "Give an explicit standing height, e.g. 168 cm or --height 1.68m.",
         ));
     }
+    Ok(())
+}
+
+/// A population median for a synthetic subject. Fractional months use linear interpolation.
+pub fn reference_height_m(sex: Sex, age_years: f64) -> Result<f64> {
+    check_age(age_years)?;
     let data = match sex {
         Sex::Female => &GIRLS,
         Sex::Male => &BOYS,
