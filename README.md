@@ -247,7 +247,7 @@ There is no configuration file and no environment variable to set. Everything li
 
 Only `sex`, `age_years` and `mass_kg` are always required. `height_m` becomes required above age 5. Accepted ranges are 2 to 110 years, 5 to 350 kg and 0.55 to 2.65 m, although some combinations inside them are still infeasible. `muscularity` runs from 0 to 1. The default is 0.5. If you supply body fat, the adult shape and muscle estimates fade in between 18 and 21. This is an artist control with no effect on a child’s shape. The nine `build` controls (`arms`, `shoulders`, `chest`, `waist`, `hips`, `thigh`, `calf`, `neck`, `torso`) run from -1 to 1. Unknown fields are rejected.
 
-`face` is a whole number that gives a person a face of their own. The same number always draws the same face, and `0` is the average face for that sex, height and weight. Skull, jaw, nose, mouth, eyes and ears vary as much as they do in [surveyed people](docs/references.md#size-of-the-head-and-face), and go together as they do there. A description takes it too: `people portrait "28y man 178cm 78kg face 7" -o head.glb`.
+`face` is a whole-number seed. The same inputs and model give the same face. With `0` there is no random variation. For adults the fit uses [surveyed head dimensions](docs/references.md#size-of-the-head-and-face) and their correlations. Smaller features such as the folds of the ears also vary. Most of those spreads are estimates. The adult surveys do not establish children's proportions. Try `people portrait "28y man 178cm 78kg face 7" -o head.glb`.
 
 A custom clip is a list of timed poses for `people animate --example adult --clip bend.json -o bend.glb`:
 
@@ -263,7 +263,7 @@ Add `"easing":"linear"` for dense keys that should not slow down at each one. Ad
 
 Each key is a complete pose and unspecified angles are zero. Times start at zero and increase by at least 1 ms. A clip needs 2 to 256 keys and can run for up to 120 seconds and 1,801 samples.
 
-To lay a person down, turn the whole body: `{"support":"free","rotation_xyzw":[-0.7071,0,0,0.7071]}` puts them on their back. `translation_m` then sets the height. A `note` of up to 2,000 bytes next to `keys` stays with the clip and with a GLB made from it.
+To lay a person down, turn the whole body: `{"support":"free","rotation_xyzw":[-0.7071,0,0,0.7071]}` puts them on their back. `translation_m` then sets the height. A `note` next to `keys` can hold up to 2,000 UTF-8 bytes. `people animate` keeps it in motion JSON and adds it to the GLB. Keep the source clip when sharing a moving portrait or a Wasm animation. Those exports currently drop the note.
 
 ## Architecture
 
@@ -302,7 +302,7 @@ To lay a person down, turn the whole body: `{"support":"free","rotation_xyzw":[-
 | [fp-core](crates/fp-core) | Grammar, SI normalization, height provenance, identity and recoverable errors |
 | [franken-people](crates/franken-people) | Fitting, rig, motion, contact, mechanics, anatomy and interchange |
 | [fp-cli](crates/fp-cli) | The `people` command, file publication and local storage |
-| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node: bodies, motion, joints, measurements, probes and anatomy. The mechanics experiments and storage are CLI only. |
+| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node cover bodies, motion, joints, measurements, probes, anatomy, reach, pinch, mass, balance and loads. Use the CLI for `finger`, `breathe`, `pulse` and local records. |
 | [fp-mbd](crates/fp-mbd) | Optional. A fitted person as a 15-link model for FrankenSim's articulated solver, [built on its own](docs/build.md#frankensim-solver-bridge) |
 
 [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math and the [local WebGPU viewer](docs/build.md#viewer). [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.
@@ -349,7 +349,7 @@ fn main() -> Result<()> {
 - **Support is prescribed.** The plié solves for bilateral turnout with the feet planted. Drift is measured at the ankle and five toe bases relative to the first sample. These checks do not establish pressure distribution. Use `balance` and `loads` for support and friction demand.
 - **Anatomy is under construction.** The [table above](#what-the-body-has-and-lacks) lists the missing parts. The skin folds around the bent hip and knee. The [regression test](crates/franken-people/tests/knees.rs) checks both sides of the registered femur, tibia, fibula and patella on selected poses. Vertex containment alone leaves bone separation, tendon paths, attachment sites and contact unverified. Arbitrary joint settings can still make the surface cross itself.
 - **Hands close on a point, not around an object.** `--pinch` brings two pads together until 0.05 to 0.15 mm of space is left, so that their triangles do not cross. In the hands of a man, a woman and a child of three the contact lay 4 to 65 degrees from the middle of a pad. If the other fingers are already curled, the little finger touches with its side. Flesh does not flatten where it presses. The thumb's base has two free angles, and its turn about its own length follows from them. Its knuckle does not twist and the little finger's metacarpal does not turn. A thumb curled flat onto the palm crumples the skin between them.
-- **Hair moves in bundles.** A ponytail swings as one chain of six joints and a bob in up to 12 sections. The bundles rest against the head, neck and shoulders, but not against each other or clothing. In eight clips of heads that turned or nodded, about 3 in every 100,000 sampled hair points went more than 1 mm into the skin, the deepest by 4 mm. Stiffness and damping were chosen by eye, not measured on real hair. Crops and coils move rigidly with the head. Hair appears in the head study only.
+- **Hair moves in bundles.** A ponytail swings as one chain of six joints and a bob in up to 12 sections. The bundles rest against the head, neck and shoulders, but not against each other or clothing. In eight clips of heads that turned or nodded, about 3 in every 100,000 sampled hair points went more than 1 mm into the skin, the deepest by 4 mm. Stiffness and damping were chosen by eye, not measured on real hair. Crops and coils move rigidly with the head. Both `portrait` and `--detail person` can include hair.
 - **Tape measurements depend on the chosen plane.** The horizontal neck cut is 38% of the way from the second neck joint to the third, above the shoulder flare. Inspect the exported section before using it to fit a collar. When a level chest tape would take in an arm, `measure` leaves `chest_m` empty and says `chest_includes_arm`.
 - **Joint limits are authoring policy.** They are conservative choices, and no individual's range of motion follows from them.
 - **The restraint model is one point mass on one belt.** It has no head, chest, seat or airbag.
