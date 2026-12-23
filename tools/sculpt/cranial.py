@@ -50,8 +50,8 @@ def skull(a,z):
         # The tip of the chin is below and well anterior to the angle.
         # Move the turn up and back around the ramus. Do not carry a
         # flat ring around the throat at the height of the menton.
-        line=1569.5+31.7*(1-v**2.14)+.8*bell(v,.56,.29)
-        along=between(z,line-15,line+14)
+        line=1569.5+34.5*(1-v**1.84)+.84*bell(v,.53,.29)
+        along=between(z,line-14.3,line+14.6)
         throat=-41.+2.*bell(z,1585,24)
         throat-=3.6*bell(r,21+.34*(z-1480),9)*bell(z,1536,52)
         throat-=3.4*bell(r,0,10)*bell(z,1549,11)
@@ -64,10 +64,31 @@ def skull(a,z):
         x*=1.-.027*bell(z,1589+23*(1-v),17)*bell(a,0,1.11)
         # Round the lower corners of the jaw into the body of the
         # mandible. Keep the independent oral sheet's boundary fixed.
-        x*=1.+.076*bell(z,1607,19)*bell(v,.54,.31)
+        x*=1.+(.076-.035*between(r,31.,49.))*bell(z,1607,19)*bell(v,.54,.31)
         jaw=1.-between(r,55.,34.)*between(z,1596.,1609.)
         x*=1.-jaw*(.051*bell(z,1598.,21.)*bell(v,.79,.32)
                      +.021*bell(z,1611.,25.)*bell(v,.54,.27))
+    if 1530<z<1640:
+        # The lower border of the jaw can be followed from the chin
+        # back to the angle. Just inside it the side of the throat turns
+        # inward. Keep the turn clear of the ear root and the mouth.
+        t=max(0.,v)
+        level=1574.+31.5*(1.-t**1.74)
+        edge=between(r,17.,45.)*between(y,38.,3.)
+        cut=between(z,1530.,1568.)*between(z,1639.,1610.)
+        hollow=bell(z,level-14.,17.5)
+        angle=bell(z,level+3.9,11.8)
+        x+=sin(a)*edge*cut*(1.12*angle-4.2*hollow)
+        y+=edge*cut*t*(2.54*hollow-.42*angle)
+    # Paired oblique neck ridges wrap behind the jaw. Continue the
+    # shallow depression between their heads towards the sternum.
+    if z<1632:
+        t=between(z,1490.,1632.)
+        band=bell(abs(a),.17+1.54*t,.186+.065*t)
+        relief=2.3*band*between(z,1490.,1518.)*between(z,1626.,1571.)*max(between(z,1606.,1576.),between(r,34.,52.))
+        x+=sin(a)*relief
+        y-=cos(a)*relief
+        y+=2.36*bell(a,0.,.22)*bell(z,1519.,25.)*between(z,1577.,1530.)
     # Temporal hollow above the zygomatic arch and a small side difference.
     x*=1+(.021*bell(z,1615,21)-.05*bell(z,1694,22)
           -.026*bell(z,1721,29))*bell(y,-30,39)

@@ -120,28 +120,39 @@ fn eye(x: f64, y: f64, pigment: f64) -> Point {
     // The outer sclera warms into the conjunctiva. The vascular
     // colour strengthens below the thin outer margin of the lids.
     let edge = smooth(r, 7., 14.);
-    let blood = 29. * vessels + 24. * edge;
+    let blood = 34. * vessels + 31. * edge;
     let rim = bell(r, 5.96, 0.65);
     let sclera = [
-        207. - blood * 0.41 - rim * 55.,
-        200. - blood - rim * 48.,
-        194. - blood * 0.96 - rim * 37.,
+        195. - blood * 0.40 - rim * 58.,
+        189. - blood - rim * 48.,
+        182. - blood * 0.92 - rim * 36.,
     ];
     if r >= 6.06 {
         return sclera;
     }
-    // Radial colour bands are perturbed independently at different depths.
-    let theta = a + 0.0027 * noise(a * 51., r * 0.48, 51);
-    let strand = |scale: f64, warp: f64| noise(theta * scale + warp * r, r * 0.64, scale as i32);
-    let broad = strand(61., 0.12);
-    let fine = strand(304., 0.33);
-    let fibre = 0.36 * broad + 0.42 * strand(186., -0.13) + 0.46 * fine;
-    let collarette = 3.41 + 0.31 * broad;
-    let gold = bell(r, collarette, 0.27);
-    let ring = bell(r, 4.98 + broad * 0.14, 0.081) * 0.21;
-    let melanin = bell(r, 2.86 + 0.17 * broad, 0.91);
-    let crypt = smooth(strand(84., -0.18), -0.39, -0.89) * bell(r, 3.69, 0.54);
-    let light = (0.69 + 0.52 * fibre + 0.28 * gold - ring - 0.39 * crypt) * smooth(r, 5.89, 4.95);
+    // Branch from the pupil to the collarette. Fibres on either side of it
+    // have different directions. The fields meet across the angular seam.
+    let a = a + pigment * 3.16;
+    let turn = noise(a * 21., 19., 21);
+    let arc = noise(a * 43., r * 0.68, 43);
+    let theta = a + 0.006 * arc + 0.003 * (r - 3.) * turn;
+    let strand =
+        |scale: i32, warp: f64| noise(theta * f64::from(scale) + warp * r, r * 0.71, scale);
+    let broad = strand(57, 0.16);
+    let fine = strand(281, 0.24);
+    let collarette = 3.38 + 0.34 * turn + 0.18 * broad;
+    let divide = smooth(r - collarette, -0.25, 0.25);
+    let rays = mix(strand(111, -0.16), strand(153, 0.14), divide);
+    let fibre = 0.24 * broad + 0.44 * rays + 0.29 * fine;
+    let gold = bell(r, collarette, 0.19) * (0.72 + 0.61 * arc);
+    let folds = r + 0.15 * turn + 0.045 * arc;
+    let ring =
+        (bell(folds, 4.51, 0.074) + bell(folds, 4.94, 0.09)) * smooth(arc, -0.42, 0.59) * 0.24;
+    let melanin = bell(r, 2.91 + 0.24 * turn, 0.87);
+    let crypt = smooth(strand(69, -0.14), -0.21, -0.81) * bell(r, collarette + 0.21, 0.46);
+    let light = (0.82 + 0.55 * fibre + 0.36 * gold - ring - 0.53 * crypt)
+        * smooth(r, 5.71 + 0.11 * broad, 4.91)
+        * smooth(r, 2.04, 2.57);
     let iris = [
         31. + light * (58. + 33. * melanin),
         32. + light * (78. - 8. * melanin),
@@ -149,12 +160,12 @@ fn eye(x: f64, y: f64, pigment: f64) -> Point {
     ];
     // Pigment turns grey-blue fibres brown. The fibres keep their relief.
     let brown = [
-        24. + light * 76.,
-        13. + light * (39. + 7. * gold),
-        8. + light * 17.,
+        20. + light * (74. + 16. * melanin),
+        12. + light * (41. + 11. * gold),
+        7. + light * 19.,
     ];
     let iris = crate::math::mix(iris, brown, pigment);
-    let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.046 * fine, 2.17, 2.30));
+    let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.039 * fine, 2.04, 2.16));
     crate::math::mix(iris, sclera, smooth(r + 0.041 * fine, 5.39, 6.06))
 }
 

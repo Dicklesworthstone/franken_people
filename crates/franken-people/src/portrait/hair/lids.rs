@@ -77,12 +77,12 @@ impl Groomer<'_> {
         let seed = 0x1A5 ^ (u64::from(upper) << 20) ^ (u64::from(side < 0.) << 26);
         for i in 0..count {
             let mut dice = Dice::new(seed ^ (i as u64) << 3);
-            let u = (f64::from(i) + 0.5 + 0.29 * dice.swing()) / f64::from(count);
+            let u = (f64::from(i) + 0.5 + 0.43 * dice.swing()) / f64::from(count);
             let t = (0.055 + 0.92 * u) * (centre.len() - 1) as f64;
             let j = t.floor() as usize;
             let mut root = mix(centre[j], centre[j + 1], t.fract());
-            let offset = if upper { 0.83 } else { 0.77 };
-            let out = up * (offset + 0.14 * dice.swing());
+            let offset = if upper { 0.79 } else { 0.73 };
+            let out = up * (offset + 0.23 * dice.swing());
             root[2] += self.scale * out;
             let mut rest = film.rest_mm[(t.round() as usize) * RING];
             rest[2] += out;
@@ -94,24 +94,31 @@ impl Groomer<'_> {
             // Neighboring hairs share some of their fan direction. The
             // lengths peak before the temporal corner and taper into it.
             let groups = if upper { 18. } else { 12. };
-            let group = (TAU * (groups * u + 0.43 * (26. * u).sin()) + side).sin();
+            let phase = TAU * (groups * u + 0.61 * (19. * u).sin()) + side;
+            let group = phase.sin();
+            // Long arcs share a flex and rake. A few fine new hairs break
+            // the edge between these tufts without changing root order.
+            let young = dice.next() < if upper { 0.15 } else { 0.22 };
             let span = if upper {
                 3.8 + 3.95 * smooth(u, 0.04, 0.68)
             } else {
                 2.3 + 1.53 * smooth(u, 0.04, 0.72)
-            } * dice.between(0.73, 1.09)
+            } * dice.between(0.78, 1.13)
+                * (1. - 0.08 * phase.cos())
+                * if young { 0.64 } else { 1. }
                 * (1. - 0.23 * smooth(u, 0.77, 1.))
                 * self.scale;
-            let fan = side * (1.16 * (u - 0.32) + 0.078 * dice.swing() + 0.069 * group);
-            let slope = if upper { -0.058 } else { -0.32 } + 0.085 * dice.swing();
-            let curl = if upper { 0.5 } else { -0.18 } + 0.075 * dice.swing();
+            let fan = side * (1.09 * (u - 0.36) + 0.092 * dice.swing() - 0.099 * group);
+            let slope = if upper { -0.16 } else { -0.26 } + 0.111 * dice.swing() - 0.04 * group;
+            let curl = if upper { 0.63 } else { -0.22 } + 0.098 * dice.swing() + 0.05 * phase.cos();
             let first = mul(unit([fan, -1., slope]), span);
             let mut path = [root; ROWS];
             let mut previous = root[1];
             for (k, p) in path.iter_mut().enumerate().skip(1) {
                 let s = k as f64 / (ROWS - 1) as f64;
                 *p = add(root, mul(first, s));
-                p[2] += curl * span * s * s;
+                p[2] += curl * span * s * s * (0.78 + 0.22 * s);
+                p[0] += side * group * span * s * s * 0.052;
                 if let Some(front) = self.lids.front(*p) {
                     p[1] = p[1].min(front - 0.32 * self.scale);
                 }
@@ -121,13 +128,13 @@ impl Groomer<'_> {
             // A radial scalp normal can line up with a lash and reverse
             // its ribbon. Use a stable direction across the lid instead.
             let facing = [0.64 * dice.swing(), -0.28, -up];
-            let width = if upper { 0.147 } else { 0.099 };
+            let width = if upper { 0.154 } else { 0.096 } * if young { 0.76 } else { 1. };
             // Lashes look darker than the hair on the head and turn grey much later. How much
             // darker is an estimate.
-            let colour = mul(self.growth.colour, dice.between(0.26, 0.46));
+            let colour = mul(self.growth.colour, dice.between(0.13, 0.27));
             let look = Look {
                 width: width * dice.between(0.85, 1.11) * self.scale,
-                taper: 0.19,
+                taper: 0.11,
                 root: colour,
                 tip: mul(colour, 1.2),
                 twist: 0.,

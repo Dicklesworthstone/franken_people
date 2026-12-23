@@ -125,7 +125,16 @@ fn flow(kind: Kind, p: Place) -> [f64; 2] {
     let level = 0.8 * low * bump(r, 0., 5.) * smooth(-d, 14., 1.5);
     // The squeeze eases off from the middle outwards. A lip thickens by it, so a sudden end would
     // leave a step in the skin. A wider one presses the lips into each other at the corners.
-    let gather = |share: f64| -share * r * (-(r / 33.7).powi(4)).exp() * smooth(d.abs(), 30., 8.);
+    let gather = |share: f64| {
+        // Keep the squeeze on the lips. Beyond the corners let the cheek
+        // take up the pull over a longer distance, including on a jaw that
+        // narrows quickly below the mouth.
+        let width = r.abs() / 33.7;
+        let fade = width.powi(4);
+        let cheek = smooth(r.abs(), 23., 34.);
+        let taper = fade + cheek * (width.powi(3) - fade);
+        -share * r * (-taper).exp() * smooth(d.abs(), 30., 8.)
+    };
     match kind {
         Kind::CornerUp => {
             // The lids are left alone. A raised cheek is an action of its own.
@@ -174,7 +183,7 @@ fn relief(kind: Kind, x: f64, p: Place) -> f64 {
         height * (deep * bump(side, -0.4, 3.) - swell * bump(side, 9.5, 7.5))
     };
     // The resting corner ends in a short crease, which opens when the lips gather.
-    let crease = bump(r, 27.5, 5.6) * bump(d, -0.2, 1.8);
+    let crease = bump(r, 27.5, 5.6) * bump(d, -0.2, 1.8) * smooth(r.abs(), 25., 21.);
     // Lips come forward with an easy slope below the nose.
     let lips = |wide: f64, tall: f64| {
         bump(r, 0., wide) * bump(d, 0., if d > 0. { tall + 2. } else { tall })
@@ -549,7 +558,8 @@ pub(super) fn moved(
     let area = 1. + whole * (slopes(edge).0 - 1.);
     let area = area * fit.swell([x, edge], to(edge));
     let to = to(z);
-    let mut deep = strength * relief(kind, x, here) + deeper(&base.lips, x, here, area, behind);
+    let roll = strength * relief(kind, x, here);
+    let mut deep = roll + deeper(&base.lips, x, here, area, behind);
     // Cheeks and chin bulge where they are pushed together.
     if kind == Kind::CornerUp || kind == Kind::Stretch {
         let sinks = 5. * (1. - close_to_lip(here)) * give(slopes(z).1);
@@ -560,11 +570,23 @@ pub(super) fn moved(
             sinks
         };
     }
+    if kind == Kind::CornerUp {
+        // When the corner rises, the lower vestibule slides up beside
+        // the canine. Keep the lining out in front of the flaring crown.
+        deep -= 1.34 * strength * bump(r, 12., 7.) * bump(d, -13., 5.35) * smooth(behind, 6., 12.);
+    }
     let mut follow = base.relaxed.at(to) - front;
     if gather {
         // Gathered corners come forward around the teeth.
         let teeth = arch(to[0]) - arch(x);
         follow += (0.7 + 0.3 * smooth(behind, 2., 9.)) * (teeth - follow).min(0.);
+        // Beyond the corner there is one cheek. Let it follow the dental
+        // arch and the broad roll of the mouth as a single sheet. Sampling
+        // two lip walls out here copies the slit into the moving cheek.
+        let cheek =
+            smooth(r.abs(), 21.5, 24.5) * smooth(d.abs(), 16., 6.) * smooth(behind, 10., 3.);
+        follow += cheek * (teeth - follow);
+        deep += cheek * (roll - deep);
     }
     [to[0], y + reach * (follow + deep), to[1]]
 }

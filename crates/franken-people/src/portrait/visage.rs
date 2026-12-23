@@ -133,14 +133,30 @@ impl Visage {
         };
         let jag = 0.7 * wander(0.11, 60.);
         if lip > 0. {
-            let s = 0.74 * x + 0.5 * wander(0.21, 90.) + 0.012 * x * d.abs();
-            let rough = smooth(wander(0.33, 510.), -0.6, 0.5);
-            cut(
-                (s - s.round()).abs() / 0.74,
-                0.17,
-                lip * (0.1 + 0.16 * rough),
-            );
-            blood += lip * 0.07 * wander(0.55, 140.);
+            // Short furrows grow from different places on the two rolls.
+            // They fan a little and fade before crossing the wet margin.
+            let side = if d > 0. { 89 } else { 131 };
+            let t = d.abs();
+            let u = x * (1. - 0.009 * t) + 0.38 * wander(0.39, 90.);
+            let gate = lip * smooth(t, 0.1, 1.2) * smooth(t, 9., 5.5);
+            let cell = (u / 1.35).floor() as i32;
+            for i in cell - 1..=cell + 1 {
+                let sample = |k| grain(i, field.wrapping_add(side + k));
+                let start = 0.15 + 2.7 * sample(1);
+                let reach = 1.1 + 5.7 * sample(2);
+                let fall = smooth(t, start - 0.7, start + 0.5)
+                    * smooth(t, start + reach, start + reach - 1.);
+                let axis = 1.35 * (f64::from(i) + 0.12 + 0.76 * sample(3));
+                let dist = u - axis - 0.17 * (t - start) * (sample(4) - 0.5);
+                let depth = gate * fall * (0.05 + 0.15 * sample(5));
+                cut(dist, 0.094 + 0.10 * sample(6), depth);
+                if sample(7) > 0.58 {
+                    let fork = (t - start - reach * 0.38).max(0.);
+                    let turn = if sample(8) < 0.5 { -0.26 } else { 0.26 };
+                    cut(dist - fork * turn, 0.1, depth * 0.55 * smooth(fork, 0., 1.));
+                }
+            }
+            blood += lip * (0.10 * wander(0.55, 140.) + 0.09 * wander(1.6, 97.));
         }
         if lids > 0.02 {
             // Skin that folds with every blink.
@@ -191,7 +207,12 @@ impl Visage {
         let grown = self.stubble * beard(p, lip);
         if grown > 0.02 {
             deep += 0.3 * grown;
-            let along = [0.12 * x.signum() + 0.3 * wander(0.05, 5.), 0.25, -1.];
+            let fringe = bell(d, 12., 6.) * bell(r, 11., 11.);
+            let along = [
+                (0.17 + 0.33 * fringe) * x.signum() + 0.48 * wander(0.065, 5.),
+                0.23 + 0.24 * wander(0.06, 18.),
+                -1.,
+            ];
             let along = unit(sub(along, mul(out, dot(along, out))));
             near(
                 p,
@@ -200,8 +221,10 @@ impl Visage {
                 field.wrapping_add(13),
                 1.4 * grown,
                 |root, r| {
-                    let long = (0.2 + 0.5 * r[0]) * (0.5 + 0.9 * self.stubble);
-                    let shown = (0.5 + 0.4 * r[0]) * strand(root, along, out, long, 0., 0.115);
+                    let long = (0.11 + 0.43 * r[0] * r[0]) * (0.55 + 0.85 * self.stubble);
+                    let bend = (r[1] - 0.5) * long * 0.72;
+                    let width = 0.07 + 0.03 * r[0];
+                    let shown = (0.34 + 0.48 * r[0]) * strand(root, along, out, long, bend, width);
                     let kind = skin.grey(r[1]);
                     ink[kind] = f64::max(ink[kind], shown);
                     height += 0.02 * shown;

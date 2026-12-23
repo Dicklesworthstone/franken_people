@@ -189,7 +189,17 @@ impl Shape {
         let narrow = (f * (2.45 * nose + 0.61 * bridge) + j * (2.6 * nose + 0.67 * bridge))
             * plane
             * smooth(r, 0., 12.);
+        // Between the angle and the front of the masseter, the turn
+        // onto the underside of the jaw is still quite broad. End the
+        // change below the ear root, away from the measured angle.
+        let border_fill = self.adult
+            * (3.2 + 0.31 * f)
+            * smooth(r, 27., 46.)
+            * bump(z, 1607., 22.)
+            * smooth(y, -66., -23.)
+            * smooth(y, 10., -7.);
         let spread = x * width
+            + x.signum() * border_fill
             + x.signum()
                 * ((0.054 * f + 0.119 * j) * (r - 32.1) * orbital * smooth(r, 0., 14.) - narrow);
         let soft = fullness
@@ -208,16 +218,33 @@ impl Shape {
             * bump(r, 30., 16.)
             * smooth(z, 1682., 1677.)
             * plane;
+        // In profile the lip descends from the base of the septum.
+        // Carry the foot of the nose forward with its tip. The measured
+        // projection of the tip from that foot is solved independently.
+        let base = self.adult
+            * (3.08 - 1.53 * f)
+            * plane
+            * smooth(z, 1621., 1635.)
+            * smooth(z, 1686., 1653.)
+            * smooth(r, 29., 5.);
         let front = plane
-            * (f * (2.48 * brow + 2.74 * bridge + 2.17 * nose + 5.9 * chin
-                - 2.98 * bump(z, 1736., 31.)
+            * (f * (4.4 * brow + 3.18 * bridge + 2.17 * nose + 4.59 * chin
+                - 1.54 * bump(z, 1736., 29.)
                 - 1.26 * lips)
                 + j * (4.14 * bridge + 1.7 * nose + 5.4 * brow + 6.72 * chin - 4.52 * vault
                     + 1.8 * lips))
             + self.adult * (3.8 - 4.6 * f) * cheek_arc
+            + self.adult
+                * (1.9 + 1.55 * f)
+                * bump(r, 29., 15.)
+                * bump(z, 1663. + 0.21 * (r - 29.), 14.)
+                * smooth(z, 1681., 1666.)
+                * plane
             + 1.45 * hollow
             - f * (3.65 * pad + 1.24 * fold)
             - j * (0.54 * malar + 7.86 * pad + 2.03 * fold - 2.41 * shelf)
+            - base
+            - self.adult * (1.14 - 1.07 * f) * plane * bump(z, 1619., 14.) * bump(r, 0., 24.)
             - soft;
         let lift = f
             * (1.65 * nose * plane
@@ -227,7 +254,7 @@ impl Shape {
             + h * j
                 * (8.14 * chin + 3.21 * angle * side
                     - 13.15 * bump(z, 1689., 49.) * smooth(y, 47., -37.))
-            + h * (0.16 * f + 0.29 * j) * (z - 1688.3) * orbital;
+            + h * (0.06 * f + 0.155 * j) * (z - 1688.3) * orbital;
         // A Gaussian offset still moves the highest ring at 1800 mm.
         // End facial height changes on the vault, preserving the crown
         // which anchors the requested stature at every age.

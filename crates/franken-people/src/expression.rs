@@ -419,6 +419,9 @@ const YIELDS: &[(Kind, &[(Kind, f64)])] = &[
         Kind::Press,
         &[(Kind::Funnel, 0.8), (Kind::Part, 0.6), (Kind::Pucker, 0.6)],
     ),
+    // Raising the chin pushes up against the lower lip. Once the lips
+    // are pressed together the upper lip resists that extra travel.
+    (Kind::ChinUp, &[(Kind::Press, 0.27)]),
     (Kind::Funnel, &[(Kind::Pucker, 0.8), (Kind::ChinUp, 0.3)]),
     (
         Kind::CornerUp,
@@ -518,7 +521,7 @@ pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -
     let q = [p[0] * side, p[1], p[2]];
     if channel.kind() == Kind::Close {
         let rise = lids::rise(Kind::Close, side, channel.at(), q);
-        let rise = rise * (1. - base.cover.tucked(side, q));
+        let rise = base.cover.travel(side, channel.at(), q, rise);
         let to = [q[0], q[2] + rise];
         let rim = lids::outer_rim([to[0], q[1], to[1]], channel.at());
         if q[1] >= -40. || (rise == 0. && rim == 0.) {
@@ -711,6 +714,9 @@ mod tests {
         );
         let w = weights(&[("pucker", 1.), ("left.lip_stretch", 1.)], 0.);
         assert!(w["pucker"] == 1. && w["left.lip_stretch"] < 0.1);
+        let together = weights(&[("chin_raise", 1.), ("lip_press", 1.)], 0.);
+        assert_eq!(together["lip_press"], 1.);
+        assert!((0.5..1.).contains(&together["chin_raise"]));
     }
 
     /// Sealed lips have as much to do as the jaw opens, and an open jaw brings its own shape along

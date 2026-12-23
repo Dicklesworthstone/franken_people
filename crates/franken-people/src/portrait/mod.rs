@@ -41,13 +41,13 @@ fn materials(hair: f64, glow: Point) -> Value {
           "extensions":{"KHR_materials_ior":{"ior":1.397}},
           // Red light fades to 1/e in 1.8 mm of skin. Without a shadow map a body counts as thick.
           "extras":{"fpThicknessM":0.1,"fpAttenuationM":0.0018,"fpAttenuationColor":glow}},
-        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0.,"roughnessFactor":0.19},
-          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.31,"clearcoatRoughnessFactor":0.15}}},
+        {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0.,"roughnessFactor":0.115},
+          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.23,"clearcoatRoughnessFactor":0.092}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
         {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
           "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}},
-        {"name":"Crown enamel","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.37},
-          "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.19,"clearcoatRoughnessFactor":0.24}}},
+        {"name":"Crown enamel","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.285},
+          "extensions":{"KHR_materials_ior":{"ior":1.56},"KHR_materials_clearcoat":{"clearcoatFactor":0.23,"clearcoatRoughnessFactor":0.138}}},
         {"name":"Hair","doubleSided":true,"pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":hair}}
     ])
 }

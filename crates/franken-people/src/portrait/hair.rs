@@ -688,17 +688,22 @@ impl Groomer<'_> {
         // Barbers taper the sides and the nape. The hair over the forehead keeps its length.
         let faded = self.growth.faded(r.rest);
         let taper = mix_1(0.18 + 0.82 * faded, 1., top * faded);
-        let long = (7.5 + 27. * top + 9. * front) * taper * dice.between(0.72, 1.08);
+        let lock = |k: f64| noise(r.rest[0] / 9. + 31. * k, (y - z) / 8., 2048);
+        let body = 7.5 + 24. * top + 13. * front;
+        let long = body * taper * (1. + 0.23 * lock(3.)) * dice.between(0.72, 1.08);
         let rows = if long < 11. { 4 } else { 5 };
         let step = long * self.scale / (rows - 1) as f64;
         // Neighbouring hairs share a direction and gather towards their tips.
-        let lock = |k: f64| noise(r.rest[0] / 7. + 31. * k, (y - z) / 7., 2048);
+        // Sweep over the brow from the shorter temple. Finer strands
+        // follow the same turn without all ending on one horizontal line.
+        let sweep_front = smooth(y, 9., -63.) * smooth(z, 1713., 1769.);
+        let part = smooth(r.rest[0] - 6. * lock(4.), 25., 42.);
         let sweep = add(
             self.flow(r),
             [
-                0.75 * front + 0.34 * lock(0.),
-                0.22 * lock(1.),
-                0.26 * lock(2.),
+                (2. * part - 1.) * 1.29 * sweep_front + 0.39 * lock(0.),
+                0.36 * lock(1.) + 0.48 * sweep_front,
+                0.34 * lock(2.) + 0.44 * sweep_front,
             ],
         );
         // Hairs at the whorl turn around it and stand up, so only a little scalp shows there.
@@ -707,22 +712,26 @@ impl Groomer<'_> {
         let stray = [dice.swing(), dice.swing(), 0.];
         let sweep = add(sweep, mul(add(mul(swirl, 0.9), mul(stray, 0.9)), crown));
         let comb = unit(sub(sweep, mul(r.normal, dot(sweep, r.normal))));
-        let rise = 0.34 + 0.75 * top + 0.42 * front + 0.5 * crown;
+        let rise = 0.30 + 0.48 * top + 0.29 * front + 0.32 * crown + 0.21 * lock(5.);
         let mut v = unit(add(mul(r.normal, rise), comb));
         let mut p = add(r.at, mul(r.normal, -0.4));
         let mut path = vec![p];
         let bend = unit(add(
             comb,
-            add(mul(DOWN, 0.30), mul(r.normal, 0.10 + 0.10 * front)),
+            add(
+                mul(DOWN, 0.51 + 0.23 * lock(0.)),
+                mul(r.normal, 0.01 - 0.37 * front),
+            ),
         ));
         let jitter = [dice.swing(), dice.swing(), dice.swing()];
+        let curve = mul(cross(r.normal, comb), 0.23 * lock(6.));
         // Fewer rows turn more at each.
         let turn = 5. / (rows - 1) as f64;
         for k in 1..rows {
             let s = k as f64 / (rows - 1) as f64;
             v = unit(add(
                 mix(v, bend, turn * (0.30 + 0.12 * s)),
-                mul(jitter, 0.10),
+                add(mul(jitter, 0.065), mul(curve, (PI * s).cos())),
             ));
             p = add(p, mul(v, step));
             p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
@@ -753,11 +762,17 @@ impl Groomer<'_> {
                 .fold(0xB0B, |a, &b| a ^ b.rotate_left(17)),
         );
         let shade = own.between(0.82, 1.18);
-        // Every hair ends near the same level, so hairs from the crown are longer.
+        // The short side sweeps behind the ear. Longer locks remain
+        // in front on the opposite side and the back rises at the nape.
+        let tuck = 0.5 * (1. + side) * (1. - back);
+        let front = smooth(r.rest[1], 28., -66.);
         let level = CENTRE[2] - BOB
-            + 10. * own.swing()
-            + 4.5 * dice.swing()
-            + 9. * noise(r.rest[1] / 13., 0.5, 2048);
+            + 15. * own.swing()
+            + 6. * dice.swing()
+            + 9. * noise(r.rest[1] / 13., 0.5, 2048)
+            + 14. * back
+            + 10. * tuck
+            - 13. * front * (1. - tuck);
         let along =
             (r.rest[2] - level).max(20.) * 1.12 + 0.72 * gap * smooth(r.rest[2], 1740., 1795.);
         // Short hairs need fewer points. All bend alike when their steps are alike.
@@ -773,8 +788,11 @@ impl Groomer<'_> {
         // strand suspended across the brow. Keep it near the lock until
         // the turn at the temple. The outer layers keep their free ends.
         let fringe = smooth(r.rest[1], -31., -65.) * smooth(r.rest[2], 1710., 1750.);
-        let wave = (0.32 * own.swing() + 0.12 * dice.swing()) * (1. - 0.54 * fringe);
+        let wave = (0.38 * own.swing() + 0.09 * dice.swing()) * (1. - 0.54 * fringe);
+        let section = noise(centre[0] / 25., centre[1] / 19., 2048);
         let phase = TAU * own.next();
+        let bend = own.swing();
+        let root_wave = 0.17 * dice.swing();
         // Neighbouring hairs gather into locks that close towards their ends.
         let mut gather = mul(sub(centre, r.rest), self.scale);
         gather = mul(
@@ -789,7 +807,9 @@ impl Groomer<'_> {
             mul(r.normal, 0.29 + 0.48 * crown),
             [
                 side * crown * (1. - back),
-                0.24 + 0.9 * back + 0.19 * own.swing(),
+                // Turn the first tangent along the forehead. A root beside
+                // the part can otherwise descend over one eye on its own.
+                0.24 + 0.9 * back + 0.19 * own.swing() + 0.44 * fringe + 0.53 * tuck,
                 crown - 1.,
             ],
         ));
@@ -806,7 +826,7 @@ impl Groomer<'_> {
             let steep = smooth(dot(out, [0., 0., 1.]), 0.05, 0.95);
             let slide = [
                 side * (0.35 + steep) * (1. - back) + 0.12 * lock * back,
-                0.16 + 0.10 * lock + 1.1 * back,
+                0.16 + 0.10 * lock + 1.1 * back + 0.23 * fringe,
                 0.,
             ];
             let slide = sub(slide, mul(out, dot(slide, out)));
@@ -818,8 +838,30 @@ impl Groomer<'_> {
                 smooth(az.abs(), 80., 62.) * smooth(-d[2], -(48. + 14. * fringe) * self.scale, 0.);
             let around = unit([-d[1], d[0], 0.]);
             let around = mul(around, if az >= 0. { 1. } else { -1. });
+            // The hair changes direction above the ear while there is
+            // room to turn. At the nape it is free to swing forward again.
+            let height = d[2] / self.scale;
+            let comb = smooth(height, 95., 38.)
+                * smooth(height, -38., 5.)
+                * smooth(az.abs(), 127. + 10. * section, 79.)
+                * tuck;
             let curl = (phase + 1.3 * TAU * s).sin();
-            pull = add(pull, mul(around, (1.35 + 0.4 * lock) * open + wave * curl));
+            // Neighbouring locks bow together, with a little finer curl
+            // at their edges. Keep the initial parting clear of the eyes.
+            let fall = smooth(s, 0.08, 0.36);
+            let drift =
+                fall * (0.24 * bend * (TAU * s).sin() + root_wave * (TAU * 2.1 * s + phase).sin());
+            pull = add(
+                pull,
+                mul(
+                    around,
+                    (1.35 + 0.4 * lock) * open
+                        + 1.45 * comb
+                        + wave * curl
+                        + drift
+                        + fall * 0.39 * (height / 16. + 2.1 * section).sin(),
+                ),
+            );
             // The ends turn in under the jaw.
             pull = add(pull, mul(out, -1.1 * smooth(s, 0.66, 1.)));
             v = unit(add(mul(v, 0.9), mul(pull, 0.8)));
@@ -830,7 +872,9 @@ impl Groomer<'_> {
                 * (0.55 + 0.9 * layer)
                 * (1. - 0.55 * smooth(s, 0.7, 1.));
             let stray = flyaway * (1. - 0.87 * fringe * smooth(s, 0.78, 0.51));
-            let clear = (0.6 + stray * (PI * s).sin()) * self.scale + stack;
+            let roll = 1. + fall * (0.21 * section + 0.19 * (height / 14. + 1.8 * section).cos());
+            let clear =
+                (0.6 + stray * (PI * s).sin()) * self.scale + stack * roll * (1. - 0.30 * comb);
             let next = self.shell.lift(next, clear);
             v = unit(sub(next, p));
             // Clearing an ear moves the hair outward once. It must not keep going.
@@ -858,7 +902,7 @@ impl Groomer<'_> {
         }
         // Hair is finer and denser on top, where it is seen strand by strand.
         let lay = Lay {
-            width: (0.78 - 0.29 * smooth(r.rest[2], 1735., 1775.)) * dice.between(0.76, 1.13),
+            width: (0.72 - 0.29 * smooth(r.rest[2], 1735., 1775.)) * dice.between(0.67, 1.18),
             depth: 0.35 + 0.5 * layer,
             twist: 1.05 * dice.swing(),
             light: shade,
@@ -1086,35 +1130,60 @@ impl Groomer<'_> {
         }
     }
 
-    /// Tight coils that stand out from the scalp and round off to an even outline.
+    /// A curl spirals around a slightly bowed lock. The roots share a
+    /// direction and a reach, with individual pitches, tapers and turns.
     fn coil(&mut self, r: &Root, dice: &mut Dice) {
         const ROWS: usize = 24;
-        const TURN_ROWS: f64 = 6.;
+        let [a, b, c] = r.rest;
+        let patch = |i: f64| noise(a / 9. + 73. * i, (b - c) / 9., 2048);
         let edge = self.growth.cover(r.rest);
-        let long = (15. + 21. * smooth(r.rest[2], 1640., 1760.)) * edge * dice.between(0.62, 1.05);
+        let long = (15. + 20. * smooth(c, 1640., 1760.))
+            * edge
+            * (1. + 0.22 * patch(0.))
+            * dice.between(0.65, 1.06);
         let lean = [
-            0.25 * dice.swing(),
-            0.25 * dice.swing(),
-            0.25 * dice.swing(),
+            0.32 * patch(1.) + 0.16 * dice.swing(),
+            0.28 * patch(2.) + 0.16 * dice.swing(),
+            0.22 * patch(3.) + 0.14 * dice.swing(),
         ];
         let axis = unit(add(mix(r.normal, self.shell.out(r.at), 0.5), lean));
         let x = unit(cross(axis, [0.31, 0.95, 0.12]));
         let y = cross(axis, x);
-        let (wide, phase) = (dice.between(1.3, 2.4), TAU * dice.next());
-        let hand = if dice.next() < 0.5 { -1. } else { 1. };
+        // A short new curl makes fewer turns. Keeping the number of
+        // samples makes those turns round even at the silhouette.
+        let turns = (1.45 + 1.26 * smooth(long, 7., 31.)) * dice.between(0.84, 1.13);
+        let phase = TAU * dice.next();
+        let hand = if patch(4.) + 0.44 * dice.swing() < 0. {
+            -1.
+        } else {
+            1.
+        };
+        let radius = dice.between(1.4, 2.62) * (0.45 + 0.55 * edge);
+        let ellipse = dice.between(0.71, 1.12);
+        let bend = mul(add(mul(x, patch(5.)), mul(y, patch(6.))), 0.16 * long);
         let path: Vec<Point> = (0..ROWS)
             .map(|k| {
                 let s = k as f64 / (ROWS - 1) as f64;
-                let a = phase + hand * TAU * k as f64 / TURN_ROWS;
-                let grow = wide * smooth(s, 0., 0.15) * self.scale;
-                let mid = add(r.at, mul(axis, (long * s - 0.4) * self.scale));
-                let p = add(mid, add(mul(x, grow * a.cos()), mul(y, grow * a.sin())));
+                let angle = phase + hand * (TAU * turns * s + 0.33 * (TAU * s + phase).sin());
+                let wide = radius * smooth(s, 0., 0.18) * (1. + 0.24 * (TAU * s - phase).sin());
+                let loop_at = add(
+                    mul(x, wide * angle.cos()),
+                    mul(y, wide * ellipse * angle.sin()),
+                );
+                let along = add(mul(axis, long * s - 0.4), mul(bend, s * (2. - s)));
+                let p = add(r.at, mul(add(along, loop_at), self.scale));
                 // A wide loop on a leaning axis must not dip back into the skin.
                 let sunk = -dot(sub(p, r.at), r.normal);
                 add(p, mul(r.normal, if k == 0 { 0. } else { sunk.max(0.) }))
             })
             .collect();
-        self.emit(r, &path, dice, Lay::flat(0.62, 0.22));
+        let lay = Lay {
+            width: dice.between(0.32, 0.69),
+            depth: 0.23,
+            twist: dice.swing(),
+            light: 1. + 0.17 * patch(7.),
+        };
+        self.emit(r, &path, dice, lay);
     }
 
     /// Fibres from the upper and lower banks converge as they turn
@@ -1127,7 +1196,7 @@ impl Groomer<'_> {
         let bank = (off / 3.7).clamp(-1., 1.);
         let wisps = noise(r.rest[0] / 3.9, r.rest[2] / 3.2, 2048);
         let angle =
-            0.23 + 0.98 * inner - 0.59 * outer - 0.55 * bank + 0.18 * dice.swing() + 0.19 * wisps;
+            0.19 + 1.15 * inner - 0.62 * outer - 0.63 * bank + 0.26 * dice.swing() + 0.19 * wisps;
         let run = (4.3 + 3.45 * bell(u, 0.42, 0.34))
             * (1. - 0.19 * self.growth.child)
             * dice.between(0.67, 1.12)
@@ -1177,8 +1246,12 @@ impl Growth {
             return 0.;
         }
         let half = (4.18 - 2.66 * smooth(u, 0.4, 1.)) * (1. - 0.24 * self.arch - 0.12 * self.child);
-        let extent = smooth(u, -0.04, 0.14) * smooth(u, 1.04, 0.81);
-        let bank = smooth(off.abs(), half + 0.9, half - 1.);
+        let extent = smooth(u, -0.04, 0.22) * smooth(u, 1.04, 0.75);
+        let bank = smooth(
+            (off - 0.44 * noise(7. * u, p[0].signum(), 2048)).abs(),
+            half + 1.18,
+            half - 1.25,
+        );
         (2.16 - 0.48 * self.child) * extent * bank
     }
 }
@@ -1264,7 +1337,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
             let parted = |p: Point| {
                 let top = smooth(p[2], 1735., 1775.);
                 let line = bell(p[0], PART, 7.) * smooth(p[1], 70., 30.);
-                0.21 * thin * growth.cover(p) * (1. + 1.1 * top + 1.2 * line)
+                0.21 * thin * growth.cover(p) * (1. + 1.18 * top + 1.65 * line)
             };
             for (r, mut dice) in g.roots(&skin, &ns, 0xB0B0, parted) {
                 g.bob(&r, &mut dice);
@@ -1296,7 +1369,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
     if growth.style != Hair::None {
         let edge = |p| {
             let d = growth.inside(p);
-            0.39 * thin * smooth(d, -6., 1.) * smooth(d, 10., 2.)
+            0.55 * thin * smooth(d, -7., 1.) * smooth(d, 11., 2.)
         };
         for (r, mut dice) in g.roots(&skin, &ns, 0xED6E, edge) {
             g.fringe(&r, &mut dice);

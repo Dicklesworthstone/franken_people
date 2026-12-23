@@ -191,6 +191,46 @@ pub(super) struct Skin {
     rise: f64,
 }
 
+/// Rest-space enamel. The thin edge transmits more of the dark mouth
+/// behind it. A narrow lighter rim follows the cut edge. Warm dentine
+/// shows more clearly towards the neck and on the canines.
+fn enamel(upper: bool, [x, _, z]: Point, age: f64) -> Point {
+    let r = x.abs();
+    let (edge, width, centre, canine) = if upper {
+        if r < 8.335 {
+            (1615.13, 4.15, 4.17, 0.)
+        } else if r < 14.49 {
+            (1616.07, 3.06, 11.41, 0.)
+        } else {
+            (1615.48, 2.3, 16.82, 1.)
+        }
+    } else if r < 5.53 {
+        (1614.86, 2.75, 2.77, 0.)
+    } else if r < 11.28 {
+        (1614.55, 2.85, 8.4, 0.)
+    } else {
+        (1614.91, 2.59, 13.89, 1.)
+    };
+    let axis = if upper { 1. } else { -1. };
+    let u = (r - centre) / width;
+    let t = axis * (z - edge);
+    let rim = bell(t, 0.09, 0.18);
+    let lobe = (0.48 + 0.24 * u) * (9.7 * u + 0.37 * x.signum()).cos();
+    let thin = smooth(t, 2.5 + lobe, 0.22) * (1. - 0.39 * canine);
+    let neck = smooth(t, 3.2, if upper { 10. } else { 6. });
+    let lab = [
+        79.8 - 5.7 * canine - 5.5 * age - 6.8 * thin + 5.3 * rim - 7. * neck,
+        0.35 + 0.7 * canine + 2.2 * neck + age - 1.1 * thin,
+        15.6 + 5.3 * canine + 5.9 * age + 4.4 * neck - 9.7 * thin,
+    ];
+    let depth = if upper { 0.91 } else { 0.72 };
+    let shade = depth
+        * (1. - 0.47 * smooth(r, 5., 19.))
+        * (1. - 0.37 * neck)
+        * (1. - 0.19 * smooth(u.abs(), 0.83, 1.));
+    mul(measured(lab), shade)
+}
+
 impl Skin {
     pub(super) fn new(b: &Body) -> Self {
         let [l, red, yellow] = tone(b.appearance().tone);
@@ -260,16 +300,7 @@ impl Skin {
             return [1.; 3];
         }
         if matches!(kind, Surface::UpperCrown | Surface::LowerCrown) {
-            let (at_edge, light) = if kind == Surface::UpperCrown {
-                (smooth(z, 1626., 1618.), 0.45)
-            } else {
-                (smooth(z, 1609., 1616.), 0.34)
-            };
-            let shade = (0.24 + 0.76 * at_edge) * (1. - 0.69 * smooth(r, 3., 19.)) * light;
-            return mul(
-                linear([239., 222. + 8. * at_edge, 186. + 29. * at_edge]),
-                shade,
-            );
+            return enamel(kind == Surface::UpperCrown, [x, y, z], self.age);
         }
         // The body below the neck has a point of its mesh every 7 mm. Smaller patches would
         // smear along the edges there. The skin texture carries them instead.
@@ -301,7 +332,7 @@ impl Skin {
             * front;
         let d = mark.height_mm;
         let lip = lip([x, y, z], d);
-        let seam = bell(d, 0., 0.75) * smooth(r, 27., 20.) * front;
+        let seam = bell(d, 0., 0.64) * smooth(r, 26., 20.) * front;
         // The hairs themselves are painted on the sheet. This is what they shade.
         let beard = 0.35 * self.beard * beard([x, y, z], lip);
         // Pigment hides the blood below it.
@@ -324,16 +355,19 @@ impl Skin {
                     + 0.25 * bell(r, 26., 3.6) * bell(d, 0., 2.77));
         let oral = smooth(z, 1632., 1629.) * mark.recess;
         let nasal = mark.recess - oral;
-        let shadow = (1. - 0.82 * seam) * (1. - 0.993 * smooth(nasal, 0., 0.32)) * occlusion;
+        let shadow = (1. - 0.69 * seam) * (1. - 0.993 * smooth(nasal, 0., 0.43)) * occlusion;
         let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);
         let surface = mul(linear(mix(pigment, [51., 36., 29.], follicles)), shadow);
         if oral == 0. {
             return surface;
         }
-        let cavity = smooth(y, -93., -68.);
-        let mucosa = mix([115., 42., 38.], [23., 3., 8.], cavity);
-        mix(surface, linear(mucosa), smooth(oral, 0., 0.79))
+        let cavity = smooth(y, -91., -71.);
+        // Keep a warm lining in shadow. Occlusion and distance from
+        // the opening already reduce the light reaching these surfaces.
+        let mucosa = mix([124., 62., 61.], [42., 17., 21.], cavity);
+        let lining = mul(linear(mucosa), 1. - 0.6 * cavity);
+        mix(surface, lining, smooth(oral, 0., 0.89))
     }
 }
 
@@ -353,6 +387,21 @@ mod tests {
         height_mm: -20.,
         recess: 0.,
     };
+
+    #[test]
+    fn enamel_changes_at_the_edge_and_along_the_arch() {
+        for side in [-1., 1.] {
+            let at = |x, z| enamel(true, [side * x, -85., z], 0.);
+            let edge = at(4.1, 1615.75);
+            let middle = at(4.1, 1619.);
+            let canine = at(16.8, 1619.);
+            assert!(edge[1] < middle[1] && canine[1] < middle[1]);
+            assert!(edge[2] / edge[0] > middle[2] / middle[0]);
+            assert!(canine[2] / canine[0] < middle[2] / middle[0]);
+            let lower = |z| enamel(false, [side * 2.77, -80., z], 0.);
+            assert!(lower(1614.3)[1] < lower(1611.)[1]);
+        }
+    }
 
     /// The body has a point about every 7 mm. Colour between two points must follow from them,
     /// or it smears along the mesh.

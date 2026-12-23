@@ -66,6 +66,29 @@ pub(super) struct Acting<'a> {
     fit: Fit<'a>,
 }
 
+/// Sculta sweeps both wet edges in contiguous rings (ocular.py, boundary).
+const WET_RING: usize = 10;
+
+fn wet_edge(part: &Part) -> Option<Vec<Point>> {
+    let name = &part.sections[0].name;
+    if !name.starts_with("film_") && !name.starts_with("tear_") {
+        return None;
+    }
+    let (rings, tail) = part.rest_mm.as_chunks::<WET_RING>();
+    debug_assert!(tail.is_empty());
+    Some(
+        rings
+            .iter()
+            .map(|row| {
+                on_eye(mul(
+                    row.iter().copied().fold([0.; 3], add),
+                    1. / WET_RING as f64,
+                ))
+            })
+            .collect(),
+    )
+}
+
 /// Cosine between a triangle and the skin around it, from the normals at its corners.
 fn facing(points: &[Point], normal: &[Point], f: &[u32; 3]) -> f64 {
     let [a, b, c] = f.map(|i| points[i as usize]);
@@ -223,14 +246,15 @@ impl<'a> Acting<'a> {
     /// Fitted displacement in millimetres of every point of a part.
     fn shifts(&self, channel: Channel, part: &Part) -> Option<Vec<Point>> {
         let mut any = false;
-        // The clear film has a front and a back. Both go with the eye behind them, or they cross.
-        let film = part.sections[0].name.starts_with("film");
+        // Carry each whole section along its centreline. Squashing its
+        // front and back independently can turn a wet edge inside out.
+        let centres = wet_edge(part);
         let shifts = part
             .rest_mm
             .iter()
             .enumerate()
             .map(|(i, &p)| {
-                let p = if film { on_eye(p) } else { p };
+                let p = centres.as_ref().map_or(p, |line| line[i / WET_RING]);
                 match moved(self.base, channel, p, (share(part, i, self.jaw), &self.fit)) {
                     Some(to) => {
                         any = true;
@@ -488,6 +512,29 @@ mod tests {
         }
         let frame = body.pose(&pose).unwrap();
         vec![Sample { time_s: 0., frame }]
+    }
+
+    #[test]
+    fn each_wet_station_belongs_to_one_compact_ring() {
+        let mut edges = 0;
+        for part in pack::parts().unwrap() {
+            let Some(centres) = wet_edge(part) else {
+                continue;
+            };
+            edges += 1;
+            assert_eq!(centres.len(), 60);
+            assert_eq!(part.rest_mm.len(), 60 * WET_RING);
+            for (ring, c) in part.rest_mm.chunks_exact(WET_RING).zip(centres) {
+                let mean = mul(
+                    ring.iter().copied().fold([0.; 3], add),
+                    1. / WET_RING as f64,
+                );
+                assert_eq!(c, on_eye(mean));
+                // Larger sweep radius 0.146 mm plus packing to the nearest micrometre.
+                assert!(ring.iter().all(|&p| dist(p, mean) < 0.148));
+            }
+        }
+        assert_eq!(edges, 4);
     }
 
     #[test]

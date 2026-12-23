@@ -15,9 +15,9 @@ def aperture(u,side,*,pad=False):
     s=.5*(d+hypot(d,.28)) if pad else max(0.,d)
     # The upper margin peaks medially. The low point of the lower arc
     # lies further out, then rises into the lateral canthus.
-    tilt=.064*u-.95*t*t+.27*side
-    upper=tilt+(3.56-.18*side)*s**.74*(1-.31*t)-.27*bell(t,.68,.36)*s
-    lower=tilt-(3.71+.12*side)*s**.7*(1+.23*t)+.28*bell(t,-.76,.21)*s
+    tilt=.079*u-.85*t*t+.2*side
+    upper=tilt+(3.72-.12*side)*s**.76*(1-.26*t)-.22*bell(t,.68,.36)*s
+    lower=tilt-(5.24+.08*side)*s**.78*(1+.18*t)+.54*bell(t,-.76,.24)*s
     return upper,lower
 
 
@@ -56,12 +56,12 @@ def orbit(x,z,y,inspection=False):
     lift=.5*(inferior-v+hypot(inferior-v,1.09))
     lid=globe-(1.13+.35*top+.25*bell(edge,1.,1.23))*along
     lid-=lift*(.60-.009*u)*between(lift,13.8,5.1)
-    arc=superior+1.94+.39*bell(u,-7,8)-.054*u+.1*side
-    crease=1.19*bell(v,arc,.85)
-    hood=(3.13+1.45*bell(u,5,10))*bell(v,arc+2.53,4.09)
-    roll=.96*bell(v,inferior-1.73,2.48)
+    arc=superior+3.28-.87*bell(u,-11,5)+.24*bell(u,6,5)-.018*u+.13*side
+    crease=1.69*bell(v,arc,.68)
+    hood=(2.05+1.04*bell(u,5,10))*bell(v,arc+2.34,3.03)
+    roll=.68*bell(v,inferior-1.64,2.13)
     rim=.39*bell(edge,.78,.82)
-    transition=.17*bell(v,inferior-4.73+.003*u*u-.082*u,2.32)*bell(u,1,13.)
+    transition=.46*bell(v,inferior-3.44+.004*u*u-.12*u,1.39)*bell(u,-2,13.)
     fold=(crease+transition-roll-rim-hood)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
@@ -71,7 +71,7 @@ def orbit(x,z,y,inspection=False):
     # Turn the flexible upper fold down to the temporal corner.
     # It becomes a thin second crease just beyond the canthus.
     pad=between(u,-16.,-4.)*between(u,20.,9.)*between(edge,.48,1.61)
-    surface-=.6*bell(v,arc+1.28,1.18)*pad
+    surface-=1.05*bell(v,arc+1.33,1.32)*pad
     surface+=.32*bell(v,arc-.37,.85)*bell(u,10.,6.2)*pad
     surface-=.82*bell(u,8.7,7.4)*bell(v,-6.6+.18*u,4.2)*between(edge,.8,3.)
     # The lateral lid is continuous with a smooth pad under the brow.
@@ -84,9 +84,27 @@ def orbit(x,z,y,inspection=False):
     supported=globe-.48-.14*bell(edge,1,1.6)
     delta=surface-supported
     surface-=.5*(delta+hypot(delta,.67))*between(radius,1.27,1.)
+    # Step from the wet edge to the skin of the lash row over roughly
+    # two millimetres of depth. Follow the turn at each canthus
+    # and fade into the soft tissue outside the opening.
+    thickness=1.93+.14*top-.17*bell(u,-12.,3.)
+    edge=globe+thickness*(1.-2.*between(margin,-.54,.54))
+    cover=between(margin,1.93,.71)*between(margin,-1.3,-.47)*between(d,14.16,11.8)
     if inspection:
-        return surface+(globe-surface)*between(margin,.52,-.68)*between(d,15.2,13.42)
-    return surface+well*weight
+        edge=min(edge,globe)
+        outside=surface+(globe-surface)*between(margin,.52,-.68)*between(d,15.2,13.42)
+    else:
+        outside=surface+well*weight
+    surface=outside+(edge-outside)*cover
+    if not inspection and margin<-.30:
+        # Behind the visible shelf the wall curves into one bowl. A
+        # second terrace here folds when the margins come together.
+        span=(superior-inferior)*.5
+        inset=max(0.,-margin-.62)
+        depth=2.25+.36*inset*(1.-.5*inset/max(.15,span-.62))
+        bowl=between(-margin,.3,.62)*between(d,14.2,12.9)
+        surface+=bowl*(globe+depth-surface)
+    return surface
 
 
 def globe(side,n=144,rows=90):
@@ -117,11 +135,11 @@ def boundary(side,upper=False):
     path=[]
     for j in range(60):
         u=-12.76+j/59*25.86
-        v=aperture(u,side)[0 if upper else 1]+(-.18 if upper else .17)
-        path.append((side*(EYE[0]+u),optical(u,v)-.037,EYE[2]+v))
-    return pipe(path,.091 if upper else .122,.105,n=10)
+        v=aperture(u,side)[0 if upper else 1]+(-.12 if upper else .09)
+        path.append((side*(EYE[0]+u),optical(u,v)-.085,EYE[2]+v))
+    return pipe(path,.1 if upper else .146,.115,n=10)
 
 
 def caruncle(side):
-    return oval((side*(EYE[0]-13.10),optical(-13.10,-2.)+.30,EYE[2]-2.04),
-                 (2.14,.71,.69),n=44,rotation=(0,12*side,-28*side))
+    return oval((side*(EYE[0]-13.10),optical(-13.10,-2.)-.12,EYE[2]-1.91),
+                 (2.21,.84,.88),n=44,rotation=(0,12*side,-28*side))

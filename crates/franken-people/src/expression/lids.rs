@@ -17,7 +17,7 @@ const RIM: f64 = 0.45;
 /// of the work.
 const MEET: f64 = 0.12;
 /// What is left of half the opening when the lids are shut.
-const SLIT: f64 = 0.03;
+const SLIT: f64 = 0.021;
 /// Nothing beyond this distance from the middle of the eye takes part.
 const WIDE: f64 = 20.;
 
@@ -36,11 +36,11 @@ fn beyond(u: f64, side: f64) -> [f64; 2] {
 
 fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
     let t = u / (14.63 + 0.14 * side);
-    let tilt = 0.064 * u - 0.95 * t * t + 0.27 * side;
+    let tilt = 0.079 * u - 0.85 * t * t + 0.2 * side;
     let upper =
-        (3.56 - 0.18 * side) * s.powf(0.74) * (1. - 0.31 * t) - 0.27 * bump(t, 0.68, 0.36) * s;
+        (3.72 - 0.12 * side) * s.powf(0.76) * (1. - 0.26 * t) - 0.22 * bump(t, 0.68, 0.36) * s;
     let lower =
-        -(3.71 + 0.12 * side) * s.powf(0.7) * (1. + 0.23 * t) + 0.28 * bump(t, -0.76, 0.21) * s;
+        -(5.24 + 0.08 * side) * s.powf(0.78) * (1. + 0.18 * t) + 0.54 * bump(t, -0.76, 0.24) * s;
     [tilt + upper, tilt + lower]
 }
 
@@ -78,7 +78,7 @@ fn travel(kind: Kind, u: f64, at: f64, [upper, lower]: [f64; 2]) -> [f64; 2] {
             let slit = SLIT.min(0.1 * open);
             // The groove at each corner hides no eye and need not shut. Beside the nose the eye
             // shows further into it.
-            let groove = if u < 0. { [13.6, 14.4] } else { [13., 14.2] };
+            let groove = if u < 0. { [13.87, 14.6] } else { [13.44, 14.4] };
             let at = at * (1. - 0.7 * smooth(u.abs(), groove[0], groove[1]));
             [at * (MEET * open + slit - open), at * (MEET * open - slit)]
         }
@@ -164,11 +164,25 @@ impl Cover {
         globe(to) + offset.at([to[0] - EYE[0], to[1] - EYE[2]])
     }
 
-    /// Share of a point that lies in the groove at a corner of the eye, or tucked away behind the
-    /// eye. It has nothing to close.
-    pub(super) fn tucked(&self, side: f64, [x, y, z]: Point) -> f64 {
-        let deep = y - self.depth(side, [x, z]).max(globe([x, z]) - 0.2);
-        smooth(deep, 0.1, 0.7) * smooth((x - EYE[0]).abs(), 9., 11.5)
+    /// Rise of a point on the inner wall as the lids come together.
+    pub(super) fn travel(&self, side: f64, at: f64, [x, y, z]: Point, rise: f64) -> f64 {
+        let (u, v) = (x - EYE[0], z - EYE[2]);
+        if u.abs() > WIDE || v.abs() > 24. {
+            return rise;
+        }
+        let eye = globe([x, z]);
+        // Carry the whole shelf with the skin, then let the deepest
+        // part of the pocket stay behind as it rounds each corner.
+        let deep = y - self.depth(side, [x, z]).max(eye - 0.2);
+        let held = smooth(deep, 0.32, 3.35) * smooth(u.abs(), 10., 14.);
+        // The margins meet on the outside. Do not flatten the back
+        // of the bowl into that same line. Preserve a little of its
+        // height about the midline, entirely behind the shelf.
+        let [upper, lower] = edges(u, side);
+        let inside = smooth((upper - v).min(v - lower), 0.57, 1.25)
+            * smooth(y - eye, 1.85, 2.85)
+            * smooth(u.abs(), 14., 10.);
+        rise * (1. - held) + 0.018 * at * inside * (v - 0.5 * (upper + lower))
     }
 
     /// Depth of a point that closing takes from `q` to another place on the front of the face.
@@ -243,23 +257,23 @@ mod tests {
         let recipe = include_str!("../../../../tools/sculpt/ocular.py");
         for line in [
             "    w=14.63+.14*side\n",
-            "    tilt=.064*u-.95*t*t+.27*side\n",
-            "    upper=tilt+(3.56-.18*side)*s**.74*(1-.31*t)-.27*bell(t,.68,.36)*s\n",
-            "    lower=tilt-(3.71+.12*side)*s**.7*(1+.23*t)+.28*bell(t,-.76,.21)*s\n",
+            "    tilt=.079*u-.85*t*t+.2*side\n",
+            "    upper=tilt+(3.72-.12*side)*s**.76*(1-.26*t)-.22*bell(t,.68,.36)*s\n",
+            "    lower=tilt-(5.24+.08*side)*s**.78*(1+.18*t)+.54*bell(t,-.76,.24)*s\n",
         ] {
             assert!(recipe.contains(line), "the recipe no longer has {line}");
         }
         for (u, side, heights) in [
-            (-12., 1., [0.7790, -2.4989]),
-            (-5., 1., [3.2541, -3.3978]),
-            (0., 1., [3.6424, -3.5600]),
-            (4., 1., [3.3141, -3.4010]),
-            (11., 1., [1.7594, -2.0995]),
-            (-12., -1., [0.3057, -2.9026]),
-            (-5., -1., [3.0661, -3.7226]),
-            (0., -1., [3.4624, -3.8600]),
-            (4., -1., [3.0679, -3.6983]),
-            (11., -1., [1.2924, -2.4252]),
+            (-12., 1., [0.6112, -3.0916]),
+            (-5., 1., [3.2783, -4.8139]),
+            (0., 1., [3.7938, -5.1200]),
+            (4., 1., [3.5559, -4.8038]),
+            (11., 1., [2.0725, -2.6126]),
+            (-12., -1., [0.2048, -3.3540]),
+            (-5., -1., [3.1039, -5.0561]),
+            (0., -1., [3.6338, -5.3600]),
+            (4., -1., [3.3495, -5.0404]),
+            (11., -1., [1.6951, -2.8226]),
         ] {
             let own = aperture(u, side);
             for (a, b) in own.iter().zip(heights) {
@@ -271,12 +285,14 @@ mod tests {
         }
     }
 
-    /// The eye shows from 13.5 mm on the side of the nose to 13 mm on the other.
+    /// Cover the two end columns too. A closing groove still shows a
+    /// thin wedge of sclera if the travel fades before the canthus.
     #[test]
     fn shut_lids_leave_no_slit() {
         for side in [1., -1.] {
-            for i in 0..=106 {
-                let u = -13.5 + 0.25 * f64::from(i);
+            // Include every original quarter-millimetre sample.
+            for i in -276..=268 {
+                let u = 0.05 * f64::from(i);
                 let edge = edges(u, side);
                 let [up, low] = travel(Kind::Close, u, 1., edge);
                 let gap = edge[0] + up - edge[1] - low;

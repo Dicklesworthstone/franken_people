@@ -34,12 +34,23 @@ The azimuth and elevation are in degrees. Record the input SHA-256 and keep the 
 - [Cranial sections](../tools/sculpt/cranial.py) and [facial planes](../tools/sculpt/planes.py) control the underlying silhouette. The [fit](../crates/franken-people/src/shape.rs) maps the skin, eye assemblies and jaw axis through the same regional chart.
 - The [eyelid construction](../tools/sculpt/ocular.py) wraps the margins around the globe. The [nose](../tools/sculpt/nasal.py) and [lip sheet](../tools/sculpt/oral.py) turn inward. Changing the profile can change the aperture even if the section loops still close.
 - The [ear](../tools/sculpt/auricle.py) meets an opening in the [temple](../tools/sculpt/temple.py). Both ears and the face form one continuous skin. The exporter gives them three draw names and shares normals and skin weights across their joins.
-- The [twelve anterior crowns](../tools/sculpt/dentition.py) form two rigid rows. Six follow the head and six follow the jaw. They have no roots, dental age model or contact solve.
+- The [twelve anterior crowns](../tools/sculpt/dentition.py) form two rigid rows. Six follow the head and six follow the jaw. The blades follow the tangent of the arch before the sides turn back towards the gum. The front and thin cutting edge have different colours. These closed crowns have no roots, dental age model or contact solve.
 - The [pigment map](../crates/franken-people/src/portrait/pigment.rs) uses the original lip and lid coordinates, including recess depth. The [microrelief and iris](../crates/franken-people/src/portrait/micro.rs) are procedural. All of these inputs travel with the skin. Pigment alone adds no fibres.
 - Skin is painted on two [sheets](../crates/franken-people/src/portrait/atlas.rs), one for the head and one for the body, with 4,096 texels on each side (1,024 in the browser). The colour and relief of every texel follow from its place on the resting body, so nothing repeats. [Below the neck](../crates/franken-people/src/portrait/detail.rs) there are veins, creases, moles, freckles and body hair. [On the head](../crates/franken-people/src/portrait/visage.rs) there are pores, stubble, and lines that deepen with age. A texel covers about 0.08 mm of the face and 0.33 mm of the body. Marks are placed from general anatomy, not from measurements of anyone.
 - On a whole adult, the [limb colours](../crates/franken-people/src/portrait/limbs.rs) lighten the palms and soles and redden the knuckles, knees, elbows and fingertips. The nails reuse the outlines that the [hand and foot construction](../tools/sculpt/extremities.py) raises. The skin is cut along each outline, so a plate has its own colour and shine and shares every edge point with the skin around it. If you move a nail in one file, move it in the other. A test finds all twenty on the packed body.
 
 ## What the checks establish
+
+Inspect a closed lid and a squint separately. During closure the lash shelf travels with the skin. The deeper lining has room to turn behind it. A clean-looking blink can still hide a crossing between triangles inside the corner. This pair of exports tests both conditions.
+
+```bash
+people portrait --example man --hair none --express lid_close=1 -o shut.glb
+people portrait --example man --hair none --express lid_tighten=1 --express lid_close=0.3 -o squint.glb
+blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check_portrait.py -- shut.glb squint.glb
+node scripts/studio.mjs squint.glb --capture squint --shots iris:0:0:0:1.11,iris:20:1:0:1.19 --light window --photo 64 --bounce 32 --width 660 --height 408
+```
+
+Repeat with `--example woman` in fresh output paths. Check the wet edge at the inner corner in both pictures and open `capture.json` to check the active passes. The test checks intersections at the sampled poses. It cannot establish a physically correct tear film.
 
 The [lid check](../scripts/check_lids.py) casts anterior rays through the exported bind triangles. It requires one continuous exposed interval in each of 193 columns per eye. It checks the central aperture and the depth order just beyond both margins. This cannot verify blinks, gaze or appearance in profile.
 

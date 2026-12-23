@@ -9,10 +9,10 @@ STROKES=(
     (57,-10,1733,25,63,41,2.06,.48),  # parietal
     (65,-27,1693,21,40,28,.76,.75),   # temple
     (30,-75,1730,39,43,26,.58,-.54),
-    (0,-82,1701,17,46,17,0,-.7),
+    (0,-82,1702,26,46,22,0,-2.83),
     (38,-77,1702,23,35,8,.62,-1.),
     (52,-55,1699,14,29,12,1.05,1.92),
-    (0,-90,1684,11,35,13,0,-.1),
+    (0,-90,1688,15,35,13,0,-1.6),
     (0,-100,1667,9,39,14,0,.73),  # bridge
     (9,-89,1663,6,31,16,-.02,.77),
     (0,-108,1650,10,30,9,0,.65),
@@ -73,7 +73,7 @@ PLANES=(
     (11.6,-94,1650,3.3,19,6,-0.29,0,0,0.87),  # crus
     (8.6,-97,1664,7.3,21,13,-0.14,0,0,1.06),  # nasal wall
     (1,-101,1667,8,24,15,0,0,0,-1.12),  # dorsum
-    (0,-93,1684,10,27,15,0,0,0,1.94),  # root
+    (0,-93,1683,9,27,14,0,0,0,1.42),  # root
     (15.7,-86,1660,6.4,19,13,-0.27,0,0,-1.78),  # insertion
     (0,-92,1631,6,18,8,0,0,0,1.58),  # philtrum
     (5.1,-91,1631,3.2,24,6.3,-0.1,0,0,0.17),  # columns
@@ -155,7 +155,18 @@ def finish(x,y,z):
         a+=h*spread
         b+=h*depth
     x+=x/hypot(x,7.)*a*w
-    return x,midface(abs(x),y-b*w,z)
+    # Let the leading edge of the masseter turn back into the angle.
+    # The lip's own chart begins and ends on the fixed oral plane.
+    y=midface(abs(x),y-b*w,z)
+    jaw=between(z,1569.,1582.)*between(z,1645.,1621.)*between(y,-4.,-45.)
+    if jaw:
+        plane=1.-between(r,46.,31.)*between(z,1596.,1607.)
+        chin=between(z,1608.,1596.)*exp(-((z-1590.)/17.)**2)
+        y+=jaw*(1.47*chin*exp(-(x/18.)**2)
+                +.82*plane*exp(-((r-44.)/17.)**2-((z-1602.)/21.)**2))
+        x-=x/hypot(x,6.)*jaw*plane*(1.46*exp(-((r-24.)/17.)**2-((z-1597.)/22.)**2)
+               +.84*exp(-((r-46.)/19.)**2-((z-1607.)/19.)**2))
+    return x,y
 
 
 # Uniform cubic B-spline control lattice, in mm. One section every 8 mm
@@ -209,7 +220,7 @@ def midface(r,y,z):
     # End the crease around the eye at the outer corner. Further out,
     # continue the cheekbone into the temple on a single smooth section.
     tail=between(r,46.86,53.1)
-    w*=tail+(1.-tail)*between(orbit,7.6-2.96*lower,17.4-7.5*lower)
+    w*=tail+(1.-tail)*between(orbit,7.6-1.23*lower,17.4-5.41*lower)
     if not w:return y
     row=malar_section(z)
     depth=spline(row,r-2.)

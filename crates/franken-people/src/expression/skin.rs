@@ -153,7 +153,15 @@ pub(super) fn relief(kind: Kind, side: f64, at: f64, q: Point) -> f64 {
     } else {
         1.
     };
-    at * (soft * padding(kind) * give(spread) + furrows(kind, side, x, z))
+    // The outer canthus is already carried by the lids. Sampling strain
+    // over 4 mm can still pick up the rising cheek next to that fixed
+    // edge. Fade the pad and its creases together before the wet edge.
+    let rim = if kind == Kind::Cheek {
+        smooth(lids::clear_of(side, x, z), 0.65, 3.8)
+    } else {
+        1.
+    };
+    rim * at * (soft * padding(kind) * give(spread) + furrows(kind, side, x, z))
 }
 
 /// Skin thins less than it bulges, and neither goes on for ever.
@@ -328,6 +336,21 @@ fn blurred(cells: &[[f64; 2]], stride: usize, n: usize) -> Vec<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cheek_lifts_the_pad_but_leaves_the_lid_edge_alone() {
+        for side in [-1., 1.] {
+            for i in -54..=54 {
+                let u = f64::from(i) * 0.25;
+                for v in lids::aperture(u, side) {
+                    let p = [lids::EYE[0] + u, -73., lids::EYE[2] + v];
+                    assert_eq!(relief(Kind::Cheek, side, 1., p), 0.);
+                    assert_eq!(slide(Kind::Cheek, side, 1., p), [0., 0.]);
+                }
+            }
+            assert!(slide(Kind::Cheek, side, 1., [39., -77., 1660.])[1] > 5.);
+        }
+    }
 
     /// The hairs of a brow keep their distances while it rises. A living eyelid has spare skin
     /// folded under the brow. Here a narrow band stretches in its place, by no more than 3.5 times,
