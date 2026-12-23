@@ -66,7 +66,8 @@ def hull(points):
     return result
 
 
-def section(vertices, faces, plane):
+def section(vertices, faces, plane, *, with_edges=False):
+    """Return the enclosing paths, optionally with each point's edge and fraction."""
     x,y,z = plane["origin_m"]
     a,b,c = plane["normal"]
     h = [(i-x)*a+(j-y)*b+(k-z)*c for i,j,k in vertices]
@@ -88,10 +89,12 @@ def section(vertices, faces, plane):
     inside = []
     while successor:
         start = edge = next(iter(successor))
-        path = []
+        path, crossings = [], []
         while True:
             i,j = edge
             f = h[i] / (h[i]-h[j])
+            if with_edges:
+                crossings.append((i, j, f))
             dx,dy,dz = (p + f*(q-p) - r for p,q,r in zip(vertices[i],vertices[j],(x,y,z)))
             path.append((u*dx+v*dy, -c*v*dx+c*u*dy+(a*v-b*u)*dz))
             edge = successor.pop(edge)
@@ -100,7 +103,7 @@ def section(vertices, faces, plane):
         hits = sum(1 for (i,j),(k,l) in zip(path,path[1:]+path[:1])
                    if (j > 0) != (l > 0) and i-j*(k-i)/(l-j) > 0)
         if hits % 2:
-            inside.append(path)
+            inside.append((path, crossings) if with_edges else path)
     return inside
 
 

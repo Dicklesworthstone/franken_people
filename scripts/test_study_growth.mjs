@@ -150,6 +150,17 @@ try {
                             v.textContent===(failed.length?'Surface check failed · '+
                                 failed.map(([k])=>names[k]).join(', '):'');
                     }),
+                    rings:document.getElementById('ringHeading').textContent==='Mid-arm area · '+poseName &&
+                      all('#rings tr').length===4 && all('#rings tr').every((row,i)=>{
+                        const r=pair[i>>1],side=i%2?'right':'left';
+                        const base=r.upper_arm_area_m2.bind[side], area=r.upper_arm_area_m2[p.pose][side];
+                        const trace=r.upper_arm_bind_ring[side]?.poses[p.pose];
+                        const share=value=>value===undefined||!base?'—':(value/base*100).toFixed(1)+'%';
+                        const shift=trace && Math.max(-trace.axial_range_m[0],trace.axial_range_m[1]);
+                        const expected=[(i<2?'A':'B')+' · '+side,share(area),
+                            share(trace?.signed_projected_area_m2),trace?(shift*1000).toFixed(2)+' mm':'—'];
+                        return row.cells.length===4 && expected.every((cell,j)=>row.cells[j].textContent===cell);
+                    }),
                     areas:areas.length===2 && areas.every((v,i)=>{
                         const data=pair[i].upper_arm_area_m2;
                         const rows=Array.from(v.querySelectorAll('div'));
@@ -315,6 +326,23 @@ try {
             }
             assert.deepEqual(Object.keys(fit.upper_arm_tape_m).sort(),['bind','calipers','raised','stand']);
             assert.deepEqual(Object.keys(fit.upper_arm_area_m2).sort(),['bind','calipers','raised','stand']);
+            assert.deepEqual(Object.keys(fit.upper_arm_bind_ring).sort(),Object.keys(fit.upper_arm_area_m2.bind).sort());
+            for(const [side,ring] of Object.entries(fit.upper_arm_bind_ring)){
+                assert(ring.edges.length>=3);
+                for(const [a,b,t] of ring.edges){
+                    for(const i of [a,b])assert(Number.isInteger(i) && i>=0 && i<fit.fit.vertices);
+                    assert(a!==b && t>=0 && t<=1);
+                }
+                assert.deepEqual(Object.keys(ring.poses).sort(),['bind','calipers','raised','stand']);
+                const bind=ring.poses.bind;
+                assert(Math.abs(bind.signed_projected_area_m2-fit.upper_arm_area_m2.bind[side])<1.e-12);
+                assert(bind.axial_range_m.every(x=>Math.abs(x)<1.e-12));
+                for(const trace of Object.values(ring.poses)){
+                    const [lo,hi]=trace.axial_range_m;
+                    assert(Number.isFinite(lo) && Number.isFinite(hi) && lo<=hi);
+                    assert(Number.isFinite(trace.signed_projected_area_m2) && trace.length_m>0);
+                }
+            }
             assert.deepEqual(Object.keys(fit.pose_weights).sort(),['calipers','raised','stand']);
             for(const weights of Object.values(fit.pose_weights))
                 assert(Object.entries(weights).every(([name,value])=>name && Number.isFinite(value)));

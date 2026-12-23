@@ -11,7 +11,9 @@ import sys
 import numpy as np
 
 from arm_clearance import axis_contacts, clearance, contact_interval, self_contacts
-from check_juvenile import Chart, decode, identity, measure, pose_weights, segment_faces, verify_pose
+from check_juvenile import (Chart, arm_endpoints, decode, follow_ring, identity, measure,
+                            pose_weights, segment_faces, verify_pose)
+from check_tapes import area, section as plane_section
 from measure_growth import check_bytes, ratios, read
 
 
@@ -132,9 +134,35 @@ def cut_area(points, patch, shoulder, elbow):
     return abs(total @ normal) / 2
 
 
+def check_ring():
+    # A square sleeve widens from 2 to 4 across. Moving the sleeve up
+    # changes its midpoint cut while preserving the original material loop.
+    corners = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+    vertices = np.array([(s*x, s*y, z) for s, z in [(1., -1.), (2., 1.)] for x, y in corners])
+    faces = [tri for i in range(4) for j in [(i+1) % 4] for tri in [(i, j, 4+j), (i, 4+j, 4+i)]]
+    axis = np.array([0., 0., 1.])
+    plane = dict(origin_m=[0., 0., 0.], normal=axis)
+    (ring, edges), = plane_section(vertices, faces, plane, with_edges=True)
+    assert area(ring) == 9. and len(edges) == 8
+    edges.reverse()
+    raised = vertices + .5*axis
+    fresh, = plane_section(raised, faces, plane)
+    assert area(fresh) == 6.25
+    tracked = follow_ring(raised, edges, axis, -axis)
+    assert tracked == dict(signed_projected_area_m2=9., axial_range_m=[.5, .5], length_m=12.)
+    # Rotate the rig and the loop together, then flip the loop alone.
+    offset = np.array([-3., 25., 4.])
+    rotated = np.roll(raised, 1, axis=1) + offset
+    other = np.roll(axis, 1)
+    assert follow_ring(rotated, edges, offset+other, offset-other) == tracked
+    assert follow_ring(raised[::-1], edges, axis, -axis)["signed_projected_area_m2"] == -9.
+    reject("collapsed arm axis", "invalid arm ring", lambda: follow_ring(vertices, edges, axis, axis))
+
+
 def check(models, tables, pack):
     check_segment()
     check_surfaces()
+    check_ring()
     refs = read(tables)
     raw = (tables / "67m.csv").read_bytes()
     reject("short table", "aggregate table", lambda: check_bytes("67m", raw[:-1]))
@@ -321,6 +349,23 @@ def check(models, tables, pack):
     assert areas["stand"]["right"] == before["arm_area_m2"]
     assert set(areas) == set(tapes)
     assert row["pose_weights"]["stand"] == weights
+    rings = row["upper_arm_bind_ring"]
+    assert set(rings) == {"left", "right"}
+    for side, ring in rings.items():
+        assert set(ring["poses"]) == set(areas)
+        bind = ring["poses"]["bind"]
+        assert abs(bind["signed_projected_area_m2"] - areas["bind"][side]) < 1.e-12
+        assert max(map(abs, bind["axial_range_m"])) < 1.e-12
+        # Read the global indices back against the actual GLB and verify
+        # every saved edge fraction, independent of the local arm patch.
+        a, b = arm_endpoints(valid.nodes, np.linalg.inv(valid.binds)[:, :3, 3], side)
+        vertices = set(chart.arms[side][0])
+        for i, j, t in ring["edges"]:
+            assert i in vertices and j in vertices and i != j and 0. <= t <= 1.
+            sample = (1.-t)*valid.vertices[i] + t*valid.vertices[j]
+            assert abs((sample - .5*(a+b)) @ (a-b)) < 1.e-12
+        a, b = arm_endpoints(valid.nodes, joints, side)
+        assert follow_ring(points, ring["edges"], a, b) == ring["poses"]["stand"]
     for pose, sides in tapes.items():
         assert set(areas[pose]) == set(sides)
         for side, length in sides.items():
@@ -356,6 +401,11 @@ def check(models, tables, pack):
     assert not partial["pass_arm_axes"] and partial["arm_axis_faces"] == row["arm_axis_faces"]
     assert partial["upper_arm_tape_m"]["stand"] == {"left": tapes["stand"]["left"]}
     assert partial["upper_arm_area_m2"]["stand"] == {"left": areas["stand"]["left"]}
+    assert partial["upper_arm_bind_ring"]["left"] == rings["left"]
+    if "right" in partial["upper_arm_area_m2"]["bind"]:
+        assert partial["upper_arm_bind_ring"]["right"] == rings["right"]
+    else:
+        assert "right" not in partial["upper_arm_bind_ring"]
     assert partial["arm_errors"]["stand"]["right"]["arm_circumference"] == "open right upper arm section"
     assert partial["arm_by_pose_m"]["stand"]["arm_circumference"] is None
     for key in ("head", "shoulders", "trunk", "leg"):
@@ -402,6 +452,12 @@ def check(models, tables, pack):
         actual = section["arm_circumference"]
         assert abs(actual - scale*tapes["raised"][side]) < 1.e-9, f"{side} tape missed change"
         assert abs(section["arm_area_m2"]-scale**2*areas["raised"][side]) < 1.e-12
+        a, b = arm_endpoints(high.nodes, heads, side)
+        tracked = follow_ring(posed, rings[side]["edges"], a, b)
+        original = rings[side]["poses"]["raised"]
+        for key, factor in (("length_m", scale), ("axial_range_m", scale),
+                            ("signed_projected_area_m2", scale**2)):
+            assert np.allclose(tracked[key], np.asarray(original[key])*factor, rtol=0., atol=1.e-12)
         print(json.dumps(dict(side=side, raised_scale=scale, tape_m=actual, area_m2=section["arm_area_m2"])))
     print(json.dumps(dict(unaltered=True, age=row["age"], sex=row["sex"])))
 

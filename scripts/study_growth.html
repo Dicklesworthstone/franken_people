@@ -147,9 +147,12 @@ th{color:var(--ink)}
 <details>
  <summary>Measurements and source files</summary>
  <p>The synthetic subjects have a fixed height and mass at each age. Switching sex keeps both inputs fixed. Each snapshot is a separate fit. These subjects do not trace the growth of one person.</p>
- <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and table use the caliper pose for shoulder breadth and both arm measures.</p>
+ <p>Head height runs from crown to chin. Trunk length runs from the notch above the chest to the outer hip. Leg length runs from that hip to the floor. These are surface approximations. In the caliper pose the upper arms hang at the sides with the elbows bent and the forearms forward. The tape crosses the right upper arm halfway between its two joint centres. Depth is measured front to back without compression. The bars and survey table use the caliper pose for shoulder breadth and both arm measures.</p>
  <p>Under each view, the right arm tape follows the displayed pose. Raising the arms moves the cutting plane with the shoulder and elbow. The change from standing shows how the model deforms. It does not predict muscle contraction. The download includes both arms in all poses. A dash marks an unavailable reading. The survey tick stays visible when a model measurement is missing.</p>
- <p>Mid-arm area follows the skin at the same cut. The tape bridges indentations. The percentage compares each arm with its own area before posing, also called the bind pose. It can exceed 100%. The cut can pass through different skin points as the shoulder moves.</p>
+ <h3 id="ringHeading">Mid-arm area</h3>
+ <p>A fresh cut measures the skin at the midpoint of the arm in the displayed pose. The tape bridges indentations. As the arm moves, the cut can cross different points on the skin.</p>
+ <p><b>Same points</b> follows the original loop through the motion and projects it onto the new cutting plane. Both areas are percentages of that arm’s original cut in the bind pose. They can exceed 100%. A reversed loop gives a negative projection. <b>Max shift</b> is the greatest distance from the original points to the new plane after posing.</p>
+ <table aria-labelledby="ringHeading"><thead><tr><th>Arm</th><th>Fresh cut</th><th>Same points</th><th>Max shift</th></tr></thead><tbody id="rings"></tbody></table>
  <p>Each arm axis connects the shoulder and elbow pivots of the animation rig. When the line touches skin, the marks below the image run from shoulder to elbow. Distances start at the shoulder. The warning names the affected pose even when another pose is on screen. Two faces can touch at the same point. The download keeps both face numbers. This test cannot locate a bone.</p>
  <p>Arm to trunk shows the smallest sideways gap at matching heights and depths on each side of the person. A negative gap means part of the arm reaches inside the width of the trunk. A separate surface warning covers this gap and any contacts between nonadjacent triangles near the armpits or pelvis. The download lists the affected poses and example triangle pairs.</p>
  <p>Survey values are ratios of group means from Snyder and colleagues, 1977, hosted by NIST. Group sizes vary across measurements. The youngest group spans ages 2 to 3½. The other groups span one year. The models differ from the surveyed subjects in posture, mass, landmarks and era. These comparisons guide shape development. They cannot establish development, health or safety for any individual.</p>
@@ -303,6 +306,22 @@ for(const group of Object.keys(state)){
 }
 const pct=x=>(x*100).toFixed(1)+'%';
 const signed=x=>(x<0?'−':'+')+Math.abs(x*100).toFixed(2);
+function showRings(pair,pose){
+ const table=el('rings');
+ el('ringHeading').textContent='Mid-arm area · '+poseNames[pose];
+ table.replaceChildren();
+ for(const [index,r] of pair.entries()){
+  for(const side of ['left','right']){
+   const base=r.upper_arm_area_m2.bind[side],cut=r.upper_arm_area_m2[pose][side];
+   const trace=r.upper_arm_bind_ring[side]?.poses[pose];
+   const row=element('tr',table);
+   element('td',row,(index?'B':'A')+' · '+side);
+   element('td',row,Number.isFinite(cut)&&base?pct(cut/base):'—');
+   element('td',row,trace?pct(trace.signed_projected_area_m2/base):'—');
+   element('td',row,trace?(1000*Math.max(...trace.axial_range_m.map(Math.abs))).toFixed(2)+' mm':'—');
+  }
+ }
+}
 function numbers(pair){
  const rows=el('comparison'),table=el('values');
  rows.replaceChildren();table.replaceChildren();
@@ -398,6 +417,7 @@ async function render(){
   s.surface.textContent=failed.length?'Surface check failed · '+failed.map(([p])=>poseNames[p]).join(', '):'';
   source.push([s.label+'   '+name,'Request '+r.person.id,'GLB '+r.files[name],'Capture '+rec.sha256].join('\n'));
  }
+ showRings(selected,pose);
  numbers(selected);
  el('tip').textContent=(matched?'The images are scaled to match heights.':'Both images use the same number of pixels per metre at the focus plane.')+' The chart compares measurements as a share of standing height. Differences are in percentage points (pp).';
  el('source').textContent=[selected[0].fit.model,'Body '+selected[0].fit.basis_sha256,'Renderer '+records[0].runtime,

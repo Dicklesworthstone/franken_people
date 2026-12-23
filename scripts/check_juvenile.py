@@ -77,6 +77,24 @@ def arm_endpoints(nodes, joints, side):
     return tuple(joints[names[key+suffix]] for key in ("upperarm01", "lowerarm01"))
 
 
+def follow_ring(surface, edges, shoulder, elbow):
+    """Follow edge fractions after skinning. The original loop can leave its plane."""
+    first, second, fraction = zip(*edges, strict=True)
+    a, b = surface[list(first)], surface[list(second)]
+    points = a + np.asarray(fraction)[:, None]*(b-a) - (shoulder+elbow)/2
+    axis = shoulder-elbow
+    length = np.linalg.norm(axis)
+    assert length > 0. and np.isfinite(points).all(), "invalid arm ring"
+    axis = axis/length
+    offset = points @ axis
+    following = np.roll(points, -1, axis=0)
+    # Orthogonal projection preserves the component of vector area along
+    # the axis. Keep its sign so a fold or reversal cannot inflate the area.
+    projected = np.cross(points, following).sum(axis=0) @ axis / 2
+    return dict(signed_projected_area_m2=projected, axial_range_m=[offset.min(), offset.max()],
+                length_m=np.linalg.norm(following-points, axis=1).sum())
+
+
 def segment_faces(points, faces, start, end):
     """Return indices of every triangle touched by the closed segment.
 
@@ -164,7 +182,8 @@ class Chart:
                                   source_mm=self.midpoint_mm[worst].tolist())
         return report
 
-    def arm(self, surface, nodes, joints, side="right", *, lowered=True, errors=None):
+    def arm(self, surface, nodes, joints, side="right", *, lowered=True, errors=None,
+            save_edges=False):
         """With an error ledger, retain independent readings from the other plane."""
         indices, faces = self.arms[side]
         shoulder, elbow = arm_endpoints(nodes, joints, side)
@@ -183,7 +202,7 @@ class Chart:
 
         def cut(normal):
             try:
-                rings = section(points, faces, dict(origin_m=origin, normal=normal))
+                rings = section(points, faces, dict(origin_m=origin, normal=normal), with_edges=True)
             except KeyError as error:
                 # An edge can leave the arm-only patch at the seam. The
                 # missing successor invalidates this cut, not the other side.
@@ -199,7 +218,7 @@ class Chart:
             planes.append(("arm_depth", [0., 1., 0.]))
         for field, normal in planes:
             try:
-                ring = cut(normal)
+                ring, crossings = cut(normal)
                 if field == "arm_depth":
                     result[field] = np.ptp(np.array(ring)[:, 1])
                     continue
@@ -216,6 +235,9 @@ class Chart:
                 assert 0. < skin < float("inf"), f"invalid {side} upper arm area"
                 result.update(axis_clearance=clearance, arm_circumference=perimeter(hull(ring)),
                               arm_area_m2=skin)
+                if save_edges:
+                    result["edges"] = [(int(indices[i]), int(indices[j]), t)
+                                       for i, j, t in crossings]
             except AssertionError as error:
                 if errors is None:
                     raise
@@ -294,7 +316,7 @@ def measure(root, chart, key, sex, reference):
     shared = bind = None
     points, files, checks = {}, {}, {}
     arms, gaps, tapes, contacts, surfaces = {}, {}, {}, {}, {}
-    locations, areas, weights = {}, {}, {}
+    locations, areas, weights, rings = {}, {}, {}, {}
     failures = {}
 
     def inspect_arms(name, surface, nodes, heads):
@@ -311,13 +333,25 @@ def measure(root, chart, key, sex, reference):
             contacts[name][side] = [hit["face"] for hit in axis["hits"]]
             locations[name][side] = axis
             errors = {}
-            dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered, errors=errors)
+            dimensions = chart.arm(surface, nodes, heads, side, lowered=lowered, errors=errors,
+                                   save_edges=name == "bind")
             if errors:
                 failures.setdefault(name, {})[side] = errors
             if "arm_circumference" in dimensions:
                 gaps[name][side] = dimensions.pop("axis_clearance")
                 tapes[name][side] = dimensions["arm_circumference"]
                 areas[name][side] = dimensions["arm_area_m2"]
+                if name == "bind":
+                    rings[side] = dict(edges=dimensions["edges"], poses={})
+            # The posed cut can fail independently of the bind ring.
+            if side in rings:
+                ring = rings[side]
+                trace = follow_ring(surface, ring["edges"], start, end)
+                if name == "bind" and trace["signed_projected_area_m2"] < 0.:
+                    # Set the positive winding once, before posing.
+                    ring["edges"].reverse()
+                    trace["signed_projected_area_m2"] *= -1.
+                ring["poses"][name] = trace
             if lowered and side == "right":
                 arms[name] = {k: dimensions.get(k) for k in ("arm_circumference", "arm_depth")}
 
@@ -344,7 +378,8 @@ def measure(root, chart, key, sex, reference):
     assert abs(np.ptp(bind[:, 1])-person["height_m"]) < 1.e-6, "bind height mismatch"
     row = dict(age=age, case=key, sex=sex, files=files, person=person, fit=fit, edges=checks,
                arm_axis_faces=contacts, arm_axis_clearance_m=gaps, upper_arm_tape_m=tapes,
-               upper_arm_area_m2=areas, pose_weights=weights, arm_axis_contacts=locations,
+               upper_arm_area_m2=areas, upper_arm_bind_ring=rings,
+               pose_weights=weights, arm_axis_contacts=locations,
                surface_windows=surfaces, pass_surface_windows=all(s["clear"] for s in surfaces.values()),
                pass_arm_axes=not failures and not any(
                    hits for pairs in contacts.values() for hits in pairs.values()),
