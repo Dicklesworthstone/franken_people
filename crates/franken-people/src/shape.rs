@@ -30,6 +30,7 @@ pub(crate) struct Shape {
     pub(crate) developed: f64,
     adipose: f64,
     senior: f64,
+    orbital_hollow: f64,
     pub(crate) transverse: f64,
     /// How clearly bones show through the skin.
     lean: f64,
@@ -94,6 +95,8 @@ impl Shape {
             developed,
             adipose,
             senior: smooth(age, 42., 86.),
+            orbital_hollow: smooth(age, 20., 64.)
+                * (1. + 0.45 * smooth(scaled_mass, 70., 47.) - 0.28 * adipose),
             transverse: 1.,
             lean: adult
                 * 1.1
@@ -154,7 +157,12 @@ impl Shape {
         let angle = bump(z, 1610., 28.) * smooth(y, 41., -33.);
         let cheek = bump(z, 1636. + 0.36 * (r - 39.), 29.) * bump(y, -54., 49.);
         let malar = bump(z, 1661., 18.) * bump(r, 44., 21.) * anterior;
-        let jaw = 0.106 * angle + 0.137 * chin;
+        // Narrow the lower border ahead of the gonion. The survey sets
+        // the breadth across the angles independently of this contour.
+        let border = bump(z, 1595. + 0.36 * (r - 28.), 22.)
+            * bump(r, 39., 20.)
+            * plane;
+        let jaw = 0.106 * angle + 0.137 * chin + 0.066 * border;
         let brow = bump(z, 1700. + 2.3 * bump(r, 37., 15.), 9.3);
         let bridge = bump(z, 1667., 25.) * bump(x, 0., 14.);
         let nose = bump(z, 1647., 15.) * bump(x, 0., 21.);
@@ -188,13 +196,26 @@ impl Shape {
                 + 1.26 * chin
                 + 1.73 * malar
                 + 9.81 * throat * bump(y, -51., 23.));
+        // The cheekbone sits below the outer canthus. Change the sweep
+        // into the cheek pad without moving the lid margin or the globe.
+        let cheek_arc = bump(r, 43., 20.)
+            * bump(z, 1656. + 0.31 * (r - 36.), 21.)
+            * smooth(z, 1682., 1663.)
+            * anterior;
+        let hollow = self.orbital_hollow
+            * bump(z, 1676. + 0.12 * (r - 32.), 5.8)
+            * bump(r, 30., 16.)
+            * smooth(z, 1682., 1677.)
+            * plane;
         let front = plane
-            * (f * (4.35 * brow + 2.74 * bridge + 1.4 * nose + 6.2 * chin
-                - 2.88 * bump(z, 1728., 31.)
+            * (f * (3.4 * brow + 2.74 * bridge + 1.4 * nose + 6.2 * chin
+                - 2.55 * bump(z, 1734., 37.)
                 - 1.26 * lips)
                 + j * (4.14 * bridge + 1.7 * nose + 5.4 * brow + 6.72 * chin - 4.52 * vault
                     + 1.8 * lips))
-            - f * (0.36 * malar + 3.13 * pad + 1.73 * fold - 1.51 * shelf)
+            + self.adult * (3.8 - 4.6 * f) * cheek_arc
+            + 1.45 * hollow
+            - f * (3.65 * pad + 1.24 * fold)
             - j * (0.54 * malar + 7.86 * pad + 2.03 * fold - 2.41 * shelf)
             - soft;
         let lift = f
@@ -432,8 +453,8 @@ impl Shape {
         let near = (1. - across.powi(2) - (rise / reach).powi(2)).max(0.);
         let low = smooth(rise, 12., -34.);
         let bell = lerp(near * near * (3. - 2. * near), near.powf(0.8), low);
-        let pad = ((35. + 14. * self.adipose) * bell
-            + 4. * bump(z, 1309., 13.) * bump(radius, 60., 80.))
+        let pad = ((46. + 14. * self.adipose) * bell
+            + 8. * bump(z, 1325., 54.) * bump(radius, 80., 63.))
             * front;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
         let thorax = -f * lerp(legacy, pad, self.adult);

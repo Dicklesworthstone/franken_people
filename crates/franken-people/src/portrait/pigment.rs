@@ -278,13 +278,12 @@ impl Skin {
         let field = (6.7 * map(0.086) + 5.2 * map(0.19) + 4.8 * map(0.49) + 2.9 * map(1.03))
             * (1. - 0.49 * self.young - 0.13 * self.arch);
         let base = mix(self.body, self.head, smooth(z, 1470., 1590.));
-        let ear = smooth(r, 53., 71.)
-            * smooth(y, -7., 8.)
-            * smooth(y, 46., 31.)
-            * smooth((z - 1668.).abs(), 40., 22.);
-        let concha = bell(y, 11., 7.5) * bell(z, 1666., 10.2);
-        let fold = bell(y, 26., 3.6) * bell(z, 1674., 17.);
-        let helix = bell(y, 13., 9.) * bell(z, 1661., 5.4);
+        // The pinna and cheek share pigment. A faint flush stays on
+        // the outer rim. The bowl shades itself under the actual lights.
+        let rim = smooth(r, 69., 83.)
+            * smooth(y, -4., 14.)
+            * smooth(y, 46., 35.)
+            * smooth((z - 1668.).abs(), 37., 26.);
         let chin = bell(r, 10., 40.) * bell(z, 1586., 17.);
         let cheek = bell(r, 42., 23.) * bell(z, 1653. + 0.26 * r, 18.);
         let nose = bell(r, 6., 14.8) * bell(z, 1646., 16.);
@@ -310,8 +309,8 @@ impl Skin {
         let mottled = [field, field * 1.19, field * 1.17];
         let marks = [
             4.6 * blush - 15. * under * front - 22. * beard,
-            -17.1 * ear - 17.3 * blush - 12. * under * front - 11.3 * beard,
-            -15.3 * ear - 9.1 * blush - 4.1 * under * front - 2.9 * beard,
+            -4.2 * rim - 17.3 * blush - 12. * under * front - 11.3 * beard,
+            -2.8 * rim - 9.1 * blush - 4.1 * under * front - 2.9 * beard,
         ];
         let skin = std::array::from_fn(|k| base[k] * (1. + (mottled[k] + marks[k]) / DRAWN[k]));
         let relief = field * 1.28 + 8. * bell(d, -3.7, 1.78) - 15. * smooth(d, 0., 4.);
@@ -327,7 +326,6 @@ impl Skin {
         let nasal = mark.recess - oral;
         let shadow = (1. - 0.82 * seam)
             * (1. - 0.993 * smooth(nasal, 0., 0.32))
-            * (1. - ear * (0.54 * concha + 0.19 * fold + 0.27 * helix))
             * occlusion;
         let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);

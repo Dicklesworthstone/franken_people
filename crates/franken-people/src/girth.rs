@@ -29,7 +29,7 @@ const WOMAN: Row = [
     [-0.2283, 0.2730],
     [0.0928, -0.0485],
     [0.1009, 0.1274],
-    [-0.1560, -0.0354],
+    [-0.1320, -0.0554],
     [0.0540, 0.0900],
     [0.0326, -0.0603],
     [-0.3214, -0.4550],
@@ -43,7 +43,7 @@ const WOMAN: Row = [
 /// body's bones stop it, and slope. Waist: share and slope. Last, how far the corners fill.
 type Trunk = ([f64; 3], [f64; 2], f64);
 const MAN_TRUNK: Trunk = ([-0.10, -0.36, -0.22], [-0.070, 0.10], 0.24);
-const WOMAN_TRUNK: Trunk = ([-0.155, -0.62, -0.20], [-0.035, 0.], 0.14);
+const WOMAN_TRUNK: Trunk = ([-0.112, -0.62, -0.20], [-0.037, 0.], 0.18);
 /// The upper arm is the only one of these girths surveyed in children.
 const CHILD_ARM: [f64; 2] = [-0.1944, -0.0779];
 
