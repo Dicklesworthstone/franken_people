@@ -21,6 +21,8 @@ export async function createStudio(canvas,options,onError) {
   const renderer = new Renderer({canvas, antialias:true, alpha:false, trackTimestamp:!photo,
     ...(photo?{outputType:T.HalfFloatType}:{})});
   await renderer.init();
+  // As bright as a photograph from the same place. See `rig`.
+  if (!photo && preset === 'studio') renderer.toneMappingExposure = 2.4;
   const device=renderer._device;
   if (!device || !renderer.info.f3d) throw Error('FrankenThreeD WebGPU unavailable.');
   device.addEventListener('uncapturederror', event => onError(event.error.message));
