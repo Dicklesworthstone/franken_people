@@ -2,10 +2,21 @@
 
 The [body](body.json), [portrait](portrait.json) and [anatomy](anatomy.json) receipts record part names, mesh counts and SHA-256 digests of the submitted Sculta programs, returned OBJ scenes and packed bytes. The checked-in solids and recipes use the [project license](../LICENSE). The native [Sculta compiler](https://github.com/wrong-nebula/sculta) runs in a separate process. The receipts identify `sculta 0.4.8-dev`. The clean rebuild also records the executable digest, since a development version alone cannot identify a binary.
 
-Use Python 3.11 or later with its standard library and the native Sculta executable. Use new destination directories. No model, rig, material library, reference image or geometry cache is an input.
+Use Python 3.11 or later, Git, Rust and a Sculta checkout containing commit `bdf85539a2b458ba50e2acd92ec8a15d3bbc048b`. Use new destination directories. No model, rig, material library, reference image or geometry cache is an input.
 
 ```bash
-export SCULTA=/dp/sculta/target/release/sculta
+python3 scripts/rebuild.py out/replay --sculta-source ../sculta
+python3 scripts/check_sections.py out/replay/first/body
+```
+
+The build reads the pinned commit with `git archive` and leaves the checkout alone. The default source is `../sculta`. Subsequent runs reuse the compiler under `out/sculta-builds` if the revision, source tree, host and binary digest agree. Use `--compiler-cache DIR` to share it between output directories. On a managed host this step uses RCH and requires a completed remote build.
+
+`out/replay/summary.json` records the compiler receipt and both passes, including failed jobs. Pass `--sculta PATH` or set `SCULTA` to use an existing program with its adjacent `sculta-build.json`. To compare another commit, use `--sculta-source ../sculta --sculta-revision HEAD --allow-unpinned` with a new destination. A comparison cannot qualify the pin.
+
+To run a single builder by hand, use the executable from the summary.
+
+```bash
+export SCULTA="$(python3 -c 'import json; print(json.load(open("out/replay/summary.json"))["compiler"]["executable"])')"
 python3 tools/build_basis.py out/skin
 python3 tools/build_portrait.py out/portrait
 python3 tools/build_atlas.py out/inside
@@ -13,7 +24,6 @@ cmp assets/body.fpsolid out/skin/body.fpsolid
 cmp assets/portrait.fpsolid out/portrait/portrait.fpsolid
 cmp assets/anatomy.fpsolid out/inside/anatomy.fpsolid
 python3 scripts/check_sections.py out/skin
-python3 scripts/rebuild.py out/replay
 ```
 
 [Replay](../scripts/rebuild.py) copies only the listed recipes into two fresh directories. It verifies each submitted program and returned OBJ against its receipt, then checks every receipt and binary byte for byte against the repository. Retain both runs and their verification files.

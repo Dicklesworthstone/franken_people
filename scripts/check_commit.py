@@ -5,7 +5,7 @@
     python3 scripts/check_commit.py --install-hook  run the fast set before every push
 
 The checkout holds only what the commit holds, so an uncommitted file can neither hide nor cause a
-failure. It lives in one folder that later runs update, which keeps their builds short. All parts
+failure. Each commit has its own folder. All parts
 run even after one fails. Each prints one line and keeps its full log.
 """
 import argparse
@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -56,26 +57,23 @@ def revision(folder):
 
 
 def checkout(work, sha):
-    """Bring the private checkout to the commit, and link the sibling projects beside it."""
+    """Reuse a clean copy of this commit. Never overwrite an existing checkout."""
+    work = work / "trees" / sha
     here = work / "franken_people"
     if not here.exists():
         subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(ROOT), str(here)],
                        check=True)
-    git(here, "fetch", "-q", str(ROOT), sha)
-    git(here, "checkout", "-q", "--detach", "--force", sha)
+        git(here, "checkout", "-q", "--detach", sha)
     left = git(here, "status", "--porcelain")
     if git(here, "rev-parse", "HEAD") != sha or left:
         raise SystemExit(f"The checkout in {here} is not clean:\n{left}")
     # The main checkout has the siblings, also when this script runs from a linked worktree.
     main = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
     for beside in (ROOT.parent, main.parent):
-        for folder in beside.iterdir():
-            link = work / folder.name
+        for name in ("franken_threed", "frankensim", "sculta"):
+            folder, link = beside / name, work / name
             if folder.is_dir() and not os.path.lexists(link):
                 link.symlink_to(folder.resolve())
-    # Build on this machine, also where a wrapper would send cargo to another one.
-    (here / ".rch").mkdir(exist_ok=True)
-    (here / ".rch/config.toml").write_text("[general]\nforce_local = true\n")
     return here
 
 
@@ -136,6 +134,11 @@ class Run:
                 code = f"cannot start: {why}"
         text = log.read_text(errors="replace")
         counts = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed", text, re.M)
+        if code == 0 and command[0] == "rch":
+            if not any(line.startswith("{") and remote_success(line) for line in text.splitlines()):
+                code = "missing completed remote execution"
+        if code == 0 and name in ("tests", "acceptance") and not any(int(p) for p, _ in counts):
+            code = "no passing test reported"
         done = dict(name=name, command=[str(c) for c in command], exit=code,
                     seconds=round(perf_counter() - start, 1), log=str(log),
                     passed=sum(int(p) for p, _ in counts), failed=sum(int(f) for _, f in counts))
@@ -152,6 +155,15 @@ class Run:
                 print(f"       {f'exit {code}' if isinstance(code, int) else code}, see {log}",
                       flush=True)
         return done
+
+
+def remote_success(line):
+    try:
+        result = json.loads(line)
+    except ValueError:
+        return False
+    return (result.get("location"), result.get("outcome"), result.get("remote_exit_code")) == (
+        "remote", "completed", 0)
 
 
 def tests(log):
@@ -180,17 +192,36 @@ def check(run, full):
 
 
 def parts(run, full, pool):
+    managed = shutil.which("rch") is not None or run.env.get("RCH_REQUIRE_REMOTE") == "1"
+
     def cargo(*args):
-        return ["cargo", *args]
+        prefix = ["rch", "--json", "exec", "--require-remote", "--"] if managed and args[0] != "fmt" else []
+        return [*prefix, "cargo", *args]
 
     every = [x for crate in CRATES for x in ("-p", crate)]
     jobs = [pool.submit(run.part, "format", cargo("fmt", "--check", *every))]
     # The scripts need exported models to do more. The acceptance run gives them some.
     jobs.append(pool.submit(run.part, "python", [sys.executable, "-c", COMPILE]))
+    if full:
+        jobs.append(pool.submit(run.part, "rebuild", [
+            sys.executable, "scripts/rebuild.py", run.logs / "replay",
+            "--sculta-source", run.here.parent / "sculta",
+            "--compiler-cache", run.logs.parent.parent / "sculta-builds"]))
     # Cargo lets one build at a time into a target folder, so these follow each other.
-    built = run.part("build", cargo("test", "--locked", "--no-run", "--message-format=json",
-                                    *every))
-    if built["exit"] == 0:
+    if managed:
+        # Executables built for a worker may not run on the host.
+        targets = []
+        if not full:
+            targets = ["--lib", "--bins"]
+            for crate in CRATES:
+                for test in sorted((run.here / "crates" / crate / "tests").glob("*.rs")):
+                    if test.stem not in SLOW | {"acceptance"}:
+                        targets.extend(["--test", test.stem])
+        run.part("tests", cargo("test", "--locked", *every, *targets))
+    else:
+        built = run.part("build", cargo("test", "--locked", "--no-run", "--message-format=json",
+                                        *every))
+    if not managed and built["exit"] == 0:
         found = list(tests(built["log"]))
         if not found:
             raise SystemExit("Cargo built no tests")
@@ -237,7 +268,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("ref", nargs="?", default="HEAD")
     parser.add_argument("--full", action="store_true",
-                        help="add the slow tests, Wasm and the release acceptance run")
+                        help="add the slow tests, Wasm, Sculta replay and the release acceptance run")
     parser.add_argument("--work", type=Path, default=ROOT / "target/check-commit",
                         help="folder for the checkout and the logs")
     parser.add_argument("--limit", type=int, default=1800, help="seconds for each part")
@@ -251,7 +282,7 @@ def main():
     logs = work / "logs" / f"{sha[:12]}-{strftime('%Y%m%dT%H%M%SZ', gmtime())}"
     logs.mkdir(parents=True)
     here = checkout(work, sha)
-    beside = {name: revision(work / name) for name in ("franken_threed", "frankensim")}
+    beside = {name: revision(here.parent / name) for name in ("franken_threed", "frankensim", "sculta")}
     print(f"{sha[:12]} {git(here, 'log', '-1', '--format=%s')}")
     print("with " + ", ".join(f"{k} {v}" for k, v in beside.items()), flush=True)
     run = Run(here, logs, args.limit)
@@ -264,7 +295,7 @@ def main():
     print(f"{'FAILED: ' + ', '.join(bad) if bad else 'All parts passed'}. {count} Rust tests, "
           f"{len(run.parts)} parts, {summary['seconds']:.0f} s. {logs}/summary.json")
     if not args.full:
-        print(f"LEFT OUT: the acceptance run, Wasm and the slow tests. Add --full to run them.\n"
+        print(f"LEFT OUT: the acceptance run, Sculta replay, Wasm and the slow tests. Add --full to run them.\n"
               f"Acceptance: {acceptance(logs.parent, sha)}")
     return 1 if bad else 0
 

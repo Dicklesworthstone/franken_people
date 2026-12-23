@@ -64,10 +64,10 @@ For the right patella input to `scripts/check_mri.py`, use `people anatomy --ref
 | Command | What runs |
 |---|---|
 | `check_commit.py` | Formatting of the four crates, Clippy, the unit tests, the quick integration tests, and whether every Python file compiles. HEAD unless you name another commit |
-| `check_commit.py REF --full` | Also the slow tests, Wasm and the release acceptance run |
+| `check_commit.py REF --full` | Also the slow tests, Wasm, the release acceptance run and [two source builds of all three models](../assets/README.md) with the pinned Sculta compiler |
 | `check_commit.py --install-hook` | Runs the first set before every `git push` and stops the push if a part fails |
 
-Parts run side by side. Each prints one line with its time, and a failed one names what broke. Full logs, the commit, the revisions of both siblings and all exit codes go to `summary.json`. A missing tool or a part that runs past `--limit` seconds counts as a failure. On a busy Mac the first set took one to four minutes and the full one 19. The checkout keeps its own build folder, so the first run compiles everything.
+Parts run side by side. Each prints one line with its time, and a failed one names what broke. Full logs, the commit, sibling revisions and all exit codes go to `summary.json`. A missing tool or a part that runs past `--limit` seconds counts as a failure. Each commit keeps its own build folder. A dirty copy stops the run. Managed hosts run Cargo tests on the worker and require a remote completion receipt. The full run keeps its Sculta results in `replay/summary.json` beside the logs.
 
 ## FrankenSim solver bridge
 
