@@ -81,6 +81,24 @@ Any contact or nonpositive lateral gap fails `pass_surface_windows` and the comm
 
 The viewer shows both gaps in millimetres under each standing or caliper view. A surface warning names every affected pose, including poses outside the current view. Study generation keeps the warnings visible so a failed fit can still be inspected. Use the measurement command's exit status for qualification.
 
+## How close does the hand come during a walk?
+
+The [walk regression](../crates/franken-people/src/walk.rs) compares thumb and leg vertices in 4 mm cells at selected times. For a second measurement, follow the exported triangles over the entire clip. Use a fresh output directory and keep the CLI response with the GLB.
+
+```bash
+mkdir out/hand-pass
+people animate --example child --motion walk --seconds 2 --fps 60 --json \
+  -o out/hand-pass/child.glb > out/hand-pass/child.json
+python3 scripts/check_swing.py out/hand-pass/child.glb > out/hand-pass/distances.jsonl
+python3 scripts/test_swing.py --report out/hand-pass/distances.jsonl out/hand-pass/child.glb
+```
+
+Use `--solid PATH` on the first Python command for a saved build. The solid digest and triangle order must match the export. The [reader](../scripts/check_swing.py) follows the fingers, hand and lower forearm past the leg and lower trunk on each side. The [test](../scripts/test_swing.py) checks the reported points on the two moving triangles and samples the interpolation error at seven interior times per key interval.
+
+Read `lower_m` and `upper_m` as bounds on the smallest Euclidean distance. The 5 mm search radius limits the reported distances. A null upper bound with a 5 mm lower bound means the patches stayed outside the search radius. The exact distance remains unknown. For a closer pass, `closest_sample` identifies a time, two zero-based faces, source regions and the points in body coordinates. Its distance bounds the minimum from above. A zero lower bound or an unresolved interval gives a nonzero exit.
+
+For each key interval the checker bounds the deviation from linear travel using the joint rotations and morph rates. It separates pairs by their swept boxes and projected endpoint distances, then subdivides undecided intervals. The target interval width is 0.01 mm. These numerical bounds use floating point without directed rounding. They apply only to the selected patches, animation and interpolation. They give no contact forces or allowance for a garment.
+
 ## Adult arm controls
 
 Run the following commands separately and record all three exit codes. This sweep includes requests outside the fit range. An infeasible volume produces an error record and a nonzero exit. The exporter continues to the next subject. The reader reports each failure and still checks the remaining fits. Keep the original controls and the rejected requests in the count.

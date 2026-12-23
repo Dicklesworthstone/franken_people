@@ -1,7 +1,7 @@
-"""Bound motion of fixed sole points between samples in check_motion_surface.Export.
+"""Bound motion of skinned points between samples in check_motion_surface.Export.
 
-This covers the reader's quaternion blend and linear root interpolation on
-one fitted skin. It is a numerical bound, without directed rounding.
+This covers the reader's quaternion blend, linear root interpolation and
+optional linear morphs. It is a numerical bound, without directed rounding.
 """
 import numpy as np
 
@@ -31,9 +31,14 @@ def angular_rates(q):
     return 2*speed/radius
 
 
-def curvature(model):
-    """Maximum Euclidean second derivative per interval in metres / fraction²."""
-    if any(np.any(delta) for delta in model.targets):
+def curvature(model, *, morphs=False):
+    """Maximum Euclidean second derivative per interval in metres / fraction².
+
+    The sole test requires fixed material points. Other patches can opt in
+    to the extra terms for linear changes in the vertex before skinning.
+    """
+    moving = any(np.any(delta) for delta in model.targets)
+    if moving and not morphs:
         raise ValueError("sole point affected by morph")
     if any(prop == "translation" and node != 0 for node, prop in model.channels):
         raise ValueError("moving local offset in sole check")
@@ -42,12 +47,29 @@ def curvature(model):
     if not np.all(model.binds[:, 3, :] == [0., 0., 0., 1.]):
         raise ValueError("non-affine inverse bind")
     # Lever arm of each contributing vertex in that joint's bind frame.
-    radius = np.zeros(len(model.joints))
     row, col = np.nonzero(model.weights)
     joints = model.indices[row, col]
     bind = model.binds[joints]
-    arm = np.einsum("ijk,ik->ij", bind[:, :3, :3], model.vertices[row]) + bind[:, :3, 3]
-    np.maximum.at(radius, joints, np.linalg.norm(arm, axis=1))
+
+    def lengths(points, *, displacement=False):
+        arm = np.einsum("ijk,ik->ij", bind[:, :3, :3], points[row])
+        if not displacement:
+            arm += bind[:, :3, 3]
+        largest = np.zeros(len(model.joints))
+        np.maximum.at(largest, joints, np.linalg.norm(arm, axis=1))
+        return largest
+
+    radius = lengths(model.vertices)[:, None]
+    if moving:
+        channels = [v for (_, prop), v in model.channels.items() if prop == "weights"]
+        if len(channels) > 1:
+            raise ValueError("multiple morph controls")
+        weights = channels[0] if channels else np.tile(model.default, (len(model.times), 1))
+        if weights.shape != (len(model.times), len(model.targets)) or not np.isfinite(weights).all():
+            raise ValueError("invalid morph controls")
+        delta = np.column_stack([lengths(d, displacement=True) for d in model.targets])
+        radius = radius + delta @ np.maximum(abs(weights[1:]), abs(weights[:-1])).T
+        velocity = delta @ abs(np.diff(weights, axis=0)).T
     # The product rule bounds the second derivative of the world rotation
     # by (sum of speeds)^2 + sum of angular accelerations. A child's head
     # is its parent head plus the parent's rotation times a fixed offset.
@@ -64,7 +86,10 @@ def curvature(model):
             offset = np.linalg.norm(model.nodes[i].get("translation", [0., 0., 0.]))
             head[i] = head[parent] + (speed[parent]**2 + accel[parent])*offset
     active = np.unique(joints)
-    limit = head[active] + (speed[active]**2 + accel[active])*radius[active, None]
+    limit = head[active] + (speed[active]**2 + accel[active])*radius[active]
+    if moving:
+        # (R v)'' = R'' v + 2 R' v' because the local morph is affine.
+        limit += 2*speed[active]*velocity[active]
     # Packed nonnegative skin weights can sum to slightly more than one.
     bound = limit.max(axis=0)*model.weights.sum(axis=1).max()
     if not np.isfinite(bound).all():
