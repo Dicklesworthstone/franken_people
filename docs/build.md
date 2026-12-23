@@ -197,3 +197,11 @@ JS
 ```
 
 Use the matching wasm-bindgen CLI. For browser modules substitute `--target web` and initialize the generated module. The database stays out of the Wasm dependency graph. Load the separate atlas explicitly if the application needs it. The packs are original work. See [how they are built](../assets/README.md).
+
+To compare the release program with those Node bindings, give the [identity check](../scripts/check_identity.cjs) a **new** database path.
+
+```bash
+node scripts/check_identity.cjs target/release/people out/js/fp_wasm.js out/replay/people.db
+```
+
+The check sends the same synthetic JSON through a file, standard input and WebAssembly. It computes the expected height near age two with integer arithmetic and checks the ID again after replay. It stores one reference request and alters a separate copy to test rejection. The adjacent `identity-*` directory contains the exact inputs and a `report.json` with hashes, per-call exits, durations and before and after database digests. The [typed tests](../crates/fp-core/tests/identity.rs) cover values that a text parser could round before the check sees them.
