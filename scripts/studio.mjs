@@ -166,7 +166,7 @@ else {
       const file=film?String(shots.length).padStart(5,'0')+'.png':String(shots.length).padStart(3,'0')+'-'+shot.view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});
       if(film)delete shot.keys;
-      shots.push({file,sha256:sha(bytes),shot,result:film&&shots.length?{time:result.time,taken:result.taken,executed:result.executed}:result});
+      shots.push({file,sha256:sha(bytes),shot,result});
       if(!film||shots.length%24===1)console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
       if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }

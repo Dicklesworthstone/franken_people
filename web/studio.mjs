@@ -256,7 +256,9 @@ async function boot() {
   async function shot({time=0,settle=3,open=0,keys,...one}={}) {
     keys??=[{...one,time}];
     if(photo)keys.forEach(front);
-    const {c}=place(keys,time),{view='body',roll=0}=keys[0],sharp=photo?focusing(keys,time):undefined;
+    const {c,fov,roll,from:{view='body'}}=place(keys,time);
+    // A long exposure may move the camera. Record its pose at the frame time.
+    const position=camera.position.toArray(),sharp=photo?focusing(keys,time):undefined;
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
     const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens:.0035,distance:sharp,
       pose:open?s=>focusing(keys,time+s*open):undefined,
@@ -271,7 +273,7 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
-      optical:{mm,focus:c.toArray(),sharp,position:camera.position.toArray(),fov:camera.fov,roll},
+      optical:{mm,focus:c.toArray(),sharp,position,fov,roll},
       requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',taken,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};

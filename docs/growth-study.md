@@ -99,6 +99,19 @@ Read `lower_m` and `upper_m` as bounds on the smallest Euclidean distance. The 5
 
 For each key interval the checker bounds the deviation from linear travel using the joint rotations and morph rates. It separates pairs by their swept boxes and projected endpoint distances, then subdivides undecided intervals. The target interval width is 0.01 mm. These numerical bounds use floating point without directed rounding. They apply only to the selected patches, animation and interpolation. They give no contact forces or allowance for a garment.
 
+### Watch the left hand pass the leg
+
+Use the same two-second walk for a twelve-frame camera test. The camera follows the hand as the viewing angle changes. Review the film and individual PNGs alongside the closest times from the distance report. Two surfaces can overlap in the image while a gap remains in 3D.
+
+```bash
+node scripts/studio.mjs out/hand-pass/child.glb --capture out/hand-pass/camera \
+  --width 672 --height 624 --light window --preset studio --staging none --stage off \
+  --shots 'hand:-12:0:1:0.95:11:-5,hand:9:-3:1.4:0.95:11:6,hand:0:4:1.8:0.95:11:-3' --film 15
+python3 scripts/test_hand_film.py out/hand-pass/child.glb out/hand-pass/camera
+```
+
+Each frame in `capture.json` records the camera at the frame time, including interpolated roll, along with the lights and executed features. The test reconstructs the hand target and camera from the GLB and shot times. It checks the source and frame hashes, then tries damaged records in memory.
+
 ## Adult arm controls
 
 Run the following commands separately and record all three exit codes. This sweep includes requests outside the fit range. An infeasible volume produces an error record and a nonzero exit. The exporter continues to the next subject. The reader reports each failure and still checks the remaining fits. Keep the original controls and the rejected requests in the count.
