@@ -38,7 +38,8 @@ export function journey(clip) {
 
 /** The same setups for a photograph, with lamps of real size. `at` and `half` are in metres for a head
  * and grow with `scale` for a whole person. `turn` walks the lamps around them. `exposure` is the
- * camera's, set for the light on the face and not for the colour of the skin. See exposure.mjs. */
+ * camera's, set for the light on the face and not for the colour of the skin. The tone curve is flat at
+ * the bright end, so light skin in full light needs about a stop more than a meter says. See exposure.mjs. */
 export function rig(setup,scale,turn=0) {
   const around=at=>new T.Vector3(...at).applyAxisAngle(T.Object3D.DEFAULT_UP,turn*Math.PI/180);
   const panel=(color,lux,at,half)=>({color,lux,at:around(at).multiplyScalar(scale).toArray(),half:half.map(v=>v*scale)});
@@ -49,18 +50,18 @@ export function rig(setup,scale,turn=0) {
   };
   const sky=(lux,above,below)=>({lux,above,below});
   return {
-    daylight:{exposure:1.1,lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
-    window:{exposure:1.6,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
+    daylight:{exposure:2.2,lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
+    window:{exposure:3.2,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
     // Keep the key's reflection above the pupils. A broad fill opens up
     // the sockets and a strip light separates the far temple.
-    portrait:{exposure:1.28,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
+    portrait:{exposure:2.6,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
       panel(0xeef4ff,1.32,[1.17,.34,.82],[.72,.78]),panel(0xfff3e5,2.7,[.7,.65,-1.18],[.29,.61])],
       sky:sky(.98,0xd9ebff,0xc6aa93)},
-    softbox:{exposure:1.2,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
+    softbox:{exposure:2.4,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
       panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6ecff,0xd5b99e)},
-    rim:{exposure:1.35,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
+    rim:{exposure:2.7,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
       panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6ecff,0xd5b99e)},
-    overcast:{exposure:1.3,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
+    overcast:{exposure:2.6,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
   }[setup];
 }
 

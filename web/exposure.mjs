@@ -46,7 +46,7 @@ export async function createExposure(renderer, canvas) {
   canvas.after(screen);
   context.configure({device, format, alphaMode: 'opaque'});
   const output = await createGpuAnimationOutput(device,
-    {format, toneMapping: 'agx', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
+    {format, toneMapping: 'agx', agxLook: 'medium-high', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
 
   // The canvas only carries linear light to the sum. `output` applies the tone curve to the average.
   renderer.toneMapping = T.LinearToneMapping;
