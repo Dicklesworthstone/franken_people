@@ -112,6 +112,20 @@ python3 scripts/test_hand_film.py out/hand-pass/child.glb out/hand-pass/camera
 
 Each frame in `capture.json` records the camera at the frame time, including interpolated roll, along with the lights and executed features. The test reconstructs the hand target and camera from the GLB and shot times. It checks the source and frame hashes, then tries damaged records in memory.
 
+### Watch the closest pass on each side
+
+The comparison begins at 1 s. Both hands can make their closest pass earlier. To keep the comparison and add a film and an exact-time still for each side, use a fresh output directory.
+
+```sh
+python3 scripts/film_swing.py out/hand-pass/child.glb out/hand-pass/review --search-m 0.015
+```
+
+Use `--solid PATH` for a saved build. The search above reaches 15 mm. Increasing the search radius costs time and leaves the 0.01 mm distance resolution unchanged. The default 5 mm can give a lower bound with no witness to film. A missing witness, incomplete window, unresolved distance or occluded view makes the command fail. Keep the failed run.
+
+`swing.json` measures the exact GLB. `review.json` links that file to the source keys, each measured triangle pair, the PNGs and the camera and lighting receipts. Each event uses a joint on the measured side and a line of sight between the patches. The camera aims at the moving thumb, middle fingertip or base of the middle finger nearest the measured hand point. In the studio, append `.L` or `.R` to `thumb`, `fingertip` or `hand` to follow a side. The plain names still follow the left hand.
+
+The usual film starts six frames before the witness and runs for 15 frames at 60 Hz. Movie timestamps start at zero. Compare them with the requested times and the animation player's sample times separately. The source key interval contains the measured witness. The true minimum can occur at a different instant. The exact-time diagnostic is always separate from playback, including when playback skips a short interval. Read the distance from the measured surface points. A visible strip of background cannot measure it.
+
 ## Adult arm controls
 
 Run the following commands separately and record all three exit codes. This sweep includes requests outside the fit range. An infeasible volume produces an error record and a nonzero exit. The exporter continues to the next subject. The reader reports each failure and still checks the remaining fits. Keep the original controls and the rejected requests in the count.

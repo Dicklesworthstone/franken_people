@@ -166,7 +166,7 @@ def body_point(point):
     return [x, -z, y]
 
 
-def bound(model, ids, *, max_depth=13):
+def bound(model, ids, *, max_depth=13, search_m=SEARCH_M):
     """Enclose the global minimum in the search radius on one side."""
     a, b = (model.faces[index] for index in ids)
     keep, inverse = np.unique(np.concatenate((a, b)).ravel(), return_inverse=True)
@@ -178,7 +178,7 @@ def bound(model, ids, *, max_depth=13):
     best = None
 
     def radius():
-        return SEARCH_M if best is None else max(0., best["distance_m"]-RESOLUTION_M)
+        return search_m if best is None else max(0., best["distance_m"]-RESOLUTION_M)
 
     def observe(k, t, i, j, hand, leg):
         nonlocal best
@@ -186,7 +186,7 @@ def bound(model, ids, *, max_depth=13):
         distances = np.linalg.norm(p-q, axis=1)
         n = distances.argmin()
         d = float(distances[n])
-        if d <= SEARCH_M and (best is None or d < best["distance_m"]):
+        if d <= search_m and (best is None or d < best["distance_m"]):
             time = model.times[k]+t*(model.times[k+1]-model.times[k])
             best = dict(distance_m=d, key=k, fraction=t, time_s=float(time),
                         faces=[int(ids[0][i[n]]), int(ids[1][j[n]])],
@@ -238,7 +238,8 @@ def bound(model, ids, *, max_depth=13):
                 lower_m=lower, upper_m=upper, closest_sample=best)
 
 
-def measure(model, chart):
+def measure(model, chart, *, search_m=SEARCH_M):
+    assert np.isfinite(search_m) and search_m > 0., "invalid search radius"
     meta = model.doc["asset"]["extras"]
     assert meta["shapeBasis"] == chart.digest and np.array_equal(model.faces, chart.faces), "wrong chart"
     assert len(model.vertices) == len(chart.points_mm), "wrong vertex count"
@@ -248,7 +249,8 @@ def measure(model, chart):
     assert not any("weights" in node for node in model.nodes), "unexpected node morph weights"
     assert all(np.isfinite(keys).all() for keys in model.channels.values()), "nonfinite control"
     assert meta["id"] and meta["model"], "missing identity"
-    sides = {name:bound(model, patches(chart, sign)) for name, sign in (("left", 1), ("right", -1))}
+    sides = {name:bound(model, patches(chart, sign), search_m=search_m)
+             for name, sign in (("left", 1), ("right", -1))}
     for side in sides.values():
         sample = side["closest_sample"]
         if sample:
@@ -257,7 +259,7 @@ def measure(model, chart):
     return dict(id=meta["id"], model=meta["model"], basis_sha256=chart.digest,
                 sha256=sha256(model.blob).hexdigest(), axes="X left, Y posterior, Z up",
                 start_s=float(model.times[0]), end_s=float(model.times[-1]),
-                search_m=SEARCH_M, resolution_m=RESOLUTION_M, guard_m=GUARD_M, sides=sides,
+                search_m=search_m, resolution_m=RESOLUTION_M, guard_m=GUARD_M, sides=sides,
                 qualification="Numerical surface distance on the exported clip. No directed rounding.")
 
 

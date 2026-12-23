@@ -13,7 +13,27 @@ import numpy as np
 
 from check_motion_surface import Export
 from check_swing import SEARCH_M, body_point, bound, nearest, subset, undecided
+from film_swing import film_event, visible, window
 from sole_bounds import curvature
+
+
+def camera_cases():
+    times = window(0., 2., [.1, .1167], .102)
+    assert len(times) == 15 and times[6] == .102
+    assert times[0] < .1 and times[-1] > .1167
+    short = window(0., 2., [.020, .022], .021)
+    assert short[0] == 0 and not any(.020 <= t <= .022 for t in short)
+    assert window(0., 2., [0., .01], .006) is None
+    assert window(0., 2., [1.99, 2.], 1.995) is None
+    for count, status in ((0, "outside search"), (1, "unresolved")):
+        side = dict(closest_sample=None, lower_m=.005, counts=dict(unresolved=count))
+        assert film_event(None, None, None, None, "left", side, 1.)["status"] == status
+    points = np.array([[-1., -1., .5], [1., -1., .5], [0., 1., .5]])
+    faces = np.array([[0, 1, 2]])
+    eye = np.array([0., 0., 1.])
+    assert not visible(points, faces, eye, np.zeros(3))
+    assert visible(points, faces, eye, np.array([0., 0., .5]))
+    assert visible(points, faces, eye, np.array([3., 0., 0.]))
 
 
 def triangles():
@@ -156,6 +176,7 @@ if __name__ == "__main__":
         parser.error("run with Python assertions enabled")
     triangles()
     between_keys()
+    camera_cases()
     print(json.dumps(dict(analytic_cases=True)), flush=True)
     rows = {}
     if args.report:

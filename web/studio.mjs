@@ -142,6 +142,18 @@ async function boot() {
     thumb:joint('finger1-3'),
     toes:joint('toe2-3')
   };
+  // Unsuffixed views retain the original left camera. An explicit side
+  // requires a real transform, including in clips with a travelling root.
+  const handJoints={};
+  for(const [view,name] of [['hand','finger3-1'],['fingertip','finger3-3'],['thumb','finger1-3']]){
+    handJoints[view]=name+'.L';
+    for(const side of ['L','R']){
+      const key=view+'.'+side;
+      views[key]=views[view];
+      targets[key]=joint(name,side);
+      handJoints[key]=name+'.'+side;
+    }
+  }
   function limb(view) {
     const p=vertex(targets[view]);
     if(view==='foot'&&joint('toe2-1'))p.lerp(vertex(joint('toe2-1')),.56);
@@ -196,6 +208,7 @@ async function boot() {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
     if (!study&&height<.6&&view!=='body') throw Error(`A head study has no ${view} to show`);
+    if(view.includes('.')&&!targets[view])throw Error('Missing joint for '+view);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
       targets[view]?limb(view):
@@ -212,9 +225,10 @@ async function boot() {
     const from=keys.at(later<0?-1:Math.max(0,later-1)),to=later>0?keys[later]:null;
     const at=framing(from,time),s=to?T.MathUtils.smoothstep(time,from.time,to.time):0;
     if(to){
-      const end=framing(to,time);
-      at.c.lerp(end.c,s);
-      at.d*=(end.d/at.d)**s;
+      const end=framing(to,time),near=end.d/at.d,d=at.d*near**s;
+      // The aim moves in step with the distance. What both views show then stays in the picture between them.
+      at.c.lerp(end.c,Math.abs(near-1)<.001?s:(d-at.d)/(end.d-at.d));
+      at.d=d;
       for(const k of ['azimuth','elevation','fov','roll'])at[k]+=(end[k]-at[k])*s;
     }
     const {c,d}=at;
@@ -283,7 +297,12 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
-      optical:{mm,focus:c.toArray(),sharp,position,fov,roll},
+      optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
+        // Column-major, in exported Y-up space. A still exposure can
+        // jitter the camera, so only report the direct camera here.
+        tracking:!photo&&handJoints[view]&&targets[view]&&keys.every(k=>k.view===view)?
+          {joint:handJoints[view],sampleTime:action?.time,view:camera.matrixWorldInverse.toArray(),
+            projection:camera.projectionMatrix.toArray(),near:camera.near,far:camera.far}:undefined},
       requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',taken,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
       adapter:device.adapterInfo?.architecture,errors};
@@ -325,6 +344,7 @@ async function boot() {
       return;
     }
     const seen={...opening};
+    if(seen.view==='hand.L')seen.view='hand';
     let time=opening.time,then=performance.now(),frames=0,shown=opening;
     let playing=!!clip?.duration&&!options.has('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.study.live=()=>({...seen,time,playing,frames,shown,
@@ -355,8 +375,14 @@ async function boot() {
       list.onchange=()=>select(list.value);
       bar.append(list);
     };
-    const angles=height>=.6?{body:'Body',face:'Face',hand:'Hand',foot:'Foot'}:
+    const angles=height>=.6?{body:'Body',face:'Face',foot:'Foot'}:
       eye&&other?{head:'Head',body:'Bust',orbit:'Eyes',iris:'Iris',mouth:'Mouth',ear:'Ear'}:null;
+    if(height>=.6){
+      for(const name of ['hand','thumb','fingertip'])for(const side of ['L','R']){
+        const key=name+'.'+side;
+        if(targets[key])angles[key==='hand.L'?'hand':key]=(side==='L'?'Left ':'Right ')+name;
+      }
+    }
     if(angles)menu('Camera',angles,seen.view,view=>Object.assign(seen,{view,scale:1}));
     const setups={portrait:'Portrait',daylight:'Daylight',softbox:'Softbox',window:'Window',overcast:'Overcast',rim:'Rim'};
     menu('Light',setups,setup,light=>{

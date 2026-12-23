@@ -8,13 +8,17 @@ import {fileURLToPath} from 'node:url';
 
 const repo=fileURLToPath(new URL('../',import.meta.url));
 const people=process.argv.slice(2);
-if(people.length!==2){console.error('node scripts/check_live.mjs MOVING.glb OTHER.glb');process.exit(2);}
+const hands=people[0]==='--hands';
+if(hands)people.shift();
+if(people.length!==2){console.error('node scripts/check_live.mjs [--hands] MOVING.glb OTHER.glb');process.exit(2);}
 const {chromium}=createRequire(path.join(repo,'out/vis/package.json'))('playwright-core');
 const server=spawn(process.execPath,[path.join(repo,'scripts/studio.mjs'),...people],{stdio:['ignore','pipe','inherit']});
 let browser,failed=0;
 const check=(what,ok)=>{console.log(ok?'ok    ':'FAILED',what);failed+=!ok;};
 try{
   const [url]=await once(server.stdout,'data');
+  const start=new URL(String(url).trim());
+  if(hands)start.searchParams.set('view','hand.L');
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
   const page=await browser.newPage({viewport:{width:900,height:900}});
@@ -24,7 +28,7 @@ try{
     if(error)throw Error(error);
   };
   const now=()=>page.evaluate(()=>window.study.live());
-  await page.goto(String(url).trim(),{waitUntil:'domcontentloaded'});
+  await page.goto(start.href,{waitUntil:'domcontentloaded'});
   await ready();
   const wait=async()=>{
     await page.waitForFunction(n=>window.studyError||window.study.live().frames>n+1,(await now()).frames);
@@ -56,13 +60,22 @@ try{
   const paused=await now();
   check('seeking pauses a moving subject',!paused.playing&&paused.shown.time>0);
   const camera=page.getByRole('combobox',{name:'Camera'});
-  const angle=await camera.locator('option').nth(1).getAttribute('value');
+  const angle=hands?'thumb.R':await camera.locator('option').nth(1).getAttribute('value');
+  if(hands){
+    check('one left hand entry',await camera.getByRole('option',{name:'Left hand',exact:true}).count()===1);
+    for(const side of ['hand.R','fingertip.R','fingertip.L','thumb.L','hand']){
+      await camera.selectOption(side);await wait();
+      check('switch to '+side,(await now()).shown.view===side);
+    }
+  }
   await camera.selectOption(angle);await wait();
   check('camera changes and resets zoom',(await now()).shown.view===angle&&(await now()).scale===1);
   const light=page.getByRole('combobox',{name:'Light'});
   await Promise.all([page.waitForNavigation(),light.selectOption('window')]);
   await ready();
   const before=(await now()).shown;
+  if(hands)check('tracks right thumb after navigation',await page.evaluate(()=>
+    window.study.first.optical.tracking.joint==='finger1-3.R'));
   check('light changes at the same pose',before.time===paused.shown.time&&before.view===angle
     &&await page.evaluate(()=>window.study.first.setup==='window'));
   await page.setViewportSize({width:540,height:632});await wait();
@@ -93,7 +106,7 @@ try{
   const name=path.basename(people[1]).replace(/\.\w+$/,'');
   check('the bar switches to the second person',await page.locator('#bar button[aria-pressed=true]').textContent()===name);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.goto(String(url).trim());
+  await page.goto(start.href);
   await ready();
   check('reduced motion starts paused',!(await now()).playing);
 }finally{
