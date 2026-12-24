@@ -5,6 +5,8 @@ python3 scripts/study_sites.py --verify out/sites
 """
 import argparse
 from copy import deepcopy
+from hashlib import sha256
+import json
 from pathlib import Path
 import sys
 from time import monotonic
@@ -20,11 +22,20 @@ HERE = Path(__file__).resolve().parent
 SOURCES = ["study_sites.py", "check_sites.py", "check_motion_surface.py",
            "study_command.py", "study_files.py"]
 SCHEMA = "frankenpeople.site-study/1"
-# Inspection triangle numbers in the pinned Sculta basis. The first case
-# originally jumped to a neighbouring finger when searched a second time.
-BASIS = "22116f85e19b4f4ce6bb0706604d728f4862988002abcb00c27ff6c5c22ab0c8"
-TRIANGLES = dict(tip=112706, pad=114116, thumb=107988, wrist=90784,
-                 elbow=98946, sole=210875, shoulder=27905, crown=320403)
+# SHA-256 of the three original ordered SCLBODY4 vertex records, each
+# containing rest micrometres, joint indices and packed weights. A change
+# elsewhere on the shell can renumber these triangles. Find exactly the
+# same patch for a fresh acquisition, never migrate a saved address.
+PATCHES = {
+    "tip": "17c915e8393acc72a67f143b5557dd12d4b806015d9501906329fe8ae6e1a157",
+    "pad": "e0a12f6ddbae93dc99eb1afab104281450b5cb0179bfb3b25ffc1202a57d812b",
+    "thumb": "76cc472c54c6ad69bd92929bbf5ad16fcb876bf6814e15883888e86e35baca77",
+    "wrist": "88c1006615510da3691698701b543538bed3cc34c035dea046f8fadd5ff0030e",
+    "elbow": "501ad27ab461a18be6d0bd63718bfbf93279e5bac3431df93796b6b202490d2f",
+    "sole": "36c6fa8301085f79699495cd2fa488b3d1394f679ee32e18ead6b42ec0c3c555",
+    "shoulder": "21cfeace17ef9e8cc421046609a445eb9a12fff0d2fb801c08625a48f1f5c2a7",
+    "crown": "f376d982aff6e9ba8542a2105e1b97a8ef1f31c34c3d0838f0e51dac48c6248e"
+}
 EXPORTS = dict(full_weights=["--full-weights"], four_weights=["--detail", "surface"],
                person=["--detail", "person"])
 TARGETS = [*EXPORTS, "collider", "medium", "light", "clothing"]
@@ -37,6 +48,39 @@ LOAD = dict(force_n=[3., -6., 4.], origin_m=[0.2, -0.1, 0.3],
             query_weight_rates_s_inv=[-0.25, -0.5, 0.75])
 
 
+def locate(vertices, faces, patches):
+    wanted = {signature: name for name, signature in patches.items()}
+    found = {}
+    need(len(patches) == len(wanted), "duplicate fixture patch")
+    # Bound the temporary gather even on a high resolution shell.
+    for first in range(0, len(faces), 8192):
+        block = vertices[faces[first:first+8192]]
+        for index, triangle in enumerate(block, first):
+            name = wanted.get(sha256(triangle).hexdigest())
+            if name is not None:
+                need(name not in found, f"ambiguous fixture patch {name}")
+                found[name] = index
+    need(found.keys() == patches.keys(), f"missing fixture patches {sorted(patches.keys()-found.keys())}")
+    return {name: found[name] for name in patches}
+
+
+def addresses(path):
+    raw = path.read_bytes()
+    need(raw[:8] == b"SCLBODY4", "expected the original body pack")
+    start = 12 + int.from_bytes(raw[8:12], "little")
+    need(12 < start <= len(raw), "invalid body header length")
+    try:
+        header = json.loads(raw[12:start])
+    except ValueError as err:
+        raise ValueError(f"invalid body header in {path}") from err
+    n, m = header["vertices"], header["faces"]
+    need(0 < n and 0 < m and start+39*n+12*m <= len(raw), "invalid patch table")
+    vertices = np.frombuffer(raw, dtype="u1", count=n*39, offset=start).reshape(n, 39)
+    faces = np.frombuffer(raw, dtype="<u4", count=m*3, offset=start+n*39).reshape(m, 3)
+    need(faces.max() < n, "invalid patch index")
+    return sha256(raw).hexdigest(), locate(vertices, faces, PATCHES)
+
+
 def cli(out, program, label, action, *options):
     receipt = command(out, label, program, action, "--example", "adult", "--json", *options)
     result = read(receipt)
@@ -44,20 +88,20 @@ def cli(out, program, label, action, *options):
     return result["data"]
 
 
-def artifact(out, program, label, action, path, *options):
+def artifact(out, program, basis, label, action, path, *options):
     data = cli(out, program, label, action, "-o", path, *options)
     output = data["artifact"]
     need(output["published"] and matches(path, output["sha256"]), f"wrong {label} output")
-    need(data["fit"]["basis_sha256"] == BASIS, "different basis, check the fixture addresses")
+    need(data["fit"]["basis_sha256"] == basis, "different basis, check the fixture addresses")
     return data
 
 
-def make_clip(out, program):
+def make_clip(out, program, basis):
     poses = {}
     for name, options in dict(stand=[], reach=[], pinch=["--pinch", "left=index"], squat=[]).items():
         preset = "stand" if name == "pinch" else name
         file = out/(name+".json")
-        data = artifact(out, program, "pose-"+name, "pose", file, "--preset", preset, *options)
+        data = artifact(out, program, basis, "pose-"+name, "pose", file, "--preset", preset, *options)
         poses[name] = read(file)["pose"]
         need(poses[name] == data["pose"], "different saved pose")
     poses["curl"] = deepcopy(poses["stand"])
@@ -66,28 +110,28 @@ def make_clip(out, program):
                 note=NOTE, easing="linear")
 
 
-def points(model):
-    marks = np.asarray([model.faces[i] for i in TRIANGLES.values()])
+def points(model, triangles):
+    marks = np.asarray([model.faces[i] for i in triangles.values()])
     return xyz(model.skin(0, 0.)[0][marks].mean(axis=1))
 
 
-def acquisition(out, program):
+def acquisition(out, program, triangles):
     models, _ = decode(out/"full_weights.glb", "full_weights")
-    places = points(models["Fitted surface"])
+    places = points(models["Fitted surface"], triangles)
     requests = [dict(name=name, address=dict(kind="capture", point_m=p.tolist(), uncertainty_m=0.0001))
-                for name, p in zip(TRIANGLES, places, strict=True)]
+                for name, p in zip(triangles, places, strict=True)]
     store(out/"acquire.json", dict(sites=requests))
     data = cli(out, program, "acquired", "sites", "--sites", out/"acquire.json", "--preset", "stand")
     saved = {}
     for row in data["sites"]:
         site = row["trace"]["site"]
         name = row["name"]
-        need(site == row["capture"]["site"] and site["triangle"] == TRIANGLES[name],
+        need(site == row["capture"]["site"] and site["triangle"] == triangles[name],
              f"acquired another triangle for {name}")
         need(row["capture"]["pose_sha256"] == row["trace"]["samples"][0]["pose_sha256"],
              "different acquisition frames")
         saved[name] = site
-    need(set(saved) == TRIANGLES.keys(), "missing acquisition")
+    need(set(saved) == triangles.keys(), "missing acquisition")
     # Preserve a failing detector on this very export. No new material
     # address is accepted from this second search.
     old = ",".join(map(str, places[0].tolist()))
@@ -98,18 +142,18 @@ def acquisition(out, program):
 
 def request_for(saved, target):
     requests = []
-    for name in TRIANGLES:
+    for name in PATCHES:
         loads = [dict(sample=k, load=LOAD) for k in (0, 2, 12, 16)] if name in ("tip", "elbow") else []
         requests.append(dict(name=name, address=dict(kind="saved", site=saved[name]), loads=loads))
     return dict(target=target, sites=requests)
 
 
-def run(out, program):
-    store(out/"motion.json", make_clip(out, program))
+def run(out, program, basis, triangles):
+    store(out/"motion.json", make_clip(out, program, basis))
     options = ["--clip", out/"motion.json", "--fps", FPS]
     for level, flags in EXPORTS.items():
-        artifact(out, program, "export-"+level, "animate", out/(level+".glb"), *options, *flags)
-    saved = acquisition(out, program)
+        artifact(out, program, basis, "export-"+level, "animate", out/(level+".glb"), *options, *flags)
+    saved = acquisition(out, program, triangles)
     for target in TARGETS:
         file = out/(target+"-requests.json")
         store(file, request_for(saved, target))
@@ -135,11 +179,11 @@ def replay(out, label):
     return data["data"]
 
 
-def control(out, full):
+def control(out, full, triangles):
     original = replay(out, "initial")["contacts"][0]
     bad = replay(out, "repeated")["contacts"][0]
     distance = float(np.linalg.norm(full["tip"]["point"][FPS]-bad["closest_m"]))
-    need(original["triangle"] == TRIANGLES["tip"] and original["dominant_joint"] == "finger2-3.L"
+    need(original["triangle"] == triangles["tip"] and original["dominant_joint"] == "finger2-3.L"
          and bad["dominant_joint"] == "finger3-3.L" and distance > 0.08,
          "failed to reproduce nearest-point control")
     return dict(from_triangle=original["triangle"], other_triangle=bad["triangle"],
@@ -147,6 +191,7 @@ def control(out, full):
 
 
 def verify(out, result):
+    triangles = result["source_triangles"]
     # Validate the saved inputs, too. A different clip or a renamed request
     # must not pass just because the GLB is internally consistent.
     clip = read(out/"motion.json")
@@ -168,14 +213,14 @@ def verify(out, result):
         name = obs["name"]
         hit = obs["capture"]
         site = obs["trace"]["site"]
-        need(site == hit["site"] and site["triangle"] == TRIANGLES[name]
+        need(site == hit["site"] and site["triangle"] == triangles[name]
              and hit["coordinate_frame"] == FRAME and
              hit["pose_sha256"] == obs["trace"]["samples"][0]["pose_sha256"]
              and query == dict(name=name, address=dict(kind="capture", point_m=hit["query_m"],
                                                         uncertainty_m=0.0001))
              and site["uncertainty_m"] == 0.0001, "different acquisition or uncertainty")
         saved[name] = site
-    need(len(saved) == len(acquired) == len(TRIANGLES), "missing address")
+    need(len(saved) == len(acquired) == len(triangles), "missing address")
     times = np.arange(19)/FPS
     levels = result["levels"]
     pose_keys = None
@@ -188,7 +233,7 @@ def verify(out, result):
             need(receipt["artifact"]["published"] and matches(file, receipt["artifact"]["sha256"]),
                  f"{level} changed animation")
             models, extras = decode(file, level)
-            need(extras["shapeBasis"] == BASIS and extras["note"] == NOTE and
+            need(extras["shapeBasis"] == result["basis_sha256"] and extras["note"] == NOTE and
                  extras["id"] == receipt["person"]["id"] and extras["playback"] == receipt["playback"],
                  "changed source motion")
             need(np.array_equal(next(iter(models.values())).times, times), "unexpected key count")
@@ -197,11 +242,11 @@ def verify(out, result):
             if level != "person":
                 validate_source(models["Fitted surface"], saved)
             if level == "full_weights":
-                need(np.array_equal(points(models["Fitted surface"]), [x["address"]["point_m"] for x in queries]),
+                need(np.array_equal(points(models["Fitted surface"], triangles), [x["address"]["point_m"] for x in queries]),
                      "acquisition points do not match the inspection export")
                 full = reconstruct(models, saved, True)
                 original = extras
-                result["nearest_control"] = control(out, full)
+                result["nearest_control"] = control(out, full, triangles)
         else:
             extras = original
         report = replay(out, "follow-"+level)
@@ -213,7 +258,7 @@ def verify(out, result):
             pose_keys = keys
         need(keys == pose_keys and all(r["capture"]["pose_sha256"] == keys[0] for r in acquired),
              "inconsistent acquisition or replay pose")
-        wanted = set(TRIANGLES) if level in EXPORTS or level == "collider" else set()
+        wanted = set(triangles) if level in EXPORTS or level == "collider" else set()
         if level == "person":
             wanted.remove("crown")
         need(set(mapped) == wanted, f"{level} missing or invented correspondence")
@@ -230,9 +275,9 @@ def verify(out, result):
             need(name == req["name"], "sites reordered")
             items[name] = compare(tracks, full, row, req["loads"])
         levels[level] = dict(coverage=report["coverage"], mapped=len(mapped),
-                             unresolved=sorted(TRIANGLES.keys()-mapped.keys()), sites=items,
+                             unresolved=sorted(triangles.keys()-mapped.keys()), sites=items,
                              readback_s=monotonic()-begin)
-        print(level, len(mapped), "mapped,", len(TRIANGLES)-len(mapped), "unresolved", flush=True)
+        print(level, len(mapped), "mapped,", len(triangles)-len(mapped), "unresolved", flush=True)
     # A fixture with just single-influence points could not detect an
     # accidental substitution of the full surface for the four-lane export.
     shoulder = levels["four_weights"]["sites"]["shoulder"]["representation"]
@@ -249,17 +294,21 @@ def main():
     parser.add_argument("people", type=Path, nargs="?")
     parser.add_argument("out", type=Path)
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--basis", type=Path, default=HERE.parent/"assets/body.fpsolid",
+                        help="native body pack used to compile this executable")
     args = parser.parse_args()
     if not __debug__ or args.verify == bool(args.people):
         parser.error("enable assertions and give either PROGRAM OUT or --verify OUT")
     out = args.out.resolve()
     if not args.verify:
         out.mkdir(parents=True)
-    result = dict(schema=SCHEMA, argv=sys.argv, source_triangles=TRIANGLES, basis_sha256=BASIS,
+    result = dict(schema=SCHEMA, argv=sys.argv, patch_sha256=PATCHES,
                   scripts={s: digest(HERE/s) for s in SOURCES}, exports={}, levels={},
                   limits=READBACK_LIMITS, verified=0, unverified=len(TARGETS), failed=0, exit_status=1)
     start = monotonic()
     try:
+        basis, triangles = addresses(args.basis)
+        result.update(basis_sha256=basis, source_triangles=triangles)
         if args.verify:
             prior = read(out/"report.json")
             need(prior["schema"] == SCHEMA and prior["exit_status"] == 0 and
@@ -268,7 +317,7 @@ def main():
         else:
             program = args.people.resolve()
             result["program_sha256"] = digest(program)
-            run(out, program)
+            run(out, program, basis, triangles)
             need(matches(program, result["program_sha256"]), "changed CLI")
             result["files"] = inventory(out)
         verify(out, result)
@@ -277,8 +326,9 @@ def main():
                 for field in ("mapped", "unresolved", "coverage", "sites"):
                     need(measured[field] == prior["levels"][level][field], f"changed {level} {field}")
             for field in ("times_s", "pose_sha256", "exports", "nearest_control", "limits",
-                          "verified", "unverified", "failed", "source_triangles", "basis_sha256"):
+                          "verified", "unverified", "failed", "source_triangles", "basis_sha256", "patch_sha256"):
                 need(result[field] == prior[field], f"changed {field}")
+        need(matches(args.basis, basis), "changed body pack")
         need(all(matches(HERE/s, sha) for s, sha in result["scripts"].items()), "changed reader")
         result["exit_status"] = 0
     except Exception as exc:

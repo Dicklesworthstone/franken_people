@@ -3,6 +3,7 @@
 python3 -B -m unittest discover -s scripts -p test_sites.py
 """
 from copy import deepcopy
+from hashlib import sha256
 from types import SimpleNamespace
 import unittest
 
@@ -10,11 +11,34 @@ import numpy as np
 
 from check_sites import (FRAME, check_transfers, check_values, differences, evaluate,
                          reported, validate_index, validate_source, xyz)
+from study_sites import locate
 
 
 REST = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
 WEIGHTS = [0.5, 0.25, 0.25]
 TIMES = np.array([0., 0.25, 1.])
+
+
+class PatchTests(unittest.TestCase):
+    def setUp(self):
+        self.vertices = np.arange(5*39, dtype=np.uint8).reshape(5, 39)
+        self.faces = np.array([[1, 0, 3], [4, 2, 1]])
+        a, b = [sha256(t).hexdigest() for t in self.vertices[self.faces]]
+        self.patches = {"tip": b, "heel": a}
+
+    def test_reordered_faces_keep_all_original_corner_records(self):
+        indices = locate(self.vertices, self.faces, self.patches)
+        self.assertEqual(list(indices.items()), [("tip", 1), ("heel", 0)])
+        self.assertEqual(locate(self.vertices, self.faces[::-1], self.patches), {"tip": 0, "heel": 1})
+
+    def test_reversal_new_weight_and_duplicate_patch_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            locate(self.vertices, self.faces[:, ::-1], self.patches)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            locate(self.vertices, self.faces[[1, 0, 1]], self.patches)
+        self.vertices[0, -1] ^= 1
+        with self.assertRaisesRegex(ValueError, "missing"):
+            locate(self.vertices, self.faces, self.patches)
 
 
 class Kinematics(unittest.TestCase):
