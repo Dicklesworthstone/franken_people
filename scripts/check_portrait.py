@@ -3,6 +3,7 @@
 blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_portrait.py -- *.glb
 Pass --mouth-motion after -- for a separate check of all crowns against
 the moving face and one another at every exported animation sample.
+Use --lid-motion to look for hidden crossings between the moving lids.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
 face, ears and all twelve anterior crowns for both internal and mutual
@@ -23,6 +24,58 @@ from check_motion_surface import Export, intersections, volume
 
 
 TEETH=tuple(f'{arch}_{i}_{side}' for arch in ('upper','lower') for i in (1,2,3) for side in 'LR')
+
+
+def lid_pairs(points, faces, eyes):
+    """Pairs of nonadjacent skin triangles in the two sockets, in glTF head space.
+
+    Express lengths in reference mm for the BVH too. The thin pocket behind
+    each margin can intersect another fold without changing any anterior ray.
+    """
+    scale = np.linalg.norm(eyes[0] - eyes[1]) / 64.2
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("coincident or non-finite eye centres")
+    points = (points - eyes.mean(axis=0)) / scale
+    left, right = (eyes - eyes.mean(axis=0)) / scale
+    bounds = np.stack([points[faces[:, i]] for i in range(3)])
+    lo, hi = bounds.min(axis=0), bounds.max(axis=0)
+    near = np.zeros(len(faces), dtype=bool)
+    for eye in (left, right):
+        window = (lo <= eye + [20, 18, 30]) & (hi >= eye - [20, 18, 4])
+        mask = window.all(axis=1)
+        if not mask.any():
+            raise ValueError("missing skin around eye")
+        near |= mask
+    original = np.flatnonzero(near)
+    used, ids = np.unique(faces[near], return_inverse=True)
+    pairs = intersections(points[used], ids.reshape(-1, 3).tolist())
+    return len(original), original[np.asarray(pairs, dtype=int)].tolist()
+
+
+def lid_motion(path):
+    """Follow every morph and skin sample, welding only duplicates present at rest."""
+    blob = path.read_bytes()
+    skin = Export(path, shared_meshes=("face",), blob=blob)
+    if len(skin.times) < 2:
+        raise ValueError("expected an animated portrait")
+    joints = {skin.nodes[i]["name"]: i for i in skin.joints}
+    eyes = [joints["eye.L"], joints["eye.R"]]
+    _, first, ids = np.unique(skin.vertices, axis=0, return_index=True, return_inverse=True)
+    ids = ids.ravel()
+    faces = ids[skin.faces]
+    rows = []
+    for i, time in enumerate(skin.times):
+        points, world = skin.skin(i, 0.)
+        if not np.array_equal(points, points[first[ids]]):
+            raise ValueError(f"skin seam opened at {time:g} seconds")
+        basis = skin.transforms(i, 0.)[joints["head"], :3, :3]
+        count, pairs = lid_pairs(points[first] @ basis, faces, world[eyes] @ basis)
+        rows.append(dict(sample=i, time_s=float(time), triangles=count, pairs=len(pairs),
+                         first_pairs=pairs[:8]))
+    ok = not any(row["pairs"] for row in rows)
+    print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
+                          samples=rows, passed=ok), allow_nan=False), flush=True)
+    return ok
 
 
 def mouth_motion(path):
@@ -179,7 +232,9 @@ def check(path):
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions for GLB checks')
     files=sys.argv[sys.argv.index('--')+1:]
-    run=mouth_motion if files[:1]==['--mouth-motion'] else check
-    if run is mouth_motion:files=files[1:]
+    modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion}
+    run = modes.get(files[0], check) if files else check
+    if run is not check:
+        files = files[1:]
     failures=[path for path in files if not run(Path(path))]
     if not files or failures:raise ValueError(f'no input or invalid portraits: {failures}')
