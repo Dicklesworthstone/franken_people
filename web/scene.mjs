@@ -68,21 +68,23 @@ export function rig(setup,scale,turn=0) {
 }
 
 export function illuminate(scene,setup,level) {
-  scene.add(new T.HemisphereLight(0xd6ecff,0xd5b99e,.53));
+  // More than this fills every shadow, and the body looks flat.
+  scene.add(new T.HemisphereLight(0xd6ecff,0xd5b99e,.25));
   function light(color,intensity,x,y,z,point=false) {
     const l=point?new T.PointLight(color,intensity):new T.DirectionalLight(color,intensity);
     l.position.set(x,y,z);scene.add(l);return l;
   }
+  // Only the first of these casts a shadow. Another from behind would shine through the body onto every edge.
   const lights={
-    daylight:[[0xffe2c7,2.35,-3,3.7,3.9],[0xc6e2ff,1.72,2.5,2,-2.8]],
-    window:[[0xfff1dc,2.42,-3.25,2.35,4.2],[0xccdbff,.44,4,1,2],[0xd7eeff,1.6,2,3,-3]],
+    daylight:[[0xffe2c7,2.35,-3,3.7,3.9]],
+    window:[[0xfff1dc,2.42,-3.25,2.35,4.2],[0xccdbff,.44,4,1,2]],
     portrait:[[0xfff2e5,1.81,-.94,.91,1.13],[0xeef4ff,.76,1.17,.34,.82],
       [0xfff3e5,1.48,.7,.65,-1.18],[0xfff8ef,.54,-.29,level+.34,1.19,true]],
     softbox:[[0xffeddc,1.1,-.71,level+.46,.86,true],[0xffebd7,.95,-.53,level+.18,.81,true],
       [0xfff6eb,.93,-.23,level+.55,.82,true],[0xe3f3ff,.75,.93,level+.14,.52,true],
       [0xffebd7,.21,.27,level-.48,.56,true],[0xe3edff,1.86,.38,level+.59,-.62,true]],
     rim:[[0xd3dfff,.85,2,1.5,5],[0xffdfb5,4,-3,4,-2],[0xfff0eb,.64,-3,2,3]],
-    overcast:[[0xfff8f3,1.42,2,2,4],[0xd6e2ff,1.22,-3,2.5,3],[0xf4f7ff,1.6,4,2,-4]]
+    overcast:[[0xfff8f3,1.42,2,2,4],[0xd6e2ff,1.22,-3,2.5,3]]
   }[setup];
   for (const args of lights) light(...args);
   return lights;

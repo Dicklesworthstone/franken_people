@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough,veil}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -63,6 +63,12 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     box.position.set(...at);
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
+  }
+  if(veil){
+    // A sheet between camera and ground that shows only from below, like the near wall of the studio.
+    const sheet=new T.Mesh(new T.PlaneGeometry(.2,.2,7,7).rotateX(Math.PI/2),new T.MeshLambertMaterial({color:0x808080}));
+    sheet.position.y=.5;
+    scene.add(sheet);
   }
   let ball,oil;
   if(wet){
@@ -278,6 +284,22 @@ try {
     record(`error of the ${colour} light under the edge of a shadow on skin`,error(soft[key]),0,.015);
     assert(error(step)>.03,'skin without scattering passed as skin');
   }
+  // The camera sees through a wall that faces away. It must not count as standing in front of the skin.
+  // In a whole-body picture such a wall switched the scattering off. Here it reflects a little and only put the skin
+  // at a wrong depth, which changes the light by 1.2 percent.
+  // The sheet also adds a little light everywhere, so compare what scattering changes with and without it.
+  const [hard,veiled]=[await page.evaluate(row,{...skin,skin:'dry',veil:true}),await page.evaluate(row,{...skin,skin:'spread',veil:true})];
+  const seeps=sharp.light.map((v,i)=>soft.light[i]-v),top=Math.max(...sharp.light);
+  assert(Math.max(...seeps.map(Math.abs))>.2*top,'no light seeps under this edge');
+  record('change of scattering behind a wall that faces away',
+    Math.max(...seeps.map((v,i)=>Math.abs(veiled.light[i]-hard.light[i]-v)))/top,0,.005);
+  // Each of a few lamps on a lit wall draws a patch of its own on the ground. On skin they are evened out, which
+  // must bring the light closer to that of many lamps. Look from 10 to 160 mm in front of the wall, in a wide view.
+  const wide={...aside,span:.6},from=o=>page.evaluate(row,{...wide,...o}).then(r=>r.light.slice(222,350));
+  const [unlit,many,patchy,even]=[await from({skin:'dry'}),await from({skin:'dry',bounce:2048}),
+    await from({skin:'dry',bounce:64}),await from({skin:'spread',bounce:64})];
+  const miss=l=>Math.sqrt(l.reduce((sum,v,i)=>sum+(v-many[i])**2,0)/many.reduce((sum,v,i)=>sum+(v-unlit[i])**2,0));
+  record('error of 64 lamps on skin, as a share of that on dry ground',miss(even)/miss(patchy),0,.8);
   // A white plate lies on black skin and both see only reflected light. There is nothing to spread, not even in the
   // pixels along the edges that hold a little of both.
   const plate={...aside,bounce:256,black:true,boxes:[...aside.boxes,{size:[.02,.0001,.3],at:[.0103,.00005,0],color:0xffffff}]};

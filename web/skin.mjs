@@ -1,5 +1,6 @@
 // Light that enters skin comes out again a little way off, red the farthest. So the edge of a shadow turns
 // soft and red, and pores hardly show except in the shine. This spreads the light in a finished photograph.
+// Light that skin gets from a surface nearby comes from few lamps, each with an edge of its own. That is evened out here too.
 import * as T from 'three/webgpu';
 
 /** How far red, green and blue spread, in metres: the d of Burley's profile. Light leaves 2.5 d away on average.
@@ -15,7 +16,13 @@ export function createCoats(scene, skins) {
   // Only lit materials will do. FrankenThreeD draws unlit ones another way, and from then on it also draws
   // everything else that shares their vertices that way, without its shadows.
   const matte = options => new T.MeshStandardMaterial({roughness: 1, ...options});
-  const cover = matte({color: 0, fog: false, side: T.DoubleSide});
+  // The near wall of the studio shows only from inside. It must not hide the person here either.
+  const covers = new Map();
+  function cover(node) {
+    const {side} = [node.material].flat()[0];
+    if (!covers.has(side)) covers.set(side, matte({color: 0, fog: false, side}));
+    return covers.get(side);
+  }
   function twin(paint) {
     const root = new T.Scene(), coats = new Map(skins.map(m => [m, paint(m)]));
     root.background = new T.Color(0);
@@ -23,7 +30,7 @@ export function createCoats(scene, skins) {
     root.add(new T.AmbientLight(0xffffff, .08));
     scene.traverse(node => {
       if (!node.isMesh) return;
-      const mesh = new node.constructor(node.geometry, coats.get(node.material) ?? cover);
+      const mesh = new node.constructor(node.geometry, coats.get(node.material) ?? cover(node));
       if (node.isSkinnedMesh) {
         mesh.skeleton = node.skeleton;
         mesh.bindMode = node.bindMode;
@@ -46,7 +53,7 @@ export function createCoats(scene, skins) {
 
 export function createSkin(device) {
   const module = device.createShaderModule({code: /* wgsl */`
-    struct View { size: vec2u, pitch: f32, near: f32, far: f32 }
+    struct View { size: vec2u, pitch: f32, near: f32, far: f32, reach: f32 }
     @group(0) @binding(0) var<uniform> view: View;
     @group(0) @binding(1) var<storage, read> light: array<vec4f>;
     @group(0) @binding(2) var<storage, read> shine: array<vec4f>;
@@ -89,19 +96,66 @@ export function createSkin(device) {
         skin += weight * colour[j].rgb;
       }
       result[i] = vec4f(shine[i].rgb + colour[i].rgb * lit / max(skin, vec3f(1e-9)), 0.0);
+    }
+
+    /** How fast the skin at p falls away along one side of the picture, from the neighbour nearer in depth. */
+    fn slope(p: vec2i, step: vec2i, z: f32, pitch: f32) -> f32 {
+      var least = 1e9;
+      var found = 0.0;
+      for (var s = -1; s <= 1; s += 2) {
+        let q = p + s * step;
+        if (any(q < vec2i(0)) || any(q >= vec2i(view.size))) { continue; }
+        let j = u32(q.y) * view.size.x + u32(q.x);
+        if (place[j].x < 1e-3) { continue; }
+        let fall = away(j) - z;
+        if (abs(fall) < least) { least = abs(fall); found = f32(s) * fall / (f32(step.x + step.y) * pitch); }
+      }
+      return found;
+    }
+    /** The mean light on the skin around each point, before the skin gives it its colour. */
+    @compute @workgroup_size(8, 8) fn even(@builtin(global_invocation_id) p: vec3u) {
+      if (any(p.xy >= view.size)) { return; }
+      let i = p.y * view.size.x + p.x;
+      if (place[i].x < 1e-3) { result[i] = light[i]; return; }
+      let z = away(i);
+      let pitch = view.pitch * z;
+      // The haze is coarse, so measure the slope over some millimetres.
+      let far = clamp(i32(8.0 / pitch), 2, 64);
+      let tilt = vec2f(slope(vec2i(p.xy), vec2i(far, 0), z, pitch), slope(vec2i(p.xy), vec2i(0, far), z, pitch));
+      let turn = 6.2831853 * fract(52.9829189 * fract(dot(vec2f(p.xy), vec2f(0.06711056, 0.00583715))));
+      var lit = vec3f(0.0);
+      var skin = vec3f(0.0);
+      for (var k = 0; k < SAMPLES; k++) {
+        let r = view.reach * sqrt(-2.0 * log(1.0 - (f32(k) + 0.5) / f32(SAMPLES)));
+        let angle = 2.3999632 * f32(k) + turn;
+        let to = r * vec2f(cos(angle), sin(angle));
+        let q = vec2i(floor(vec2f(p.xy) + 0.5 + to / pitch));
+        if (any(q < vec2i(0)) || any(q >= vec2i(view.size))) { continue; }
+        let j = u32(q.y) * view.size.x + u32(q.x);
+        if (place[j].x < 1e-3) { continue; }
+        // Skin that leaves the plane of this place faces another way or belongs to another part of the body.
+        let off = (away(j) - z - dot(tilt, to)) / (0.3 * view.reach);
+        let weight = exp(-0.5 * off * off);
+        lit += weight * (light[j].rgb - shine[j].rgb);
+        skin += weight * colour[j].rgb;
+      }
+      result[i] = vec4f(shine[i].rgb + colour[i].rgb * lit / max(skin, vec3f(1e-9)), 0.0);
     }`});
-  const pipeline = device.createComputePipeline({layout: 'auto', compute: {module, entryPoint: 'spread'}});
+  const [spread, even] = ['spread', 'even'].map(entryPoint =>
+    device.createComputePipeline({layout: 'auto', compute: {module, entryPoint}}));
   const view = device.createBuffer({size: 24, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
 
   /**
    * Spread the light that is not `shine` and leave the sum in `light`. All four buffers hold one vec4f for a pixel.
    * `pitch` is the width of a pixel at a distance of one metre, `near` and `far` are the ends of the haze.
+   * With a `reach` in metres, take the mean light within about that distance on the same piece of skin instead.
    */
-  return function spreadLight({light, shine, colour, place, width, height, pitch, near, far}) {
+  return function spreadLight({light, shine, colour, place, width, height, pitch, near, far, reach = 0}) {
     const data = new DataView(new ArrayBuffer(24));
     data.setUint32(0, width, true);
     data.setUint32(4, height, true);
-    [pitch, near, far].forEach((v, i) => data.setFloat32(8 + 4 * i, v, true));
+    const pipeline = reach ? even : spread;
+    [pitch, near, far, 1e3 * reach].forEach((v, i) => data.setFloat32(8 + 4 * i, v, true));
     device.queue.writeBuffer(view, 0, data);
     const result = device.createBuffer({size: light.size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();

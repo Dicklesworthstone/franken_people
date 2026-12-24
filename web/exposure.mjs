@@ -11,6 +11,8 @@ const HEADROOM = 256;
 const FAR = 12;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
 const NEAREST = .1;
+/** Light from skin and floor changes little over this distance on skin, in metres. In a close-up less, a share of the picture. */
+const EVEN = [.03, .05];
 /** Rays that look for a place, for each lamp that reflected light gets. */
 const SEARCH = 12;
 
@@ -96,6 +98,12 @@ export async function createExposure(renderer, canvas) {
       if (any(p.xy >= textureDimensions(image))) { return; }
       textureStore(image, p.xy, vec4f(sum[p.y * info.width + p.x].rgb, 1.0));
     }`});
+  const join = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'join', module: device.createShaderModule({code: /* wgsl */`
+    @group(0) @binding(0) var<storage, read> more: array<vec4f>;
+    @group(0) @binding(1) var<storage, read_write> sum: array<vec4f>;
+    @compute @workgroup_size(256) fn join(@builtin(global_invocation_id) p: vec3u) {
+      if (p.x < arrayLength(&sum)) { sum[p.x] += more[p.x]; }
+    }`})}});
   const entry = (binding, kind) => ({binding, visibility: GPUShaderStage.COMPUTE, ...kind});
   const layout = device.createBindGroupLayout({entries: [entry(0, {texture: {sampleType: 'unfilterable-float'}}),
     entry(1, {buffer: {type: 'storage'}}), entry(2, {buffer: {type: 'uniform'}}),
@@ -111,7 +119,8 @@ export async function createExposure(renderer, canvas) {
   spot.shadow.bias = -1e-4;
   const spreadLight = createSkin(device);
   // All light in `sum`. The rest is for skin: light without its own colour, that colour, and where it is.
-  let frame, image, sum, shine, colour, place, groups, coats;
+  // `glow` and `gloss` are the parts of the first two that came by way of another surface.
+  let frame, image, sum, shine, colour, place, glow, gloss, groups, coats;
 
   const mattes = new WeakMap();
   /** The same material without any shine. Materials of other kinds stay as they are. */
@@ -128,19 +137,30 @@ export async function createExposure(renderer, canvas) {
 
   function clear(width, height) {
     if (frame?.width !== width || frame.height !== height) {
-      for (const old of [frame, image, sum, shine, colour, place]) old?.destroy();
+      for (const old of [frame, image, sum, shine, colour, place, glow, gloss]) old?.destroy();
       [screen.width, screen.height] = [width, height];
       const texture = usage => device.createTexture({size: [width, height], format: 'rgba16float',
         usage: usage | GPUTextureUsage.TEXTURE_BINDING});
       frame = texture(GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
       image = texture(GPUTextureUsage.STORAGE_BINDING);
-      const buffers = [sum, shine, colour, place] = Array.from({length: 4}, () => device.createBuffer({size: 16 * width * height,
+      const buffers = [sum, shine, colour, place, glow, gloss] = Array.from({length: 6}, () => device.createBuffer({size: 16 * width * height,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC}));
       groups = new Map(buffers.map(buffer => [buffer, device.createBindGroup({layout, entries: [frame.createView(),
         {buffer}, {buffer: info}, image.createView()].map((resource, binding) => ({binding, resource}))})]));
     }
     const encoder = device.createCommandEncoder();
     for (const buffer of groups.keys()) encoder.clearBuffer(buffer);
+    device.queue.submit([encoder.finish()]);
+  }
+
+  /** Add one buffer to another. */
+  function pour(from, into) {
+    const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
+    pass.setPipeline(join);
+    pass.setBindGroup(0, device.createBindGroup({layout: join.getBindGroupLayout(0),
+      entries: [from, into].map((buffer, binding) => ({binding, resource: {buffer}}))}));
+    pass.dispatchWorkgroups(Math.ceil(into.size / 16 / 256));
+    pass.end();
     device.queue.submit([encoder.finish()]);
   }
 
@@ -353,7 +373,7 @@ export async function createExposure(renderer, canvas) {
       const lit = () => { for (const {m, color} of own) matte(m).color.copy(color); };
       const unlit = () => { for (const {m} of own) matte(m).color.set(0); };
       // Hair and eyes reflect too. A pixel that they share with skin must know which light is theirs.
-      const both = own.length ? [[sum, scene, lit], [shine, scene, unlit]] : [[sum, scene]];
+      const both = own.length ? [[glow, scene, lit], [gloss, scene, unlit]] : [[sum, scene]];
       for (const [j, {at, normal, color, power, edge, limit}] of kept.entries()) {
         const zoom = NEAREST / limit;
         spot.position.copy(at);
@@ -427,7 +447,13 @@ export async function createExposure(renderer, canvas) {
     const reflected = bounce ? await reflect(n) : undefined;
     if (own.length) {
       bright();
-      spreadLight({light: sum, shine, colour, place, width, height, pitch, near, far});
+      const skin = {colour, place, width, height, pitch, near, far};
+      if (reflected?.frames) {
+        spreadLight({light: glow, shine: gloss, ...skin, reach: Math.min(EVEN[0], EVEN[1] * pitch * height * distance)});
+        pour(glow, sum);
+        pour(gloss, shine);
+      }
+      spreadLight({light: sum, shine, ...skin});
     }
     renderer.setScissorTest(false);
     scene.remove(spot, spot.target);

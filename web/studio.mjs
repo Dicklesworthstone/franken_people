@@ -112,7 +112,8 @@ async function boot() {
     material.attenuationDistance=props.fpAttenuationM;
     material.attenuationColor.fromArray(props.fpAttenuationColor);
     // Skin casts its near side, so the shadow map knows where light enters the body.
-    if(options.has('photo'))material.shadowSide=T.FrontSide;
+    // From its far side the live view draws a mesh of dots into the shadow of the head.
+    material.shadowSide=T.FrontSide;
     skinMaterials.add(material.name);
     skins.add(material);
   });
