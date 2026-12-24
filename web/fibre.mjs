@@ -94,8 +94,15 @@ export function tangents(geometry) {
 /** The strands of a scene, drawn once with their direction as a colour and once in white, for the light that reaches them. */
 export function createStrands(scene) {
   const matte = options => new T.MeshLambertMaterial({vertexColors: true, ...options});
-  const hair = [], bodies = [], ways = new T.Scene(), covers = new Map();
-  ways.background = new T.Color(0);
+  const hair = [], ways = new T.Scene(), white = new T.Scene(), covers = new Map();
+  ways.background = white.background = new T.Color(0);
+  // White from every side: a table over the angle to the lamp that holds one everywhere. Measuring with a matte material
+  // would need the angle at each point, which changes when a lock swings, and the renderer would move the point that it
+  // looks up in the shadow map by dozens of pixels where such normals turn a little. It leaves flat materials alone.
+  const table = new T.DataTexture(new Uint8Array([255]), 1, 1, T.RedFormat);
+  table.needsUpdate = true;
+  const even = new T.MeshToonMaterial({vertexColors: true, color: new T.Color(1, 1, 0), emissive: new T.Color(0, 0, 1), gradientMap: table});
+  even.flatShading = true;
   // Faces of a ribbon show whichever side is near, and a renderer turns the normals of a back side. Draw both as fronts.
   function both(index) {
     const old = index.array, out = new Uint32Array(2 * old.length);
@@ -133,15 +140,10 @@ export function createStrands(scene) {
     if ([node.material].flat()[0]?.name === 'Hair') {
       const way = tangents(node.geometry);
       ways.add(twin(node, strands(node.geometry, way), matte({color: 0xffffff})));
-      const plain = strands(node.geometry, new Float32Array(way.length), strays(node.geometry));
-      // The joint that carries most of the hair.
-      let main = 0;
-      if (node.isSkinnedMesh) {
-        const count = new Map(), {skinIndex} = node.geometry.attributes;
-        for (let i = 0; i < skinIndex.count; i += 97) count.set(skinIndex.getX(i), (count.get(skinIndex.getX(i)) ?? 0) + 1);
-        main = [...count].sort((a, b) => b[1] - a[1])[0][0];
-      }
-      hair.push({node, plain, main});
+      const mesh = twin(node, strands(node.geometry, way, strays(node.geometry)), even);
+      mesh.castShadow = mesh.receiveShadow = true;
+      white.add(mesh);
+      hair.push({node});
     } else {
       const {side} = [node.material].flat()[0];
       if (!covers.has(side)) {
@@ -149,51 +151,15 @@ export function createStrands(scene) {
         covers.get(side).shadowSide = T.FrontSide;
       }
       ways.add(twin(node, node.geometry, covers.get(side)));
-      bodies.push([node, covers.get(side)]);
+      const body = twin(node, node.geometry, covers.get(side));
+      body.castShadow = node.castShadow;
+      white.add(body);
     }
   });
   for (const [color, ...axis] of [[0xff0000, 1, 0, 0], [0x00ff00, 0, 1, 0], [0x0000ff, 0, 0, 1]]) {
     const sky = new T.HemisphereLight(color, 0, Math.PI);
     sky.position.set(...axis);
     ways.add(sky);
-  }
-  // The renderer keeps the normals it was given, and takes seconds for a scene that it has not drawn before. So the white
-  // strands face along an axis, in a scene for each of the six directions, made when the first lamp needs it.
-  function whites(k) {
-    const white = new T.Scene();
-    white.background = new T.Color(0);
-    for (const {node, plain} of hair) {
-      const g = new T.BufferGeometry(), normal = new Float32Array(3 * plain.attributes.position.count);
-      for (const key of Object.keys(plain.attributes)) g.setAttribute(key, plain.attributes[key]);
-      for (let i = k >> 1; i < normal.length; i += 3) normal[i] = k % 2 ? -1 : 1;
-      g.setAttribute('normal', new T.BufferAttribute(normal, 3));
-      g.setIndex(plain.index);
-      g.morphAttributes = plain.morphAttributes;
-      g.morphTargetsRelative = plain.morphTargetsRelative;
-      const mesh = twin(node, g, matte({color: new T.Color(1, 1, 0), emissive: new T.Color(0, 0, 1)}));
-      mesh.castShadow = mesh.receiveShadow = true;
-      white.add(mesh);
-    }
-    for (const [node, cover] of bodies) {
-      const body = twin(node, node.geometry, cover);
-      body.castShadow = node.castShadow;
-      white.add(body);
-    }
-    return white;
-  }
-  const turn = new T.Matrix4(), way = new T.Vector3(), made = new Map();
-  /** The white strands that face a lamp in the direction `to`, and the way they face. A scene in use is good enough up to 66 degrees. */
-  function face(to) {
-    const {node, main} = hair[0];
-    turn.copy(node.matrixWorld);
-    if (node.isSkinnedMesh) turn.multiplyMatrices(node.skeleton.bones[main].matrixWorld, node.skeleton.boneInverses[main]);
-    const ways = [0, 1, 2, 3, 4, 5].map(k => {
-      way.set(0, 0, 0).setComponent(k >> 1, k % 2 ? -1 : 1).transformDirection(turn);
-      return {k, way: way.clone(), d: way.dot(to)};
-    }).sort((a, b) => b.d - a.d);
-    const {k, way: facing} = ways.find(({k, d}) => d > .4 && made.has(k)) ?? ways[0];
-    if (!made.has(k)) made.set(k, whites(k));
-    return {white: made.get(k), facing};
   }
   const colour = [0, 0, 0];
   let count = 0;
@@ -206,7 +172,7 @@ export function createStrands(scene) {
   const deep = Math.max(1, ...hair.map(({node}) => bundle(node.geometry)));
   // The streaks take up to 13 percent of the light and the way through takes its share. The matte part gets no more than is left.
   const matted = mean.map((c, i) => Math.min(HAIR.matte, Math.max(0, .87 - through[i] ** deep) / Math.max(c, 1e-4)));
-  return {hair, ways, face, matted: new T.Color(...matted), light: {deep, sigma, rest: through.map(a => a ** (deep - 1))}};
+  return {hair, ways, white, matted: new T.Color(...matted), light: {deep, sigma, rest: through.map(a => a ** (deep - 1))}};
 }
 
 /** How much of the light on a strand leaves it towards the eye, in WGSL. All angles from the plane across the strand. */
@@ -282,7 +248,7 @@ export function createComb(device, headroom) {
   const pipeline = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'comb', module: device.createShaderModule({code: /* wgsl */`
     ${lobes}
     struct View { eye: vec3f, pitch: f32, right: vec3f, distance: f32, up: vec3f, eta: f32, ahead: vec3f, tilt: f32,
-      lamp: vec3f, along: f32, light: vec3f, around: f32, sigma: vec3f, deep: f32, facing: vec3f, pad: f32, rest: vec3f, pad2: f32 }
+      lamp: vec3f, along: f32, light: vec3f, around: f32, sigma: vec3f, deep: f32, rest: vec3f, pad: f32 }
     @group(0) @binding(0) var<uniform> view: View;
     @group(0) @binding(1) var ways: texture_2d<f32>;
     @group(0) @binding(2) var lit: texture_2d<f32>;
@@ -302,19 +268,19 @@ export function createComb(device, headroom) {
       let to = normalize(view.lamp - at);
       let stray = seen.g / seen.r * PI / 2.0;
       let f = fibre(normalize(turned), -normalize(ray), to, view.sigma, view.eta, view.tilt, view.along + stray * stray, view.around, view.rest, view.deep, stray);
-      let light = vec4f(seen.r / max(dot(view.facing, to), 0.1) * PI * f * view.light, 0.0);
+      let light = vec4f(seen.r * PI * f * view.light, 0.0);
       // Light that skin must not spread, where a strand lies over it.
       sum[p.y * size.x + p.x] += light;
       shine[p.y * size.x + p.x] += light;
     }`})}});
-  const view = device.createBuffer({size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const view = device.createBuffer({size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
   const eye = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3(), back = new T.Vector3();
   /** Add the light of one lamp. `piece` is the angular radius of the piece of lamp that it stands for. */
-  return function comb({ways, lit, sum, shine, camera, lamp, light, weight, pitch, distance, sigma, piece, facing, rest, deep}) {
+  return function comb({ways, lit, sum, shine, camera, lamp, light, weight, pitch, distance, sigma, piece, rest, deep}) {
     camera.matrixWorld.extractBasis(right, up, back);
     eye.setFromMatrixPosition(camera.matrixWorld);
     device.queue.writeBuffer(view, 0, new Float32Array([...eye, pitch, ...right, distance, ...up, HAIR.eta, ...back.negate(), HAIR.tilt,
-      ...lamp, HAIR.along ** 2 + piece ** 2 / 2, ...light.map(c => c * weight), .1 + .15 * HAIR.around, ...sigma, deep, ...facing, 0, ...rest, 0]));
+      ...lamp, HAIR.along ** 2 + piece ** 2 / 2, ...light.map(c => c * weight), .1 + .15 * HAIR.around, ...sigma, deep, ...rest, 0]));
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, device.createBindGroup({layout: pipeline.getBindGroupLayout(0),

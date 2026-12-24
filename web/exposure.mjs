@@ -10,6 +10,8 @@ import { choose, cone, createTracer, within } from '/bounce.mjs';
 const HEADROOM = 256;
 /** Distance of the sun and of the sky from the subject, in metres. */
 const FAR = 12;
+/** How far the shadow map stays clear of the surfaces in it, as a share of its depth. */
+const BIAS = -1e-4;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
 const NEAREST = .1;
 /** Light from skin and floor changes little over this distance on skin, in metres. In a close-up less, a share of the picture. */
@@ -117,7 +119,7 @@ export async function createExposure(renderer, canvas) {
   const spot = new T.SpotLight();
   spot.castShadow = true;
   spot.shadow.mapSize.set(2048, 2048);
-  spot.shadow.bias = -1e-4;
+  spot.shadow.bias = BIAS;
   const spreadLight = createSkin(device), addThrough = createThrough(device), comb = createComb(device, HEADROOM);
   // All light in `sum`. The rest is for skin: light without its own colour, that colour, where it is and where it faces.
   // `glow` and `gloss` are the parts of the first two that came by way of another surface.
@@ -468,13 +470,17 @@ export async function createExposure(renderer, canvas) {
         scene.background = source ? black : background;
       }, (n, weight) => expose(n, weight, back() ? behind : takes));
       if (dressed.length) await everyPiece(piece => { tress.piece = piece; }, (n, weight) => {
-        const {white, facing} = strands.face(spot.position.clone().sub(aim).normalize());
-        Object.assign(tress, {facing, light: spot.color.toArray()});
+        const {white} = strands, {near, far} = spot.shadow.camera, d = spot.position.distanceTo(aim);
+        tress.light = spot.color.toArray();
         spot.color.setRGB(1, 1, 1);
+        // The same step out of a surface's own shadow, but towards the lamp. A strand has no side that faces it.
+        spot.shadow.bias = -spot.shadow.normalBias * near * far / (far - near) / d ** 2;
+        spot.shadow.normalBias = 0;
         white.add(spot, spot.target);
         return expose(n, weight, [[null, strands.ways, () => { renderer.toneMappingExposure = 1; }, 'ways'], [null, white, () => { renderer.toneMappingExposure = 1 / HEADROOM; }, 'comb']]);
       });
     } finally {
+      spot.shadow.bias = BIAS;
       for (const [m, saved] of glossy) {
         m.roughness = saved.roughness;
         if (saved.clearcoatRoughness !== undefined) m.clearcoatRoughness = saved.clearcoatRoughness;

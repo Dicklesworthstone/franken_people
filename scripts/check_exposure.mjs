@@ -184,8 +184,9 @@ async function hair({slants,sigma,deep=1,stray=0}) {
 }
 
 /** Runs in the page. Photograph a mat of black hairs that lie along x, from straight above, with a small lamp at \`at\`.
- * Returns one row of light. A mat of \`paper\` is plain white instead. */
-async function mat({at,span,turned=false,paper=false,colour=[1e-4,1e-4,1e-4],count=64}) {
+ * Returns one row of light. A mat of `paper` is plain white instead. With `swing` the mat hangs on two joints, and its right
+ * end has turned by so many degrees. A `bar` 8 mm thick lies across it, to the right of the middle and 1 mm above. */
+async function mat({at,span,turned=false,paper=false,colour=[1e-4,1e-4,1e-4],count=64,swing=0,bar=false}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -207,9 +208,24 @@ async function mat({at,span,turned=false,paper=false,colour=[1e-4,1e-4,1e-4],cou
   for(const [key,value] of Object.entries({position,normal,color}))geometry.setAttribute(key,new T.BufferAttribute(new Float32Array(value),3));
   geometry.setIndex(index);
   const material=paper?new T.MeshLambertMaterial({side:T.DoubleSide}):new T.MeshStandardMaterial({name:'Hair',vertexColors:true,side:T.DoubleSide,roughness:.44});
-  const mesh=new T.Mesh(paper?new T.PlaneGeometry(2,2,7,7).rotateX(-Math.PI/2):geometry,material);
+  const mesh=new (swing?T.SkinnedMesh:T.Mesh)(paper?new T.PlaneGeometry(2,2,7,7).rotateX(-Math.PI/2):geometry,material);
   mesh.castShadow=mesh.receiveShadow=true;
   scene.add(mesh);
+  if(swing){
+    const joints=[new T.Bone(),new T.Bone()],share=position.filter((_,i)=>i%3===0).map(x=>x/long+.5);
+    geometry.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(share.flatMap(()=>[0,1,0,0])),4));
+    geometry.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(share.flatMap(s=>[1-s,s,0,0])),4));
+    mesh.add(...joints);
+    mesh.bind(new T.Skeleton(joints));
+    joints[1].rotation.z=swing*Math.PI/180;
+  }
+  if(bar){
+    // Round, because the renderer lights scenes with flat panels as rooms, without the shadow map that people get.
+    const above=new T.Mesh(new T.CylinderGeometry(.004,.004,.1,32).rotateX(Math.PI/2),new T.MeshStandardMaterial({color:0,roughness:1}));
+    above.position.set(.004,.005,0);
+    above.castShadow=true;
+    scene.add(above);
+  }
   const camera=new T.PerspectiveCamera(2*Math.atan(span/2)*180/Math.PI,1,.05,3);
   camera.position.set(0,1,0);
   camera.up.set(0,0,-1);
@@ -217,6 +233,9 @@ async function mat({at,span,turned=false,paper=false,colour=[1e-4,1e-4,1e-4],cou
   camera.updateMatrixWorld();
   const {photograph,read,resize}=await createExposure(renderer,canvas);
   resize(size,size);
+  // The studio shows a person before it takes the photograph. FrankenThreeD draws a mesh with joints by its own shaders,
+  // the ones that people get, only if it has seen it in such a material first.
+  if(swing)await renderer.renderAsync(scene,camera);
   await photograph({scene,camera,aim:new T.Vector3(),radius:.3,reach:2,lamps:[{at,half:[.01,.01],round:true,lux:1,color:0xffffff}],
     sky:{lux:0,above:0xffffff,below:0xffffff},count,bounce:0,skins:[]});
   const light=await read();
@@ -505,6 +524,29 @@ try {
     const top=Math.max(...strands),over=strands.map((v,i)=>[v-top/2,slant(i)]).filter(([v])=>v>0),weight=over.reduce((s,[v])=>s+v,0);
     record(`streak on a mat of hair, ${turned?'turned round':'root on the left'}`,over.reduce((s,[v,d])=>s+v*d,0)/weight,turned?6:-6,2.5);
   }
+  // A lock that swings turns a little more from point to point. That must not lift it out of a shadow.
+  const lock={at:[1.2,.8,0],span:.06,colour:[.1,.06,.04],swing:1},shaded=await page.evaluate(mat,{...lock,bar:true}),unshaded=await page.evaluate(mat,lock);
+  // The shadow reaches 10 mm to the left of the bar, over 45 of the 256 points.
+  const under=l=>l.slice(92,122).reduce((a,b)=>a+b)/30;
+  assert(under(unshaded)>1e-3,'no light on the lock');
+  record('light on a swinging lock in the shadow of a bar',under(shaded)/under(unshaded),0,.02);
+  // Joints that move nothing, such as the feet in a study of a head, do not count for the size of the shadow map.
+  const moved=await page.evaluate(async()=>{
+    const T=await import('three/webgpu'),{reaches}=await import('/scene.mjs');
+    const box=new T.BoxGeometry(.2,.2,.2),n=box.attributes.position.count,joints=[new T.Bone(),new T.Bone(),new T.Bone()];
+    joints[1].position.set(0,.5,0);
+    joints[2].position.set(0,-1.5,0);
+    box.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(4*n).map((_,i)=>[0,1,2,0][i%4]),4));
+    box.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(4*n).map((_,i)=>[.5,.5,0,0][i%4]),4));
+    const mesh=new T.SkinnedMesh(box);
+    mesh.add(...joints);
+    mesh.updateMatrixWorld(true);
+    mesh.bind(new T.Skeleton(joints));
+    const scene=new T.Scene();
+    scene.add(mesh);
+    return reaches(scene).map(({bone,box})=>[joints.indexOf(bone),box.min.y,box.max.y]);
+  });
+  assert.equal(JSON.stringify(moved.map(([j,low,high])=>[j,+low.toFixed(6),+high.toFixed(6)])),'[[0,-0.1,0.1],[1,-0.6,-0.4]]');
   const mean=l=>l.slice(-60).reduce((a,b)=>a+b)/60;
   record('light on open skin after spreading',mean(soft.light)/mean(sharp.light),1,.01);
   console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter,results},null,2));

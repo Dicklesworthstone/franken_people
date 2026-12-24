@@ -95,6 +95,26 @@ export function splitInspection(model) {
   return draws;
 }
 
+/** For every joint that moves some of the drawn surface, a box around that surface in the frame of the joint. */
+export function reaches(scene) {
+  const parts=new Map(),p=new T.Vector3(),q=new T.Vector3();
+  scene.traverseVisible(node=>{
+    if(!node.isSkinnedMesh)return;
+    const {position,skinIndex,skinWeight}=node.geometry.attributes,{bones,boneInverses}=node.skeleton;
+    const into=boneInverses.map(m=>m.clone().multiply(node.bindMatrix));
+    for(let i=0;i<position.count;i++){
+      p.fromBufferAttribute(position,i);
+      for(let k=0;k<4;k++){
+        if(!skinWeight.getComponent(i,k))continue;
+        const j=skinIndex.getComponent(i,k),bone=bones[j];
+        if(!parts.has(bone))parts.set(bone,new T.Box3());
+        parts.get(bone).expandByPoint(q.copy(p).applyMatrix4(into[j]));
+      }
+    }
+  });
+  return [...parts].map(([bone,box])=>({bone,box}));
+}
+
 /** Ground covered by a whole clip. A walk moves its camera along this at a steady speed.
  * A squat returns to where it began, so its camera and its planted feet stay still. */
 export function journey(clip) {

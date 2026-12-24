@@ -3,7 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
-import { createStudio, illuminate, journey, rig, splitInspection, stage, surround } from '/scene.mjs';
+import { createStudio, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -233,17 +233,18 @@ async function boot() {
   }
   if(!photo&&preset==='studio')surround(scene,setup,whole);
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
-  // Clips move arms and hips out of the bounds of the first pose.
+  // Clips move arms and hips out of the bounds of the first pose. A head study has the joints of a whole
+  // person, so ask where the drawn surface goes. Shadows for the feet would be too coarse for hair.
   if(photo&&clip){
-    const p=new T.Vector3();
+    const parts=reaches(model.scene),p=new T.Vector3();
     for(let i=0;i<=16;i++){
       const time=i/16*clip.duration;
       seek(time);
       model.scene.updateMatrixWorld(true);
-      model.scene.traverse(node=>{
-        if(node.isBone)bounds.radius=Math.max(bounds.radius,
-          p.setFromMatrixPosition(node.matrixWorld).sub(travel(time)).distanceTo(bounds.center)+.07*height);
-      });
+      for(const {bone,box} of parts)for(let k=0;k<8;k++){
+        p.set(...['x','y','z'].map((axis,j)=>box[k>>j&1?'max':'min'][axis]));
+        bounds.radius=Math.max(bounds.radius,p.applyMatrix4(bone.matrixWorld).sub(travel(time)).distanceTo(bounds.center));
+      }
     }
   }
   /** Where the camera stands for one view of the person as they are posed now. */
@@ -348,7 +349,7 @@ async function boot() {
       // The summed photograph has its own exposure and sky. The live renderer's
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
-        lensRadiusM:lens,aim:aim.toArray(),stage:whole,
+        lensRadiusM:lens,reachM:bounds.radius,aim:aim.toArray(),stage:whole,
         diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
