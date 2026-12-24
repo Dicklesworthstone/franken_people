@@ -21,13 +21,14 @@ import zlib
 from check_sections import read_object
 
 
-# Bound the diagnostic independently of file claims. The audited atlas has
-# 243 parts, 87,070 vertices and 173,280 faces. Reject incomplete runs.
+# Bound the diagnostic independently of file claims. The atlas has 341 parts,
+# 373,198 vertices and 745,304 faces with the skull and its teeth.
+# Reject incomplete runs.
 MAX_FILE = 32 << 20
 MAX_HEADER = 4 << 20
 MAX_PARTS = 1024
-MAX_VERTICES = 250_000
-MAX_FACES = 500_000
+MAX_VERTICES = 400_000
+MAX_FACES = 800_000
 MAX_CANDIDATES = 3_000_000
 
 

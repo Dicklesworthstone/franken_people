@@ -54,7 +54,7 @@ fn the_counts_in_the_readme_match_the_program() {
     let layers = people(&["anatomy", "--json"]).unwrap()["source"]["layers"].take();
     let anatomy = row("Anatomy");
     for (cell, words, layer) in [
-        (1, " of an adult's 206 bones", "bone"),
+        (1, " teeth", "tooth"),
         (1, " discs", "disc"),
         (1, " cartilages", "cartilage"),
         (2, " muscles", "muscle"),
@@ -67,17 +67,17 @@ fn the_counts_in_the_readme_match_the_program() {
             "{layer}"
         );
     }
-    assert_eq!(layers.as_object().unwrap().len(), 6, "a layer has no count");
+    assert_eq!(layers.as_object().unwrap().len(), 7, "a layer has no count");
+    // Nobody counts the small bones in the tendons of the thumb among the 206.
     let present = count(anatomy[1], " of an adult's 206 bones");
-    assert_eq!(present + count(anatomy[3], " bones: "), 206);
-    let parts = [
-        " of the skull",
-        " collarbones",
-        " shoulder blades",
-        " of the arms",
-    ];
-    let missing: u64 = parts.iter().map(|part| count(anatomy[3], part)).sum();
-    assert_eq!(present + missing, 206);
+    let small = count(anatomy[1], " sesamoids");
+    // The skull above the jaw is one drawn piece that stands for several bones.
+    let joined = count(anatomy[1], " bones of the skull");
+    let pieces = count(anatomy[1], " piece without seams");
+    assert_eq!(Some(present + small + pieces), layers["bone"].as_u64());
+    let found = people(&["anatomy", "--search", "sesamoid", "--json"]).unwrap();
+    assert_eq!(Some(small), found["selection"]["count"].as_u64());
+    assert_eq!(present + joined + count(anatomy[3], " bones, "), 206);
 
     let here = row("Movement")[1];
     let offer = people(&["capabilities", "--json"]).unwrap();
@@ -96,23 +96,24 @@ fn the_counts_in_the_readme_match_the_program() {
 
 #[test]
 fn what_the_readme_calls_missing_is_not_in_the_catalog() {
-    for part in [
-        "skull",
-        "mandible",
-        "clavicle",
-        "scapula",
-        "humerus",
-        "radius",
-        "ulna",
-        "carpal",
-        "biceps brachii",
-        "deltoid",
-        "heart",
-    ] {
+    for part in ["stapes", "hyoid", "biceps brachii", "deltoid", "heart"] {
         let error = people(&["anatomy", "--search", part, "--json"]).unwrap_err();
         assert_eq!(error["code"], "not_found", "{part}");
     }
-    assert!(people(&["anatomy", "--search", "femur", "--json"]).is_ok());
+    for part in [
+        "skull",
+        "mandible",
+        "femur",
+        "clavicle",
+        "scapula",
+        "ulna",
+        "metacarpal",
+    ] {
+        assert!(
+            people(&["anatomy", "--search", part, "--json"]).is_ok(),
+            "{part}"
+        );
+    }
 }
 
 #[test]

@@ -25,10 +25,10 @@ PLANE = [(0, 0, 0), (4, 0, 0), (0, 4, 0)]
 PIERCER = [(1, 1, -3), (1, 1, 3), (1, 2, 3)]
 FACE = [(0, 1, 2)]
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-# Independent BVH intersection list on this exact input, sorted first within
+# Independent BVH list on this exact input (list_atlas_pairs.py), sorted first within
 # pairs and then over pairs, encoded as compact JSON. A count can hide swaps.
-REFERENCE = "75a5667900e564d52a7aa4214f5a81b1c24821675a6b8a2b166c50f1c57eaa1f"
-PAIR_DIGEST = "cb28fe1451c1f23995d929fa996b5de834f9cdb3d3b8e84807e737cd07c20746"
+REFERENCE = "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3"
+PAIR_DIGEST = "7620fa289b95200025d2d5c57b65c8aeab161ee0b49f92dbfb7ebd6610ab8a4c"
 
 
 def subtract(a, b):
@@ -125,8 +125,8 @@ def verify(report, digest, parts):
     if counts != report["pairs"] or len(names) != report["crossing_pairs"]:
         raise ValueError("wrong pair counts")
     actual = sha256(json.dumps(sorted(names), separators=(",", ":")).encode()).hexdigest()
-    if digest == REFERENCE and (actual != PAIR_DIGEST or len(parts) != 243 or len(names) != 403
-                                or counts["bone/bone"] != 50 or counts["muscle/muscle"] != 74):
+    if digest == REFERENCE and (actual != PAIR_DIGEST or len(parts) != 341 or len(names) != 357
+                                or counts["bone/bone"] != 28 or counts["muscle/muscle"] != 74):
         raise ValueError("reference pair set changed")
     return actual
 
@@ -314,7 +314,7 @@ def main():
                               pairs_sha256=pair_hash, total=report["total_pairs"],
                               verified=report["crossing_pairs"], reference_compared=digest == REFERENCE)))
     if set(seen) != {REFERENCE}:
-        raise ValueError("unrecognised atlas digest, independent pair-set review required")
+        raise ValueError("unrecognised atlas digest, compare with scripts/list_atlas_pairs.py")
     return 0
 
 

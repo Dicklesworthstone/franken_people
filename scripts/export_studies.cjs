@@ -1,5 +1,5 @@
-// Export discrete jaw, knee and hip studies. Keep every GLB for independent checks.
-// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis|--muscles|--calves]
+// Export discrete jaw, knee, hip and arm studies. Keep every GLB for independent checks.
+// node scripts/export_studies.cjs MODULE REQUESTS NEW_DIRECTORY [--thighs|--asymmetric|--squats|--pelvis|--muscles|--calves|--arms]
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,10 +9,10 @@ const {createHash} = require('node:crypto');
 const [modulePath, requests, dir, ...options] = process.argv.slice(2);
 const thighs = options[0] === '--thighs', asymmetric = options[0] === '--asymmetric';
 const squats = options[0] === '--squats', pelvis = options[0] === '--pelvis';
-const calves = options[0] === '--calves';
+const calves = options[0] === '--calves', arms = options[0] === '--arms';
 const allMuscles = options[0] === '--muscles' || calves;
-assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis || allMuscles)),
-    'Expected --thighs, --asymmetric, --squats, --pelvis, --muscles or --calves after the output directory');
+assert(!options.length || (options.length === 1 && (thighs || asymmetric || squats || pelvis || allMuscles || arms)),
+    'Expected --thighs, --asymmetric, --squats, --pelvis, --muscles, --calves or --arms after the output directory');
 const fp = require(path.resolve(modulePath));
 const atlas = squats ? null : fs.readFileSync(path.join(__dirname, '../assets/anatomy.fpsolid'));
 const deep = require('../crates/franken-people/tests/deep-squat.json');
@@ -22,11 +22,25 @@ const muscles = ['ADDUCTOR_MAGNUS', 'BICEPS_FEMORIS_LONG_HEAD', 'BICEPS_FEMORIS_
     .flatMap(m => [m+'_L', m+'_R']);
 const examples = {child:'3.5y girl 37.5lb normal height', boy:'8y boy 128cm 26kg'};
 // Match the additional synthetic fits in the native hip tests.
-if (pelvis || allMuscles) Object.assign(examples, {
+if (pelvis || allMuscles || arms) Object.assign(examples, {
     average:'28y man 178cm 78kg', heavy:'40y man 178cm 130kg', lean:'25y woman 175cm 48kg'
 });
 const ring = ['HIP_BONE', 'ACETABULAR_CARTILAGE', 'ACETABULAR_LABRUM', 'SACROILIAC_CARTILAGE']
     .flatMap(id => [id+'_L', id+'_R']).concat('PUBIC_SYMPHYSIS');
+const limbs = ['SHOULDER', 'UPPER_ARM', 'FOREARM', 'WRIST', 'HAND'];
+// Each forearm turns the other way, so one file tests both ends of the range.
+const flex = (left, right) => JSON.stringify({angles_deg:Object.fromEntries(
+    [['left', left], ['right', right]].flatMap(([side, set]) =>
+        Object.entries({abduct:15, ...set}).map(([key, deg]) => [side+'.'+key, deg])))});
+const fist = {thumb:40, index:90, middle:90, ring:90, little:90};
+const uses = {
+    stand:'stand', seated:'seated', reach:'reach', 'a-pose':'a-pose', violin:'violin',
+    turned:flex({pronate:-75}, {pronate:80}),
+    bent:flex({elbow:90, pronate:-75}, {elbow:90, pronate:80}),
+    closed:flex({elbow:145, pronate:-40}, {elbow:120, pronate:40}),
+    wrist:flex({wrist:45}, {wrist:-45}),
+    fist:flex(fist, {...fist, pronate:40})
+};
 const postures = ['fitted_bind', 'stand', 'seated', 'squat', 'deep', 'reach', 'drive',
     'a-pose', 't-pose', 'piano', 'plie', 'violin'];
 const bilateral = ['stand', 'seated', 'squat', 'deep', 30, 45, 60, 75, 90, 105, 116, 123, 130];
@@ -79,6 +93,13 @@ for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', ...Object.key
                 const pose = key === 'deep' ? bottom : key;
                 const query = JSON.stringify({overlay:true, ...selection, pose});
                 save(study+'-'+name+'-'+key+'.glb', model.anatomy(atlas, query), person.id, pose);
+            }
+            continue;
+        }
+        if (arms) {
+            for (const [key, pose] of Object.entries(uses)) {
+                const query = JSON.stringify({overlay:true, layers:['bone'], search:limbs, pose});
+                save(`arm-${name}-${key}.glb`, model.anatomy(atlas, query), person.id, pose);
             }
             continue;
         }

@@ -15,9 +15,10 @@ use crate::{
     shape::smooth,
 };
 
-/// Bends at which the skin is fitted, and the one below which blending is good enough, in degrees.
+/// Bends at which the skin is fitted, and the one from which it follows them, in degrees. The arm is drawn with a
+/// bend of 7. When this began at 20, an arm hanging at 17 lost up to 6 percent of its section above the elbow.
 pub(super) const BEND: [f64; 3] = [70., 110., 145.];
-const START: f64 = 20.;
+const START: f64 = 8.;
 /// The skin this far from the hinge can move, in metres on a body of 1.8 m.
 const REACH: f64 = 0.26;
 /// How much of its way inward squeezed skin takes. All of it cost a heavy arm 1.3 litres at the
@@ -256,8 +257,8 @@ mod tests {
             weights(&b, &b.pose(&p).unwrap(), Side::Left.arm())
         };
         assert_eq!(weights(&b, &b.bind_frame(), 50), [0.; 3]);
-        assert_eq!(at(&[]), [0.; 3]);
-        assert_eq!(at(&["left.elbow=20"]), [0.; 3]);
+        assert_eq!(at(&["left.elbow=8"]), [0.; 3]);
+        assert!(at(&[])[0] > 0.);
         for (key, angle) in BEND.into_iter().enumerate() {
             let w = at(&[&format!("left.elbow={angle}")]);
             let turned = at(&[

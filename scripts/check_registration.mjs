@@ -7,6 +7,8 @@ import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 
+const rolling=/^((RADIUS|ULNA)_[LR]|(DISC_)?[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR])$/;
+
 function decode(buffer) {
     assert.equal(buffer.readUInt32LE(0),0x46546c67);
     assert.equal(buffer.readUInt32LE(4),2);
@@ -37,13 +39,14 @@ function decode(buffer) {
     assert.equal(doc.skins.length,1);
     const skin=doc.skins[0], inverse=view(skin.inverseBindMatrices);
     const palette=Array(skin.joints.length);
-    function visit(i,parent) {
-        const node=doc.nodes[i];
-        const [x,y,z,w]=node.rotation;
-        const local=[1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y),0,
+    function own({rotation:[x,y,z,w],translation}) {
+        return [1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y),0,
             2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x),0,
             2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y),0,
-            ...node.translation,1];
+            ...translation,1];
+    }
+    function visit(i,parent) {
+        const node=doc.nodes[i], local=own(node);
         const world=parent ? product(parent,local) : local;
         const j=skin.joints.indexOf(i);
         assert(j>=0);
@@ -52,13 +55,22 @@ function decode(buffer) {
     }
     visit(skin.skeleton,null);
     function posed(node) {
-        assert.equal(node.skin,0,node.name);
+        // No joint of the rig moves like the radius or the ulna. They bring their own motion.
+        const free=rolling.test(node.extras.id??"");
+        assert.equal(node.skin,free?undefined:0,node.name);
         const mesh=doc.meshes[node.mesh], p=mesh.primitives[0];
         assert.equal(mesh.primitives.length,1,node.name);
         assert.equal(p.mode??4,4,node.name);
         const {POSITION,JOINTS_0,WEIGHTS_0}=p.attributes;
-        const points=new Float64Array(view(POSITION)), joints=view(JOINTS_0), weights=view(WEIGHTS_0);
+        const points=new Float64Array(view(POSITION));
         assert.equal(points.length%3,0);
+        const alone=free && own(node);
+        if(free) {
+            assert(!JOINTS_0 && !WEIGHTS_0 && !p.targets,node.name);
+            assert(Math.abs(Math.hypot(...node.rotation)-1)<1e-5,node.name);
+        }
+        const joints=free ? new Uint8Array(points.length/3*4) : view(JOINTS_0);
+        const weights=free ? Float32Array.from(joints,(_,i)=>i%4?0:1) : view(WEIGHTS_0);
         assert.equal(joints.length,points.length/3*4);
         assert.equal(joints.length,weights.length);
         for(const [i,target] of (p.targets??[]).entries()){
@@ -77,7 +89,7 @@ function decode(buffer) {
         for(let i=0,j=0;i<points.length;i+=3,j+=4){
             let total=0;
             for(let k=0;k<4;k++){
-                const m=palette[joints[j+k]], weight=weights[j+k];
+                const m=alone||palette[joints[j+k]], weight=weights[j+k];
                 if(!weight) continue;
                 total+=weight;
                 for(let axis=0;axis<3;axis++)v[i+axis]+=weight*(m[axis]*points[i]+m[axis+4]*points[i+1]+m[axis+8]*points[i+2]+m[axis+12]);
@@ -163,7 +175,7 @@ function inventory(doc,parts,atlas) {
         assert.equal(mesh.name,node.name,id);
         const [p]=mesh.primitives;
         assert.equal(doc.accessors[p.indices].count,3*source.triangles,id);
-        for(const key of ["POSITION","JOINTS_0","WEIGHTS_0"])
+        for(const key of rolling.test(id) ? ["POSITION"] : ["POSITION","JOINTS_0","WEIGHTS_0"])
             assert.equal(doc.accessors[p.attributes[key]].count,source.vertices,id+" "+key);
     }
     assert.equal(missing.size,0,"Missing "+[...missing.keys()].join(", "));
@@ -178,22 +190,23 @@ function inspect(file) {
     const probes=[[.314159,-.271828],[-.334545,.453984],[.163285,.822418]].map(t=>grid(surface,...t));
     const records=parts.slice(1).map(node=>{
         const {v}=posed(node);
-        let outside=0,ambiguous=0,recessed=0;
+        let outside=0,ambiguous=0,overlapped=0,recessed=0;
         for(let i=0;i<v.length;i+=3) {
             const results=probes.map(winding=>winding(v[i],v[i+1],v[i+2]));
             const h=results[0];
             if(results.some(q=>q.winding!==h.winding)){ambiguous++;continue;}
             if(!h.winding){outside++;if(h.bracketed)recessed++;}
-            else if(h.winding!==1)ambiguous++;
+            // All rays agree that the skin covers this point more than once or inside out.
+            else if(h.winding!==1){ambiguous++;overlapped++;}
         }
-        return {name:node.name,layer:node.extras.layer,tested:v.length/3,outside,ambiguous,recessed,exposed:outside-recessed};
+        return {name:node.name,layer:node.extras.layer,tested:v.length/3,outside,ambiguous,overlapped,recessed,exposed:outside-recessed};
     });
     const sum=k=>records.reduce((n,r)=>n+r[k],0);
     const source=doc.asset.extras;
     return {file,sha256:createHash("sha256").update(bytes).digest("hex"),
         atlas_sha256:source.digest,subject:source.registration.body_id,transfer:source.registration.method,
         method:"GLB skin and three independent oblique ray windings in the first frame",count:records.length,
-        tested:sum("tested"),outside:sum("outside"),ambiguous:sum("ambiguous"),
+        tested:sum("tested"),outside:sum("outside"),ambiguous:sum("ambiguous"),overlapped:sum("overlapped"),
         recessed:sum("recessed"),exposed:sum("exposed"),
         records:records.sort((a,b)=>b.outside-a.outside)};
 }
@@ -202,7 +215,8 @@ const knees=mode==="--knees"||mode==="--asymmetric";
 const thighs=mode==="--thighs"||mode==="--asymmetric";
 const pelvis=mode==="--pelvis";
 const muscles=mode==="--muscles";
-const files=process.argv.slice(knees||thighs||pelvis||muscles?3:2);
+const arms=mode==="--arms";
+const files=process.argv.slice(knees||thighs||pelvis||muscles||arms?3:2);
 if(!files.length) throw Error("Supply a GLB with a fitted envelope");
 if(files.includes("-") && files.length!==1) throw Error("Supply only one GLB on stdin");
 const expected=new Map();
@@ -216,13 +230,20 @@ if(pelvis) {
     requirePair("cartilage","ACETABULAR_CARTILAGE","ACETABULAR_LABRUM","SACROILIAC_CARTILAGE");
     expected.set("PUBIC_SYMPHYSIS","cartilage");
 }
-const atlas=knees||thighs||pelvis||muscles ? catalogue() : null;
+const atlas=knees||thighs||pelvis||muscles||arms ? catalogue() : null;
 if(muscles) {
     const names=new Set();
     for(const {layer,concept} of atlas.parts.values())
         if(layer==="muscle") names.add(concept);
     assert(names.size>0,"No muscle layer");
     requirePair("muscle",...names);
+}
+if(arms) {
+    // Shoulder girdle, arm and hand. The joints of the arms are 48 to 99.
+    for(const {id,layer,main_joint:j} of atlas.parts.values())
+        if(layer==="bone" && j>=48 && j<100) expected.set(id,layer);
+    // 32 bones and two sesamoids a side.
+    assert.equal(expected.size,68,"Bones of both arms");
 }
 for(const file of files) {
     try {

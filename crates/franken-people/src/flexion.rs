@@ -280,6 +280,8 @@ mod tests {
         let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
         let weights = |p: &Pose| body.envelope_weights(&body.pose(p).unwrap());
         let mut p = Pose::preset("stand").unwrap();
+        // A relaxed arm bends enough to drive its own fields.
+        p.set("left.elbow", 0.).unwrap();
         p.set("right.elbow", 105.).unwrap();
         let bent = weights(&p);
         assert!(bent[ELBOW..BREATH[0]].iter().any(|&w| w > 0.));
@@ -301,6 +303,10 @@ mod tests {
             let b = Body::fit(&parse(desc).unwrap()).unwrap();
             let mut p = Pose::preset("stand").unwrap();
             let channels = |pose: &Pose| b.envelope_weights(&b.pose(pose).unwrap());
+            // Relaxed arms drive the fields of the elbows and no other.
+            assert_eq!(channels(&p)[8..ELBOW], [0.; ELBOW - 8]);
+            p.edit("left.elbow=0").unwrap();
+            p.edit("right.elbow=0").unwrap();
             assert_eq!(channels(&p)[8..], [0.; NAMES.len() - 8]);
             p.edit("left.hip=111").unwrap();
             p.edit("right.shoulder=118").unwrap();

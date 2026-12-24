@@ -128,6 +128,9 @@ pub(crate) fn run(a: &Anatomy, cx: &Cx, dry: bool) -> Result<Value> {
         "qualification":"Original Sculta studies. Coverage is partial and structures are schematic. No individual tissue mechanics or injury inference.",
         "motion":trace,"artifact":artifact
     });
-    franken_people::add_playback(&mut data, &samples)?;
+    // The catalog alone has no person and no clip.
+    if !samples.is_empty() {
+        franken_people::add_playback(&mut data, &samples)?;
+    }
     Ok(data)
 }

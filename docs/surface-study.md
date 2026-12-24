@@ -96,6 +96,8 @@ node scripts/check_registration.mjs --pelvis out/pelvis/pelvis-*.glb
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/muscles --muscles
 node scripts/check_registration.mjs --muscles out/muscles/muscles-*.glb
 node scripts/test_registration.mjs out/muscles/muscles-adult-stand.glb out/bad-draws
+node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/arms --arms
+node scripts/check_registration.mjs --arms out/arms/arm-*.glb
 node scripts/export_studies.cjs out/js/fp_wasm.js out/fits out/calves --calves
 node scripts/check_registration.mjs --muscles out/calves/calf-*.glb
 node scripts/test_registration.mjs out/calves/calf-child-130-60.glb out/bad-left --calf
@@ -123,6 +125,7 @@ The [registration check](../scripts/check_registration.mjs) applies serialized d
 | `--asymmetric` | 224 | All seven structures per side, with the two knees moving in opposite directions |
 | `--pelvis` | 120 | Two hip bones, both sets of acetabular cartilage, acetabular labrum and sacroiliac cartilage, and the shared pubic symphysis |
 | `--muscles` | 50 | Every pair in the muscle layer, currently 26 pairs |
+| `--arms` | 100 | Both collarbones and shoulder blades, all 60 bones of the arms and hands, and four sesamoids |
 | `--muscles` on the `--calves` export | 200 | All 52 muscles, including both sides of the thigh and calf |
 
 The muscle sweep uses the same ten fits as the pelvis study. It compares standing, seated, squat, deep squat and reach, for 468,000 points in the current pack. Keep both squat depths. The deep bend can expose a muscle belly even when all the bones are inside. The [negative check](../scripts/test_registration.mjs) takes a passing standing export, saves eight malformed copies and moves one point outside in a ninth. It checks that the run rejects all nine and still measures the original. Use a new directory for each run.

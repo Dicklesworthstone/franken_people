@@ -215,7 +215,7 @@ The [pucker check](../scripts/check_pucker.py) follows the same points on each c
 
 It writes every value to `report.json` and exits with 1 after a fault. The [damage test](../scripts/test_face.py) plants faults such as a torn corner, a lid that stays open or a swollen lip. It also moves the front teeth out of place and diverts the seam above a mouth corner. The check has to find each fault.
 
-**What this does not show.** The model has no skull, so sinking is judged against published thicknesses and not against a bone. The regions, pulls and shares are authored by eye. No video of a real face has been compared yet. A living eyelid keeps spare skin folded under the brow, and this mesh does not. So a band about 4 mm high above the eye stretches two to four times when a brow rises or a lid shuts. With both at once, its shadows look slightly jagged in a close-up. The clear tear film may fold at the corners of a closing eye. Wrinkles do not change with age, and there is no tongue.
+**What this does not show.** The check does not use the drawn skull. It judges sinking against published thicknesses, not against that bone. The regions, pulls and shares are authored by eye. No video of a real face has been compared yet. A living eyelid keeps spare skin folded under the brow, and this mesh does not. So a band about 4 mm high above the eye stretches two to four times when a brow rises or a lid shuts. With both at once, its shadows look slightly jagged in a close-up. The clear tear film may fold at the corners of a closing eye. Wrinkles do not change with age, and there is no tongue.
 
 ## Compare the cheeks and lower face at rest
 

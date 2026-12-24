@@ -389,7 +389,7 @@ impl Walk {
                 ("shoulder", 3. - swing * turn.cos()),
                 ("elbow", 24. - 0.45 * swing * (turn - 0.35).cos()),
                 // Less than this and the relaxed thumb of a small hand brushes the thigh.
-                ("abduct", 8.),
+                ("abduct", 11.),
             ] {
                 pose.set(&format!("{name}.{key}"), value)?;
             }

@@ -275,8 +275,8 @@ pub(crate) fn joint_nodes(b: &Body, start: &Frame) -> Vec<Value> {
     }).collect()
 }
 
-pub(crate) fn weight_channel(doc: &mut Value, node: usize, output: usize) {
-    // The joint and displacement channels share a single time grid.
+/// Add a channel beside those of the joints. All of them share a single time grid.
+pub(crate) fn extra_channel(doc: &mut Value, node: usize, path: &str, output: usize) {
     let motion = &mut doc["animations"][0];
     let time = motion["samplers"][0]["input"].clone();
     let samplers = motion["samplers"].as_array_mut().expect("joint samplers");
@@ -285,7 +285,7 @@ pub(crate) fn weight_channel(doc: &mut Value, node: usize, output: usize) {
     motion["channels"]
         .as_array_mut()
         .expect("joint channels")
-        .push(json!({"sampler":index,"target":{"node":node,"path":"weights"}}));
+        .push(json!({"sampler":index,"target":{"node":node,"path":path}}));
 }
 
 pub(crate) fn animation(data: &mut Buffer, samples: &[Sample]) -> Value {

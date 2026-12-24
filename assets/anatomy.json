@@ -1,6 +1,6 @@
 {
-  "bytes": 1175981,
-  "groups": 22,
+  "bytes": 5496530,
+  "groups": 31,
   "jobs": {
     "foot0": {
       "obj": "e23aaf6e08fbeee004db07ab83d0b0c3f3d5b604ece49f95d1798ed673804ce5",
@@ -273,6 +273,400 @@
         ]
       },
       "source": "e691791b3ad9b9039c34294a9c103332ed90380710b361ae358d41116b9e0812"
+    },
+    "hand0": {
+      "obj": "84bd9cd6b53f2b6352488beb902a3f4d2f2ad5c6b74d6e58b8186115c81bded2",
+      "parts": {
+        "CAPITATE_L": [
+          375,
+          746,
+          1
+        ],
+        "CAPITATE_R": [
+          375,
+          746,
+          1
+        ],
+        "DISTAL_PHALANX_1_L": [
+          284,
+          564,
+          1
+        ],
+        "DISTAL_PHALANX_2_L": [
+          236,
+          346,
+          1
+        ],
+        "DISTAL_PHALANX_3_L": [
+          236,
+          334,
+          1
+        ],
+        "DISTAL_PHALANX_4_L": [
+          236,
+          327,
+          1
+        ],
+        "DISTAL_PHALANX_5_L": [
+          188,
+          279,
+          1
+        ],
+        "HAMATE_L": [
+          515,
+          1026,
+          1
+        ],
+        "HAMATE_R": [
+          515,
+          1026,
+          1
+        ],
+        "INNER_SESAMOID_L": [
+          114,
+          128,
+          1
+        ],
+        "LUNATE_L": [
+          480,
+          956,
+          1
+        ],
+        "LUNATE_R": [
+          480,
+          956,
+          1
+        ],
+        "METACARPAL_1_L": [
+          552,
+          530,
+          1
+        ],
+        "METACARPAL_2_L": [
+          648,
+          626,
+          1
+        ],
+        "METACARPAL_3_L": [
+          648,
+          626,
+          1
+        ],
+        "METACARPAL_4_L": [
+          624,
+          602,
+          1
+        ],
+        "METACARPAL_5_L": [
+          600,
+          578,
+          1
+        ],
+        "MIDDLE_PHALANX_2_L": [
+          334,
+          433,
+          1
+        ],
+        "MIDDLE_PHALANX_3_L": [
+          334,
+          427,
+          1
+        ],
+        "MIDDLE_PHALANX_4_L": [
+          334,
+          427,
+          1
+        ],
+        "MIDDLE_PHALANX_5_L": [
+          336,
+          431,
+          1
+        ],
+        "OUTER_SESAMOID_L": [
+          114,
+          128,
+          1
+        ],
+        "PISIFORM_L": [
+          266,
+          288,
+          1
+        ],
+        "PROXIMAL_PHALANX_1_L": [
+          464,
+          668,
+          1
+        ],
+        "PROXIMAL_PHALANX_2_L": [
+          538,
+          739,
+          1
+        ],
+        "PROXIMAL_PHALANX_3_L": [
+          563,
+          765,
+          1
+        ],
+        "PROXIMAL_PHALANX_4_L": [
+          563,
+          765,
+          1
+        ],
+        "PROXIMAL_PHALANX_5_L": [
+          506,
+          723,
+          1
+        ],
+        "SCAPHOID_L": [
+          431,
+          858,
+          1
+        ],
+        "SCAPHOID_R": [
+          431,
+          858,
+          1
+        ],
+        "TRAPEZIUM_L": [
+          293,
+          582,
+          1
+        ],
+        "TRAPEZIUM_R": [
+          293,
+          582,
+          1
+        ],
+        "TRAPEZOID_L": [
+          476,
+          948,
+          1
+        ],
+        "TRAPEZOID_R": [
+          476,
+          948,
+          1
+        ],
+        "TRIQUETRUM_L": [
+          474,
+          944,
+          1
+        ],
+        "TRIQUETRUM_R": [
+          474,
+          944,
+          1
+        ]
+      },
+      "source": "2b0a9164d3d011eb71292f1dd89b9ee022b03a200b29f924389fe55ecb561a90"
+    },
+    "hand0_skin": {
+      "obj": "c69113f606f997197023b35c47837c92834887f9ff975a35beec155a760c6489",
+      "parts": {
+        "CAPITATE_L": [
+          1130,
+          1128,
+          1
+        ],
+        "CAPITATE_R": [
+          1130,
+          1128,
+          1
+        ],
+        "HAMATE_L": [
+          1148,
+          1146,
+          1
+        ],
+        "HAMATE_R": [
+          1148,
+          1146,
+          1
+        ],
+        "LUNATE_L": [
+          664,
+          662,
+          1
+        ],
+        "LUNATE_R": [
+          664,
+          662,
+          1
+        ],
+        "PISIFORM_L": [
+          204,
+          202,
+          1
+        ],
+        "SCAPHOID_L": [
+          708,
+          706,
+          1
+        ],
+        "SCAPHOID_R": [
+          708,
+          706,
+          1
+        ],
+        "TRAPEZIUM_L": [
+          612,
+          610,
+          1
+        ],
+        "TRAPEZIUM_R": [
+          612,
+          610,
+          1
+        ],
+        "TRAPEZOID_L": [
+          576,
+          574,
+          1
+        ],
+        "TRAPEZOID_R": [
+          576,
+          574,
+          1
+        ],
+        "TRIQUETRUM_L": [
+          608,
+          606,
+          1
+        ],
+        "TRIQUETRUM_R": [
+          608,
+          606,
+          1
+        ]
+      },
+      "source": "1f623aafe237e2b9e8567f3baa377741c3c72c97527dafe85ce07bd019570919"
+    },
+    "hand1": {
+      "obj": "0920c8fbc54c301a3caad1a37bbbb6b684aee0d14f4709650d9bc7616232d308",
+      "parts": {
+        "DISTAL_PHALANX_1_R": [
+          284,
+          564,
+          1
+        ],
+        "DISTAL_PHALANX_2_R": [
+          236,
+          346,
+          1
+        ],
+        "DISTAL_PHALANX_3_R": [
+          236,
+          334,
+          1
+        ],
+        "DISTAL_PHALANX_4_R": [
+          236,
+          327,
+          1
+        ],
+        "DISTAL_PHALANX_5_R": [
+          188,
+          279,
+          1
+        ],
+        "INNER_SESAMOID_R": [
+          114,
+          128,
+          1
+        ],
+        "METACARPAL_1_R": [
+          552,
+          530,
+          1
+        ],
+        "METACARPAL_2_R": [
+          648,
+          626,
+          1
+        ],
+        "METACARPAL_3_R": [
+          648,
+          626,
+          1
+        ],
+        "METACARPAL_4_R": [
+          624,
+          602,
+          1
+        ],
+        "METACARPAL_5_R": [
+          600,
+          578,
+          1
+        ],
+        "MIDDLE_PHALANX_2_R": [
+          334,
+          433,
+          1
+        ],
+        "MIDDLE_PHALANX_3_R": [
+          334,
+          427,
+          1
+        ],
+        "MIDDLE_PHALANX_4_R": [
+          334,
+          427,
+          1
+        ],
+        "MIDDLE_PHALANX_5_R": [
+          336,
+          431,
+          1
+        ],
+        "OUTER_SESAMOID_R": [
+          114,
+          128,
+          1
+        ],
+        "PISIFORM_R": [
+          266,
+          288,
+          1
+        ],
+        "PROXIMAL_PHALANX_1_R": [
+          464,
+          668,
+          1
+        ],
+        "PROXIMAL_PHALANX_2_R": [
+          538,
+          739,
+          1
+        ],
+        "PROXIMAL_PHALANX_3_R": [
+          563,
+          765,
+          1
+        ],
+        "PROXIMAL_PHALANX_4_R": [
+          563,
+          765,
+          1
+        ],
+        "PROXIMAL_PHALANX_5_R": [
+          506,
+          723,
+          1
+        ]
+      },
+      "source": "cdf6a9a7c775844d3b6a0d04a40a552dad5fd82376b1f21293c053c976b0f76c"
+    },
+    "hand1_skin": {
+      "obj": "c4746a9e6a66feecc5e9358f5edfc6fbe8bfacd4a31093705dd9397dec354c9d",
+      "parts": {
+        "PISIFORM_R": [
+          204,
+          202,
+          1
+        ]
+      },
+      "source": "c3c9a253d4d73ef5337f4fd5d37c8ae3d708e9523729f29c7b4af28f9d477594"
     },
     "knee0": {
       "obj": "451ed43c1e579de21bce28e1b785395300bb7f939991b9f8dbe030f6dea5e264",
@@ -733,7 +1127,7 @@
       "source": "99af12060530c2ae7135d3c9932bdfba8a9acc95d42aea29b2b1c0abd682cc1d"
     },
     "pelvis0": {
-      "obj": "33debd8aef8bd424f6dcb1b2a4bf1e53106a1554bae55063dd04d19a25bfe364",
+      "obj": "f3878d3ded0dc8e6cff40e02082c55123db661589853f75833864ce9a1607695",
       "parts": {
         "ACETABULAR_CARTILAGE_L": [
           1108,
@@ -756,13 +1150,13 @@
           1
         ],
         "HIP_BONE_L": [
-          6135,
-          12270,
+          6900,
+          13800,
           1
         ],
         "HIP_BONE_R": [
-          6135,
-          12270,
+          6901,
+          13802,
           1
         ],
         "PUBIC_SYMPHYSIS": [
@@ -771,194 +1165,372 @@
           1
         ],
         "SACROILIAC_CARTILAGE_L": [
-          181,
-          358,
+          184,
+          364,
           1
         ],
         "SACROILIAC_CARTILAGE_R": [
-          181,
-          358,
+          184,
+          364,
           1
         ]
       },
-      "source": "25aed9604ea6331487dad4bc1615156443a31e8417a0c7874b410c312cf8f6ef"
+      "source": "865f01c94e91edcc5177dfd4e092d39383cbda8c0cb9797ef89707fe00dde721"
+    },
+    "skull0": {
+      "obj": "033505430b9e21549faa79995078670cfc82341a5c5a28226e1c6658cd6e3d4c",
+      "parts": {
+        "CRANIUM": [
+          15303,
+          30654,
+          1
+        ],
+        "MANDIBLE": [
+          5686,
+          11368,
+          1
+        ]
+      },
+      "source": "f556184fddd3cca3f5889989ab7f39e80963afdbbabd83e37ba7e827574c8df6"
+    },
+    "skull0_skin": {
+      "obj": "db452bf170c2e4fb66f6729ee43c906bd67fea845b41dbcdda0dee52bb83d3ee",
+      "parts": {
+        "CRANIUM": [
+          57246,
+          57270,
+          1
+        ],
+        "MANDIBLE": [
+          13236,
+          13234,
+          1
+        ]
+      },
+      "source": "2fdc1e1ffe52b76fff5321a2cf036542963fba268d09a7cb01564d622198127b"
+    },
+    "teeth0": {
+      "obj": "e06cccdb7025261a17487712489239e880c9cef835e02df0bb17e7aa9004ba1b",
+      "parts": {
+        "LOWER_CANINE_L": [
+          581,
+          793,
+          1
+        ],
+        "LOWER_CANINE_R": [
+          584,
+          779,
+          1
+        ],
+        "LOWER_CENTRAL_INCISOR_L": [
+          578,
+          775,
+          1
+        ],
+        "LOWER_CENTRAL_INCISOR_R": [
+          578,
+          774,
+          1
+        ],
+        "LOWER_FIRST_MOLAR_L": [
+          652,
+          1280,
+          1
+        ],
+        "LOWER_FIRST_MOLAR_R": [
+          652,
+          1280,
+          1
+        ],
+        "LOWER_FIRST_PREMOLAR_L": [
+          414,
+          804,
+          1
+        ],
+        "LOWER_FIRST_PREMOLAR_R": [
+          414,
+          804,
+          1
+        ],
+        "LOWER_LATERAL_INCISOR_L": [
+          586,
+          788,
+          1
+        ],
+        "LOWER_LATERAL_INCISOR_R": [
+          586,
+          782,
+          1
+        ],
+        "LOWER_SECOND_MOLAR_L": [
+          663,
+          1310,
+          1
+        ],
+        "LOWER_SECOND_MOLAR_R": [
+          663,
+          1310,
+          1
+        ],
+        "LOWER_SECOND_PREMOLAR_L": [
+          420,
+          812,
+          1
+        ],
+        "LOWER_SECOND_PREMOLAR_R": [
+          420,
+          812,
+          1
+        ],
+        "UPPER_CANINE_L": [
+          594,
+          771,
+          1
+        ],
+        "UPPER_CANINE_R": [
+          599,
+          781,
+          1
+        ],
+        "UPPER_CENTRAL_INCISOR_L": [
+          607,
+          782,
+          1
+        ],
+        "UPPER_CENTRAL_INCISOR_R": [
+          607,
+          782,
+          1
+        ],
+        "UPPER_FIRST_MOLAR_L": [
+          735,
+          1454,
+          1
+        ],
+        "UPPER_FIRST_MOLAR_R": [
+          735,
+          1454,
+          1
+        ],
+        "UPPER_FIRST_PREMOLAR_L": [
+          425,
+          836,
+          1
+        ],
+        "UPPER_FIRST_PREMOLAR_R": [
+          425,
+          836,
+          1
+        ],
+        "UPPER_LATERAL_INCISOR_L": [
+          606,
+          781,
+          1
+        ],
+        "UPPER_LATERAL_INCISOR_R": [
+          608,
+          784,
+          1
+        ],
+        "UPPER_SECOND_MOLAR_L": [
+          733,
+          1450,
+          1
+        ],
+        "UPPER_SECOND_MOLAR_R": [
+          733,
+          1450,
+          1
+        ],
+        "UPPER_SECOND_PREMOLAR_L": [
+          423,
+          822,
+          1
+        ],
+        "UPPER_SECOND_PREMOLAR_R": [
+          423,
+          822,
+          1
+        ]
+      },
+      "source": "051de36a2b58c5f66c8bd65fd2efb34fc7cc66ac1533b680c7bc08fcad959558"
     },
     "thorax0": {
-      "obj": "d8f55e8554863faf3b1aab4f4830a18b9b76844094fd050646d8b7dec2b0646d",
+      "obj": "63506b1326d34f95ec41b0fde2517305500caeaa351083b71be97f1e2e16b068",
       "parts": {
         "CARTILAGE_10_L": [
-          42,
-          30,
+          440,
+          876,
           1
         ],
         "CARTILAGE_1_L": [
-          42,
-          30,
+          440,
+          876,
           1
         ],
         "CARTILAGE_1_R": [
-          42,
-          30,
+          440,
+          876,
           1
         ],
         "CARTILAGE_2_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_2_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_3_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_3_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_4_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_4_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_5_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_5_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_6_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_6_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_7_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_8_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_9_L": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "RIB_10_L": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_11_L": [
-          378,
-          366,
+          1140,
+          2276,
           1
         ],
         "RIB_12_L": [
-          378,
-          366,
+          1080,
+          2156,
           1
         ],
         "RIB_1_L": [
-          378,
-          366,
+          1060,
+          2116,
           1
         ],
         "RIB_1_R": [
-          378,
-          366,
+          1060,
+          2116,
           1
         ],
         "RIB_2_L": [
-          378,
-          366,
+          1180,
+          2356,
           1
         ],
         "RIB_2_R": [
-          378,
-          366,
+          1180,
+          2356,
           1
         ],
         "RIB_3_L": [
-          378,
-          366,
+          1180,
+          2356,
           1
         ],
         "RIB_3_R": [
-          378,
-          366,
+          1180,
+          2356,
           1
         ],
         "RIB_4_L": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_4_R": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_5_L": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_5_R": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_6_L": [
-          378,
-          366,
+          1240,
+          2476,
           1
         ],
         "RIB_6_R": [
-          378,
-          366,
+          1240,
+          2476,
           1
         ],
         "RIB_7_L": [
-          378,
-          366,
+          1260,
+          2516,
           1
         ],
         "RIB_7_R": [
-          378,
-          366,
+          1260,
+          2516,
           1
         ],
         "RIB_8_L": [
-          378,
-          366,
+          1240,
+          2476,
           1
         ],
         "RIB_9_L": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "STERNUM": [
@@ -967,276 +1539,586 @@
           1
         ]
       },
-      "source": "f90cc0b5623b10358eae1f5c88de331a0034b995fcb5e357b3c7e8425cab4297"
+      "source": "9d73618b21868135fdcad720d657a5eae41c4a4dd99936d93bee627713fc393e"
     },
     "thorax1": {
-      "obj": "04b3434eefb6803c1dee217cefdf16db6087e05b8ff0609279ee68c49c8b65df",
+      "obj": "611aec6eb7730127dfa014e3a57f3564387d9fc74f0f209142cddce30dc59f4e",
       "parts": {
         "CARTILAGE_10_R": [
-          42,
-          30,
+          440,
+          876,
           1
         ],
         "CARTILAGE_7_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_8_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "CARTILAGE_9_R": [
-          42,
-          30,
+          860,
+          1716,
           1
         ],
         "RIB_10_R": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ],
         "RIB_11_R": [
-          378,
-          366,
+          1140,
+          2276,
           1
         ],
         "RIB_12_R": [
-          378,
-          366,
+          1080,
+          2156,
           1
         ],
         "RIB_8_R": [
-          378,
-          366,
+          1240,
+          2476,
           1
         ],
         "RIB_9_R": [
-          378,
-          366,
+          1160,
+          2316,
           1
         ]
       },
-      "source": "c0ef956b881946d99db48725323fa1717e920c18fc0ccfd419ecdf3607218ce7"
+      "source": "9eedc9f4e0cfdbe52d98d407fd64ef0eb7550b1efa60a956ff02c4a2aa4beaf2"
+    },
+    "upper0": {
+      "obj": "cda98d888c7826d564794be99870c7447f865e0c953ce1dff68d8188ec787bf7",
+      "parts": {
+        "CLAVICLE_L": [
+          952,
+          926,
+          1
+        ],
+        "CLAVICLE_R": [
+          952,
+          926,
+          1
+        ],
+        "HUMERUS_L": [
+          4767,
+          7513,
+          1
+        ],
+        "HUMERUS_R": [
+          4767,
+          7513,
+          1
+        ],
+        "RADIUS_L": [
+          2162,
+          2854,
+          1
+        ],
+        "RADIUS_R": [
+          2162,
+          2854,
+          1
+        ],
+        "SCAPULA_L": [
+          3333,
+          6662,
+          1
+        ],
+        "SCAPULA_R": [
+          3336,
+          5764,
+          1
+        ],
+        "ULNA_L": [
+          2561,
+          3650,
+          1
+        ],
+        "ULNA_R": [
+          2490,
+          4976,
+          1
+        ]
+      },
+      "source": "f980c63b7e08003cfd016717c450119682f7953c82f4bcfbdebfd6f0e6ef0df1"
+    },
+    "upper0_skin": {
+      "obj": "604fbc2f8671466168d5a1b0872f782b8c5eec6e30ed8935ede092d25e89f179",
+      "parts": {
+        "CLAVICLE_L": [
+          2342,
+          2340,
+          1
+        ],
+        "CLAVICLE_R": [
+          2342,
+          2340,
+          1
+        ],
+        "HUMERUS_L": [
+          7422,
+          7420,
+          1
+        ],
+        "HUMERUS_R": [
+          7422,
+          7420,
+          1
+        ],
+        "RADIUS_L": [
+          5286,
+          5284,
+          1
+        ],
+        "RADIUS_R": [
+          5286,
+          5284,
+          1
+        ],
+        "SCAPULA_L": [
+          14236,
+          14234,
+          1
+        ],
+        "SCAPULA_R": [
+          14242,
+          14240,
+          1
+        ],
+        "ULNA_L": [
+          4974,
+          4972,
+          1
+        ],
+        "ULNA_R": [
+          4974,
+          4972,
+          1
+        ]
+      },
+      "source": "6d8ebf98c9e6be0d1afe857471d8a9020d0aad5a7dd4f97951da6bc8d29b0de3"
     },
     "vertebra0": {
-      "obj": "8633549951da7e44043ca24dfbbf13bb830a6f5630b2dcdef3b0d7b62ccc6691",
+      "obj": "b46edb487c65289a8f01981af27e8bd3eede228c13decf1d1ba6e15251858934",
       "parts": {
         "C7": [
-          432,
-          672,
+          6966,
+          13940,
           1
         ],
         "DISC_C7": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_L1": [
-          266,
-          288,
+          329,
+          654,
           1
         ],
         "DISC_L2": [
-          266,
-          288,
+          311,
+          618,
           1
         ],
         "DISC_L3": [
-          266,
-          288,
+          327,
+          650,
           1
         ],
         "DISC_L4": [
-          266,
-          288,
+          329,
+          654,
           1
         ],
         "DISC_L5": [
-          266,
-          288,
+          329,
+          654,
           1
         ],
         "DISC_T1": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T10": [
-          266,
-          288,
+          286,
+          568,
           1
         ],
         "DISC_T11": [
-          266,
-          288,
+          294,
+          584,
           1
         ],
         "DISC_T12": [
-          266,
-          288,
+          336,
+          668,
           1
         ],
         "DISC_T2": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T3": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T4": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T5": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T6": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T7": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T8": [
-          266,
-          288,
+          240,
+          476,
           1
         ],
         "DISC_T9": [
-          266,
-          288,
+          270,
+          536,
           1
         ],
         "L1": [
-          432,
-          672,
+          8865,
+          17730,
           1
         ],
         "L2": [
-          432,
-          672,
+          8735,
+          17470,
           1
         ],
         "L3": [
-          432,
-          672,
+          4473,
+          8946,
           1
         ],
         "L4": [
-          432,
-          672,
+          8299,
+          16598,
           1
         ],
         "L5": [
-          432,
-          672,
+          8134,
+          16268,
           1
         ],
         "T1": [
-          432,
-          672,
+          7995,
+          15990,
           1
         ],
         "T10": [
-          432,
-          672,
+          8941,
+          17877,
           1
         ],
         "T11": [
-          432,
-          672,
+          8747,
+          17491,
           1
         ],
         "T12": [
-          432,
-          672,
+          4460,
+          8920,
           1
         ],
         "T2": [
-          432,
-          672,
+          8185,
+          16370,
           1
         ],
         "T3": [
-          432,
-          672,
+          8502,
+          17004,
           1
         ],
         "T4": [
-          432,
-          672,
+          8706,
+          17412,
           1
         ],
         "T5": [
-          432,
-          672,
+          4051,
+          8102,
           1
         ],
         "T6": [
-          432,
-          672,
+          9792,
+          19582,
           1
         ],
         "T7": [
-          432,
-          672,
+          10211,
+          20416,
           1
         ],
         "T8": [
-          432,
-          672,
+          9246,
+          18487,
           1
         ],
         "T9": [
-          432,
-          672,
+          4728,
+          9456,
           1
         ]
       },
-      "source": "c8d19b51173ddf08c18b0fb0d2b1143fd3bc4c47081337344b80963bdd7f814e"
+      "source": "b07f4caaf13ee37a97fb7c9db0f7f5d6cd1e98e08523e14781535131e8f182f0"
+    },
+    "vertebra0_skin_C7_0": {
+      "obj": "23208adf7b5066500d3cade03eb9335b2082cf6724a77ce7fe9f129a8fa5e70e",
+      "parts": {
+        "C7": [
+          3052,
+          3056,
+          1
+        ]
+      },
+      "source": "27168e163a76f94daa6a59eec478b443384e2e98cf83c999920b26dd1c5dde82"
+    },
+    "vertebra0_skin_L1_0": {
+      "obj": "dc57462832b1cffc99f76e3f476fd10ed8927c8f1e1d6cf5b07a265de86b87a2",
+      "parts": {
+        "L1": [
+          3898,
+          3898,
+          1
+        ]
+      },
+      "source": "f7c0abec602727407e959e1e31728e27f897dc5a5b5804801298cdf3eabd5779"
+    },
+    "vertebra0_skin_L2_0": {
+      "obj": "6892beb1e0c6ef87adcde117f3cc6017d43dc09e8c4f2ffb47707bb4b1a9d80d",
+      "parts": {
+        "L2": [
+          4024,
+          4024,
+          1
+        ]
+      },
+      "source": "70ecfa541d4a5989bd6725c7ac3e2e0e196b96bc52478ed4bd8377c9583fcdab"
+    },
+    "vertebra0_skin_L3_0": {
+      "obj": "e31b6ed94731e1edf1240fb23065cbefa1bcd023db1c18056a94ee720073989f",
+      "parts": {
+        "L3": [
+          3980,
+          3980,
+          1
+        ]
+      },
+      "source": "d111ef07f593a51f8db515b472ddc8631d74d8c28e5a13c30f477d05bdddcb63"
+    },
+    "vertebra0_skin_L4_0": {
+      "obj": "4dd90355711cfdca3dc1d3c91c737f2e6a8acb8220ca98f7053c579556d94137",
+      "parts": {
+        "L4": [
+          4328,
+          4328,
+          1
+        ]
+      },
+      "source": "175b0b8a239188c0d501e031ceece59c15cad65d5fe45b9778dd6699b816488c"
+    },
+    "vertebra0_skin_L5_4": {
+      "obj": "61c2a5b3b75d16b7bcb38ff9a89fbafe17437de9dba9c4d1e2de07467a2a656e",
+      "parts": {
+        "L5": [
+          5732,
+          5732,
+          1
+        ]
+      },
+      "source": "2b2d4880701363b06c1a874faf1e31542959d770c075d4a9edaa792e444461d6"
+    },
+    "vertebra0_skin_T10_0": {
+      "obj": "522602d60545556fbbb48a727f6073cede9c1cb495ad7e57d09a89b57c3d5834",
+      "parts": {
+        "T10": [
+          2862,
+          2862,
+          1
+        ]
+      },
+      "source": "771f3c0a4fa1521ece06fa559ccc838a857d64145f554e9a6efb80801ccd93fd"
+    },
+    "vertebra0_skin_T11_0": {
+      "obj": "06dd42c32fe83b00aa0bb47bc79c77e29ea532f36c7b6086f15edac156d996d3",
+      "parts": {
+        "T11": [
+          2984,
+          2988,
+          1
+        ]
+      },
+      "source": "7aaacf58003b7334c35d47857e82d204760da68f0925ad2796ba33b757a1a0a9"
+    },
+    "vertebra0_skin_T12_0": {
+      "obj": "6c6966150113d40031bd1746359eb4a564e22630b198c56f0d5ba25a316672d9",
+      "parts": {
+        "T12": [
+          3176,
+          3176,
+          1
+        ]
+      },
+      "source": "001797e10d089d2bf060ec8e709d02d2c45994968ebe0b602fdfd7f7f9a957e9"
+    },
+    "vertebra0_skin_T1_0": {
+      "obj": "1092d233e8ea43dec62e14b7dfed9d4d36c58f1cf7ffc9b069648bc7c0f03e87",
+      "parts": {
+        "T1": [
+          2178,
+          2178,
+          1
+        ]
+      },
+      "source": "17e32908b12830ca92abe8bc23205380d7a97494b7ed6b61d1ce8ca0bd92215e"
+    },
+    "vertebra0_skin_T2_0": {
+      "obj": "57b85e77aa0b889cc5bc24d8769de20767d979be0aca4b62109d74ac30b78fda",
+      "parts": {
+        "T2": [
+          2332,
+          2332,
+          1
+        ]
+      },
+      "source": "b063c0e6da76d2733438a84acd091fbcb5afb24cf26b7d6df4eae14277f9de38"
+    },
+    "vertebra0_skin_T3_0": {
+      "obj": "c5d79a15b525e92fbe4b8665663cf46b22c49ff04b548ae74f1b9639c6e2e1ad",
+      "parts": {
+        "T3": [
+          2354,
+          2354,
+          1
+        ]
+      },
+      "source": "08b13850d5cd27f8ce9db6a1f22352fdcc4913d8447d2232b13563984a16e4c3"
+    },
+    "vertebra0_skin_T4_0": {
+      "obj": "08b35860a8d296256b831e955e043540cef01feca03ce992313af8c55eb6df92",
+      "parts": {
+        "T4": [
+          2264,
+          2264,
+          1
+        ]
+      },
+      "source": "4fcd2b1aa489e9a8d6ba69cf909936bcaa83ca54fdd07c197f4ba426e0d4a6ef"
+    },
+    "vertebra0_skin_T5_0": {
+      "obj": "16b12c244ffdf4d14da3d5ef601725270360e198e8edaa2874adbdaef4b3762d",
+      "parts": {
+        "T5": [
+          2242,
+          2242,
+          1
+        ]
+      },
+      "source": "b57a0ffb87b1edb7e373ee43ec51d5cd139e40eb1236e609a519237498a4ac76"
+    },
+    "vertebra0_skin_T6_0": {
+      "obj": "0e4c5f2ae022f5202fe78c6ae9d5d237e2d57e625fce82f12071d49461fa6598",
+      "parts": {
+        "T6": [
+          2438,
+          2438,
+          1
+        ]
+      },
+      "source": "80116fe6092714ad97d0f8b9c4e8f88932844d8c9a89f0f66ef5c77dded21b0b"
+    },
+    "vertebra0_skin_T7_0": {
+      "obj": "ab1d5d9d42394bb701324a4ce7d635fada94e2fa366480bb1538cecf29cc65b0",
+      "parts": {
+        "T7": [
+          2466,
+          2466,
+          1
+        ]
+      },
+      "source": "a0c1f6e684b3d14e54be35c6e1f5b006bacd644c8170c24ba646e8e20fad5d46"
+    },
+    "vertebra0_skin_T8_0": {
+      "obj": "adc0dcad9d1bf97256a8a1a994a80e793337454ad2fd549cd6eb40ff71aa1833",
+      "parts": {
+        "T8": [
+          2566,
+          2566,
+          1
+        ]
+      },
+      "source": "ed125980edd5db07c2636371106f137dc09da09fab9f6550a897654b35777758"
+    },
+    "vertebra0_skin_T9_0": {
+      "obj": "00b21888c3a9e8755cfcbe212270565d35c444eb352cb5d2deca950eb9fda922",
+      "parts": {
+        "T9": [
+          2714,
+          2714,
+          1
+        ]
+      },
+      "source": "42ff654a8f1e782b3d55fa094fb982b5ebb3001404a1afad41e2c36c6ef19448"
     },
     "vertebra1": {
-      "obj": "4bf0c93c54adcad3cea4e528be385cc205b2fc40722eeafaf9243c80311a8b4e",
+      "obj": "ce9000af8c3923a6823c59f6156e33997d1320dc7940ef481b2597defa73cb64",
       "parts": {
         "C1": [
-          432,
-          672,
+          1673,
+          3344,
           1
         ],
         "C2": [
-          432,
-          672,
+          3340,
+          6680,
           1
         ],
         "C3": [
-          432,
-          672,
+          3408,
+          6824,
           1
         ],
         "C4": [
-          432,
-          672,
+          3912,
+          7832,
           1
         ],
         "C5": [
-          432,
-          672,
+          3868,
+          7744,
           1
         ],
         "C6": [
-          432,
-          672,
+          3708,
+          7424,
           1
         ],
         "COCCYX": [
@@ -1245,50 +2127,92 @@
           1
         ],
         "DISC_C2": [
-          266,
-          288,
+          382,
+          760,
           1
         ],
         "DISC_C3": [
-          266,
-          288,
+          380,
+          756,
           1
         ],
         "DISC_C4": [
-          266,
-          288,
+          380,
+          756,
           1
         ],
         "DISC_C5": [
-          266,
-          288,
+          394,
+          784,
           1
         ],
         "DISC_C6": [
-          266,
-          288,
+          398,
+          792,
           1
         ],
         "SACRUM": [
-          672,
-          646,
+          2543,
+          5126,
           1
         ]
       },
-      "source": "a8ea1f7dd94ef0082cff3ab414b442ef838b87d72d9db4578336e89f1f70f14e"
+      "source": "ab5d036e8825ce06dfff12669101e25b4890c3b56a88c097607206cb2b5e1340"
+    },
+    "vertebra1_skin": {
+      "obj": "7c9491595fdfc75ffe90bd9f72b9e37554e5b770bbd4bf77ff432d11cdcacc1d",
+      "parts": {
+        "C1": [
+          2184,
+          2188,
+          1
+        ],
+        "C2": [
+          2952,
+          2952,
+          1
+        ],
+        "C3": [
+          2342,
+          2346,
+          1
+        ],
+        "C4": [
+          2322,
+          2326,
+          1
+        ],
+        "C5": [
+          2292,
+          2296,
+          1
+        ],
+        "C6": [
+          2356,
+          2360,
+          1
+        ],
+        "SACRUM": [
+          7902,
+          7926,
+          1
+        ]
+      },
+      "source": "80f6fcf40b4e37b4967bcf3eb3b4fe74d883e26094dde2fa01b99ebffefe8042"
     }
   },
   "layers": {
-    "bone": 113,
+    "bone": 183,
     "cartilage": 35,
     "disc": 23,
     "ligament": 10,
     "muscle": 52,
-    "tendon": 10
+    "tendon": 10,
+    "tooth": 28
   },
-  "parts": 243,
+  "parts": 341,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "75a5667900e564d52a7aa4214f5a81b1c24821675a6b8a2b166c50f1c57eaa1f",
-  "triangles": 173280,
-  "vertices": 87070
+  "sha256": "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3",
+  "triangles": 745304,
+  "vertices": 373198
 }

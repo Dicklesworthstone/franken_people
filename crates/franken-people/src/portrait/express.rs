@@ -4,7 +4,7 @@ use super::{mesh::seat, pack::Part};
 use crate::{
     Body, Point, Sample,
     expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved, on_eye},
-    gltf::{Buffer, weight_channel},
+    gltf::{Buffer, extra_channel},
     math::{add, arc, axis, cross, dot, mul, normals, rot, sub},
 };
 use serde_json::{Value, json};
@@ -495,7 +495,7 @@ impl Shapes {
                 false,
                 false,
             );
-            weight_channel(doc, node, output);
+            extra_channel(doc, node, "weights", output);
         }
     }
 }

@@ -10,8 +10,8 @@ WALL=6.5
 # The socket opens to the side, forwards and mostly down, along the femoral neck.
 OPENING=(.618,-.362,-.698)
 GAP=1.6
-SACRUM=[(912,0,79,10,8),(928,0,76,17,9),(949,0,69,26,12),
-        (978,0,58,40,16),(1006,0,46,52,20),(1024,0,37,47,17)]
+SACRUM=[(924,0,79,10,8),(940,0,76,17,9),(961,0,69,26,12),
+        (990,0,58,40,16),(1018,0,46,52,20),(1036,0,37,47,17)]
 
 # Where muscles start on the left hip bone. A test holds every one to the bone.
 SITES={
@@ -127,16 +127,17 @@ def hip_bone(s):
              7,7.4,16),
         ball((60,26,866),(9,14,11),(-20,0,0)),
     ]
-    # The cup is a little less than half a ball. The rim flares to clear a raised thigh.
+    # The cup is half a ball and ends in a rounded lip. In front of it the opening flares to clear a raised thigh.
     mouth=axis(mirror(beyond(-2.5),s),mirror(beyond(52),s),SOCKET,None,
-               [(0,1,1,0,0),(.1,1.1,1.1,0,0),(.5,1.6,1.6,0,0),(1,2.1,2.1,0,0)],n=48)
+               [(0,1,1,0,0),(.057,1,1,0,0),(.095,1.24,1.24,0,0),(.5,1.6,1.6,0,0),(1,2.1,2.1,0,0)],n=48)
+    lip=aim(f'torus({number(SOCKET+3.3)},3.2,segs=64,rings=16)',-1.4,s)   # any further out and the neck of a raised thigh meets it before 90 degrees
     head=f'sphere({number(SOCKET)},segs=48,rings=24) | move'+triple(mirror(HIP,s))
     sacrum=sections([(z,x,y,rx+GAP,ry+GAP) for z,x,y,rx,ry in SACRUM],28,5)
     # A gap in the lower rim, where the ligament of the head enters.
     notch=oval(mirror((74,-6,916),s),(9,8,10),24,(20,0,0))
     midline='box(4.4,80,90) | move(0,-40,910)'
     return ('union(['+', '.join(parts)+']) | remesh(voxel_size=3.4) | subsurf(1) | decimate(faces=11000)'
-            f' | cut({head}) | cut({mouth}) | cut({notch}) | cut({sacrum}) | cut({midline})')
+            f' | cut({mouth}) | add({lip}) | cut({head}) | cut({notch}) | cut({sacrum}) | cut({midline})')
 
 
 def pelvis(cat):
@@ -148,7 +149,7 @@ def pelvis(cat):
                 aim('torus(27.6,2.3,segs=48,rings=12)',0,s),0,('hip',))
         wide,narrow=(sections([(z,x,y,rx+d,ry+d) for z,x,y,rx,ry in SACRUM],28,5) for d in (GAP-.25,.25))
         cat.add('sacroiliac_cartilage','sacroiliac cartilage','cartilage',
-                f'{wide} | cut({narrow}) | intersect({oval((s*53,47,1003),(13,13,18))})',0,('pelvic_ring',))
+                f'{wide} | cut({narrow}) | intersect({oval((s*53,47,1009),(13,13,18))})',0,('pelvic_ring',))
     cat.pair(None,'pelvis')
     cat.add('pubic_symphysis','pubic symphysis','cartilage',
             oval((0,-43.5,909),(2,7.4,18),24,(12,0,0)),0,('pelvic_ring',))

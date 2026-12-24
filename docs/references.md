@@ -198,6 +198,45 @@ For four Sculta body/2 GLBs at 24 fps and 2.5 s, the independent reader measured
 
 Run [check_registration.mjs](../scripts/check_registration.mjs) on a fitted GLB with `--overlay`. It reads the exported skin and joint matrices, then compares winding numbers from three oblique directions for every internal vertex in the first frame. Disagreement is ambiguous. A point that all three classify outside needs investigation. Agreement cannot prove the placement of a structure within the envelope. The check is discrete and can miss a triangle crossing the surface between vertices.
 
+## Bones of the shoulder, arm and hand
+
+These bones are original drawings. The surveys below set their sizes, and no scan became surface data. The drawn body is 1.80 m tall. "Here" was measured on its left side. A difference in brackets counts standard deviations of the survey.
+
+| Size in mm | Here | Survey |
+|---|---|---|
+| Collarbone, greatest length | 153 (+0.4) | 149.7 ± 9.6 in men, 135.5 ± 10.3 in women ([CT](https://pmc.ncbi.nlm.nih.gov/articles/PMC7609512)) |
+| Shoulder blade, upper to lower corner | 167 (+0.7) | 155 ± 16 in 15 pairs of both sexes ([von Schroeder and others 2001](https://pesquisa.bvsalud.org/bvsms/resource/pt/mdl-11210947), abstract) |
+| Shoulder blade, inner border to the edge of the roof along its spine | 149 (+1.2) | 134 ± 12 in the same bones |
+| Shoulder socket, height by breadth | 36 × 29 | 36 ± 4 × 29 ± 3 in the same bones |
+| Ball of the shoulder, diameter | 47.5 | 44.8 ± 4.1 in 42 South Africans, 47.5 ± 4.0 in 58 Swiss ([Inyang and others 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7478995)) |
+| Elbow end of the humerus, over both knobs | 58.5 (−0.5) | 60.2 ± 3.2 in men, 52.7 ± 2.4 in women ([Duangto and Mahakkanukrauh 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7118256), 228 Thai skeletons) |
+| Head of the radius, diameter | 22.8 (−0.1) | 23.0 ± 1.7 ([CT of 25 pairs](https://pmc.ncbi.nlm.nih.gov/articles/PMC4992504)) |
+
+The joints of the rig set the lengths. The humerus is 353 mm long, the ulna 288 and the radius 257. As shares of the humerus that is 0.82 and 0.73, where the Thai men have 0.85 and 0.79. Part of the gap is the radius: its point beside the wrist ends about 5 mm short. A longer one would cut into the wrist, because the rig bends a hand as one piece.
+
+[Buryanov and Kotiuk](http://www.scielo.cl/pdf/ijmorphol/v28n3/art15.pdf) measured the bones of 66 adult hands. Proximal and middle phalanges here lie within 0.8 standard deviations of theirs. Metacarpals are 1.9 to 3.2 deviations too long and end bones 1.3 to 2.7 too short, because the finger joints of the rig lie too far down the hand.
+
+Up to the age of 11 the shoulder blade is 15 percent smaller than the scale of the body would make it, and it grows to its full share by 18. [Cardoso, Spake and Humphrey 2017](https://www.sfu.ca/content/dam/sfu/cardoso-lab/Publications/RefereedArticles/2017/CardosoSpakeHumphrey2017.pdf) measured the blades of 40 children of 2 to 12 years without the edges that harden last. Their height was 52.7 mm and 5.05 mm more for each year, so 93 mm at 8. Scaled down with the body, the blade of a boy of 128 cm would be about 117 mm high. Here it is about 100, with its edges. The step from 11 to 18 is an estimate.
+
+## Spine and ribs
+
+The vertebrae, discs, ribs and sacrum are original drawings too. Two surveys set their sizes. [Tan, Teo and Chua 2004](https://pmc.ncbi.nlm.nih.gov/articles/PMC3476578) measured 220 vertebrae of 10 Singaporeans with a mean height of 1.66 m, from C3 to L5. Their table 2 states the difference from the three papers of Panjabi and others 1991 and 1992 for every size and level. Dividing table 1 by one plus that difference gives the means of the larger people, and those set our sizes. We did not have the original papers. The drawn man is 1.80 m tall and gets 5 percent more on every length.
+
+Three sizes are different. Tan has no comparison for the front height of a body, so it keeps the wedge between his front and back heights. The spinous processes of the lumbar spine keep Tan's length, because Panjabi's are 25 to 35 percent longer. That is 15 to 19 mm on the drawn man, and only 6 to 10 mm of soft tissue cover these tips. The processes of T1, T2 and L1 are 3.5, 7 and 2.5 percent shorter than measured, because the skin of the back left them 1 to 4 mm. Now these three have at least 4.9 mm. The thinnest cover is 4.1 mm, over C7. The two topmost vertebrae, the slope of the spinous processes, the position of the joint faces and the shape of the ribs are drawn by eye. No survey here covers them.
+
+[check_spine.py](../scripts/check_spine.py) measures the finished bones. Run `python3 scripts/check_spine.py assets/anatomy.fpsolid out/spine.json`. It compares seven sizes at 22 levels with the survey, measures the gap between the joint faces of all neighbours and looks for bones that cut into each other. Two levels swapped in memory have to fail.
+
+## Skull and teeth
+
+The skull, the lower jaw and 28 teeth are original drawings. Two surveys judge them.
+
+- [Kalkan and others 2025](https://dergipark.org.tr/tr/pub/adlitip/article/1700509) measured computed tomography of 100 men and 100 women in Turkey, aged 20 to 75. The men's skulls were 182.2 ± 7.4 mm long, 139.4 ± 5.3 mm high from the base and 132.8 ± 5.0 mm broad over the cheek arches.
+- [Sultanova, Bayramov and Maharammova 2026](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0348124) measured the soft tissue over 20 points of the face in 157 men and 143 women in Azerbaijan. They lay on their backs, so cheeks and jowls hang differently from those of a person who stands. The drawn man is held against their people with a body mass index below 25, lips and chin against their men.
+
+[check_skull.py](../scripts/check_skull.py) finds the named points on the finished bones. Run `python3 scripts/check_skull.py assets/anatomy.fpsolid assets/body.fpsolid out/skull.json`. Seven sizes and 20 depths have to lie within two standard deviations. A depth is the way to the nearest skin that shows from in front, not to the lining of the mouth. It also opens the jaw by 40 mm between the front teeth and looks for bones that meet, and a skull that is 5 percent larger has to fail.
+
+The jaw turns about the joint that the rig gives it, 22 mm below its knuckles. So the knuckles slide forwards as the mouth opens, as they do in a living jaw, but the path is a plain arc and was not fitted to a measured one. The 21 bones above the jaw are one piece without seams. The roots stand in the bone without sockets around them. Wisdom teeth, the bones of the ear and the hyoid are missing.
+
 ## Lips
 
 [Menéndez López-Mateos and others](https://pmc.ncbi.nlm.nih.gov/articles/PMC6714104) measured the faces of 50 healthy men and 50 healthy women from Granada in three-dimensional photographs. Their table 2 gives the width between the mouth corners as 51.1 ± 4.8 mm for men and 47.3 ± 3.7 mm for women, and the height of the red of both lips as 13.1 ± 3.8 and 11.8 ± 2.5 mm. They were 20 to 30 years old and from one region, so this range says little about old age or other ancestries.

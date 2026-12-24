@@ -5,11 +5,13 @@ import io
 import json
 import struct
 import zlib
+from concurrent.futures import ProcessPoolExecutor
 from math import dist
 from pathlib import Path
 from sculpt.engine import Studio, digest
 from sculpt.join import area2, pairs
 from sculpt.skeleton import joints
+from sculpt.solids import remesh,settle
 
 CREDIT="Original FrankenPeople solids authored with Sculta"
 
@@ -41,12 +43,42 @@ def encode(solid):
     return len(points),len(triangles),zlib.compress(data.getvalue(),6)
 
 
+# Sculta refuses a merged skin that crosses itself. Where two parts meet at a flat angle that depends on
+# how the grid falls, so these shares of the wanted grid are tried in order.
+GRIDS=(1.,1.04,.96,1.08,.92)
+
+
+def blend(studio,name,skins):
+    """All skins in one job, or each alone with the first grid that passes Sculta's checks."""
+    try:
+        return studio.run(name,{uid:tries[0] for uid,tries in skins.items()})
+    except (RuntimeError,ValueError):
+        found={}
+    for uid,tries in skins.items():
+        for i,expr in enumerate(tries):
+            try:
+                found.update(studio.run(f'{name}_{uid}_{i}',{uid:expr}))
+                break
+            except (RuntimeError,ValueError) as exc:
+                refusal=exc
+        else:
+            raise ValueError(f'{uid} has no clean skin with any grid') from refusal
+    return found
+
+
+def finish(work):
+    settle(*work)
+    return work[0]
+
+
 class Catalog:
     def __init__(self):
         self.expr={}
         self.parts={}
         self.groups={}
         self.job={}
+        self.skin={}
+        self.soft={}
         self.rig=joints()
         self.side=None
         self.region='axial'
@@ -56,8 +88,9 @@ class Catalog:
         self.side=side
         self.region=region
 
-    def add(self,key,name,layer,expr,joint,groups=(),span=None,origin=None):
-        """Key is a concept until qualified by laterality. Spans bind two ends."""
+    def add(self,key,name,layer,expr,joint,groups=(),span=None,origin=None,skin=None):
+        """Key is a concept until qualified by laterality. Spans bind two ends.
+        `skin` holds a voxel size, a turn and how far to soften, and blends the joined parts of the solid."""
         concept=key.upper()
         uid=concept
         if self.side:
@@ -72,17 +105,29 @@ class Catalog:
                              main_joint=joint,span=span)
         if origin:self.parts[uid]['origin']=origin
         self.expr[uid]=expr
+        if skin:
+            self.skin[uid]=[remesh(expr,skin[0]*k,skin[1]) for k in GRIDS]
+            self.soft[uid]=skin[2] if len(skin)>2 else None
         self.job.setdefault(self.region,[]).append(uid)
         for g in groups:
             self.groups.setdefault(g.upper(),dict(name=g.replace('_',' '),members=[]))['members'].append(uid)
 
-    def build(self,studio):
+    def build(self,studio,jobs=8):
+        with ProcessPoolExecutor(jobs) as pool:
+            return self.pack(studio,pool)
+
+    def pack(self,studio,pool):
         chunks=io.BytesIO()
         index=[]
         for name,keys in self.job.items():
             for batch in range(0,len(keys),36):
                 batch_keys=keys[batch:batch+36]
                 solids=studio.run(name+str(batch//36),{k:self.expr[k] for k in batch_keys})
+                blended={k:self.skin[k] for k in batch_keys if k in self.skin}
+                if blended:
+                    skins=blend(studio,name+str(batch//36)+'_skin',blended)
+                    work=[(skins[k],solids[k],self.soft[k]) for k in blended]
+                    solids.update(zip(blended,pool.map(finish,work)))
                 for uid in batch_keys:
                     try:
                         nv,nt,block=encode(solids[uid])
@@ -109,6 +154,12 @@ def design():
     axial(atlas)
     from sculpt.pelvis import pelvis
     pelvis(atlas)
+    from sculpt.upper import upper
+    upper(atlas)
+    from sculpt.palm import hand
+    hand(atlas)
+    from sculpt.skull import skull
+    skull(atlas)
     return atlas
 
 
@@ -116,9 +167,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('--sculta',type=Path)
+    parser.add_argument('--jobs',type=int,default=8,help='bones to smooth at the same time')
     args=parser.parse_args()
     studio=Studio(args.directory,args.sculta)
-    data,receipt=design().build(studio)
+    data,receipt=design().build(studio,args.jobs)
     print(json.dumps(receipt))
     with (studio.path/'anatomy.fpsolid').open('xb') as out:out.write(data)
     with (studio.path/'anatomy.json').open('x') as out:

@@ -316,7 +316,24 @@ impl Pose {
         both("thumb_lift", 13.);
         both("thumb_across", 5.);
         match name {
-            "stand" | "neutral" => {}
+            // Arms hang relaxed: turned in a little, palms to the thighs, fingers more curled from
+            // index to little. At 6 degrees the hands of women and children sink into the hips.
+            "stand" | "neutral" => {
+                both("abduct", 8.);
+                both("arm_twist", -14.);
+                both("elbow", 17.);
+                both("pronate", 12.);
+                both("wrist", 4.);
+                both("index", 20.);
+                both("middle", 27.);
+                both("ring", 32.);
+                both("little", 35.);
+                // The thumb hangs beside the index finger. With less lift its base bone
+                // comes through the skin of heavy people, with more it touches the thigh.
+                both("thumb", 15.);
+                both("thumb_across", 5.);
+                both("thumb_lift", 3.);
+            }
             "a-pose" => {
                 both("abduct", 40.);
                 both("elbow", 3.);

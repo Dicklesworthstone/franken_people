@@ -121,7 +121,7 @@ impl Body {
                 false,
                 false,
             );
-            super::weight_channel(doc, JOINTS, output);
+            super::extra_channel(doc, JOINTS, "weights", output);
         }
     }
 }

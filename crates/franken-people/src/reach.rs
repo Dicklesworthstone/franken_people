@@ -687,8 +687,23 @@ impl<'a> Problem<'a> {
                 best = Some((score, next));
             }
         }
-        best.map(|(_, s)| s)
-            .ok_or_else(|| Error::new("internal", "No reach was attempted", "Report this pose."))
+        let (_, mut last) = best
+            .ok_or_else(|| Error::new("internal", "No reach was attempted", "Report this pose."))?;
+        // Against its limits an arm creeps along a flat valley and can run out of steps 2 mm short.
+        for _ in 0..4 {
+            if last.iterations < ITERATIONS || self.reached(&last.state) {
+                break;
+            }
+            let more = self.descend(last.state.q.clone(), false)?;
+            let done = more.iterations < ITERATIONS;
+            last.iterations += more.iterations;
+            last.trace.extend(more.trace.into_iter().skip(1));
+            last.state = more.state;
+            if done {
+                break;
+            }
+        }
+        Ok(last)
     }
 
     fn report(&self, solution: Solution, trunk_used: bool) -> ReachReport {

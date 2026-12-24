@@ -4,17 +4,19 @@ use crate::{Error, Point, Result, digest, math::bounds};
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit as inflate;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod column;
 mod export;
 #[cfg(test)]
 mod hip_tests;
+mod limb;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "75a5667900e564d52a7aa4214f5a81b1c24821675a6b8a2b166c50f1c57eaa1f";
+pub const ATLAS_SHA256: &str = "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
-pub const ELEMENT_COUNT: usize = 243;
+pub const ELEMENT_COUNT: usize = 341;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {
@@ -94,14 +96,14 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 1175981 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        if data.len() != 5496530 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
         let (block, bytes) = data[12..].split_at_checked(n).ok_or_else(bad)?;
         let raw = inflate(block, 4_194_304).map_err(|_| bad())?;
         let index: Index = serde_json::from_slice(&raw).map_err(|_| bad())?;
-        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 22
+        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 31
         {
             return Err(bad());
         }

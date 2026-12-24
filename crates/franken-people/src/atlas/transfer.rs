@@ -3,12 +3,17 @@
 //! its two authored attachments. A muscle is rigid at each end and follows the
 //! weights of the nearby skin in between, so a bent joint carries the belly with
 //! the limb around it. A tendon starts in muscle, so only its far end is rigid.
-use super::{Element, Mesh};
+use super::{
+    Element, Mesh,
+    column::{Column, Level, site},
+    limb::{Arms, Carrier},
+};
 use crate::shape::smooth;
 use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*, skeleton::Skeleton};
 use serde::Serialize;
+use std::sync::{Arc, OnceLock};
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/6";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/7";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -28,6 +33,8 @@ pub struct Binding {
     pub joints: [u8; 4],
     pub weights: [f64; 4],
     pub(super) calf: Option<Calf>,
+    /// Radius, ulna, vertebrae and ribs move as one piece each, though not with any single joint.
+    pub(super) carrier: Option<Arc<dyn Carrier>>,
 }
 
 /// Anterior shear of the calf belly as the thigh and calf approach.
@@ -53,6 +60,7 @@ impl Binding {
             joints: [j as u8, 0, 0, 0],
             weights: [1., 0., 0., 0.],
             calf: None,
+            carrier: None,
         }
     }
     fn blend(a: Self, b: Self, t: f64) -> Self {
@@ -105,6 +113,10 @@ impl Binding {
         out
     }
     pub(crate) fn at(&self, b: &Body, f: &Frame) -> Point {
+        if let Some(bone) = &self.carrier {
+            let (turn, shift) = bone.motion(f);
+            return add(rot(turn, self.rest_m), shift);
+        }
         let mut rest = self.rest_m;
         if let Some(calf) = self.calf {
             rest[1] -= calf.travel_m * calf.weight(f);
@@ -266,6 +278,9 @@ pub struct Registration<'b> {
     body: &'b Body,
     hips: [Hip; 2],
     female: f64,
+    /// Asks for the skin around every bone of both arms, so only on demand.
+    arms: OnceLock<Arms>,
+    column: OnceLock<Arc<Column>>,
 }
 
 impl<'b> Registration<'b> {
@@ -275,6 +290,8 @@ impl<'b> Registration<'b> {
             hips: [2, 22].map(|j| Hip::new(body, j)),
             female: f64::from(body.person.request.sex == Sex::Female)
                 * smooth(body.person.request.age_years, 7., 18.),
+            arms: OnceLock::new(),
+            column: OnceLock::new(),
         }
     }
 
@@ -347,6 +364,30 @@ impl<'b> Registration<'b> {
     }
 
     fn bind_rows(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
+        if part.layer == "bone" && part.span.is_none() && Arms::hold(part.main_joint) {
+            let j = part.main_joint;
+            let arms = (self.arms).get_or_init(|| Arms::new(self.body, self.female));
+            let carrier = arms.forearm(j).map(|bone| bone as Arc<dyn Carrier>);
+            return (mesh.vertices.iter())
+                .map(|&p| Binding {
+                    carrier: carrier.clone(),
+                    ..Binding::rigid(arms.place(p, j), usize::from(j))
+                })
+                .collect();
+        }
+        if let Some(site) = site(part) {
+            let j = part.main_joint;
+            let column = (self.column)
+                .get_or_init(|| Arc::new(Column::new(self.body, |p, j| self.place(p, j))));
+            let carrier: Arc<dyn Carrier> =
+                Arc::new(Level::new(column, site, |p| self.place(p, j)));
+            return (mesh.vertices.iter())
+                .map(|&p| Binding {
+                    carrier: Some(carrier.clone()),
+                    ..Binding::rigid(self.place(p, j), usize::from(j))
+                })
+                .collect();
+        }
         let at = |p, j: u8| Binding::rigid(self.place(p, j), usize::from(j));
         let Some((last, [a, b])) = part.span else {
             let map = match part.layer.as_str() {
@@ -407,6 +448,19 @@ impl<'b> Registration<'b> {
         }) {
             return Err(super::bad());
         }
-        Ok(bindings.iter().map(|b| b.at(self.body, f)).collect())
+        // All points of a bone share its motion, so work it out once.
+        let mut last: Option<(&Arc<dyn Carrier>, _)> = None;
+        Ok((bindings.iter())
+            .map(|b| {
+                let Some(bone) = &b.carrier else {
+                    return b.at(self.body, f);
+                };
+                let (turn, shift) = match last {
+                    Some((same, motion)) if Arc::ptr_eq(same, bone) => motion,
+                    _ => last.insert((bone, bone.motion(f))).1,
+                };
+                add(rot(turn, b.rest_m), shift)
+            })
+            .collect())
     }
 }

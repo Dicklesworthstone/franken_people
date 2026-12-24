@@ -1,5 +1,5 @@
 use super::*;
-use crate::gltf::{Buffer, animation, joint_nodes, validate_samples, y_up};
+use crate::gltf::{Buffer, animation, joint_nodes, orientation, validate_samples, y_up};
 use crate::{Body, JOINTS, Sample, math::*};
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -50,7 +50,7 @@ fn material(p: &Element) -> (&str, [f64; 4]) {
     }
     let c = match name {
         "bone" => [0.89, 0.74, 0.52],
-        "tooth" => [0.92, 0.87, 0.76],
+        "tooth" => [0.88, 0.79, 0.62],
         "cartilage" | "disc" => [0.36, 0.66, 0.68],
         "ligament" => [0.36, 0.63, 0.77],
         "tendon" => [0.84, 0.75, 0.56],
@@ -103,7 +103,7 @@ struct Scene {
     meshes: Vec<Value>,
     materials: Vec<Value>,
     slots: BTreeMap<String, usize>,
-    motions: Vec<(usize, usize)>,
+    motions: Vec<(usize, &'static str, usize)>,
 }
 impl Scene {
     fn push(
@@ -115,22 +115,26 @@ impl Scene {
         samples: &[Sample],
     ) {
         let mut attributes = json!({});
+        // Some bones follow no single joint, so each becomes a node that moves by itself.
+        let carrier = bindings.and_then(|items| items.first()?.carrier.clone());
         if let Some(items) = bindings {
             let mut joints = Vec::with_capacity(items.len() * 4);
             for (i, b) in items.iter().enumerate() {
                 mesh.vertices[i] = b.rest_m;
                 joints.extend_from_slice(&b.joints);
             }
-            attributes["JOINTS_0"] =
-                json!(
-                    self.data
-                        .write(&joints, "VEC4", 5121, items.len(), Some(34962))
-                );
-            attributes["WEIGHTS_0"] =
-                json!(
-                    self.data
-                        .floats(items.iter().map(|b| b.weights), "VEC4", true, false)
-                );
+            if carrier.is_none() {
+                attributes["JOINTS_0"] =
+                    json!(
+                        self.data
+                            .write(&joints, "VEC4", 5121, items.len(), Some(34962))
+                    );
+                attributes["WEIGHTS_0"] =
+                    json!(
+                        self.data
+                            .floats(items.iter().map(|b| b.weights), "VEC4", true, false)
+                    );
+            }
         }
         attributes["POSITION"] =
             json!(
@@ -168,7 +172,7 @@ impl Scene {
                 let output = self
                     .data
                     .floats(weights.iter().map(|&w| [w]), "SCALAR", false, false);
-                self.motions.push((self.nodes.len(), output));
+                self.motions.push((self.nodes.len(), "weights", output));
             }
             Some((positions, directions, weights[0]))
         });
@@ -200,7 +204,26 @@ impl Scene {
         let mut node = json!({"name":name,"mesh":self.meshes.len(),"extras":{
             "id":part.id,"concept":part.concept,"layer":part.layer,"joint":part.main_joint,"span":part.span,
             "laterality":part.laterality(),"fittedEnvelope":shell}});
-        if bindings.is_some() {
+        if let Some(bone) = carrier {
+            let mut moves: Vec<_> = samples.iter().map(|s| bone.motion(&s.frame)).collect();
+            for i in 1..moves.len() {
+                // Keep neighbouring keys on the same side, or a viewer turns the long way.
+                if moves[i].0.dot(&moves[i - 1].0) < 0. {
+                    let q = moves[i].0;
+                    moves[i].0 = Q::new(-q.x, -q.y, -q.z, -q.w);
+                }
+            }
+            node["rotation"] = json!(orientation(moves[0].0));
+            node["translation"] = json!(y_up(moves[0].1));
+            if moves.windows(2).any(|w| w[0] != w[1]) {
+                let turns = moves.iter().map(|m| orientation(m.0));
+                let turns = self.data.floats(turns, "VEC4", false, false);
+                let shifts = moves.iter().map(|m| y_up(m.1));
+                let shifts = self.data.floats(shifts, "VEC3", false, false);
+                self.motions.push((self.nodes.len(), "rotation", turns));
+                self.motions.push((self.nodes.len(), "translation", shifts));
+            }
+        } else if bindings.is_some() {
             node["skin"] = json!(0);
         }
         self.meshes.push(json!({"name":name,"primitives":[{"attributes":attributes,"indices":indices,"material":slot}]}));
@@ -243,6 +266,7 @@ impl Scene {
                 Binding {
                     rest_m,
                     calf: None,
+                    carrier: None,
                     weights,
                     joints,
                 }
@@ -379,8 +403,8 @@ impl Atlas<'_> {
                 fitted.map_or(&[], |(_, frames)| frames),
             );
         }
-        for (node, output) in scene.motions {
-            crate::gltf::weight_channel(&mut doc, node, output);
+        for (node, path, output) in scene.motions {
+            crate::gltf::extra_channel(&mut doc, node, path, output);
         }
         doc["scenes"] = json!([{"nodes":scene.roots}]);
         doc["nodes"] = Value::Array(scene.nodes);
