@@ -249,6 +249,36 @@ JS
 
 Use the matching wasm-bindgen CLI. For browser modules substitute `--target web` and initialize the generated module. The database stays out of the Wasm dependency graph. Load the separate atlas explicitly if the application needs it. The packs are original work. See [how they are built](../assets/README.md).
 
+### Replay a saved pose
+
+Use the `seated.json` from the [quick start](../README.md#quick-start). The constructor fits the saved request and applies its appearance. Pass the pose separately when asking for joints or a GLB. Calling `body.pose("seated")` would use the preset and lose the right elbow edit.
+
+```bash
+node - <<'JS'
+const { readFileSync } = require("node:fs")
+const { Model } = require("./out/js/fp_wasm.js")
+let body
+try {
+    const saved = readFileSync("seated.json", "utf8")
+    body = new Model(saved)
+    const { pose: savedPose } = JSON.parse(saved)
+    if (!savedPose) throw new Error("Expected a pose in seated.json")
+    const pose = JSON.stringify(savedPose)
+    console.log(JSON.parse(body.joints(pose)).landmarks.length)
+    console.log(body.pose(pose).length)
+} catch (error) {
+    console.error(error)
+    process.exitCode = 1
+} finally {
+    body?.free()
+}
+JS
+```
+
+This prints the joint count and the GLB size in bytes. Compare decoded positions when checking the two writers. Floating-point differences can change the file size.
+
+### Check identity and storage
+
 To compare the release program with those Node bindings, give the [identity check](../scripts/check_identity.cjs) a **new** database path.
 
 ```bash

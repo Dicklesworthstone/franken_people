@@ -128,11 +128,13 @@ The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md)
 4. **Export.** `people create -i seated.json -o seated.glb` opens in Blender or any glTF 2.0 viewer.
 5. **Animate.** `people animate -i woman.json --motion walk --fps 30 -o walk.glb`. Add `--detail person` for skin, eyes, teeth and hair.
 6. **Reach for something.** `people reach -i woman.json --left 0.2,-0.4,1.1 -o reach.glb` puts the left palm on that point, in metres.
-7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments.
+7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments with 10 kg in each hand, 20 kg in all.
 
 To compare builds, try `people create --example muscular -o muscular.glb` and `people portrait --example muscular -o head.glb`. The [form editor](docs/forms.md) shows two fitted bodies at the same scale and can save an editable request. The [surface study](docs/surface-study.md) lists the exports, cameras and geometry checks needed to review a change.
 
 Every export needs a fresh path. Add `--dry-run` to compute the result and its SHA-256 without creating the file.
+
+Keep `seated.json` to replay the pose and appearance. The local `save` command stores only the normalized request. In [Node](docs/build.md#replay-a-saved-pose), pass the saved pose to the model to keep the 70° elbow angle.
 
 ## Command reference
 
@@ -198,6 +200,8 @@ Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up
 The ankles stay planted, so bent knees alone push the shins through the floor. `pose` and `balance` report that depth as `ground_penetration_m`. `balanced` is always false when it exceeds 6 mm.
 
 `loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. `--history` lists the push on each foot like a force plate would, with its point and its twist about the vertical. FrankenSim finds [the same joint moments](docs/build.md#frankensim-solver-bridge). Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
+
+Each joint's `time_s` identifies one sample with the largest moment. A symmetric squat can have nearly equal peaks on the way down and up. Small numerical differences between native and Wasm calculations can change which time is reported.
 
 ### Anatomy and contact
 
