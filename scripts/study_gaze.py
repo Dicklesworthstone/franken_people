@@ -6,9 +6,11 @@ The frames and films require visual review and cannot earn acceptance here.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 from pathlib import Path
 import sys
 
+from body_views import renderer_sha256
 from study_command import command, digest
 from study_files import matches, read, store
 
@@ -118,26 +120,76 @@ def photograph(folder, name, case):
     command(folder, "shoot-"+case, "node", HERE/"studio.mjs", file, "--capture", destination,
             "--shots", shots, *movie, "--light", light, "--photo", 64, "--bounce", 32,
             "--width", 632, "--height", 458)
+    return inspect_capture(folder, name, case)
+
+
+def check_camera(optical):
+    """Read the executed axis and field height independently of the shot request."""
+    axis = [p-f for p, f in zip(optical["position"], optical["focus"], strict=True)]
+    distance = math.hypot(*axis)
+    angle = math.radians(5)
+    require(distance > 0 and optical["fov"] == 7 and optical["roll"] == 0 and
+            math.dist([v/distance for v in axis], [math.sin(angle), 0., math.cos(angle)]) < 1e-7,
+            "wrong iris angle")
+    height = 2*distance*math.tan(math.radians(3.5))
+    require(optical["mm"] > 0 and abs(height - 43*optical["mm"]*1.18) < 1e-6,
+            "wrong iris magnification")
+    # studio.mjs focuses each still on the first moving surface along the
+    # central ray. That optical depth is separate from the camera transform.
+    require(math.isfinite(optical["sharp"]) and optical["sharp"] > 0, "invalid focus distance")
+    return {k: v for k, v in optical.items() if k != "sharp"}
+
+
+def inspect_capture(folder, name, case):
+    """Bind images to one export, a fixed optical setup and the renderer actually loaded."""
+    if not __debug__:
+        raise RuntimeError("enable assertions for renderer verification")
+    motion = case == "blink"
+    light = "portrait" if motion else "window"
+    times = [i/FPS for i in range(32)] if motion else [0, 1.75, 2, 2.25, 2.5, 2.75]
+    destination = folder / (case+"-study")
+    file = folder / (case+".glb")
     source = destination / "capture.json"
     data = read(source)
     require(matches(file, data["hashes"]["/person"]), "different input model")
     require(data["viewport"] == {"width": 632, "height": 458}, "wrong iris viewport")
-    report = dict(subject=name, clip=case, capture=digest(source), frames=len(data["shots"]))
+    require(not data["warnings"] and len(data["shots"]) == len(times), "incomplete capture")
+    first = data["shots"][0]["result"]
+    report = dict(subject=name, clip=case, capture=digest(source), frames=len(data["shots"]),
+                  renderer_sha256=renderer_sha256(data["hashes"]), lights=first["lights"],
+                  optical=check_camera(first["optical"]), focus_distances_m=[])
     if motion:
         film = data["film"]
-        require((film["count"], film["fps"], film["shutter"]) == (32, FPS, 0), "wrong film")
+        require((film["count"], film["fps"], film["shutter"], film["video"]) ==
+                (32, FPS, 0, "film.mp4"), "wrong film")
         report["film_sha256"] = digest(destination/"film.mp4")
-        times = [i/FPS for i in range(32)]
-    for shot, time in zip(data["shots"], times, strict=True):
+    for i, (shot, time) in enumerate(zip(data["shots"], times, strict=True)):
         result = shot["result"]
+        rust = result["rust"]
         require(result["time"] == time and result["view"] == "iris" and result["setup"] == light
-                and result["optical"]["fov"] == 7 and result["photograph"]["count"] == 64
-                and result["photograph"]["bounce"] == 32
-                and result["rust"]["enabled"] and not result["errors"], "wrong shot or GPU failure")
-        require((destination/shot["file"]).parent == destination and
-                matches(destination/shot["file"], shot["sha256"]), "changed image")
+                and check_camera(result["optical"]) == report["optical"] and result["lights"] == report["lights"]
+                and result["preset"] == "studio" and not result["clay"]
+                and result["photograph"]["count"] == 64 and result["photograph"]["bounce"] == 32
+                and rust["enabled"] and rust["initialized"] and rust["wasmCalls"] > 0
+                and rust["implementationOwner"] == "rust-wasm-f3d-runtime"
+                and not result["executed"]["missing"] and not result["errors"], "wrong shot or GPU failure")
+        report["focus_distances_m"].append(result["optical"]["sharp"])
+        expected = f"{i:05}.png" if motion else f"{i:03}-iris.png"
+        require(shot["file"] == expected and matches(destination/expected, shot["sha256"]), "changed image")
     print(name, case, report["frames"], "frames for review", flush=True)
     return report
+
+
+def compare_captures(shots):
+    """One renderer for the batch, one lamp setup per clip and one camera per head."""
+    require(len(shots) == len(SUBJECTS)*len(CLIPS) and
+            {(s["subject"], s["clip"]) for s in shots} == {(n, c) for n in SUBJECTS for c in CLIPS},
+            "incomplete eye study")
+    lamps, cameras = {}, {}
+    for shot in shots:
+        require(shot["renderer_sha256"] == shots[0]["renderer_sha256"], "renderer files changed")
+        require(shot["lights"] == lamps.setdefault(shot["clip"], shot["lights"]), "changed lights")
+        require(shot["optical"] == cameras.setdefault(shot["subject"], shot["optical"]), "changed camera")
 
 
 def main():
@@ -157,7 +209,7 @@ def main():
     try:
         report.update(program_sha256=digest(program), blender_sha256=digest(blender))
         report["scripts"] = {file: digest(HERE/file) for file in (
-            "study_gaze.py", "study_files.py", "study_command.py", "check_lids.py", "check_gaze.py",
+            "study_gaze.py", "study_files.py", "study_command.py", "body_views.py", "check_lids.py", "check_gaze.py",
             "check_portrait.py", "check_lashes.py", "check_face.py", "check_motion_surface.py")}
         sweep = dest/"sweep.json"
         store(sweep, wet_clip())
@@ -178,6 +230,7 @@ def main():
             for name in SUBJECTS:
                 for case in CLIPS:
                     report["shots"].append(photograph(dest/name, name, case))
+            compare_captures(report["shots"])
         require(matches(program, report["program_sha256"]) and matches(blender, report["blender_sha256"])
                 and all(matches(clips[file], sha) for file, sha in report["clips"].items())
                 and all(matches(HERE/file, sha) for file, sha in report["scripts"].items()), "input changed")

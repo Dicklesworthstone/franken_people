@@ -10,6 +10,28 @@ import study_gaze as study
 
 
 class GazeTests(unittest.TestCase):
+    def test_each_head_keeps_its_camera_and_each_clip_its_light(self):
+        rows = [dict(subject=name, clip=case, renderer_sha256="1"*64, lights=[case], optical=[name])
+                for name in study.SUBJECTS for case in study.CLIPS]
+        study.compare_captures(rows)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            study.compare_captures([*rows[1:], rows[1]])
+        for key, value, message in (("renderer_sha256", "2"*64, "renderer"),
+                                    ("lights", ["lamp"], "lights"), ("optical", [0], "camera")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                study.compare_captures([*rows[:-1], {**rows[-1], key: value}])
+
+    def test_focus_on_moving_lid_keeps_camera_axis_and_field_size(self):
+        distance = .043*1.18/(2*np.tan(np.radians(3.5)))
+        axis = np.array([np.sin(np.radians(5)), 0, np.cos(np.radians(5))])
+        shot = dict(position=tuple(axis*distance), focus=(0, 0, 0), roll=0, fov=7, mm=.001, sharp=.4)
+        camera = study.check_camera(shot)
+        self.assertEqual(study.check_camera(dict(shot, sharp=.397)), camera)
+        for changed in (dict(position=(0, 0, distance)), dict(position=tuple(axis*distance*1.2)),
+                        dict(fov=8), dict(roll=1), dict(sharp=float("inf")), dict(sharp=0)):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                study.check_camera(shot | changed)
+
     def test_sweep_contains_both_tight_lids_and_all_twenty_intervals(self):
         clip = study.wet_clip()
         self.assertEqual(clip["easing"], "linear")

@@ -107,7 +107,22 @@ The [blink study](../scripts/lid-motion.json) contains 33 samples including the 
 
 The runner writes the third clip as `sweep.json`. Both lids close in 5% steps at eight keys per second, first alone, then with full and partial tightening, cheek raise, lid raise and finally tightening with brow lowering and nose wrinkling. Include the transitions between these six runs. The 126 keys and 125 midpoints give 251 samples per line in this stress test. Only the blink and range clips supply review images.
 
-These engineering limits apply at the sampled poses. They cannot establish continuous contact between samples, optical accuracy, tear-fluid dynamics or photographic acceptance.
+The runner compares the hashes of every resource served to the studio
+except the GLB. It rejects a renderer change even when the revision number
+stays the same. Each head must keep one camera across both clips. The
+camera is 5° off axis, with a 7° vertical field of view covering 43 × 1.18
+reference millimetres. The lamps must match across heads for each clip.
+The studio focuses each still on the nearest surface along the central ray.
+When the lid closes, that distance changes. See `focus_distances_m`.
+
+In the body/13 four-head readback, the largest excess outside the opening
+was 0.49 mm² across 464 sampled eye poses. At rest the moving globe lost at
+most 0.79 mm² of cover inside the opening and left the visible corner area
+unchanged. The largest closed gap was one sample cell. Traces and films
+still show a conspicuous pink inner corner and a glassy reflection. These
+engineering limits apply at the sampled poses. They cannot establish
+continuous contact between samples, optical accuracy, tear-fluid dynamics
+or photographic acceptance.
 
 ## Move the face
 
