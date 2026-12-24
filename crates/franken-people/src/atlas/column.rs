@@ -4,7 +4,8 @@
 //! each joint, because the skin leans with it. How far each one turns about that axis follows what
 //! living people do: a lumbar joint can hardly turn, and more than half of a turned head comes from
 //! the joint below the atlas. The skin glides over that. A rib turns about its head on the vertebra, so
-//! that its front end stays with the breastbone, and its cartilage joins the two.
+//! that its front end stays with the breastbone, and its cartilage joins the two. A breath lifts the
+//! breastbone as far as the skin in front of it, and the ribs follow and swing outward.
 use super::{Element, Mesh, export::face_normals, limb::Carrier};
 use crate::{
     Body, Frame, Point,
@@ -45,6 +46,13 @@ const TILT: [f64; LEVELS + 1 - TRUNK] = [0.36, 1.83, 3.42, 4.92, 6.54, 7.62, 4.8
 const DOWN: [f64; LEVELS + 1 - TRUNK] = [4., 6., 10., 11., 11., 7.5, 10., 5.];
 /// The same with the chin going up. Here the skull goes farthest, on the atlas.
 const UP: [f64; LEVELS + 1 - TRUNK] = [4., 6., 10., 11., 11., 7.5, 4., 17.9];
+/// The front of the drawn breastbone at its top and at its lower end.
+const BREAST: [Point; 2] = [[0., -0.078, 1.459], [0., -0.097, 1.262]];
+/// The last rib whose cartilage reaches the breastbone. Each of the next three leans on the one above.
+const LAST: usize = 7;
+/// In a quiet breath the ribs lift their fronts by 0.8 of the angle by which they swing their sides up
+/// (Luu and others 2021).
+const SWING: f64 = 1.25;
 /// Where the skull nods on the atlas, on the drawn body in metres.
 const NODS: Point = [0., 0.014, 1.645];
 /// How far behind the middle of its disc a vertebra tips, in metres: lumbar, thoracic, cervical.
@@ -184,6 +192,8 @@ pub(super) struct Column {
     shares: [[f64; RIG.len()]; TRUNK],
     /// Rest heads of the pelvis and of the joints of the head, the breastbone and the top of the chest.
     heads: [Point; 4],
+    /// Both ends of the breastbone in the fitted body at rest, and their shifts by a litre of air.
+    breast: [[Point; 2]; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,6 +204,7 @@ enum Kind {
     Disc,
     Rib,
     Cartilage,
+    Breastbone,
 }
 
 /// Where a part belongs. Levels count from L5.
@@ -208,13 +219,21 @@ pub(super) struct Site {
 pub(super) struct Level {
     column: Arc<Column>,
     site: Site,
-    /// Head, front end and far end of the cartilage of this rib in the fitted body at rest.
-    rib: [Point; 3],
+    /// Head, front end and far end of the cartilage of this rib in the fitted body at rest, and
+    /// before it those of the ribs that it leans on.
+    rings: Vec<[Point; 3]>,
 }
 
 pub(super) fn site(part: &Element) -> Option<Site> {
     let id = part.id.as_str();
     let right = id.ends_with("_R");
+    if id == "STERNUM" {
+        return Some(Site {
+            level: TRUNK - 1,
+            kind: Kind::Breastbone,
+            right,
+        });
+    }
     for (prefix, kind) in [("RIB_", Kind::Rib), ("CARTILAGE_", Kind::Cartilage)] {
         if let Some(rest) = id.strip_prefix(prefix) {
             let rib: usize = rest.split_once('_')?.0.parse().ok()?;
@@ -279,7 +298,26 @@ impl Column {
             }),
             shares,
             heads: [0, HEAD, BREASTBONE, CHEST].map(|j| body.joints[j].head_m),
+            breast: [
+                BREAST.map(|p| fit(p, BREASTBONE as u8)),
+                body.breastbone_rise(BREAST),
+            ],
         }
+    }
+
+    /// The motion of the breastbone from the bind posture to a frame.
+    fn breastbone(&self, frame: &Frame) -> Motion {
+        let still = joint(frame, BREASTBONE, self.heads[2]);
+        if frame.breath_l == 0. {
+            return still;
+        }
+        let [ends, rise] = self.breast;
+        let [top, low] = [0, 1].map(|i| {
+            let lifted = add(ends[i], mul(rise[i], frame.breath_l));
+            moved(still, lifted)
+        });
+        let middle = |[a, b]: [Point; 2]| mul(add(a, b), 0.5);
+        towards(still.0, [middle(ends), ends[1]], middle([top, low]), low)
     }
 
     /// The motion of every vertebra from the bind posture to a frame.
@@ -366,21 +404,25 @@ impl Level {
                 kind: Kind::Bone,
                 ..self.site
             },
-            rib: self.rib,
+            rings: Vec::new(),
         })
     }
 
     pub(super) fn new(column: &Arc<Column>, site: Site, fit: impl Fn(Point) -> Point) -> Self {
-        let rib = match site.kind {
-            Kind::Bone | Kind::Disc => [[0.; 3]; 3],
+        let rings = match site.kind {
+            Kind::Bone | Kind::Disc | Kind::Breastbone => Vec::new(),
             Kind::Rib | Kind::Cartilage => {
-                CAGE[16 - site.level].map(|[x, y, z]| fit([if site.right { -x } else { x }, y, z]))
+                let rib = TRUNK - site.level;
+                let side = |[x, y, z]: Point| fit([if site.right { -x } else { x }, y, z]);
+                (rib.min(LAST)..=rib)
+                    .map(|i| CAGE[i - 1].map(side))
+                    .collect()
             }
         };
         Self {
             column: column.clone(),
             site,
-            rib,
+            rings,
         }
     }
 }
@@ -410,6 +452,28 @@ pub(super) fn upward(site: Site, mesh: &Mesh) -> Vec<f64> {
         .collect()
 }
 
+/// A collarbone. Its inner end stays with the breastbone, its outer end with the shoulder.
+#[derive(Debug)]
+pub(super) struct Collar {
+    pub(super) column: Arc<Column>,
+    /// The joint of the rig at its inner end, and both ends in the fitted body at rest.
+    pub(super) joint: usize,
+    pub(super) ends: [Point; 2],
+}
+
+impl Carrier for Collar {
+    fn motion(&self, frame: &Frame) -> Motion {
+        let still = joint(frame, self.joint, self.ends[0]);
+        if frame.breath_l == 0. {
+            return still;
+        }
+        let breast = joint(frame, BREASTBONE, self.column.heads[2]);
+        let away = rot(inverse(breast.0), sub(moved(still, self.ends[0]), breast.1));
+        let inner = moved(self.column.breastbone(frame), away);
+        towards(still.0, self.ends, inner, moved(still, self.ends[1]))
+    }
+}
+
 impl Carrier for Level {
     fn motion(&self, frame: &Frame) -> Motion {
         let all = self.column.motions(frame);
@@ -419,18 +483,56 @@ impl Carrier for Level {
             Kind::Bone => own,
             Kind::Disc if level > 0 => all[level - 1],
             Kind::Disc => joint(frame, 0, self.column.heads[0]),
-            Kind::Rib | Kind::Cartilage => {
-                let [head, front, end] = self.rib;
-                let cage = joint(frame, BREASTBONE, self.column.heads[2]);
-                let [from, to] = [moved(own, head), moved(cage, end)];
-                let lengths = [dist(head, front), dist(front, end)];
-                let joint = meet([from, to, moved(cage, front)], lengths);
-                if self.site.kind == Kind::Rib {
-                    return towards(own.0, [head, front], from, joint);
-                }
-                towards(cage.0, [front, end], joint, to)
-            }
+            Kind::Breastbone => self.column.breastbone(frame),
+            Kind::Rib => self.ring(frame, &all)[0],
+            Kind::Cartilage => self.ring(frame, &all)[1],
         }
+    }
+}
+
+impl Level {
+    /// The motions of this rib and of its cartilage.
+    fn ring(&self, frame: &Frame, all: &[Motion; LEVELS]) -> [Motion; 2] {
+        // What the cartilage ends on, without air and with it.
+        let mut calm = joint(frame, BREASTBONE, self.column.heads[2]);
+        let mut hold = self.column.breastbone(frame);
+        let mut both = [hold; 2];
+        for (k, &[head, front, end]) in self.rings.iter().enumerate() {
+            let own = all[self.site.level + self.rings.len() - 1 - k];
+            let from = moved(own, head);
+            let lengths = [dist(head, front), dist(front, end)];
+            let hang = |hold: Motion, goal: Point| {
+                let to = moved(hold, end);
+                let hinge = meet([from, to, goal], lengths);
+                [
+                    towards(own.0, [head, front], from, hinge),
+                    towards(hold.0, [front, end], hinge, to),
+                ]
+            };
+            let still = hang(calm, moved(calm, front));
+            both = still;
+            if frame.breath_l != 0. {
+                // In a breath the front end of a rib goes as far as the end of its cartilage.
+                let to = moved(hold, end);
+                let rise = sub(to, moved(calm, end));
+                both = hang(hold, add(moved(calm, front), rise));
+                if k == 0 {
+                    // It also swings up and out like the handle of a bucket, about the line from the
+                    // spine to the breastbone. Ribs that lean on it go along.
+                    let line = sub(to, from);
+                    let along = unit(line);
+                    let lift = length(sub(rise, mul(along, dot(rise, along)))) / length(line);
+                    let out = if self.site.right { -SWING } else { SWING };
+                    let swing = axis(along, out * lift.to_degrees());
+                    both = both.map(|(turn, shift)| {
+                        let shift = add(from, rot(swing, sub(shift, from)));
+                        (compose(swing, turn), shift)
+                    });
+                }
+            }
+            (calm, hold) = (still[1], both[1]);
+        }
+        both
     }
 }
 
@@ -492,11 +594,11 @@ mod tests {
         assert_eq!(of("RIB_1_L"), Some((16, Kind::Rib, false)));
         assert_eq!(of("RIB_12_R"), Some((5, Kind::Bone, true)));
         assert_eq!(of("CARTILAGE_7_R"), Some((10, Kind::Cartilage, true)));
+        assert_eq!(of("STERNUM"), Some((16, Kind::Breastbone, false)));
         for id in [
             "SACRUM",
             "TIBIA_L",
             "CLAVICLE_L",
-            "STERNUM",
             "TALUS_R",
             "CRANIUM",
             "LOWER_CANINE_L",
@@ -657,20 +759,106 @@ mod tests {
             for (angles, side) in (BENT.into_iter()).flat_map(|v| [(v, "L"), (v, "R")]) {
                 let f = bent(&b, angles);
                 let all = column.motions(&f);
+                let mut above = joint(&f, BREASTBONE, column.heads[2]);
                 for i in 1..=CAGE.len() {
                     let [bone, cartilage] = ["RIB", "CARTILAGE"].map(|name| {
                         let part = a.element(&format!("{name}_{i}_{side}")).unwrap();
                         let j = part.main_joint;
                         Level::new(&column, site(part).unwrap(), |p| r.place(p, j))
                     });
-                    let [head, front, end] = bone.rib;
+                    let [head, front, end] = *bone.rings.last().unwrap();
                     let (rib, link) = (bone.motion(&f), cartilage.motion(&f));
                     assert!(dist(moved(rib, head), moved(all[17 - i], head)) < 1e-9);
                     assert!(dist(moved(rib, front), moved(link, front)) < 1e-9);
-                    let goal = f.transform(&b, BREASTBONE, end);
-                    let off = dist(moved(link, end), goal);
+                    // The first seven cartilages reach the breastbone. The next lean on the one above.
+                    let off = dist(moved(link, end), moved(above, end));
                     assert!(off < 1e-6, "{desc} {angles:?} {i} {side}: {off}");
+                    if i >= LAST {
+                        above = link;
+                    }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_breath_lifts_the_breastbone_and_swings_the_ribs_up_and_out() {
+        let a = Atlas::open(PACK).unwrap();
+        for desc in PEOPLE {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            let mut pose = Pose::preset("stand").unwrap();
+            let still = b.pose(&pose).unwrap();
+            pose.breath_l = b.quiet_breath_l();
+            let full = b.pose(&pose).unwrap();
+            let shifts = |id: &str| -> Vec<(Point, Point)> {
+                let bound = r.bind(a.element(id).unwrap(), &a.mesh(id).unwrap());
+                let [from, to] = [&still, &full].map(|f| r.pose(&bound, f).unwrap());
+                from.into_iter()
+                    .zip(to)
+                    .map(|(p, q)| (p, sub(q, p)))
+                    .collect()
+            };
+            let bone = shifts("STERNUM");
+            for (_, d) in &bone {
+                assert!(d[1] < 0. && d[2] > 0. && d[0].abs() < 1e-9, "{desc} {d:?}");
+            }
+            let by_height = |p: &&(Point, Point), q: &&(Point, Point)| p.0[2].total_cmp(&q.0[2]);
+            let [top, low] = [
+                bone.iter().max_by(by_height).unwrap().1,
+                bone.iter().min_by(by_height).unwrap().1,
+            ];
+            // De Groote and others (1997) measured 3 to 5 mm in seated adults, on the skin at the third and
+            // the fifth cartilage.
+            for i in [3, 5] {
+                let level = r.place(CAGE[i - 1][2], BREASTBONE as u8)[2];
+                let away = |p: &&(Point, Point)| (p.0[2] - level).abs();
+                let near = (bone.iter()).min_by(|p, q| away(p).total_cmp(&away(q)));
+                let way = length(near.unwrap().1);
+                let least = if desc == EXAMPLE_CHILD { 0. } else { 0.003 };
+                assert!((least..0.005).contains(&way), "{desc} cartilage {i} {way}");
+            }
+            // The upper ribs turn at least as far as the lower ones (Wilson and others 1987), and they are
+            // shorter. So the top of the breastbone moves less than its lower end, but not much less.
+            let share = length(top) / length(low);
+            assert!(
+                (0.6..1.).contains(&share),
+                "{desc} top of the breastbone {share}"
+            );
+            for i in 1..=CAGE.len() {
+                for (side, out) in [("L", 1.), ("R", -1.)] {
+                    let id = format!("RIB_{i}_{side}");
+                    let all = shifts(&id);
+                    let widest = |v: &&(Point, Point)| v.0[0] * out;
+                    let (_, d) = (all.iter())
+                        .max_by(|p, q| widest(p).total_cmp(&widest(q)))
+                        .unwrap();
+                    assert!(d[2] > 0., "{desc} {id} {d:?}");
+                    // The first rib lies flat, so its side rises but hardly widens the chest.
+                    let wider = d[0] * out;
+                    let limits = if i == 1 { -0.0003..0.0003 } else { 0.0..0.004 };
+                    assert!(limits.contains(&wider), "{desc} {id} {wider} {d:?}");
+                    // The back end stays on its vertebra, which a breath does not move.
+                    let site = site(a.element(&id).unwrap()).unwrap();
+                    let column = Arc::new(Column::new(&b, |p, j| r.place(p, j)));
+                    let j = a.element(&id).unwrap().main_joint;
+                    let rib = Level::new(&column, site, |p| r.place(p, j));
+                    let [was, is] =
+                        [&still, &full].map(|f| moved(rib.motion(f), rib.rings.last().unwrap()[0]));
+                    assert!(dist(was, is) < 1e-9);
+                }
+            }
+            // The inner end of a collarbone keeps its distance from the breastbone.
+            let near = |id: &str, way: f64| {
+                let ends = shifts(id);
+                (ends.into_iter())
+                    .min_by(|p, q| (p.0[0] * way).total_cmp(&(q.0[0] * way)))
+                    .unwrap()
+                    .1
+            };
+            for (id, way) in [("CLAVICLE_L", 1.), ("CLAVICLE_R", -1.)] {
+                let off = dist(near(id, way), top);
+                assert!(off < 0.001, "{desc} {id} {off}");
             }
         }
     }

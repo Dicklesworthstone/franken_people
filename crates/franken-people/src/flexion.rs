@@ -192,6 +192,12 @@ impl Body {
         output
     }
 
+    /// How far one litre of air shifts both drawn `ends` of the breastbone in the bind posture, in metres.
+    pub(crate) fn breastbone_rise(&self, ends: [Point; 2]) -> [Point; 2] {
+        let breath = self.bends.breath.get_or_init(|| breath::fit(self));
+        breath::breastbone(self, breath, ends)
+    }
+
     pub(crate) fn envelope_bind(&self, weights: Channels) -> Cow<'_, [Point]> {
         let [hl, kl, hr, kr, fl, fr, dl, dr, gl, gr, ..] = weights;
         let adult = self.shape.adult;

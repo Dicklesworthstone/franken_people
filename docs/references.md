@@ -241,6 +241,8 @@ From chin up to chin down C2 to C7 move by 45.5° ([Nagamoto and others 2014](ht
 
 A bend and a lean of the trunk keep the shares of the rig, because the skin leans with it. Measured shares for the lean put the spine up to 5 cm beside the middle of the skin.
 
+In a breath the breastbone follows the skin in front of it. The front of the chest rises and comes forward by 3 to 5 mm at the third and fifth cartilage of seated adults ([De Groote and others 1997](https://doi.org/10.1152/jappl.1997.83.5.1531)); ours moves by 4.1 to 4.6 mm there. Each of the first seven ribs also swings out about the line from the spine to the breastbone, 1.25 times as far as that line turns, because in quiet breathing the ribs lift 20 percent less than they swing ([Luu and others 2021](https://doi.org/10.1152/japplphysiol.01046.2020)). In a full breath they lift four times as far as they swing, which we leave out. The cartilages of ribs 8 to 10 lean on the one above and go along with it, and ribs 11 and 12 stay. We read the abstracts.
+
 [check_spine.py](../scripts/check_spine.py) measures the finished bones. Run `python3 scripts/check_spine.py assets/anatomy.fpsolid out/spine.json`. It compares seven sizes at 22 levels with the survey, measures the gap between the joint faces of all neighbours and looks for bones that cut into each other. Two levels swapped in memory have to fail.
 
 ## Skull and teeth

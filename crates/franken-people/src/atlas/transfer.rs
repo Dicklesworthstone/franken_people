@@ -5,7 +5,7 @@
 //! the limb around it. A tendon starts in muscle, so only its far end is rigid.
 use super::{
     Element, Mesh,
-    column::{Column, Level, site, upward},
+    column::{Collar, Column, Level, site, upward},
     limb::{Arms, Carrier},
 };
 use crate::shape::smooth;
@@ -13,7 +13,7 @@ use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*, skeleton::S
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/8";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/9";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -376,11 +376,26 @@ impl<'b> Registration<'b> {
         rows
     }
 
+    fn column(&self) -> &Arc<Column> {
+        (self.column).get_or_init(|| Arc::new(Column::new(self.body, |p, j| self.place(p, j))))
+    }
+
     fn bind_rows(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
         if part.layer == "bone" && part.span.is_none() && Arms::hold(part.main_joint) {
             let j = part.main_joint;
             let arms = (self.arms).get_or_init(|| Arms::new(self.body, self.female));
-            let carrier = arms.forearm(j).map(|bone| bone as Arc<dyn Carrier>);
+            let carrier = if part.id.starts_with("CLAVICLE_") {
+                let j = usize::from(j);
+                let ends = [j, j + 1].map(|j| self.body.joints[j].head_m);
+                let column = self.column().clone();
+                Some(Arc::new(Collar {
+                    column,
+                    joint: j,
+                    ends,
+                }) as Arc<dyn Carrier>)
+            } else {
+                arms.forearm(j).map(|bone| bone as Arc<dyn Carrier>)
+            };
             return (mesh.vertices.iter())
                 .map(|&p| Binding {
                     carrier: carrier.clone(),
@@ -390,9 +405,7 @@ impl<'b> Registration<'b> {
         }
         if let Some(site) = site(part) {
             let j = part.main_joint;
-            let column = (self.column)
-                .get_or_init(|| Arc::new(Column::new(self.body, |p, j| self.place(p, j))));
-            let level = Level::new(column, site, |p| self.place(p, j));
+            let level = Level::new(self.column(), site, |p| self.place(p, j));
             let above = level.above().map(|bone| Arc::new(bone) as Arc<dyn Carrier>);
             let shares = above.as_ref().map(|_| upward(site, mesh));
             let carrier: Arc<dyn Carrier> = Arc::new(level);

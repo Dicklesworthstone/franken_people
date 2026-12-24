@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 
-const rolling=/^((RADIUS|ULNA)_[LR]|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR])$/;
+const rolling=/^((RADIUS|ULNA|CLAVICLE)_[LR]|STERNUM|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR])$/;
 // A disc hangs between two bones, on a skin of its own.
 const hung=/^DISC_[LTC]\d+$/;
 

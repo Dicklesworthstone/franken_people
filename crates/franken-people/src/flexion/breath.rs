@@ -5,7 +5,7 @@ use super::Pair;
 use crate::{
     Body,
     basis::Region,
-    math::{add, mul, volume},
+    math::{add, dist, mul, volume},
     shape::smooth,
 };
 
@@ -16,6 +16,25 @@ const RIBS: f64 = 0.65;
 
 pub(super) fn weights(litres: f64) -> [f64; 2] {
     [RIBS * litres, (1. - RIBS) * litres]
+}
+
+/// How far one litre of air shifts both `ends` of the drawn breastbone, in the bind posture. The bone
+/// is stiff and lies under the skin along its whole length, so it takes the straight line that comes
+/// closest to the shifts of the skin beside it.
+pub(super) fn breastbone(body: &Body, pair: &Pair, ends: [[f64; 3]; 2]) -> [[f64; 3]; 2] {
+    const STEPS: usize = 8;
+    let (mut mean, mut slope, mut spread) = ([0.; 3], [0.; 3], 0.);
+    for k in 0..=STEPS {
+        let t = k as f64 / STEPS as f64;
+        let at = add(mul(ends[0], 1. - t), mul(ends[1], t));
+        let away = |&(i, _): &(u32, _)| dist(body.basis.points[i as usize], at);
+        let near = (pair.0[0].iter()).min_by(|a, b| away(a).total_cmp(&away(b)));
+        let skin = near.map_or([0.; 3], |(_, d)| [0., RIBS * d[1], RIBS * d[2]]);
+        mean = add(mean, mul(skin, 1. / (STEPS + 1) as f64));
+        slope = add(slope, mul(skin, t - 0.5));
+        spread += (t - 0.5).powi(2);
+    }
+    [-0.5, 0.5].map(|t| add(mean, mul(slope, t / spread)))
 }
 
 /// Direction of both motions at a point of the 1800 mm form, in units that `fit` scales.

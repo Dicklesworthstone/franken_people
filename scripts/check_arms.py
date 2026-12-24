@@ -52,7 +52,7 @@ HAND = WRIST + [f"METACARPAL_{i}" for i in range(1, 6)] + [f"PROXIMAL_PHALANX_{i
     f"MIDDLE_PHALANX_{i}" for i in FINGERS] + [f"DISTAL_PHALANX_{i}" for i in range(1, 6)]
 ARM = ["CLAVICLE", "SCAPULA", "HUMERUS", "ULNA", "RADIUS"]
 SMALL = ["OUTER_SESAMOID", "INNER_SESAMOID"]
-FREE = re.compile(r"(RADIUS|ULNA)_[LR]|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR]")
+FREE = re.compile(r"(RADIUS|ULNA|CLAVICLE)_[LR]|STERNUM|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR]")
 # A disc hangs between two bones, on a skin of its own.
 HUNG = re.compile(r"DISC_[LTC]\d+")
 KIND = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}

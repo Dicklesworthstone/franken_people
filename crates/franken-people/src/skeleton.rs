@@ -253,4 +253,52 @@ mod tests {
             }
         });
     }
+
+    #[test]
+    fn ribs_stay_inside_a_breath() {
+        let atlas = Atlas::open(PACK).unwrap();
+        let check = |desc: &str| -> Vec<String> {
+            let mut out = Vec::new();
+            let b = body(desc);
+            let fit = Registration::new(&b);
+            // A quiet breath, and a very deep one. The skin only enlarges its quiet breath, so in the
+            // deep one bones come through by up to 4.7 mm in very thin people and in children. That
+            // is a known fault, and it must not grow.
+            let quiet = b.quiet_breath_l();
+            for (litres, most) in [(quiet, 0.001), ((6. * quiet).min(3.), 0.005)] {
+                let mut pose = Pose::preset("stand").unwrap();
+                pose.breath_l = litres;
+                let frame = b.pose(&pose).unwrap();
+                let skin = b.collider(&frame).unwrap();
+                for e in atlas.elements().iter().filter(|e| {
+                    ["RIB_", "CARTILAGE_", "STERNUM", "CLAVICLE_"]
+                        .iter()
+                        .any(|name| e.id.starts_with(name))
+                }) {
+                    let points = fit.bind(e, &atlas.mesh(&e.id).unwrap());
+                    let c = skin
+                        .containment(&fit.pose(&points, &frame).unwrap(), 600)
+                        .unwrap();
+                    if c.largest_escape_m >= most {
+                        let mm = 1000. * c.largest_escape_m;
+                        out.push(format!("{desc} {litres:.2} l {} {mm:.2} mm", e.id));
+                    }
+                }
+            }
+            out
+        };
+        let people = [
+            "28y man 178cm 78kg",
+            "28y man 160cm 45kg 7% body fat",
+            "25y woman 175cm 48kg 14% body fat",
+            "26y woman 165cm 60kg",
+            "8y boy 128cm 26kg",
+            "28y man 178cm 130kg",
+        ];
+        let out: Vec<String> = std::thread::scope(|s| {
+            let all = people.map(|desc| s.spawn(move || check(desc)));
+            all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        assert!(out.is_empty(), "{out:#?}");
+    }
 }
