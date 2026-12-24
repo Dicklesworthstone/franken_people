@@ -4,6 +4,7 @@ blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_port
 Pass --mouth-motion after -- for a separate check of all crowns against
 the moving face and one another at every exported animation sample.
 Use --lid-motion to look for hidden crossings between the moving lids.
+Use --wet-motion to check the four tear lines at keys and halfway between.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
 face, ears and all twelve anterior crowns for both internal and mutual
@@ -75,6 +76,49 @@ def lid_motion(path):
     ok = not any(row["pairs"] for row in rows)
     print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
                           samples=rows, passed=ok), allow_nan=False), flush=True)
+    return ok
+
+
+WET_LINES = ("tear_R", "tear_L", "film_R", "film_L")
+
+
+def wet_samples(model):
+    """A closed sweep can turn through its own end cap while both lids stay clear."""
+    times = model.times
+    if len(times) < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
+        raise ValueError("expected an animated tear line")
+    faces = model.faces.tolist()
+    faults, volumes = [], []
+    for step in range(2*len(times)-1):
+        i, half = divmod(step, 2)
+        q, _ = model.skin(i, 0.5*half)
+        # Centre the very small tube before summing its signed tetrahedra.
+        v = volume(q-q.mean(axis=0), model.faces)
+        pairs = intersections(q, faces)
+        if not np.isfinite(v):
+            raise ValueError("non-finite tear volume")
+        if pairs or v <= 0:
+            t = (times[i]+times[i+1])/2 if half else times[i]
+            faults.append(dict(time_s=float(t), volume_m3=v, pairs=len(pairs), first_pairs=pairs[:8]))
+        volumes.append(v)
+    return dict(samples=len(volumes), volume_m3=[min(volumes), max(volumes)], failures=faults)
+
+
+def wet_motion(path):
+    blob = path.read_bytes()
+    results, clock = {}, None
+    for name in WET_LINES:
+        model = Export(path, shared_meshes=[name], blob=blob)
+        unique, _ = welded(model, model.vertices)
+        if len(unique) != 600 or len(unique) != len(model.vertices):
+            raise ValueError(f"expected 60 ten-point rings on {name}")
+        if clock is not None and not np.array_equal(clock, model.times):
+            raise ValueError(f"different tear sample times on {name}")
+        clock = model.times
+        results[name] = wet_samples(model)
+    ok = not any(r["failures"] for r in results.values())
+    print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
+                          keys=len(clock), lines=results, passed=ok), allow_nan=False), flush=True)
     return ok
 
 
@@ -232,7 +276,7 @@ def check(path):
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions for GLB checks')
     files=sys.argv[sys.argv.index('--')+1:]
-    modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion}
+    modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion, "--wet-motion": wet_motion}
     run = modes.get(files[0], check) if files else check
     if run is not check:
         files = files[1:]

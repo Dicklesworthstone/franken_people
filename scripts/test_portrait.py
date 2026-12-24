@@ -1,4 +1,4 @@
-"""Synthetic geometry controls for check_portrait.py --lid-motion, run in Blender."""
+"""Synthetic controls for the lid pockets and tear lines, run in Blender."""
 from pathlib import Path
 import sys
 import unittest
@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_portrait import lid_pairs
+from check_portrait import lid_pairs, wet_samples
 
 
 class Lids(unittest.TestCase):
@@ -40,6 +40,30 @@ class Lids(unittest.TestCase):
             lid_pairs(self.points, self.faces[:3], self.eyes)
         with self.assertRaisesRegex(ValueError, "eye centres"):
             lid_pairs(self.points, self.faces, self.eyes[[0, 0]])
+
+    def test_wet_crossing_only_at_midpoint_and_inverted_volume(self):
+        class Pass:
+            times = np.array([0., 0.125])
+            tet = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+            faces = np.vstack([tet, tet+4])
+
+            def skin(self, index, fraction):
+                points = np.vstack([np.zeros(3), np.eye(3)])
+                across = 4*(index+fraction)-2
+                q = np.vstack([points, points+[across+0.2, 0.1, 0.15]])
+                return q*0.0002+[0, 1.7, 0.08], None
+
+        m = Pass()
+        row = wet_samples(m)
+        self.assertEqual(row["samples"], 3)
+        fault, = row["failures"]
+        self.assertEqual(fault["time_s"], 0.0625)
+        self.assertGreater(fault["pairs"], 0)
+        m.faces = m.faces[:, ::-1]
+        self.assertEqual(len(wet_samples(m)["failures"]), 3)
+        m.times = m.times[:1]
+        with self.assertRaisesRegex(ValueError, "animated tear"):
+            wet_samples(m)
 
 
 if __name__ == "__main__":

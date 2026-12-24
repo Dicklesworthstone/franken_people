@@ -1,5 +1,4 @@
 """Negative controls for the exported-eye measurements. No fitted model needed."""
-import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -7,9 +6,38 @@ from unittest.mock import patch
 import numpy as np
 
 import check_gaze as gaze
+import study_gaze as study
 
 
 class GazeTests(unittest.TestCase):
+    def test_sweep_contains_both_tight_lids_and_all_twenty_intervals(self):
+        clip = study.wet_clip()
+        self.assertEqual(clip["easing"], "linear")
+        keys = clip["keys"]
+        self.assertEqual([k["time_s"] for k in keys], [i/8 for i in range(126)])
+        for i, key in enumerate(keys):
+            for side in ("left", "right"):
+                expression = key["pose"]["expression"]
+                self.assertEqual(expression[side+".lid_close"], (i % 21)/20)
+                if i == 27:
+                    self.assertEqual(expression[side+".lid_tighten"], 1)
+
+    def test_wet_report_rejects_omitted_samples_and_substituted_meshes(self):
+        models = {name: Path(name+".glb") for name in ("blink", "limits", "sweep")}
+        rows = [dict(file=name+".glb", sha256=name, keys=n, lines={
+            id_: dict(samples=2*n-1, failures=[], volume_m3=[1e-10, 2e-10])
+            for id_ in ("film_L", "film_R", "tear_L", "tear_R")})
+            for name, n in zip(models, (33, 25, 126), strict=True)]
+        with patch("study_files.digest", lambda path: path.stem):
+            study.verify_wet(rows, models)
+            with self.assertRaises(ValueError):
+                study.verify_wet(rows[:2], models)
+            with self.assertRaisesRegex(ValueError, "wrong wet check"):
+                study.verify_wet(rows[::-1], models)
+            rows[-1]["lines"]["tear_R"]["samples"] = 126
+            with self.assertRaisesRegex(ValueError, "sweep tear_R"):
+                study.verify_wet(rows, models)
+
     def test_about_joint_not_mean_of_points(self):
         joint = np.array([32., -67., 1688.])
         # More points on the anterior hemisphere. Their mean is not the joint.
@@ -51,7 +79,7 @@ class GazeTests(unittest.TestCase):
 
     def test_exact_clip_clocks_and_commands(self):
         def keys(clip):
-            return json.loads(Path(__file__).with_name(clip).read_text())["keys"]
+            return study.read(Path(__file__).with_name(clip))["keys"]
 
         blink = keys("lid-motion.json")
         with self.assertRaisesRegex(gaze.face.Fault, "clock"):

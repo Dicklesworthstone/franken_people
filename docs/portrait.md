@@ -89,7 +89,7 @@ The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles pe
 
 ### Watch the eye turn and close
 
-Use the same four adults for both clips. This writes 20 head exports, the exact commands, both output streams, digests, per-sample measurements and `report.json` under a new directory. Add `--capture` for one FrankenThreeD film and six window-lit stills per person. Inspect those separately, including the last open frame on either side of each blink.
+Use the same four adults for all three clips. This writes 24 head exports, the exact commands, both output streams, digests, per-sample measurements and `report.json` under a new directory. Add `--capture` for one FrankenThreeD film and six window-lit stills per person. Inspect those separately, including the last open frame on either side of each blink.
 
 ```sh
 python3 -B scripts/test_gaze.py -v
@@ -103,6 +103,9 @@ The [blink study](../scripts/lid-motion.json) contains 33 samples including the 
 * [Read back the motion](../scripts/check_gaze.py) from the GLB, including morphs, joint transforms and weights. Fit a proper rotation to the vertices of each globe. Check the commanded angle to 0.1°, the pivot to 0.01 mm and rigid motion to 0.01 mm. Measurements use head coordinates scaled to 64.2 mm between eye joints. See `scale_m_per_mm` for the fitted length of one reference millimetre.
 * Cast anterior rays every 0.1 mm. Allow one cell around the resting aperture for the rotating triangulation and at most 1 mm² of exposure beyond that band. With the lids at rest, allow 2 mm² lost inside the opening and 0.25 mm² change in visible pink corner. At full closure no column may show more than 0.1 mm of globe.
 * Use `check_portrait.py --lid-motion` after Blender's `--` separator to reject a split seam or intersecting nonadjacent triangles in either lid pocket. An opaque lid can hide both failures. Use `check_lashes.py --motion` to check root embedment, emergence and clearance of all 364 ribbons against the moving face. The neutral check also tests the placement relative to the tear sweeps.
+* Use `check_portrait.py --wet-motion` to check each of the four closed tear lines at every key and every midpoint of all three clips. Each line has 60 rings of ten points. Require positive signed volume in m³ and zero intersections between nonadjacent triangles. A tight squint at 30% closure can tip the short end through its neighbour. The ring plane follows the local tangent as its centre moves.
+
+The runner writes the third clip as `sweep.json`. Both lids close in 5% steps at eight keys per second, first alone, then with full and partial tightening, cheek raise, lid raise and finally tightening with brow lowering and nose wrinkling. Include the transitions between these six runs. The 126 keys and 125 midpoints give 251 samples per line in this stress test. Only the blink and range clips supply review images.
 
 These engineering limits apply at the sampled poses. They cannot establish continuous contact between samples, optical accuracy, tear-fluid dynamics or photographic acceptance.
 

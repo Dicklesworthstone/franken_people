@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 
 from study_command import command, digest
+from study_files import matches, read, store
 
 HERE = Path(__file__).resolve().parent
 FPS = 8
@@ -31,18 +32,45 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def wet_clip():
+    """Sample the lid path under different loads, including the tight 30% squint."""
+    keys = []
+    for action in ({}, {"lid_tighten": 1}, {"lid_tighten": 0.7}, {"cheek_raise": 1},
+                   {"lid_raise": 1}, {"lid_tighten": 1, "brow_lower": 1, "nose_wrinkle": 1}):
+        for step in range(21):
+            expression = {f"{side}.{channel}": value for side in ("left", "right")
+                          for channel, value in dict(action, lid_close=step/20).items()}
+            keys.append(dict(time_s=len(keys)/FPS, pose=dict(support="free", expression=expression)))
+    return dict(easing="linear", keys=keys)
+
+
+def verify_wet(rows, models):
+    """Every saved line must have been checked at the keys and halfway between."""
+    expected = {"blink": 33, "limits": 25, "sweep": 126}
+    for (case, count), row in zip(expected.items(), rows, strict=True):
+        require(row["file"] == models[case].name and matches(models[case], row["sha256"]),
+                f"wrong wet check input for {case}")
+        lines = row["lines"]
+        require(row["keys"] == count and set(lines) == {"tear_R", "tear_L", "film_R", "film_L"},
+                f"incomplete wet check for {case}")
+        for name, line in lines.items():
+            require(line["samples"] == 2*count-1 and not line["failures"] and line["volume_m3"][0] > 0,
+                    f"incomplete or failed wet check for {case} {name}")
+
+
 def subject(folder, name, program, blender):
     description, tone = SUBJECTS[name]
     folder.mkdir()
     models = {}
     records = []
-    for case, options in CASES.items():
+    sweep = ["--clip", folder.parent/"sweep.json", "--fps", str(FPS)]
+    for case, options in dict(CASES, sweep=sweep).items():
         path = folder / (case+".glb")
         receipt = command(folder, "export-"+case, program, "portrait", description,
                           "--hair", "none", "--tone", tone, "--json", *options, "-o", path)
-        data = json.loads(receipt.read_bytes())["data"]
+        data = read(receipt)["data"]
         artifact = data["artifact"]
-        require(artifact["published"] and artifact["sha256"] == digest(path), f"wrong {case} GLB")
+        require(artifact["published"] and matches(path, artifact["sha256"]), f"wrong {case} GLB")
         models[case] = path
         records.append(dict(case=case, id=data["person"]["id"], sha256=artifact["sha256"]))
     require(len({r["id"] for r in records}) == 1, "different fits in one subject")
@@ -58,14 +86,18 @@ def subject(folder, name, program, blender):
         ("lashes", [*bpy, HERE/"check_lashes.py", "--", models["stand"]]),
         ("roots", [*bpy, HERE/"check_lashes.py", "--", "--motion", models["blink"], models["limits"]]),
         ("folds", [*bpy, HERE/"check_portrait.py", "--", "--lid-motion", models["blink"], models["limits"]]),
+        ("wet", [*bpy, HERE/"check_portrait.py", "--", "--wet-motion",
+                 models["blink"], models["limits"], models["sweep"]]),
     ]
     result = dict(subject=name, files=records, checks=[], exit_status=0)
     for label, args in checks:
         try:
             raw = command(folder, label, *args)
             rows = [json.loads(line) for line in raw.read_bytes().splitlines() if line.startswith(b"{")]
-            count = {"solids": 3, "roots": 2, "folds": 2}.get(label, 1)
+            count = {"solids": 3, "roots": 2, "folds": 2, "wet": 3}.get(label, 1)
             require(len(rows) == count and all(r["passed"] for r in rows), "missing or failed report")
+            if label == "wet":
+                verify_wet(rows, models)
             result["checks"].append(dict(name=label, reports=len(rows), sha256=digest(raw), exit_status=0))
             print(name, label, "ok", flush=True)
         except Exception as err:
@@ -87,8 +119,9 @@ def photograph(folder, name, case):
             "--shots", shots, *movie, "--light", light, "--photo", 64, "--bounce", 32,
             "--width", 632, "--height", 458)
     source = destination / "capture.json"
-    data = json.loads(source.read_bytes())
-    require(data["hashes"]["/person"] == digest(file), "different input model")
+    data = read(source)
+    require(matches(file, data["hashes"]["/person"]), "different input model")
+    require(data["viewport"] == {"width": 632, "height": 458}, "wrong iris viewport")
     report = dict(subject=name, clip=case, capture=digest(source), frames=len(data["shots"]))
     if motion:
         film = data["film"]
@@ -99,9 +132,10 @@ def photograph(folder, name, case):
         result = shot["result"]
         require(result["time"] == time and result["view"] == "iris" and result["setup"] == light
                 and result["optical"]["fov"] == 7 and result["photograph"]["count"] == 64
+                and result["photograph"]["bounce"] == 32
                 and result["rust"]["enabled"] and not result["errors"], "wrong shot or GPU failure")
         require((destination/shot["file"]).parent == destination and
-                digest(destination/shot["file"]) == shot["sha256"], "changed image")
+                matches(destination/shot["file"], shot["sha256"]), "changed image")
     print(name, case, report["frames"], "frames for review", flush=True)
     return report
 
@@ -121,8 +155,15 @@ def main():
     program, blender = args.people.resolve(), args.blender.resolve()
     report = dict(argv=sys.argv, results=[], shots=[], exit_status=1, photographic_acceptance=False)
     try:
-        report["program_sha256"] = digest(program)
-        report["clips"] = {file: digest(HERE/file) for file in CLIPS.values()}
+        report.update(program_sha256=digest(program), blender_sha256=digest(blender))
+        report["scripts"] = {file: digest(HERE/file) for file in (
+            "study_gaze.py", "study_files.py", "study_command.py", "check_lids.py", "check_gaze.py",
+            "check_portrait.py", "check_lashes.py", "check_face.py", "check_motion_surface.py")}
+        sweep = dest/"sweep.json"
+        store(sweep, wet_clip())
+        clips = {file: HERE/file for file in CLIPS.values()}
+        clips[sweep.name] = sweep
+        report["clips"] = {file: digest(path) for file, path in clips.items()}
 
         def run(name):
             try:
@@ -137,16 +178,16 @@ def main():
             for name in SUBJECTS:
                 for case in CLIPS:
                     report["shots"].append(photograph(dest/name, name, case))
-        require(report["program_sha256"] == digest(program) and all(
-            sha == digest(HERE/file) for file, sha in report["clips"].items()), "input changed")
+        require(matches(program, report["program_sha256"]) and matches(blender, report["blender_sha256"])
+                and all(matches(clips[file], sha) for file, sha in report["clips"].items())
+                and all(matches(HERE/file, sha) for file, sha in report["scripts"].items()), "input changed")
         require(all(x["exit_status"] == 0 for x in report["results"]), "failed geometry")
         report["exit_status"] = 0
     except Exception as err:
         report["error"] = str(err)
         print("failed", err, file=sys.stderr)
     finally:
-        with (dest/"report.json").open("x", encoding="utf8") as log:
-            json.dump(report, log, indent=2, allow_nan=False, sort_keys=True)
+        store(dest/"report.json", report)
     return report["exit_status"]
 
 
