@@ -142,7 +142,9 @@ export async function createExposure(renderer, canvas) {
       const texture = usage => device.createTexture({size: [width, height], format: 'rgba16float',
         usage: usage | GPUTextureUsage.TEXTURE_BINDING});
       frame = texture(GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
-      image = texture(GPUTextureUsage.STORAGE_BINDING);
+      // The final photograph is written after all lamp samples. Reuse its
+      // texture for a single paired measurement during the exposure.
+      image = texture(GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
       const buffers = [sum, shine, colour, place, facing, glow, gloss] = Array.from({length: 7}, () => device.createBuffer({size: 16 * width * height,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC}));
       groups = new Map(buffers.map(buffer => [buffer, device.createBindGroup({layout, entries: [frame.createView(),
@@ -234,10 +236,10 @@ export async function createExposure(renderer, canvas) {
       for (const [buffer, what, change, through] of takes) {
         change?.();
         await renderer.renderAsync(what, camera);
-        device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
+        device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: through === 'store' ? image : frame, colorSpace: 'srgb'},
           [width, height]);
         if (buffer) run(add, buffer, weight);
-        if (through) addThrough({frame, place, facing, sum, camera, lamp: spot.position, weight: through * weight, pitch, near: haze[0], far: haze[1]});
+        if (through === 'add') addThrough({frame, transmitted: image, place, facing, sum, camera, lamp: spot.position, weight, pitch, near: haze[0], far: haze[1]});
       }
       if (zoom !== 1) {
         scene.scale.setScalar(1);
@@ -258,7 +260,7 @@ export async function createExposure(renderer, canvas) {
     const dull = () => { for (const {m} of own) { m.color.set(0); m.attenuationColor.set(0); } };
     const takes = own.length ? [[sum, scene, bright], [shine, scene, dull]] : [[sum, scene]];
     // What black skin shows with light from behind and not without it has come through.
-    const behind = own.length ? [[sum, scene, bright], [null, scene, backlit, 1], [shine, scene, dull, -1]] : takes;
+    const behind = own.length ? [[sum, scene, bright], [null, scene, backlit, 'store'], [shine, scene, dull, 'add']] : takes;
     /** Whether the lamp may be behind something that the camera sees. */
     const back = () => {
       const lamp = spot.position.clone().sub(aim), eye = camera.position.clone().sub(aim);

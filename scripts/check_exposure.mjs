@@ -129,7 +129,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
 
 /** Runs in the page. Photograph a sheet or a ball of skin from straight above, with a small lamp at `at`.
  * Returns one row of red light, and what the renderer sends through skin without any depth. */
-async function backlit({shape,at,glow,span,thick=.0018}) {
+async function backlit({shape,at,glow,span,thick=.0018,polished=false}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -140,6 +140,10 @@ async function backlit({shape,at,glow,span,thick=.0018}) {
   const scene=new T.Scene();
   scene.background=new T.Color(0);
   const material=new T.MeshPhysicalMaterial({color:0x808080,roughness:1,specularIntensity:0,thickness:.1,attenuationDistance:thick});
+  if(polished){
+    material.roughness=.31;
+    material.specularIntensity=1;
+  }
   material.attenuationColor.setRGB(glow,0,0);
   material.shadowSide=T.FrontSide;
   const skin=new T.Mesh(shape.ball?new T.SphereGeometry(shape.ball,256,128):new T.BoxGeometry(.06,shape.sheet,.06,7,7,7),material);
@@ -158,7 +162,9 @@ async function backlit({shape,at,glow,span,thick=.0018}) {
   const light=await read();
   if(errors.length)throw Error(errors.join('\n'));
   if(Math.abs(material.attenuationColor.r-glow)>1e-9)throw Error('The photograph changed what skin lets through');
-  return {red:Array.from({length:size},(_,i)=>light[4*(size/2*size+i)]),strength:evaluateSssActivation(material,'studio').backlitStrength};
+  return {red:Array.from({length:size},(_,i)=>light[4*(size/2*size+i)]),
+    minimum:light.reduce((low,v)=>Math.min(low,v),0),
+    strength:evaluateSssActivation(material,'studio').backlitStrength};
 }
 
 const results=[];
@@ -176,6 +182,10 @@ try {
   page.on('pageerror',e=>console.error(e.message));
   await page.goto(String(line).trim());
   await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
+  const adapter=await page.evaluate(()=>{
+    if(window.studyError)throw Error(window.studyError);
+    return window.study.first.adapter;
+  });
   const dark={lux:0,above:0xffffff,below:0xffffff},lamp={at:[0,1,1e-4],half:[.15,.15],round:true,lux:1,color:0xffffff};
   const centre=l=>l.slice(252,260).reduce((a,b)=>a+b)/8;
 
@@ -363,9 +373,14 @@ try {
   const rim=clear.red.map((v,i)=>[((i+.5)/128-1)*1.05,v,shut.red[i]]).filter(([x])=>x>.89&&x<.97);
   assert(rim.length>8&&rim.every(([,,v])=>v>.002),'the lamp does not reach this side of the ball');
   record('light from behind on the lit side of a ball',Math.max(...rim.map(([,v,w])=>Math.abs(v-w)))/(glow*clear.strength),0,.01);
+  // No light is transmitted. Both samples see the same reflection, even
+  // where a bright glint adjoins a deep shadow. Check every linear pixel.
+  const polished=await page.evaluate(backlit,{...orb,glow:0,polished:true});
+  assert(Math.max(...polished.red)>Math.max(...shut.red),'missing surface reflection');
+  record('negative light next to a reflection on opaque skin',polished.minimum,0,0);
   const mean=l=>l.slice(-60).reduce((a,b)=>a+b)/60;
   record('light on open skin after spreading',mean(soft.light)/mean(sharp.light),1,.01);
-  console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter:await page.evaluate(()=>window.study.first.adapter),results},null,2));
+  console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter,results},null,2));
   assert(results.every(r=>r.ok));
 } finally {
   await browser?.close();

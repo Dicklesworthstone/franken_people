@@ -74,6 +74,7 @@ export function createThrough(device) {
     @group(0) @binding(2) var<storage, read> place: array<vec4f>;
     @group(0) @binding(3) var<storage, read> facing: array<vec4f>;
     @group(0) @binding(4) var<storage, read_write> sum: array<vec4f>;
+    @group(0) @binding(5) var transmitted: texture_2d<f32>;
     @compute @workgroup_size(8, 8) fn through(@builtin(global_invocation_id) p: vec3u) {
       let size = textureDimensions(frame);
       if (any(p.xy >= size)) { return; }
@@ -85,11 +86,15 @@ export function createThrough(device) {
       let at = view.eye + z * (view.ahead + off.x * view.right - off.y * view.up);
       let normal = facing[i].rgb / place[i].x * 2.0 - 1.0;
       let away = -dot(normal, view.lamp - at) / max(length(normal) * distance(view.lamp, at), 1e-6);
-      sum[i] += vec4f(textureLoad(frame, p.xy, 0).rgb * view.weight * clamp(away, 0.0, 1.0), 0.0);
+      // Subtract the two taps of this lamp before adding its contribution.
+      // Adding and then removing a reflection from a running sum can leave
+      // a negative residual in a dark area even when the taps are identical.
+      let back = textureLoad(transmitted, p.xy, 0).rgb - textureLoad(frame, p.xy, 0).rgb;
+      sum[i] += vec4f(back * view.weight * clamp(away, 0.0, 1.0), 0.0);
     }`})}});
   const view = device.createBuffer({size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
   const eye = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3(), back = new T.Vector3();
-  return function addThrough({frame, place, facing, sum, camera, lamp, weight, pitch, near, far}) {
+  return function addThrough({frame, transmitted, place, facing, sum, camera, lamp, weight, pitch, near, far}) {
     camera.matrixWorld.extractBasis(right, up, back);
     eye.setFromMatrixPosition(camera.matrixWorld);
     device.queue.writeBuffer(view, 0, new Float32Array([...eye, weight, ...right, pitch, ...up, near,
@@ -97,7 +102,7 @@ export function createThrough(device) {
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
-      entries: [{buffer: view}, frame.createView(), {buffer: place}, {buffer: facing}, {buffer: sum}]
+      entries: [{buffer: view}, frame.createView(), {buffer: place}, {buffer: facing}, {buffer: sum}, transmitted.createView()]
         .map((resource, binding) => ({binding, resource}))}));
     pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
     pass.end();
