@@ -319,6 +319,15 @@ impl<'a> Fit<'a> {
         self.jaw
     }
 
+    /// Undo a vertex's share of the jaw rotation on a displacement.
+    /// The weighted rotation in the depth-height plane is a scaled
+    /// rotation. Its transpose alone would shorten the displacement.
+    pub(crate) fn before_jaw(own: f64, (sin, cos): (f64, f64), [x, y, z]: Point) -> Point {
+        let (a, b) = (1. - own + own * cos, own * sin);
+        let n = a * a + b * b;
+        [x, (a * y + b * z) / n, (a * z - b * y) / n]
+    }
+
     /// The authored point that the fit takes to a place in the person, found from one nearby.
     fn unseat(&self, to: Point, mut near: Point) -> Point {
         let f = self.step;
@@ -390,16 +399,8 @@ fn opened(base: &Base, at: Point, own: f64, fit: &Fit, deg: f64, seal: bool) -> 
     let turned = [cos * arm[0] - sin * arm[1], sin * arm[0] + cos * arm[1]];
     let to = [0, 1].map(|i| arm[i] + share * (turned[i] - arm[i]));
     // Undo what the joint does with the share that the point has.
-    let (a, b) = (1. - own + own * cos, own * sin);
-    let n = a * a + b * b;
-    let mut out = fit.unseat(
-        [
-            person[0],
-            fit.jaw[1] + (a * to[0] + b * to[1]) / n,
-            fit.jaw[2] + (a * to[1] - b * to[0]) / n,
-        ],
-        at,
-    );
+    let [_, back, up] = Fit::before_jaw(own, (sin, cos), [0., to[0], to[1]]);
+    let mut out = fit.unseat([person[0], fit.jaw[1] + back, fit.jaw[2] + up], at);
     // A lip that is drawn out in height gets thinner.
     let d = z - seam(x);
     let place = Place { r: x, z, d, low };
@@ -504,6 +505,17 @@ fn gathers(kind: Kind) -> bool {
     matches!(kind, Kind::Pucker | Kind::Funnel)
 }
 
+/// Hold the lining beside the premolar while the free corner gathers.
+/// The outer cheek curves back just as far as the inner wall. Distinguish
+/// them by depth behind the local skin, as when measuring the lips.
+fn premolar_lining([x, y, z]: Point, behind: f64) -> f64 {
+    smooth(behind, 3., 4.5)
+        * smooth(x.abs(), 15.5, 22.)
+        * smooth(y, -83., -74.)
+        * smooth(z, 1597., 1605.)
+        * smooth(z, 1634., 1628.)
+}
+
 /// Where a point of the skin, the lips or the wall of the mouth goes.
 pub(super) fn moved(
     base: &Base,
@@ -540,9 +552,15 @@ pub(super) fn moved(
         // lip goes less far.
         reach *= smooth(behind, 15., 3.);
         whole = 0.75 - 0.05 * low;
+        // The raised seal compresses the roll above it. Let that strip
+        // thicken by the full area change. Ease back to the cheek's
+        // response at the corners and the fixed wall under the nose.
+        let roll = smooth(d, 0.8, 3.5) * smooth(d, 12., 7.) * smooth(x.abs(), CORNER, 13.);
+        whole += (1. - whole) * roll;
     }
     let gather = gathers(kind);
     if gather {
+        reach *= 1. - premolar_lining(at, behind);
         // Coming forward around the teeth thickens a lip a little by itself.
         whole = 0.9;
     }
@@ -601,12 +619,121 @@ pub(super) fn moved(
         follow += cheek * (teeth - follow);
         deep += cheek * (roll - deep);
     }
-    [to[0], y + reach * (follow + deep), to[1]]
+    let mut result = [to[0], y + reach * (follow + deep), to[1]];
+    if kind == Kind::ChinUp {
+        // The chin lifts the seal as a unit. Applying the cheek's
+        // varying depth correction across both faces of this thin
+        // fold drives the lower roll through the upper one.
+        let seal =
+            smooth(d.abs(), 1.53, 0.62) * smooth(behind, 9.5, 5.6) * smooth(r.abs(), 16.7, 10.8);
+        let lift = go(r, z - d)[1];
+        let forward = 0.75 * strength * bump(r, 0., 15.);
+        result[1] += (y - forward - result[1]) * seal;
+        result[2] += (z + lift - result[2]) * seal;
+    }
+    result
+}
+
+/// Both margins end in one folded strip. In a pucker its two sides
+/// can sit only hundredths of a millimetre apart. Even a small difference
+/// in how their separate triangles get smoothed can pull one through
+/// the other. Give the turn one translation in fitted space. The cheek
+/// behind it stays at the teeth and the two lips are free in front.
+pub(crate) fn gather_corners(channel: super::Channel, rest: &[Point], shift: &mut [Point]) {
+    if !gathers(channel.kind()) {
+        return;
+    }
+    debug_assert_eq!(rest.len(), shift.len());
+    let mut motion = [[0.; 3]; 2];
+    let mut count = [0_u32; 2];
+    for (&[x, y, z], &by) in rest.iter().zip(shift.iter()) {
+        if (x.abs() - CORNER).abs() < 0.95 && y < -82. && (z - seam(x)).abs() < 2. {
+            let i = usize::from(x < 0.);
+            motion[i] = crate::math::add(motion[i], by);
+            count[i] += 1;
+        }
+    }
+    for i in 0..2 {
+        if count[i] > 0 {
+            motion[i] = mul(motion[i], 1. / f64::from(count[i]));
+        }
+    }
+    for (&[x, y, z], by) in rest.iter().zip(shift) {
+        let i = usize::from(x < 0.);
+        let r = x.abs();
+        if count[i] == 0 || y >= -73. || !(19. ..30.).contains(&r) || !(1607. ..1631.).contains(&z)
+        {
+            continue;
+        }
+        // The lower corner turns back into the cheek. Carry its outer
+        // edge with the roll so a raised chin cannot buckle the strip
+        // while pursing. Ease out above the seal and beside the teeth.
+        let below = smooth(r, 21., 24.) * smooth(seam(x) - z, 1., 5.);
+        let end = smooth(r, 19., 22.)
+            * smooth(r, 30., 25.)
+            * smooth(y, -73., -78.8 + 1.9 * below)
+            * smooth((z - seam(x)).abs(), 10.5, 4.6);
+        *by = crate::math::mix(*by, motion[i], end);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_premolar_holds_the_lining_but_not_the_outer_cheek() {
+        for sign in [-1., 1.] {
+            let cheek = [sign * 35.5, -78.55, 1618.49];
+            let wall = [sign * 22., -74., 1618.];
+            assert_eq!(premolar_lining(cheek, -0.37), 0.);
+            assert_eq!(premolar_lining(wall, 3.), 0.);
+            assert_eq!(premolar_lining(wall, 3.75), 0.5);
+            assert_eq!(premolar_lining(wall, 6.), 1.);
+            assert_eq!(premolar_lining([sign * 10., -74., 1618.], 6.), 0.);
+        }
+    }
+
+    #[test]
+    fn gathers_share_each_fold_motion_and_leave_the_deep_cheek_alone() {
+        let at = |x, y, d| [x, y, seam(x) + d];
+        let rest = [
+            at(CORNER, -86., 0.1),
+            at(CORNER, -86., -0.1),
+            at(-CORNER, -86., 0.),
+            at(-CORNER, -80., 0.),
+            at(CORNER, -72., 0.),
+            at(0., -86., 0.),
+        ];
+        let original = [
+            [2., -4., 1.],
+            [4., -2., -1.],
+            [-2., -1., 3.],
+            [0.; 3],
+            [0.; 3],
+            [0.; 3],
+        ];
+        let mut seen = [false; 2];
+        for channel in crate::expression::channels() {
+            let mut shift = original;
+            gather_corners(channel, &rest, &mut shift);
+            if matches!(channel.kind(), Kind::Pucker | Kind::Funnel) {
+                seen[usize::from(channel.kind() == Kind::Funnel)] = true;
+                assert_eq!(shift[0], [3., -3., 0.]);
+                assert_eq!(shift[1], shift[0]);
+                assert_eq!(shift[2], original[2]);
+                assert_eq!(shift[3], original[2]);
+                assert_eq!(shift[4..], original[4..]);
+                // A part without a crease on this side has no motion to borrow.
+                let mut alone = [[1.; 3]];
+                gather_corners(channel, &rest[3..4], &mut alone);
+                assert_eq!(alone, [[1.; 3]]);
+            } else {
+                assert_eq!(shift, original);
+            }
+        }
+        assert_eq!(seen, [true; 2]);
+    }
 
     #[test]
     fn deep_lower_fold_stays_with_the_jaw_while_the_lip_can_slide() {

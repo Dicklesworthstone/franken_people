@@ -15,17 +15,19 @@ pub(super) enum Surface {
     Globe,
     Caruncle,
     Tear,
-    UpperCrown,
-    LowerCrown,
+    Crown { upper: bool, premolar: bool },
 }
 impl Surface {
     pub(super) fn for_name(name: &str) -> Self {
-        match name.split('_').next() {
+        let mut fields = name.split('_');
+        match fields.next() {
             Some("globe") => Self::Globe,
             Some("corner") => Self::Caruncle,
             Some("tear" | "film") => Self::Tear,
-            Some("upper") => Self::UpperCrown,
-            Some("lower") => Self::LowerCrown,
+            Some(arch @ ("upper" | "lower")) => Self::Crown {
+                upper: arch == "upper",
+                premolar: fields.next() == Some("4"),
+            },
             _ => Self::Face,
         }
     }
@@ -35,7 +37,7 @@ impl Surface {
             Self::Globe => 1,
             Self::Caruncle => 2,
             Self::Tear => 3,
-            Self::UpperCrown | Self::LowerCrown => 4,
+            Self::Crown { .. } => 4,
         }
     }
 }
@@ -194,9 +196,17 @@ pub(super) struct Skin {
 /// Rest-space enamel. The thin edge transmits more of the dark mouth
 /// behind it. A narrow lighter rim follows the cut edge. Warm dentine
 /// shows more clearly towards the neck and on the canines.
-fn enamel(upper: bool, [x, _, z]: Point, age: f64) -> Point {
+fn enamel(upper: bool, premolar: bool, [x, y, z]: Point, age: f64) -> Point {
     let r = x.abs();
-    let (edge, width, centre, canine) = if upper {
+    // A premolar overlaps the canine in frontal projection. Follow
+    // the tangent of its own arch around the corner of the mouth.
+    let (edge, width, centre, canine) = if premolar {
+        if upper {
+            (1616.46, 2.859, 20.46, 0.76)
+        } else {
+            (1614.58, 2.607, 18.392, 0.76)
+        }
+    } else if upper {
         if r < 8.335 {
             (1615.13, 4.15, 4.17, 0.)
         } else if r < 14.49 {
@@ -212,16 +222,25 @@ fn enamel(upper: bool, [x, _, z]: Point, age: f64) -> Point {
         (1614.91, 2.59, 13.89, 1.)
     };
     let axis = if upper { 1. } else { -1. };
-    let u = (r - centre) / width;
+    let u = if premolar {
+        let origin = if upper { -72.16 } else { -68.927 };
+        (0.6 * (r - centre) + 0.8 * (y - origin)) / width
+    } else {
+        (r - centre) / width
+    };
     let t = axis * (z - edge);
     let rim = bell(t, 0.09, 0.18);
     let lobe = (0.48 + 0.24 * u) * (9.7 * u + 0.37 * x.signum()).cos();
     let thin = smooth(t, 2.5 + lobe, 0.22) * (1. - 0.39 * canine);
     let neck = smooth(t, 3.2, if upper { 10. } else { 6. });
+    // The three lobes behind the blade show through its thinner
+    // enamel. Continue the cooler edge around both line angles.
+    let blade = smooth(t, 3.8, 0.9) * (1. - canine);
+    let veil = blade * (smooth(u.abs(), 0.46, 0.91) + 0.57 * lobe);
     let lab = [
-        79.8 - 5.7 * canine - 5.5 * age - 6.8 * thin + 5.3 * rim - 7. * neck,
+        79.8 - 5.7 * canine - 5.5 * age - 9.1 * thin + 5.3 * rim - 7. * neck - 3.6 * veil,
         0.35 + 0.7 * canine + 2.2 * neck + age - 1.1 * thin,
-        15.6 + 5.3 * canine + 5.9 * age + 4.4 * neck - 9.7 * thin,
+        15.6 + 5.3 * canine + 5.9 * age + 4.4 * neck - 11.1 * thin - 4.1 * veil,
     ];
     let depth = if upper { 0.91 } else { 0.72 };
     let shade = depth
@@ -299,8 +318,8 @@ impl Skin {
         if matches!(kind, Surface::Caruncle | Surface::Tear) {
             return [1.; 3];
         }
-        if matches!(kind, Surface::UpperCrown | Surface::LowerCrown) {
-            return enamel(kind == Surface::UpperCrown, [x, y, z], self.age);
+        if let Surface::Crown { upper, premolar } = kind {
+            return enamel(upper, premolar, [x, y, z], self.age);
         }
         // The body below the neck has a point of its mesh every 7 mm. Smaller patches would
         // smear along the edges there. The skin texture carries them instead.
@@ -398,16 +417,35 @@ mod tests {
     };
 
     #[test]
+    fn premolars_have_their_own_enamel_coordinates() {
+        for (name, upper) in [("upper_4_R", true), ("lower_4_L", false)] {
+            let kind = Surface::for_name(name);
+            assert_eq!(
+                kind,
+                Surface::Crown {
+                    upper,
+                    premolar: true
+                }
+            );
+            assert_eq!(kind.material(), Surface::for_name("upper_3_R").material());
+            assert_ne!(kind, Surface::for_name(&name.replace('4', "3")));
+        }
+        let middle = enamel(true, true, [20.46, -72.16, 1619.], 0.);
+        assert_eq!(middle, enamel(true, true, [-20.46, -72.16, 1619.], 0.));
+        assert!(middle[1] > enamel(true, true, [20.46, -72.16, 1624.], 0.)[1]);
+    }
+
+    #[test]
     fn enamel_changes_at_the_edge_and_along_the_arch() {
         for side in [-1., 1.] {
-            let at = |x, z| enamel(true, [side * x, -85., z], 0.);
+            let at = |x, z| enamel(true, false, [side * x, -85., z], 0.);
             let edge = at(4.1, 1615.75);
             let middle = at(4.1, 1619.);
             let canine = at(16.8, 1619.);
             assert!(edge[1] < middle[1] && canine[1] < middle[1]);
             assert!(edge[2] / edge[0] > middle[2] / middle[0]);
             assert!(canine[2] / canine[0] < middle[2] / middle[0]);
-            let lower = |z| enamel(false, [side * 2.77, -80., z], 0.);
+            let lower = |z| enamel(false, false, [side * 2.77, -80., z], 0.);
             assert!(lower(1614.3)[1] < lower(1611.)[1]);
         }
     }

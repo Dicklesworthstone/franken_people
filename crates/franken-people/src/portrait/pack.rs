@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const PACK: &[u8] = include_bytes!("../../../../assets/portrait.fpsolid");
 pub const PORTRAIT_SHA256: &str =
-    "c7d146d2173e34b9dc4ed6168a209f2c85e4b1fb627f33ae2a686ba5b1369987";
+    "c49a7ea3e8d49cb441ef909208571f73259b6e6d625d4b465f95f92aec690543";
 
 /// Consecutive vertices and triangles assigned to a named draw. A triangle
 /// can also reference earlier vertices in this solid, e.g. at the ear root.
@@ -93,6 +93,8 @@ fn decode(data: &[u8]) -> Result<Vec<Part>> {
         &["lower_2_R"],
         &["lower_3_L"],
         &["lower_3_R"],
+        &["lower_4_L"],
+        &["lower_4_R"],
         &["tear_L"],
         &["tear_R"],
         &["upper_1_L"],
@@ -101,6 +103,8 @@ fn decode(data: &[u8]) -> Result<Vec<Part>> {
         &["upper_2_R"],
         &["upper_3_L"],
         &["upper_3_R"],
+        &["upper_4_L"],
+        &["upper_4_R"],
     ];
     if index.len() != expected.len() {
         return Err(error());
@@ -216,8 +220,22 @@ mod tests {
     #[test]
     fn whole_file_and_joint_bindings() {
         let parts = parts().unwrap();
-        assert_eq!(parts.len(), 21);
-        assert_eq!(parts.iter().map(|p| p.sections.len()).sum::<usize>(), 23);
+        assert_eq!(parts.len(), 25);
+        assert_eq!(parts.iter().map(|p| p.sections.len()).sum::<usize>(), 27);
+        for (arch, joint) in [("upper", 103), ("lower", 104)] {
+            let crowns: Vec<_> = parts
+                .iter()
+                .filter(|p| p.sections[0].name.starts_with(arch))
+                .collect();
+            assert_eq!(crowns.len(), 8);
+            for part in crowns {
+                let (joints, tail) = part.joints.as_chunks::<4>();
+                assert!(tail.is_empty());
+                assert_eq!(joints.len(), part.rest_mm.len());
+                assert!(joints.iter().all(|&links| links == [joint, 0, 0, 0]));
+                assert!(part.weights.iter().all(|w| *w == [1., 0., 0., 0.]));
+            }
+        }
         let mut bytes = PACK.to_vec();
         assert!(decode(&bytes[1..]).is_err());
         let n = bytes.len();

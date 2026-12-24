@@ -42,6 +42,8 @@ NAMES = (
     "upper_lip_raise + chin_raise", "upper_lip_raise 1 + chin_raise 0.5",
     "upper_lip_raise 0.5 + chin_raise 1", "upper_lip_raise 0.5 + chin_raise 0.5",
     "corner_pull + chin_raise",
+    # Neither action on its own turned the skin at the inner lid.
+    "brow_lower + lid_close",
 )
 
 
@@ -167,7 +169,7 @@ def main():
     run.add_argument("--people", type=Path)
     run.add_argument("--verify", action="store_true")
     parser.add_argument("--blender", default="blender")
-    parser.add_argument("--crowns", type=int, choices=(12, 16), default=12)
+    parser.add_argument("--crowns", type=int, choices=(12, 16), default=16)
     parser.add_argument("--jobs", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     root = args.out.resolve()

@@ -26,9 +26,33 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check
   --mouth-motion woman-mouth.glb man-mouth.glb
 ```
 
-This checks all twelve crowns against the skin and one another at each of 21 samples per file. For an extended arch study, put `--crowns 16` before `--mouth-motion`. A missing, duplicate or unexpected crown fails either check.
+This checks all sixteen crowns against the skin and one another at each of 21 samples per file. For an older, twelve-crown file, put `--crowns 12` before `--mouth-motion`. A missing, duplicate or unexpected crown fails either check.
 
 The reader also follows the skin around the mouth. It joins copies of the same point at rest and rejects a seam that opens in motion. `skin_pairs` counts intersections of nonadjacent triangles in the lip and cheek region. `first_pairs` gives up to eight pairs of triangle numbers in the exported face. Either a skin crossing or a crown intersection fails the run. This checks sampled instants only. It does not measure pressure or prove clearance between samples.
+
+For a matching [FrankenThreeD capture](build.md), use the same camera,
+renderer build and two light setups for both files. The stills include
+the final key at five seconds. The film covers the first twenty samples,
+up to 4.75 seconds.
+
+```bash
+for subject in woman man; do
+  for lamp in portrait window; do
+    node scripts/studio.mjs "$subject-mouth.glb" --light "$lamp" \
+      --capture "out/$subject-$lamp-stills" --width 600 --height 412 \
+      --photo 128 --bounce 32 \
+      --shots mouth:0:0:3:1:12,mouth:35:0:3:1:12,mouth:-35:0:3:1:12,mouth:0:0:5:1:12,mouth:35:0:5:1:12,mouth:-35:0:5:1:12
+    node scripts/studio.mjs "$subject-mouth.glb" --light "$lamp" \
+      --capture "out/$subject-$lamp-film" --width 600 --height 412 \
+      --photo 64 --bounce 32 --shots mouth:0:0:0:1:12 --film 4 --shutter 0
+  done
+done
+```
+
+Keep `capture.json` with the frames. Compare the enamel behind each
+canine in the front view at three seconds and the return of the lining
+in the ±35° views. The premolars shorten the dark gap in front. The deep
+corners still look dark from the side.
 
 ### Stress the lip folds
 
@@ -41,14 +65,28 @@ python3 -B scripts/study_oral.py out/mouth-stress --verify
 python3 -B scripts/test_oral.py
 ```
 
-These 47 keys are independent poses one second apart. Use the speech
+These 48 keys are independent poses one second apart. Use the speech
 clip above for motion between poses. Sample 42 (counting from zero)
 raises both sides of the upper lip and the chin together. Samples 43–45
-repeat that action at mixed strengths. The final sample pulls the corners
-with the chin raised. In the extended arch trial, sample 42 lost 6.03%
-of the upper lip volume on the male fit with no triangle crossings.
-Check both the 5% volume limit on the tracked lip slab and the separate
-triangle results in `report.json`.
+repeat that action at mixed strengths. Sample 46 pulls the corners
+with the chin raised. Sample 47 combines a lowered brow with closed lids.
+The mouth check alone would miss the triangle that turned at the inner
+lid on both heads. The face check examines the whole skin at every key.
+
+An early version of the longer arch lost 6.03% of the tracked upper lip
+volume on the man at sample 42 despite passing the triangle checks.
+Read both the 5% volume limit and the separate intersection results in
+`report.json`. The report also names the closest sampled crown vertex
+and lining triangle for each tooth. A vertex distance by itself leaves
+open the possibility that an edge crosses the lining.
+
+The [lip motion](../crates/franken-people/src/expression/mouth.rs)
+lets the upper roll thicken as the chin lifts the seal. Both sides of
+the fold at each corner move together when the lips purse. For a seal
+on an open jaw, adjacent points can have very different jaw weights.
+The [fold check during fitting](../crates/franken-people/src/portrait/express.rs)
+compares their movement after jaw rotation and carries only the extra
+correction back to the morph target.
 
 ## Read the shape in several views
 
@@ -71,7 +109,7 @@ The azimuth and elevation are in degrees. Record the input SHA-256 and keep the 
 - [Cranial sections](../tools/sculpt/cranial.py) and [facial planes](../tools/sculpt/planes.py) control the underlying silhouette. The [fit](../crates/franken-people/src/shape.rs) maps the skin, eye assemblies and jaw axis through the same regional chart.
 - The [eyelid construction](../tools/sculpt/ocular.py) wraps the margins around the globe. The [nose](../tools/sculpt/nasal.py) and [lip sheet](../tools/sculpt/oral.py) turn inward. Changing the profile can change the aperture even if the section loops still close.
 - The [ear](../tools/sculpt/auricle.py) meets an opening in the [temple](../tools/sculpt/temple.py). Both ears and the face form one continuous skin. The exporter gives them three draw names and shares normals and skin weights across their joins.
-- The [twelve anterior crowns](../tools/sculpt/dentition.py) form two rigid rows. Six follow the head and six follow the jaw. The blades follow the tangent of the arch before the sides turn back towards the gum. The front and thin cutting edge have different colours. These closed crowns have no roots, dental age model or contact solve.
+- The [sixteen crowns](../tools/sculpt/dentition.py) form two rigid rows. Eight follow the head and eight follow the jaw. Each row extends one premolar behind each canine. The lining widens inside the cheek to clear the turn. The blades follow the tangent of the arch before the sides turn back towards the gum. The front and thin cutting edge have different colours. These closed crowns have no roots, dental age model or contact solve. The rooted teeth of the anatomy atlas have their own surfaces.
 - The [pigment map](../crates/franken-people/src/portrait/pigment.rs) uses the original lip and lid coordinates, including recess depth. The [microrelief and iris](../crates/franken-people/src/portrait/micro.rs) are procedural. All of these inputs travel with the skin. Pigment alone adds no fibres.
 - Skin is painted on two [sheets](../crates/franken-people/src/portrait/atlas.rs), one for the head and one for the body, with 4,096 texels on each side (1,024 in the browser). The colour and relief of every texel follow from its place on the resting body, so nothing repeats. [Below the neck](../crates/franken-people/src/portrait/detail.rs) there are veins, creases, moles, freckles and body hair. [On the head](../crates/franken-people/src/portrait/visage.rs) there are pores, stubble, and lines that deepen with age. A texel covers about 0.08 mm of the face and 0.33 mm of the body. Marks are placed from general anatomy, not from measurements of anyone.
 - On a whole adult, the [limb colours](../crates/franken-people/src/portrait/limbs.rs) lighten the palms and soles and redden the knuckles, knees, elbows and fingertips. The nails reuse the outlines that the [hand and foot construction](../tools/sculpt/extremities.py) raises. The skin is cut along each outline, so a plate has its own colour and shine and shares every edge point with the skin around it. If you move a nail in one file, move it in the other. A test finds all twenty on the packed body.
@@ -101,7 +139,7 @@ The [damage test](../scripts/test_lashes.py) reads the original file once and al
 
 The [sheet check](../scripts/check_sheet.py) reads exported people. Inside one flat piece, texels per millimetre may vary by 25 percent of their mean. Where two pieces meet, at least 90 percent of points must agree within one of 256 colour levels. The rest can differ by much more, because hairs, moles and stubble are finer than a texel and each piece samples them in its own places.
 
-The [portrait check](../scripts/check_portrait.py) reads the first posed frame, joins matching seam vertices and checks the 21 solids underlying the 23 closed-surface draws. The separate hair draw uses open ribbons. The reader checks which skin each draw uses and where the hair chains attach, but excludes the ribbons from volume and intersection tests. For the solids it checks directed edges, volume, self-intersection, rigid crown attachments and crossings between the mouth and teeth. It also casts rays in head coordinates. No enamel should be visible from the front at zero jaw angle. The upper row must become visible by seven degrees. The ocular pieces intentionally enter the surrounding skin, so their mutual intersections are outside this check.
+The [portrait check](../scripts/check_portrait.py) reads the first posed frame, joins matching seam vertices and checks the 25 solids underlying the 27 closed-surface draws. The separate hair draw uses open ribbons. The reader checks which skin each draw uses and where the hair chains attach, but excludes the ribbons from volume and intersection tests. For the solids it checks directed edges, volume, self-intersection, rigid crown attachments and crossings between the mouth and teeth. It also casts rays in head coordinates. No enamel should be visible from the front at zero jaw angle. The upper row must become visible by seven degrees. The ocular pieces intentionally enter the surrounding skin, so their mutual intersections are outside this check.
 
 The [neutral mouth check](../scripts/check_mouth.py) looks for a slit that the front view can miss. It casts a 225 by 385 grid of rays around the incisors at elevations of 0°, 12°, 15°, 18° and 20°, then repeats the grid from the on-axis `portrait` and `close` cameras at 26° field of view. Each ray must meet skin before enamel. In the central 193 rows, a point more than 5 mm behind **both** adjacent rolls also fails. The search extends 4 mm above and below that point. These dimensions scale with eye separation from the reference spacing of 64.2 mm. The report gives fitted distances in metres. This is a visibility test at the sampled viewpoints. It rejects an open jaw.
 
@@ -145,6 +183,14 @@ still show a conspicuous pink inner corner and a glassy reflection. These
 engineering limits apply at the sampled poses. They cannot establish
 continuous contact between samples, optical accuracy, tear-fluid dynamics
 or photographic acceptance.
+
+On body/14 the pink inner corners intersected themselves in all three
+static poses on each of the four heads. A triangle fan cut through the
+curved wall. On body/15 the [portrait builder](../tools/build_portrait.py)
+joins the two sides of each end ring at matching X coordinates. The
+[cap tests](../scripts/test_corner.py) check the boundary, orientation
+and area after coordinates are rounded to micrometres. The `solids` step
+of the gaze study checks the fitted surfaces in the delivered GLBs.
 
 ### Measure lid thickness and reflections
 
@@ -280,6 +326,6 @@ The origin is the midpoint of the eye pivots in the exported head frame. Y point
 
 On the neutral face, two vertical sections pass 5 scaled millimetres either side of the midline. The checker measures the strongest recess between the two lip rolls and checks that the nasal peak sits above them and below the eyes. The reported Y and Z coordinates are geometric estimates. Use the separate ray check for enamel visibility.
 
-All six upper crowns should stay with the head. Every vertex of each lower crown must follow the measured jaw pivot to within 1 µm of rigid rotation. The report includes the displacement of each lower crown's centroid. The [negative cases](../scripts/test_profile.py) break the sampling sequence, subject association, pivot, each of the twelve crown attachments, frontal outline, lip rolls and nasal ordering.
+All eight upper crowns should stay with the head. Every vertex of each lower crown must follow the measured jaw pivot to within 1 µm of rigid rotation. The report includes the displacement of each lower crown's centroid. The [negative cases](../scripts/test_profile.py) break the sampling sequence, subject association, pivot, each of the sixteen crown attachments, frontal outline, lip rolls and nasal ordering.
 
-At rest, `crown_gaps` measures the ten spaces between neighbours seen from the front. It divides the common height of each pair into equal strips at most 50 µm tall and cuts the triangles through the middle of each strip. It records the smallest horizontal gap and the longest uninterrupted span with at most 0.1 mm between outlines. The latter is a way to distinguish two corners that nearly touch from two sides that run close together. Negative gaps mean the outlines overlap in projection. Use the [three-dimensional check](../scripts/check_portrait.py) to look for actual intersections. Neither measurement establishes dental contact, bite mechanics or anatomical accuracy.
+At rest, `crown_gaps` measures the fourteen spaces between neighbours seen from the front. It divides the common height of each pair into equal strips at most 50 µm tall and cuts the triangles through the middle of each strip. It records the smallest horizontal gap and the longest uninterrupted span with at most 0.1 mm between outlines. The latter is a way to distinguish two corners that nearly touch from two sides that run close together. Negative gaps mean the outlines overlap in projection. Use the [three-dimensional check](../scripts/check_portrait.py) to look for actual intersections. Neither measurement establishes dental contact, bite mechanics or anatomical accuracy.

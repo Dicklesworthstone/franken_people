@@ -144,9 +144,10 @@ def measure(path):
 
     teeth, gaps = {}, {}
     for arch in ("upper", "lower"):
-        # +X is the subject's left. Walk across the arch from their right canine.
+        # +X is the subject's left. Walk across the arch from their right premolar.
         names = [f"{arch}_{i}_{side}" for side, i in
-                 (("R", 3), ("R", 2), ("R", 1), ("L", 1), ("L", 2), ("L", 3))]
+                 (("R", 4), ("R", 3), ("R", 2), ("R", 1),
+                  ("L", 1), ("L", 2), ("L", 3), ("L", 4))]
         parts = []
         for name in names:
             part = Export(path, shared_meshes=[name], blob=model.blob)
@@ -174,7 +175,7 @@ def measure(path):
 
 
 def study(entries):
-    """Track every vertex of all six crowns in each arch."""
+    """Track every vertex of all eight crowns in each arch."""
     assert len(entries) == len(ANGLES), "incomplete jaw sweep"
     rows = sorted(entries, key=lambda e: e[0]["jaw_rad"])
     base, neutral, pivot = rows[0]

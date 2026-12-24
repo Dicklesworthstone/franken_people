@@ -14,7 +14,7 @@ mod lids;
 mod mouth;
 mod skin;
 pub(crate) use lids::turn as lash_turn;
-pub(crate) use mouth::Fit;
+pub(crate) use mouth::{Fit, gather_corners};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FaceAction {

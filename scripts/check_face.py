@@ -29,7 +29,7 @@ EYES=(0.,-67.5,1688.3)
 HEAD,JAW=103,104
 KIND={5121:"u1",5123:"<u2",5125:"<u4",5126:"<f4"}
 WIDTH={"SCALAR":1,"VEC2":2,"VEC3":3,"VEC4":4,"MAT4":16}
-TEETH=[f"{arch}_{n}_{side}" for arch in ("upper","lower") for n in (1,2,3) for side in "LR"]
+TEETH=[f"{arch}_{n}_{side}" for arch in ("upper","lower") for n in (1,2,3,4) for side in "LR"]
 # Whole expressions, with the jaw in degrees.
 FACES={
     "smile":(0,dict(corner_pull=.8,cheek_raise=.5)),
@@ -107,7 +107,7 @@ ACTS={
     # This one only acts on an open jaw. The pose "mm" shows whether it works.
     "lip_seal":(LIPS,0.),
 }
-OTHERS=["brows","globe_L","globe_R",*TEETH]
+OTHERS=["brows","globe_L","globe_R"]
 
 
 class Fault(Exception):
@@ -186,6 +186,17 @@ class Mesh:
         return out
 
 
+def crowns(names):
+    """Read either historical anterior arches or complete extended arches."""
+    found=sorted(n for n in names if n and n.startswith(("lower_", "upper_")))
+    if len(found)==12:
+        expected=[n for n in TEETH if "_4_" not in n]
+    else:
+        expected=TEETH
+    need(found==sorted(expected),"incomplete or duplicate crowns")
+    return expected
+
+
 class Head:
     """The exported head at every key, in the frame of the resting authored head."""
     def __init__(self,path):
@@ -226,7 +237,8 @@ class Head:
         need(self.times is not None,"missing animation channels")
         # Skin that moves is drawn apart from the skin that stays.
         self.skin=[n for n in self.meshes if n=="face" or n.startswith("face_moving")]
-        self.names=[*self.skin,*OTHERS]
+        self.teeth=crowns(where.values())
+        self.names=[*self.skin,*OTHERS,*self.teeth]
 
     def jaw(self,key):
         """Opening of the jaw in degrees."""
@@ -488,9 +500,10 @@ def opening(skin,p):
 
 def bitten(skin,posed,p):
     """Deepest place where a tooth is inside a lip, on lines from the front."""
-    points=np.vstack([posed[n] for n in TEETH])
-    offsets=np.cumsum([0]+[len(posed[n]) for n in TEETH])
-    faces=np.vstack([skin.head.meshes[n].faces+o for n,o in zip(TEETH,offsets)])
+    teeth=skin.head.teeth
+    points=np.vstack([posed[n] for n in teeth])
+    offsets=np.cumsum([0]+[len(posed[n]) for n in teeth])
+    faces=np.vstack([skin.head.meshes[n].faces+o for n,o in zip(teeth,offsets)])
     tooth=foremost(points,faces,*Skin.TEETH).ravel()
     line,lo,hi,inside=spans(*crossings(p,skin.faces,1,*Skin.TEETH)[:3])
     at=tooth[line]
@@ -825,6 +838,7 @@ def load(glb,actions):
     HEADS={}
     for path in glb:
         head=Head(path)
+        need(len(head.teeth)==16,"expected 16 crowns on the current portrait")
         HEADS[path]=head,Skin(head,head.rest())
 
 

@@ -175,6 +175,14 @@ def attach(studio,solid,n,zs,*,lining,close_up=False):
             h-=.56*outer*between(abs(h-1618.65),8.4,2.2)*between(distance,5.,2.39)
             tip=between(r,22.3,23.91)*between(r,28.,23.91)
             h+=.23*tip*between(abs(q),7.,4.1)*between(distance,3.8,1.7)
+            if interior and r<22.6:
+                # Flare the sides behind the canines, then carry the
+                # cheek back round the jaw. Both lips keep their seal.
+                lateral=between(r,12.8,20.23)*between(r,22.6,21.54)
+                swing=between(v,-80.4,-74.8)*between(v,-57.,-67.)
+                u+=(4.24 if x>0 else -4.24)*lateral*swing
+                v+=1.42*lateral*between(v,-68.,-63.)
+                v+=1.87*bell(r,16.9,5.1)*bell(q,-.47,.215)*between(v,-74.,-68.5)
             design.append((u,v,h))
             amount=w*between(behind,1.48,6.4)*between(r,22.6,18.2)
             if amount>.001:recess[k]=amount

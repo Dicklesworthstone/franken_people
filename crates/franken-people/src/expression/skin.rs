@@ -153,10 +153,10 @@ pub(super) fn relief(kind: Kind, side: f64, at: f64, q: Point) -> f64 {
     } else {
         1.
     };
-    // The outer canthus is already carried by the lids. Sampling strain
-    // over 4 mm can still pick up the rising cheek next to that fixed
-    // edge. Fade the pad and its creases together before the wet edge.
-    let rim = if kind == Kind::Cheek {
+    // Sampling strain over 4 mm picks up a rising cheek at the outer
+    // corner and a lowering brow at the inner one. Even where sliding
+    // has stopped this can push the fixed fold through a closing lid.
+    let rim = if matches!(kind, Kind::Cheek | Kind::BrowLow) {
         smooth(lids::clear_of(side, x, z), 0.65, 3.8)
     } else {
         1.
@@ -336,6 +336,19 @@ fn blurred(cells: &[[f64; 2]], stride: usize, n: usize) -> Vec<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lowering_brow_leaves_the_inner_lid_fold_in_place() {
+        for side in [-1., 1.] {
+            for u in [-14.9, -14.5, -14., -13.5] {
+                let [top, bottom] = lids::aperture(u, side);
+                let p = [lids::EYE[0] + u, -77., lids::EYE[2] + (top + bottom) / 2.];
+                assert_eq!(slide(Kind::BrowLow, side, 1., p), [0.; 2]);
+                assert_eq!(relief(Kind::BrowLow, side, 1., p), 0.);
+            }
+            assert!(slide(Kind::BrowLow, side, 1., [18., -75., 1702.])[1] < -4.);
+        }
+    }
 
     #[test]
     fn the_cheek_lifts_the_pad_but_leaves_the_lid_edge_alone() {

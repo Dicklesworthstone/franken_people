@@ -1,6 +1,6 @@
-"""Visible anterior crown forms for the portrait, in rest millimetres.
+"""Visible crown forms for the portrait, in rest millimetres.
 
-Three per side in each arch. These are closed external forms without
+Four per side in each arch. These are closed external forms without
 roots, occlusal contact, gum attachments or a developmental age model.
 """
 from math import sin,cos,tau
@@ -25,7 +25,17 @@ LOWER=((.021,5.512,1614.86,7.2,3.63),
        (11.3,16.48,1614.91,7.07,4.62))
 
 
-def crown(upper,side,index):
+def crown(upper,side,index,*,portrait=False):
+    # The rooted atlas uses the original incisal edges. On the exposed
+    # portrait, round off the distal corner and lift the labial ridges.
+    if portrait:
+        bevel,extent=.112+.047*index,.207
+        taper,lean=.57,.071
+        central,lateral,canine=.053,.062,.133
+    else:
+        bevel,extent=.072+.035*index,.182
+        taper,lean=.74,.092
+        central,lateral,canine=.038,.044,.114
     lo,hi,edge,height,depth=(UPPER if upper else LOWER)[index]
     centre=(lo+hi)*.5
     offset=-85.05 if upper else -79.86
@@ -45,15 +55,15 @@ def crown(upper,side,index):
             # Flatter towards the midline. Round the far corner earlier,
             # leaving a triangular opening between two incisal edges.
             distal=max(0.,u)
-            inset=(.072+.035*index)*distal*between(t,.182,.0)
+            inset=bevel*distal*between(t,extent,.0)
             if index==1:inset+=.045*between(t,.135,0.)
             cusp=max(0.,1.-t/.253)**1.58 if index==2 else 0.
-            r=centre+(u*(1.-.74*cusp)-.092*cusp)*(hi-lo)*.5*width*(1.-inset)
+            r=centre+(u*(1.-taper*cusp)-lean*cusp)*(hi-lo)*.5*width*(1.-inset)
             # Three shallow lobes merge on the way up to the neck.
             # The canine has one much stronger ridge down the front.
             face=max(0.,-v)
-            ridge=.038*bell(u,-.08,.28)+.044*bell(abs(u),.61,.2)
-            if index==2:ridge=.114*bell(u,.08,.4)
+            ridge=central*bell(u,-.08,.28)+lateral*bell(abs(u),.61,.2)
+            if index==2:ridge=canine*bell(u,.08,.4)
             relief=face*between(t,0.,.079)*(.056*u*side-ridge*between(t,.77,.045))
             # Turn the line angles back into the arch. At the contact
             # itself the wall sits close to its neighbour in depth too.
@@ -68,7 +78,46 @@ def crown(upper,side,index):
     return loft(rows if upper else rows[::-1])
 
 
+# Both distances are in the horizontal plane of the arch. The outer
+# cusp rises first. Give the lingual half less height and round out the
+# two sides before the neck narrows again.
+BICUSPID=(
+    (0.,.245,.116,-.555),(.018,.411,.215,-.524),
+    (.076,.634,.388,-.434),(.124,.76,.597,-.27),
+    (.183,.818,.825,-.077),(.25,.901,.936,-.008),
+    (.36,.968,.985,.021),(.5,1.,1.,.054),
+    (.64,.989,.986,.086),(.8,.952,.944,.106),
+    (.925,.894,.86,.122),(.985,.709,.688,.124),(1.,.55,.5,.124))
+
+
+def premolar(upper,side):
+    if upper:
+        x,y,z,height,along,across=20.46,-72.16,1616.46,8.75,2.859,3.39
+    else:
+        x,y,z,height,along,across=18.392,-68.927,1614.58,-6.62,2.607,2.804
+    rows=[]
+    for t,width,thickness,shift in BICUSPID:
+        row=[]
+        blend=between(t,.02,.275)
+        for j in range(32):
+            a=tau*side*j/32
+            u=power(cos(a),1.-.264*blend)
+            v=power(sin(a),1.-.302*blend)
+            relief=.13*bell(u,.05,.43)*min(v,0.)*blend*between(t,.84,.38)
+            # Local tangent towards the back, normal towards the tongue.
+            distal=along*width*u
+            # Leave the canine contact in place but taper the outside
+            # of the upper cheek wall behind it. At a pucker this face
+            # passes the lining near the widest section of the crown.
+            cut=.36*thickness*min(v,0.)**2 if upper else 0.
+            medial=across*(shift+thickness*v)+relief+cut
+            row.append((side*(x+.6*distal-.8*medial),y+.8*distal+.6*medial))
+        rows.append((z+height*t-.087*side,row))
+    return loft(rows if upper else rows[::-1])
+
+
 def crowns():
-    return {f'{arch}_{index+1}_{side}':crown(arch=='upper',s,index)
-            for arch in ('lower','upper') for index in range(3)
+    return {f'{arch}_{index+1}_{side}': (crown(arch=='upper',s,index,portrait=True) if index<3
+                                         else premolar(arch=='upper',s))
+            for arch in ('lower','upper') for index in range(4)
             for side,s in [('L',1),('R',-1)]}

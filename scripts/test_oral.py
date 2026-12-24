@@ -26,6 +26,21 @@ class StressPlan(unittest.TestCase):
             self.assertEqual(key["pose"]["expression"], {
                 "left.upper_lip_raise": lip, "right.upper_lip_raise": lip, "chin_raise": chin})
         self.assertEqual(cases[46][0], "corner_pull + chin_raise")
+        self.assertEqual(clip["keys"][47]["pose"]["expression"], {
+            "left.brow_lower": 1, "right.brow_lower": 1,
+            "left.lid_close": 1, "right.lid_close": 1})
+
+
+class ArchInventory(unittest.TestCase):
+    def test_current_and_original_arch_are_complete(self):
+        for last in (3, 4):
+            expected = [f"{arch}_{n}_{s}" for arch in ("upper", "lower")
+                        for n in range(1, last+1) for s in "LR"]
+            self.assertEqual(face.crowns(["face", *reversed(expected)]), expected)
+            for bad in (expected[:-1], expected+[expected[0]], expected[:-1]+[expected[0]],
+                        expected[:-1]+["upper_9_X"]):
+                with self.subTest(last=last, unexpected=bad[-1]), self.assertRaises(face.Fault):
+                    face.crowns(bad)
 
 
 class ArchReceipt(unittest.TestCase):

@@ -2,7 +2,7 @@
   "columns": 432,
   "jobs": {
     "anterior_arches": {
-      "obj": "5b9b69eb28e8943437836b87ac79d774f16ca3725c7cf60b2070cb57df122c80",
+      "obj": "36073e21d8bb17f1c35f3318e3b5fbaaa8a1462a20e81e52c2561d3043bc2333",
       "parts": {
         "lower_1_L": [
           512,
@@ -34,6 +34,16 @@
           482,
           1
         ],
+        "lower_4_L": [
+          416,
+          386,
+          1
+        ],
+        "lower_4_R": [
+          416,
+          386,
+          1
+        ],
         "upper_1_L": [
           512,
           482,
@@ -63,9 +73,19 @@
           512,
           482,
           1
+        ],
+        "upper_4_L": [
+          416,
+          386,
+          1
+        ],
+        "upper_4_R": [
+          416,
+          386,
+          1
         ]
       },
-      "source": "2001bbfa601170a315b95d6a45aed9dd8fd26f45516703e8be9fa38d074a1b97"
+      "source": "a562875a5a99ff27151629836c550d95a77d650590671f863f92878f1cc112bc"
     },
     "base_of_nose": {
       "obj": "02ff92412fad706676f03857c74e9279dcab33ddd3f2e8b4ce79ee5a3a2ebfe7",
@@ -79,7 +99,7 @@
       "source": "457e3d7d3a8036412e993935349dab3af14a5a9fc070386f2144c153c2d158a6"
     },
     "oral_folds": {
-      "obj": "a01df00acf1c19c597ac841e15599053698cb635dfc03ed65dcfb144f0aa8d76",
+      "obj": "e6f025ac4c9e955c9710c73ec0d0969059cbf17e6387d5ae3557a2165e5d2b7a",
       "parts": {
         "vestibule": [
           17222,
@@ -87,7 +107,7 @@
           1
         ]
       },
-      "source": "17124a56ae1bb320de1f8bd259bb402858d9d217fb328e52f9cdbb674195e5fb"
+      "source": "d6e6a238c56ca8b174d40ede1a64f2f448b176c0a392e75583a8be6b1b8e93e3"
     },
     "portrait_parts": {
       "obj": "9dc516db93d9e18473b13bd0e9b08052fbd224c6070e9647760ae7b1754058ca",
@@ -154,7 +174,7 @@
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "c7d146d2173e34b9dc4ed6168a209f2c85e4b1fb627f33ae2a686ba5b1369987",
+  "sha256": "c49a7ea3e8d49cb441ef909208571f73259b6e6d625d4b465f95f92aec690543",
   "triangulated": [
     [
       [
@@ -259,6 +279,20 @@
     ],
     [
       [
+        "lower_4_L",
+        416,
+        828
+      ]
+    ],
+    [
+      [
+        "lower_4_R",
+        416,
+        828
+      ]
+    ],
+    [
+      [
         "tear_L",
         600,
         1196
@@ -311,6 +345,20 @@
         "upper_3_R",
         512,
         1020
+      ]
+    ],
+    [
+      [
+        "upper_4_L",
+        416,
+        828
+      ]
+    ],
+    [
+      [
+        "upper_4_R",
+        416,
+        828
       ]
     ]
   ]

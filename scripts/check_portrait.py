@@ -3,13 +3,13 @@
 blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_portrait.py -- *.glb
 Pass --mouth-motion after -- to check lip folds and all crowns against
 the moving face and one another at every exported animation sample.
-Put --crowns 16 before --mouth-motion for an extended arch study. The
+Put --crowns 12 before --mouth-motion to read a historical arch. The
 declared count is checked even if an entire pair of teeth is absent.
 Use --lid-motion to look for hidden crossings between the moving lids.
 Use --wet-motion to check the four tear lines at keys and halfway between.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
-face, ears and all twelve anterior crowns for both internal and mutual
+face, ears and all sixteen crowns for both internal and mutual
 intersections. Check each eye part separately. Run check_lids.py on
 neutral files for the separate test of visible eye openings.
 """
@@ -175,7 +175,7 @@ def lining_distance(tree, face_ids, crown):
     return dict(distance_m=gap, crown_vertex=vertex, skin_triangle=int(face_ids[face]))
 
 
-def mouth_motion(path, count=12):
+def mouth_motion(path, count=16):
     """Detect a crossing even on the hidden return below a lower canine.
 
     A projection along the face normal can miss this contact. Use every
@@ -303,7 +303,7 @@ def welded(model,posed):
     return posed[first],faces
 
 
-def check(path, count=12):
+def check(path, count=16):
     parts=[('face','pinna_L','pinna_R')]
     blob=path.read_bytes()
     head = Export(path, shared_meshes=parts[0], blob=blob)
@@ -352,7 +352,7 @@ def check(path, count=12):
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions for GLB checks')
     files=sys.argv[sys.argv.index('--')+1:]
-    crowns = 12
+    crowns = 16
     declared = files[:1] == ['--crowns']
     if declared:
         crowns = int(files[1])

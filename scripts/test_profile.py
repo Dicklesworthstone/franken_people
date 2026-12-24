@@ -37,7 +37,7 @@ def check(paths):
         reject("detached " + name, "crown left its arch", study, bad)
 
     report, teeth, _ = samples[0]
-    assert len(teeth) == 12 and len(report["crown_gaps"]) == 10
+    assert len(teeth) == 16 and len(report["crown_gaps"]) == 14
     path, = [p for p in paths if p.name == report["file"]]
     model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
     world = model.transforms(0, 0.)

@@ -52,6 +52,36 @@ def join_temples(parts):
     return groups,used
 
 
+def corner_cap(points,ring):
+    """Span the caruncle across its thickness, preserving the Sculta rim."""
+    # The thin ring bends around the eye. A fan from its first vertex
+    # cuts back through the wall. At each x the two sides have a shared
+    # station, so join them with a chord and split each strip in two.
+    if len(ring)<4 or len(ring)%2:
+        raise ValueError('unpaired caruncle rim')
+    xyz={i:tuple(round(v*1000) for v in points[i]) for i in ring}
+    if len(xyz)!=len(ring) or len({p[2] for p in xyz.values()})!=1:
+        raise ValueError('invalid caruncle cap')
+    first=min(range(len(ring)),key=lambda i:xyz[ring[i]][0])
+    rim=ring[first:]+ring[:first]
+    winding=0
+    triangles=[]
+    for i in range(len(rim)//2):
+        a,b,c,d=rim[i],rim[i+1],rim[-i-1],rim[-i]
+        if not xyz[a][0]==xyz[d][0]<xyz[b][0]==xyz[c][0]:
+            raise ValueError('misaligned caruncle stations')
+        for p,q,r in ((a,b,c),(a,c,d)):
+            if q==r or p==r:
+                continue  # the first and last chords end in a single point
+            x,y,_=xyz[p]
+            cross=(xyz[q][0]-x)*(xyz[r][1]-y)-(xyz[q][1]-y)*(xyz[r][0]-x)
+            if not cross or winding*cross<0:
+                raise ValueError('collapsed or crossed caruncle cap')
+            winding=cross
+            triangles.append((p,q,r))
+    return triangles
+
+
 def construct(studio):
     parts={'face':head(COLUMNS,CLOSE)}
     for sign,key in [(1,'L'),(-1,'R')]:
@@ -61,6 +91,10 @@ def construct(studio):
         parts['tear_'+key]=boundary(sign)
         parts['film_'+key]=boundary(sign,True)
     parts=studio.run('portrait_parts',parts)
+    for key in ('corner_L','corner_R'):
+        part=parts[key]
+        part.faces=[triangle for f in part.faces
+                    for triangle in (corner_cap(part.points,f) if len(f)>4 else [f])]
     recess=nasal.attach(studio,parts['face'],COLUMNS,CLOSE)
     lining={}
     recess.update(oral.attach(studio,parts['face'],COLUMNS,CLOSE,lining=lining,close_up=True))

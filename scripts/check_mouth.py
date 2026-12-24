@@ -89,7 +89,7 @@ def check(path):
     vertices, triangles, incisors = [], [], []
     offset = 0
     for arch in ('upper', 'lower'):
-        for number in (1, 2, 3):
+        for number in (1, 2, 3, 4):
             for side in 'LR':
                 name = f'{arch}_{number}_{side}'
                 tooth = Export(path, shared_meshes=(name,), blob=blob)

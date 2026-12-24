@@ -177,14 +177,19 @@ fn height(points: &[Point], f: &[u32; 3]) -> f64 {
 /// Let the thin triangles that a shape almost turns move as one. The corner across from the longest
 /// side may leave that side by a small part of the height only. Shapes add up, so a mix of a few of
 /// them does not turn such a triangle either. Points that a shape leaves alone stay.
-fn stiffen(points: &[Point], faces: &[[u32; 3]], flat: &[[u32; 3]], shift: &mut Vec<Point>) {
+fn stiffen(
+    points: &[Point],
+    faces: &[[u32; 3]],
+    flat: &[[u32; 3]],
+    shift: &mut Vec<Point>,
+    free: &[bool],
+) {
     /// Triangles lower than this can turn, in millimetres.
     const THIN: f64 = 0.5;
     /// Part of its height by which a corner may leave the longest side.
     const SLACK: f64 = 0.25;
     const ROUNDS: usize = 8;
     let start = shift.clone();
-    let free: Vec<_> = start.iter().map(|d| *d != [0.; 3]).collect();
     let risky: Vec<_> = flat
         .iter()
         .filter(|f| f.iter().any(|&i| free[i as usize]) && height(points, f) < THIN)
@@ -239,6 +244,43 @@ fn stiffen(points: &[Point], faces: &[[u32; 3]], flat: &[[u32; 3]], shift: &mut 
             if done {
                 break;
             }
+        }
+    }
+}
+
+/// A seal cancels part of the jaw rotation. Adjacent vertices can need
+/// different corrections to move together. Constrain their final travel
+/// and undo the joint only on the additional motion the constraint needs.
+fn support_folds(
+    points: &[Point],
+    faces: &[[u32; 3]],
+    flat: &[[u32; 3]],
+    shift: &mut Vec<Point>,
+    hinge: Point,
+    opening_deg: f64,
+    weight: impl Fn(usize) -> f64,
+) {
+    let free: Vec<_> = shift.iter().map(|d| *d != [0.; 3]).collect();
+    if opening_deg == 0. {
+        stiffen(points, faces, flat, shift, &free);
+        return;
+    }
+    let turn = axis([1., 0., 0.], opening_deg);
+    let travel = |i: usize, by: Point| {
+        let arm = sub(add(points[i], by), hinge);
+        add(by, mul(sub(rot(turn, arm), arm), weight(i)))
+    };
+    let mut motion = shift
+        .iter()
+        .enumerate()
+        .map(|(i, &by)| travel(i, by))
+        .collect();
+    stiffen(points, faces, flat, &mut motion, &free);
+    let angle = opening_deg.to_radians().sin_cos();
+    for (i, by) in shift.iter_mut().enumerate() {
+        if free[i] {
+            let correction = sub(motion[i], travel(i, *by));
+            *by = add(*by, Fit::before_jaw(weight(i), angle, correction));
         }
     }
 }
@@ -348,7 +390,16 @@ impl<'a> Acting<'a> {
                 add(p, mul(sub(rot(turn, arm), arm), share(part, i, self.jaw)))
             });
             if channel.of_mouth() {
-                stiffen(mapped, &part.faces, &flat, &mut shift);
+                support_folds(
+                    mapped,
+                    &part.faces,
+                    &flat,
+                    &mut shift,
+                    hinge,
+                    channel.jaw_deg(),
+                    |i| share(part, i, self.jaw),
+                );
+                crate::expression::gather_corners(channel, &part.rest_mm, &mut shift);
             }
             Some(Bend::new(channel, part, mapped, &rest, shift))
         };
@@ -537,15 +588,43 @@ mod tests {
         let push = vec![[0.; 3], [0.; 3], [0., -0.02, 0.], [0.; 3], [0.; 3]];
         assert_eq!(turned(&after(&points, &push), &faces), 1);
         let mut shift = push.clone();
-        stiffen(&points, &faces, &faces, &mut shift);
+        support_folds(&points, &faces, &faces, &mut shift, [0.; 3], 0., |_| 0.);
         assert_eq!(turned(&after(&points, &shift), &faces), 0);
         // Points that the shape leaves alone stay.
         assert!([0, 1, 3, 4].iter().all(|&i| shift[i] == [0.; 3]));
         // A shape that turns nothing is not touched.
         let easy = vec![[0.2, 0.1, 0.]; 5];
         let mut shift = easy.clone();
-        stiffen(&points, &faces, &faces, &mut shift);
+        support_folds(&points, &faces, &faces, &mut shift, [0.; 3], 0., |_| 0.);
         assert_eq!(shift, easy);
+    }
+
+    #[test]
+    fn the_seal_can_cancel_different_jaw_weights_on_one_thin_triangle() {
+        let (points, faces) = sheet();
+        let hinge = [0., 0., 1.];
+        let weight = |i: usize| if i == 2 { 0.5 } else { 0. };
+        for opening in [3_f64, 6., 16., 32.] {
+            let rotation = axis([1., 0., 0.], opening);
+            let angle = opening.to_radians().sin_cos();
+            let arm = sub(points[2], hinge);
+            let carried = mul(sub(rot(rotation, arm), arm), weight(2));
+            let mut shift = vec![[0.; 3]; points.len()];
+            shift[2] = Fit::before_jaw(weight(2), angle, mul(carried, -1.));
+            let saved = shift.clone();
+            support_folds(&points, &faces, &faces, &mut shift, hinge, opening, weight);
+            assert_eq!(shift, saved);
+            let moved = add(arm, shift[2]);
+            let total = add(shift[2], mul(sub(rot(rotation, moved), moved), weight(2)));
+            assert!(dot(total, total) < 1e-24);
+            // A real fold after skinning still needs a correction.
+            shift[2] = add(shift[2], Fit::before_jaw(weight(2), angle, [0., -0.02, 0.]));
+            support_folds(&points, &faces, &faces, &mut shift, hinge, opening, weight);
+            let moved = add(arm, shift[2]);
+            shift[2] = add(shift[2], mul(sub(rot(rotation, moved), moved), weight(2)));
+            assert_eq!(turned(&after(&points, &shift), &faces), 0);
+            assert!([0, 1, 3, 4].iter().all(|&i| shift[i] == [0.; 3]));
+        }
     }
 
     #[test]
