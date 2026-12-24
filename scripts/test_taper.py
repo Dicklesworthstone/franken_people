@@ -1,10 +1,12 @@
 """Analytic tapered solids and deliberately damaged measurements."""
 from copy import deepcopy
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
 
 from check_taper import series, verify_station
+from study_taper import change, compare_mesh, motion_results
 
 
 def tube(dx=0.):
@@ -67,6 +69,44 @@ class Cuts(unittest.TestCase):
                     bad["ring"][name] -= .0001
                 with self.assertRaises(ValueError):
                     verify_station(row, bad, bad["ring"]["tape_m"])
+
+
+class Pairs(unittest.TestCase):
+    def test_motion_reader_keeps_order_and_rejects_a_truncated_report(self):
+        data = b'Blender\n{"frames":1}\n{"frames":17}\nBlender quit\n'
+        self.assertEqual(motion_results(data), [{"frames": 1}, {"frames": 17}])
+        with self.assertRaisesRegex(ValueError, "invalid motion report"):
+            motion_results(data + b'{"frames":')
+
+    def test_control_rejects_independent_changes_to_skin_and_rig(self):
+        base = SimpleNamespace(nodes=[dict(name="root")], joints=[0], parents=[None],
+                               vertices=np.eye(3), faces=np.array([[0, 1, 2]]),
+                               binds=np.eye(4)[None], weights=np.ones((3, 1)),
+                               indices=np.zeros((3, 1), dtype=int))
+        self.assertTrue(all(compare_mesh(base, base, True)["identical"].values()))
+        for attr in ("vertices", "faces", "binds", "weights", "indices"):
+            with self.subTest(attr=attr):
+                altered = deepcopy(base)
+                getattr(altered, attr).flat[0] += 1
+                with self.assertRaises(ValueError):
+                    compare_mesh(base, altered, True)
+
+    def test_difference_requires_identical_request_and_stations(self):
+        rows = list(read(*tube()))
+        base = dict(id="one", basis_sha256="same", posture="fitted_bind",
+                    midline=dict(median_m=.003), limbs={"left.forearm": rows})
+        current = deepcopy(base)
+        current["midline"]["median_m"] = .002
+        current["limbs"]["left.forearm"][2]["depth_m"] += .001
+        delta = change(base, current)
+        self.assertAlmostEqual(delta["median_recess_m"], -.001)
+        self.assertAlmostEqual(delta["limbs"]["left.forearm"][2]["depth_m"], .001)
+        for field in ("id", "posture", "basis_sha256"):
+            with self.assertRaises(ValueError):
+                change(base, dict(current, **{field: "other"}))
+        for wrong in [rows[:-1], rows[::-1]]:
+            with self.assertRaises(ValueError):
+                change(base, dict(current, limbs={"left.forearm": wrong}))
 
 
 if __name__ == "__main__":

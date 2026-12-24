@@ -61,11 +61,18 @@ def export(folder, program, description, verb, *args):
     return data
 
 
+def motion_results(output):
+    try:
+        return [json.loads(line) for line in output.splitlines() if line.startswith(b"{")]
+    except ValueError as err:
+        raise ValueError("invalid motion report from Blender") from err
+
+
 def check_motion(folder, blender, files):
     result = command(folder, "motion", blender, "-b", "-noaudio", "--factory-startup",
                      "--disable-autoexec", "-t", 2, "--python-exit-code", 4, "-P",
                      HERE/"check_motion_surface.py", "--", "--midpoints", *files)
-    rows = [json.loads(line) for line in result.read_bytes().splitlines() if line.startswith(b"{")]
+    rows = motion_results(result.read_bytes())
     for row, file, count in zip(rows, files, (1, 2*FPS+1), strict=True):
         require(row["file"] == file.name and matches(file, row["sha256"])
                 and row["frames"] == count and row["omitted"] == row["failed_frames"] == 0
@@ -84,7 +91,8 @@ def shoot(folder, file, moving):
             "--shots", recipe, "--clay", "--body-midline", "--body-focus-z-m=0", *movie,
             "--light", "window", "--photo", 64, "--bounce", 32, "--width", 720, "--height", 1080)
     data = read(output/"capture.json")
-    require(matches(file, data["hashes"]["/person"]), "wrong capture input")
+    require(matches(file, data["hashes"]["/person"]) and
+            data["viewport"] == dict(width=720, height=1080), "wrong capture input or viewport")
     report = dict(capture_sha256=digest(output/"capture.json"), frames=len(data["shots"]))
     if moving:
         film = data["film"]
@@ -99,9 +107,11 @@ def shoot(folder, file, moving):
                 and r["time"] == (i/FPS if moving else 0) and r["optical"]["fov"] == 26
                 and r["setup"] == "window" and r["clay"]["color"] == "a6a6a6"
                 and (r["photograph"]["count"], r["photograph"]["bounce"]) == (64, 32)
-                and r["rust"]["enabled"] and not r["errors"], f"unexpected shot {output}/{i}")
+                and r["rust"]["enabled"] and not r["errors"] and not r["executed"]["missing"]
+                and r["executed"]["skinnedMeshes"] == 1, f"unexpected shot {output}/{i}")
         path = output/shot["file"]
-        require(path.parent == output and matches(path, shot["sha256"]), f"wrong PNG {path}")
+        expected = f"{i:05d}.png" if moving else f"{i:03d}-body.png"
+        require(shot["file"] == expected and matches(path, shot["sha256"]), f"wrong PNG {path}")
     return report
 
 
