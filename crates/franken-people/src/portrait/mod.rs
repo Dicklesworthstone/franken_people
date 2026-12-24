@@ -13,6 +13,7 @@ mod person;
 mod pigment;
 mod sway;
 mod visage;
+mod wet;
 
 use crate::{
     Body, Error, JOINTS, Point, Result, Sample,
@@ -139,8 +140,10 @@ impl Body {
             }
         }
         let mut hair = None;
+        let mut face_bends = Vec::new();
         for part in parts {
             let look = mesh::Look {
+                face_bends: &face_bends,
                 skin: &skin,
                 growth: &growth,
                 weld: weld.as_ref(),
@@ -149,9 +152,10 @@ impl Body {
             };
             let drawn = mesh::primitives(self, part, &look, &mut b);
             if std::ptr::eq(part, head) {
-                // Attach the lashes before releasing the fitted facial shapes.
+                // Lashes and wet margins share the final fitted facial shapes.
                 let motion = acting.as_ref().map(|a| (a, drawn.bends.as_slice()));
                 hair = hair::primitive(self, parts, &growth, motion, HAIR, &mut b);
+                face_bends = drawn.bends;
             }
             for (name, primitive, shapes) in drawn.sections {
                 shaped.push(([nodes.len(), meshes.len()], shapes));

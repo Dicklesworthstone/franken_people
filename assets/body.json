@@ -230,7 +230,7 @@
       "source": "781646ae8e17af625b8bc17b6cce0446818b57f93ab4bd340ded97c493d6cab7"
     },
     "skull": {
-      "obj": "ae57372f933038d1a2f0a0b75f378ccec25f03f06d42882c1a0c1bddef1350c0",
+      "obj": "0493c26292645f3d9960ec82d3ef01baff93c50027ff8e93a064a3461142a417",
       "parts": {
         "ear_L": [
           1406,
@@ -248,7 +248,7 @@
           1
         ]
       },
-      "source": "db32a249b8a9d2388786a7c732133df1641359a30d6e1bc86f355b2c66ede57b"
+      "source": "e78920e7d535f2cc2d567816130f779af25d060c6f86f6e5f7e20004a6498be2"
     },
     "torso": {
       "obj": "7e2068836a3d6bc4301221b162f730526ae8739cce042f055bc6c709d8ccc444",
@@ -275,7 +275,7 @@
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "22116f85e19b4f4ce6bb0706604d728f4862988002abcb00c27ff6c5c22ab0c8",
-  "triangles": 325936,
-  "vertices": 162970
+  "sha256": "743304f9dc7011ba50351ab95d14edf37227b1f296ad1797ee41eebc2ef36e79",
+  "triangles": 325906,
+  "vertices": 162955
 }

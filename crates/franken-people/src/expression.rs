@@ -497,11 +497,6 @@ pub(crate) fn channels() -> impl Iterator<Item = Channel> {
     })
 }
 
-/// The place on the front of the eye behind a point of its film.
-pub(crate) fn on_eye([x, _, z]: Point) -> Point {
-    [x, lids::globe([x.abs(), z]), z]
-}
-
 /// Where a point of the resting head goes when one channel is fully on. `None` if it stays.
 /// `jaw` is the share by which the point follows the jaw, and the fit of the person.
 pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -> Option<Point> {

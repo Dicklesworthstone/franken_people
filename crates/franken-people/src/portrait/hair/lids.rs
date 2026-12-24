@@ -106,10 +106,11 @@ impl Groomer<'_> {
             let j = t.floor() as usize;
             let mut root = mix(centre[j], centre[j + 1], t.fract());
             let bank = if i % 3 == 0 { 0.16 } else { -0.06 };
-            // The last lower lashes leave the shelf below the temporal
-            // fold. Give them space to emerge as the two lids meet.
+            // The outer lip turns under the shelf at full closure. Move
+            // both fans away from the fold so each shaft crosses the
+            // skin once even when a projected ray sees multiple layers.
             let offset = if upper {
-                0.91
+                0.91 + 0.29 * smooth(u, 0.68, 0.88)
             } else {
                 0.86 + 0.21 * smooth(u, 0.67, 0.94)
             };

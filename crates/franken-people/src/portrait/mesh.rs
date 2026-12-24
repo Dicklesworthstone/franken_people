@@ -116,6 +116,7 @@ pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
 /// What decides how a part looks on one person in one clip.
 pub(super) struct Look<'a> {
     pub skin: &'a Skin,
+    pub face_bends: &'a [Bend],
     pub growth: &'a Growth,
     pub weld: Option<&'a Weld>,
     pub acting: Option<&'a Acting<'a>>,
@@ -194,7 +195,8 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
         offset += s.triangles;
     }
     let bends = match look.acting {
-        Some(a) if matches!(kind, Surface::Face | Surface::Tear) => a.bends(part, &mapped),
+        Some(a) if kind == Surface::Face => a.bends(part, &mapped),
+        Some(_) if kind == Surface::Tear => Bend::on_rim(part, &mapped, look.face_bends),
         _ => Vec::new(),
     };
     let moves: Vec<_> = (0..part.rest_mm.len())

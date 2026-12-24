@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const PACK: &[u8] = include_bytes!("../../../../assets/portrait.fpsolid");
 pub const PORTRAIT_SHA256: &str =
-    "33666d77aa0b186dd97df4e978ce7c9d3d61fb378a8b9627209aea00110a99de";
+    "c7d146d2173e34b9dc4ed6168a209f2c85e4b1fb627f33ae2a686ba5b1369987";
 
 /// Consecutive vertices and triangles assigned to a named draw. A triangle
 /// can also reference earlier vertices in this solid, e.g. at the ear root.
@@ -31,6 +31,8 @@ pub(super) struct Part {
     pub joints: Vec<u8>,
     pub weights: Vec<[f64; 4]>,
     pub faces: Vec<[u32; 3]>,
+    /// One attachment on the face per station of a wet boundary.
+    pub rim: Vec<super::express::LidRoot>,
 }
 
 fn error() -> Error {
@@ -175,7 +177,17 @@ fn decode(data: &[u8]) -> Result<Vec<Part>> {
                 faces.push(tri);
             }
         }
+        // The checked assembly orders the facial shell before both
+        // pairs of wet boundaries. All four share its triangle indices.
+        let rim = match names[0] {
+            "film_L" | "film_R" | "tear_L" | "tear_R" => {
+                let skin = out.get(2).ok_or_else(error)?;
+                super::wet::bind(skin, &rest_mm).ok_or_else(error)?
+            }
+            _ => Vec::new(),
+        };
         out.push(Part {
+            rim,
             sections,
             rest_mm,
             landmarks,

@@ -212,7 +212,21 @@ impl Cover {
         } else {
             1.
         };
-        front_to + deep * thick
+        // The outer plate rolls onto the closed eye. Depth from the
+        // relaxed facial field alone carries the temporal crease into
+        // the shelf as a second bulge. Return the lash bank towards the
+        // globe without moving the inner edge that seals the aperture.
+        let bank = v - aperture(u, side)[0];
+        let roll = smooth(bank, 0.44, 0.79) * smooth(bank, 3.7, 1.6);
+        let plate = 0.49 * smooth(u, -7., 8.) * smooth(u, 13.2, 10.);
+        let arch = 0.15 * bump(u, -1.9, 4.8) + 0.32 * bump(u, -12.9, 2.);
+        // A little extra support where the upper lid folds over the
+        // outer corner. The greatest flexion is halfway through closure.
+        let fold = 0.27 * bump(u, 13.3, 1.4) * smooth(u, 16., 14.);
+        let relief = (at * (plate + at * arch) - 4. * at * (1. - at) * fold)
+            * roll
+            * smooth(eye - q[1], 0.3, 1.3);
+        front_to + deep * thick + relief
     }
 }
 

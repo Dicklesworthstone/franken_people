@@ -117,6 +117,9 @@ def orbit(x,z,y,inspection=False):
     # two millimetres of depth. Follow the turn at each canthus
     # and fade into the soft tissue outside the opening.
     thickness=1.93+.14*top-.17*bell(u,-12.,3.)
+    # Keep the lower bank broad as it turns into the lacrimal lake.
+    lower=between(v,inferior+1.1,inferior-.17)
+    thickness+=lower*(.21+.16*bell(u,-11.4,2.7))
     edge=globe+thickness*(1.-2.*between(margin,-.54,.54))
     cover=between(margin,1.93,.71)*between(margin,-1.3,-.47)*between(d,14.16,11.8)
     if inspection:
@@ -165,7 +168,7 @@ def boundary(side,upper=False):
     path=[]
     for j in range(60):
         u=-12.76+j/59*25.86
-        v=aperture(u,side)[0 if upper else 1]+(-.12 if upper else .09)
+        v=aperture(u,side)[0 if upper else 1]+(-.044 if upper else .026)
         path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-8.,-13.5)*bell(v,-1.8,5.7),EYE[2]+v))
     return pipe(path,.1 if upper else .146,.115,n=10)
 
@@ -175,15 +178,26 @@ def caruncle(side):
     rings=[]
     for i in range(21):
         a=pi*(i/20-.5)*.955
-        v=-2.08+1.04*sin(a)
-        edge=-13.63-.96*sin(a)
+        # Fill the medial recess before turning towards the lower lid.
+        # Widen the base and trail a narrow wing into the lower meniscus.
+        v=-1.98+1.37*sin(a)
+        edge=-13.91-.85*sin(a)
         row=[]
         for j in range(44):
             b=2*pi*j/44
-            u=edge+side*2.26*cos(a)*cos(b)
-            # Follow the globe. Let the medial foot meet the caruncle
-            # behind the skin, leaving a sloping tip at the lower rim.
-            front=optical(u,v)-1.16+.16*between(u,-12.7,-10.79)
-            row.append((side*(EYE[0]+u),front+.69*cos(a)*sin(b)))
+            height=cos(a)
+            u=edge+side*(2.17-.38*sin(a))*height*cos(b)
+            # Keep the foot below the skin. Follow the globe with a
+            # thin layer, a rounded ridge and a shallow oblique furrow.
+            along=between(u,-13.65,-11.4)
+            mound=bell(u,-13.16-.3*(v+1.8),.70)*bell(v,-1.92,.87)
+            fold=bell(u,-12.31-.24*(v+1.8),.20)*bell(v,-1.75,1.06)
+            # The corneal dome sweeps under the upper wing in adduction.
+            # Leave the medial insertion buried and clear the dome at
+            # the lateral edge, even at full combined turn and vergence.
+            wing=between(u,-13.68,-12.94)
+            rise=wing*(.25+.26*along+.21*between(v,-2.55,-1.25))
+            front=optical(u,v)-.71+.24*along-.19*mound+.09*fold-rise
+            row.append((side*(EYE[0]+u),front+(.28-.16*along)*height*sin(b)))
         rings.append((EYE[2]+v,row))
     return loft(rings)

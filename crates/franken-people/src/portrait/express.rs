@@ -1,9 +1,9 @@
 //! Write the facial actions of a clip as morph targets of the detailed head. Skin, tear lines,
 //! brows and lashes each get the shapes that move them, and share one set of strengths.
-use super::{mesh::seat, pack::Part};
+use super::{mesh::seat, pack::Part, wet::RING as WET_RING};
 use crate::{
     Body, Point, Sample,
-    expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved, on_eye},
+    expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved},
     gltf::{Buffer, extra_channel},
     math::{add, arc, axis, cross, dot, mul, normals, rot, sub},
 };
@@ -29,7 +29,7 @@ fn base(face: &Part, jaw: u8) -> &'static Base {
     })
 }
 
-/// Where the lash emerges on the fitted lid. Use the same triangle for every
+/// A lash or wet station on the fitted lid. Use the same triangle for every
 /// action, including any adjustments made to keep a thin fold from inverting.
 #[derive(Clone, Copy)]
 pub(super) struct LidRoot {
@@ -63,6 +63,46 @@ pub(super) struct Bend {
 }
 
 impl Bend {
+    /// Displace each complete section of the meniscus with its original
+    /// triangle. Turning the sweep about that moving axis keeps the centre
+    /// attached even when the adjacent lash bank is nearly vertical.
+    pub(super) fn on_rim(part: &Part, mapped: &[Point], face: &[Bend]) -> Vec<Self> {
+        let rest = normals(mapped, &part.faces);
+        let follow = |motion: &Bend| {
+            let mut shift = Vec::with_capacity(mapped.len());
+            for pin in &part.rim {
+                shift.extend([pin.at(&motion.shift); WET_RING]);
+            }
+            if shift.iter().all(|&d| d == [0.; 3]) {
+                return None;
+            }
+            turn_rings(mapped, &mut shift);
+            Some(Self::new(motion.channel, part, mapped, &rest, shift))
+        };
+        face.iter().filter_map(follow).collect()
+    }
+
+    fn new(
+        channel: Channel,
+        part: &Part,
+        mapped: &[Point],
+        rest: &[Point],
+        shift: Vec<Point>,
+    ) -> Self {
+        let bent: Vec<_> = mapped
+            .iter()
+            .zip(&shift)
+            .map(|(&p, &d)| add(p, d))
+            .collect();
+        let turned = normals(&bent, &part.faces);
+        let turned = turned.iter().zip(rest).map(|(&n, &r)| sub(n, r)).collect();
+        Self {
+            channel,
+            shift,
+            turned,
+        }
+    }
+
     pub(super) fn moves(&self, i: usize) -> bool {
         self.shift[i] != [0.; 3] || self.turned[i] != [0.; 3]
     }
@@ -81,29 +121,6 @@ pub(super) struct Acting<'a> {
     active: Vec<Channel>,
     jaw: u8,
     fit: Fit<'a>,
-}
-
-/// Sculta sweeps both wet edges in contiguous rings (ocular.py, boundary).
-const WET_RING: usize = 10;
-
-fn wet_edge(part: &Part) -> Option<Vec<Point>> {
-    let name = &part.sections[0].name;
-    if !name.starts_with("film_") && !name.starts_with("tear_") {
-        return None;
-    }
-    let (rings, tail) = part.rest_mm.as_chunks::<WET_RING>();
-    debug_assert!(tail.is_empty());
-    Some(
-        rings
-            .iter()
-            .map(|row| {
-                on_eye(mul(
-                    row.iter().copied().fold([0.; 3], add),
-                    1. / WET_RING as f64,
-                ))
-            })
-            .collect(),
-    )
 }
 
 /// Translate a wet ring with its lid and turn its plane with the tangent.
@@ -295,17 +312,13 @@ impl<'a> Acting<'a> {
     }
 
     /// Fitted displacement in millimetres of every point of a part.
-    fn shifts(&self, channel: Channel, part: &Part, mapped: &[Point]) -> Option<Vec<Point>> {
+    fn shifts(&self, channel: Channel, part: &Part) -> Option<Vec<Point>> {
         let mut any = false;
-        // Carry each whole section along its centreline. Squashing its
-        // front and back independently can turn a wet edge inside out.
-        let centres = wet_edge(part);
-        let mut shifts: Vec<_> = part
+        let shifts: Vec<_> = part
             .rest_mm
             .iter()
             .enumerate()
             .map(|(i, &p)| {
-                let p = centres.as_ref().map_or(p, |line| line[i / WET_RING]);
                 match moved(self.base, channel, p, (share(part, i, self.jaw), &self.fit)) {
                     Some(to) => {
                         any = true;
@@ -315,9 +328,6 @@ impl<'a> Acting<'a> {
                 }
             })
             .collect();
-        if any && centres.is_some() {
-            turn_rings(mapped, &mut shifts);
-        }
         any.then_some(shifts)
     }
 
@@ -331,7 +341,7 @@ impl<'a> Acting<'a> {
             .copied()
             .collect();
         let bend = |&channel: &Channel| {
-            let mut shift = self.shifts(channel, part, mapped)?;
+            let mut shift = self.shifts(channel, part)?;
             let (hinge, turn) = (self.fit.jaw(), axis([1., 0., 0.], channel.jaw_deg()));
             even(mapped, &part.faces, &flat, &mut shift, |i, p| {
                 let arm = sub(p, hinge);
@@ -340,18 +350,7 @@ impl<'a> Acting<'a> {
             if channel.of_mouth() {
                 stiffen(mapped, &part.faces, &flat, &mut shift);
             }
-            let bent: Vec<_> = mapped
-                .iter()
-                .zip(&shift)
-                .map(|(&p, &d)| add(p, d))
-                .collect();
-            let turned = normals(&bent, &part.faces);
-            let turned = turned.iter().zip(&rest).map(|(&n, &r)| sub(n, r)).collect();
-            Some(Bend {
-                channel,
-                shift,
-                turned,
-            })
+            Some(Bend::new(channel, part, mapped, &rest, shift))
         };
         self.active.iter().filter_map(bend).collect()
     }
@@ -610,21 +609,24 @@ mod tests {
     #[test]
     fn each_wet_station_belongs_to_one_compact_ring() {
         let mut edges = 0;
-        for part in pack::parts().unwrap() {
-            let Some(centres) = wet_edge(part) else {
+        let parts = pack::parts().unwrap();
+        let face = &parts[2];
+        for part in parts {
+            if part.rim.is_empty() {
                 continue;
-            };
+            }
             edges += 1;
-            assert_eq!(centres.len(), 60);
+            assert_eq!(part.rim.len(), 60);
             assert_eq!(part.rest_mm.len(), 60 * WET_RING);
             let (rings, tail) = part.rest_mm.as_chunks::<WET_RING>();
             assert!(tail.is_empty());
-            for (ring, c) in rings.iter().zip(centres) {
+            for (ring, c) in rings.iter().zip(&part.rim) {
                 let mean = mul(
                     ring.iter().copied().fold([0.; 3], add),
                     1. / WET_RING as f64,
                 );
-                assert_eq!(c, on_eye(mean));
+                let offset = dist(c.at(&face.rest_mm), mean);
+                assert!(offset <= 0.1, "{}: {offset} mm", part.sections[0].name);
                 // Larger sweep radius 0.146 mm plus packing to the nearest micrometre.
                 assert!(ring.iter().all(|&p| dist(p, mean) < 0.148));
             }
