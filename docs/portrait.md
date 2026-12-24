@@ -30,6 +30,26 @@ This checks all sixteen crowns against the skin and one another at each of 21 sa
 
 The reader also follows the skin around the mouth. It joins copies of the same point at rest and rejects a seam that opens in motion. `skin_pairs` counts intersections of nonadjacent triangles in the lip and cheek region. `first_pairs` gives up to eight pairs of triangle numbers in the exported face. Either a skin crossing or a crown intersection fails the run. This checks sampled instants only. It does not measure pressure or prove clearance between samples.
 
+The closest points on the enamel and the lining can lie inside two edges.
+To measure that gap, run the [triangle distance check](../scripts/check_crown_gap.py)
+with Python, NumPy and SciPy. SciPy's spatial index narrows the search to
+triangle pairs that could beat a known vertex distance.
+
+```bash
+python3 -B scripts/check_crown_gap.py --midpoints woman-mouth.glb man-mouth.glb
+python3 -B -m unittest discover -s scripts -p test_crown_gap.py
+```
+
+Each JSON line gives the file digest, the closest pair at each sample and
+the smallest gap over the file. `crown_triangle` is local to the named
+crown. `skin_triangle` indexes the face and its moving draws in export
+order. Both points are in metres in the delivered Y-up glTF frame. A
+detected zero gap or an unreadable file gives a nonzero exit. Keep the
+Blender check too. An unsigned distance cannot distinguish a crown inside
+the cheek from one inside the mouth. Use `--midpoints` on motion to inspect
+the interpolation between keys. Omit it for independent poses. Use
+`--crowns 12` only for an older twelve-crown export.
+
 For a matching [FrankenThreeD capture](build.md), use the same camera,
 renderer build and two light setups for both files. The stills include
 the final key at five seconds. The film covers the first twenty samples,
