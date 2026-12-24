@@ -3,7 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
-import { createStudio, illuminate, journey, rig, stage, surround } from '/scene.mjs';
+import { createStudio, illuminate, journey, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -137,6 +137,7 @@ async function boot() {
     skinMaterials.add(material.name);
     skins.add(material);
   });
+  const surfaceDraws=splitInspection(model);
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
   const action=clip&&mixer.clipAction(clip).setLoop(T.LoopOnce,1).play();
@@ -343,7 +344,7 @@ async function boot() {
     const gpuMs=photo?undefined:await renderer.resolveTimestampsAsync('render');
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
-    return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
+    return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,surfaceDraws,scatteringHints:[...skinMaterials],
       // The summed photograph has its own exposure and sky. The live renderer's
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,

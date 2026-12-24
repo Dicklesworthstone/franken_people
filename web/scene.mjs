@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu';
 import { createWebGPURendererClass } from '/ingest/three_renderer.mjs';
+import { inspectThreeDeformation } from '/ingest/three_deformation_binding.mjs';
 
 async function loadRustCore() {
   const mod = await import('/runtime/f3d_runtime.js');
@@ -30,6 +31,68 @@ export async function createStudio(canvas,options,onError) {
   device.addEventListener('uncapturederror', event => onError(event.error.message));
   device.lost.then(e => onError('Device lost '+e.message));
   return {renderer,device,preset};
+}
+
+/** Keep a contiguous run of source triangles. Compact every stream with the same
+ * lookup, including the normal corrections. Boundary vertices can occur in both draws. */
+function surfaceRange(source,first,end) {
+  const geometry=new T.BufferGeometry();
+  const map=new Int32Array(source.attributes.position.count).fill(-1);
+  const vertices=[],indices=new Uint32Array(3*(end-first));
+  for(let i=0;i<indices.length;i++){
+    const v=source.index.getX(3*first+i);
+    if(!Number.isInteger(v)||v<0||v>=map.length)throw Error('Fitted surface index outside the vertex stream');
+    if(map[v]<0)map[v]=vertices.push(v)-1;
+    indices[i]=map[v];
+  }
+  function gather(a) {
+    if(a.isInterleavedBufferAttribute || a.count!==map.length)
+      throw Error('Expected one tightly packed attribute per fitted vertex');
+    const n=a.itemSize,data=new a.array.constructor(n*vertices.length);
+    for(let i=0;i<vertices.length;i++){
+      const start=n*vertices[i];
+      for(let j=0;j<n;j++)data[n*i+j]=a.array[start+j];
+    }
+    const result=new T.BufferAttribute(data,n,a.normalized);
+    result.name=a.name;
+    return result;
+  }
+  geometry.setIndex(new T.BufferAttribute(indices,1));
+  for(const [key,attribute] of Object.entries(source.attributes))geometry.setAttribute(key,gather(attribute));
+  geometry.morphTargetsRelative=source.morphTargetsRelative;
+  for(const [key,list] of Object.entries(source.morphAttributes))geometry.morphAttributes[key]=list.map(gather);
+  geometry.userData.surface={firstTriangle:first,sourceVertices:Uint32Array.from(vertices)};
+  return geometry;
+}
+
+/** The animated four-weight inspection surface can exceed the renderer's per-mesh
+ * component limit before it reaches the scene byte limit. In that case submit the
+ * same triangles as two draws. Keep the GLB, joint palette and animation track intact. */
+export function splitInspection(model) {
+  if(model.asset?.generator!=='FrankenPeople'||model.asset.extras?.weights!=='rigid_four_normalized')return;
+  const meshes=[];
+  model.scene.traverse(node=>{if(node.isSkinnedMesh)meshes.push(node);});
+  if(meshes.length!==1)return;
+  const [mesh]=meshes,source=mesh.geometry;
+  const inspect=node=>inspectThreeDeformation(node,{three:T,sourceAttributeCallbacks:false});
+  try{inspect(mesh);return;}
+  catch(error){if(error.code!=='THREE_DEFORMATION_LIMIT')throw error;}
+  if(!source.index || source.index.count%3 || source.groups.length || source.drawRange.start ||
+      source.drawRange.count!==Infinity)throw Error('Expected one complete indexed fitted surface');
+  const triangles=source.index.count/3,mid=Math.floor(triangles/2);
+  const tail=mesh.clone(false);
+  tail.name=mesh.name+'_part2';
+  // The mixer writes the original named track in place, including on backward seeks.
+  tail.morphTargetInfluences=mesh.morphTargetInfluences;
+  mesh.geometry=surfaceRange(source,0,mid);
+  tail.geometry=surfaceRange(source,mid,triangles);
+  const draws=[mesh,tail].map(node=>{
+    const {components,vertexCount}=inspect(node);
+    return {firstTriangle:node.geometry.userData.surface.firstTriangle,
+      triangles:node.geometry.index.count/3,vertices:vertexCount,components};
+  });
+  mesh.parent.add(tail);
+  return draws;
 }
 
 /** Ground covered by a whole clip. A walk moves its camera along this at a steady speed.

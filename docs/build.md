@@ -176,6 +176,22 @@ Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, 
 
 `executed` also holds the shadow casters, the exposure and the GPU time of the last frame in milliseconds. Photographs have no GPU time. `node scripts/check_receipts.mjs PERSON.glb` tests this record with planted faults.
 
+The animated four-weight inspection surface has 14 position and normal corrections.
+When the whole mesh exceeds FrankenThreeD's component limit, the studio submits
+two consecutive ranges of triangles with the same joints and shape track.
+The file stays intact. For each range, add `surfaceDraws[].firstTriangle` in the
+capture to the local face number to recover the original zero-based face.
+The corner order and barycentric coordinates stay the same. Check that both
+draws deform and cast shadows, and compare the entire moving surface against
+an independent load of the [material-site study](sites.md) file.
+
+```sh
+node scripts/check_surface.mjs out/sites/four_weights.glb
+node scripts/studio.mjs out/sites/four_weights.glb --capture out/inspect-hand \
+  --clay --stage on --shots hand.L:30:6:1:0.9:18 --width 704 --height 620 \
+  --light window --photo 64 --bounce 16
+```
+
 A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use.
 
 ### Photographs
