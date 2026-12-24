@@ -142,7 +142,9 @@ impl Groomer<'_> {
                 let s = k as f64 / (ROWS - 1) as f64 * strand.length;
                 let offset = strand.offset(s);
                 facing[k] = unit(offset);
-                path[k] = self.shell.lift(add(axis(s), mul(offset, scale)), 2. * scale);
+                path[k] = self
+                    .shell
+                    .lift(add(axis(s), mul(offset, scale)), 2. * scale);
             }
             self.emit_facing(bind, &path, &facing, &mut dice, strand.lay);
             self.out.hang(ROWS, |k, _| {
