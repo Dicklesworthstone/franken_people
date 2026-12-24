@@ -4,9 +4,28 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import check_face as face
 from study_command import digest
-from study_oral import check_publication, inspect_arch
+from study_oral import check_publication, inspect_arch, plan
+
+
+class StressPlan(unittest.TestCase):
+    def test_upper_lip_compression_is_a_bilateral_closed_jaw_control(self):
+        single = {"lips_part", "lip_press", "pucker", "funnel", "chin_raise", "lip_seal"}
+        actions = [dict(name=side + name) for name in face.ACTS
+                   for side in (("",) if name in single else ("left.", "right."))]
+        with patch.object(face, "ACTIONS", []):
+            cases, clip = plan({"data": {"face": actions}})
+        self.assertEqual(cases[41][0], "pucker 0.5 + chin_raise 0.5")
+        for i, (lip, chin) in enumerate(((1, 1), (1, .5), (.5, 1), (.5, .5)), 42):
+            key = clip["keys"][i]
+            self.assertEqual(key["time_s"], i)
+            self.assertEqual(key["pose"]["angles_deg"]["jaw"], 0)
+            self.assertEqual(key["pose"]["expression"], {
+                "left.upper_lip_raise": lip, "right.upper_lip_raise": lip, "chin_raise": chin})
+        self.assertEqual(cases[46][0], "corner_pull + chin_raise")
 
 
 class ArchReceipt(unittest.TestCase):

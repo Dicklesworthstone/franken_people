@@ -22,9 +22,7 @@ from study_files import matches, read, store
 
 HERE = Path(__file__).resolve().parent
 EXAMPLES = ("woman", "man")
-# Keep the original thirty keys in order so a failing triangle can be
-# located in archived clips. Include both seal controls and the corner
-# fold first seen at full pucker and half chin raise.
+# Append new controls so archived triangle failures keep their sample indices.
 NAMES = (
     "rest", "lid_close", "lid_close + cheek_raise", "lid_close 1 + cheek_raise 0.5",
     "corner_pull + cheek_raise + lid_close", "nose_wrinkle + cheek_raise + lid_close",
@@ -39,6 +37,11 @@ NAMES = (
     "corner_depress + chin_raise + lip_press",
     "pucker 1 + chin_raise 0.5", "pucker + chin_raise",
     "pucker 0.5 + chin_raise 1", "pucker 0.5 + chin_raise 0.5",
+    # A lifted chin and upper lip lost 6.03% of the upper slab on the
+    # male fit even though the two walls did not intersect.
+    "upper_lip_raise + chin_raise", "upper_lip_raise 1 + chin_raise 0.5",
+    "upper_lip_raise 0.5 + chin_raise 1", "upper_lip_raise 0.5 + chin_raise 0.5",
+    "corner_pull + chin_raise",
 )
 
 

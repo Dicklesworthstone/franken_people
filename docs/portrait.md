@@ -30,6 +30,26 @@ This checks all twelve crowns against the skin and one another at each of 21 sam
 
 The reader also follows the skin around the mouth. It joins copies of the same point at rest and rejects a seam that opens in motion. `skin_pairs` counts intersections of nonadjacent triangles in the lip and cheek region. `first_pairs` gives up to eight pairs of triangle numbers in the exported face. Either a skin crossing or a crown intersection fails the run. This checks sampled instants only. It does not measure pressure or prove clearance between samples.
 
+### Stress the lip folds
+
+Run the [stress study](../scripts/study_oral.py) on both adult examples
+in a fresh directory. The second command reads the recorded results again.
+
+```bash
+python3 -B scripts/study_oral.py out/mouth-stress --people "$PEOPLE" --blender blender --jobs 2
+python3 -B scripts/study_oral.py out/mouth-stress --verify
+python3 -B scripts/test_oral.py
+```
+
+These 47 keys are independent poses one second apart. Use the speech
+clip above for motion between poses. Sample 42 (counting from zero)
+raises both sides of the upper lip and the chin together. Samples 43–45
+repeat that action at mixed strengths. The final sample pulls the corners
+with the chin raised. In the extended arch trial, sample 42 lost 6.03%
+of the upper lip volume on the male fit with no triangle crossings.
+Check both the 5% volume limit on the tracked lip slab and the separate
+triangle results in `report.json`.
+
 ## Read the shape in several views
 
 Set up the [local viewer](build.md#viewer). Use the same cameras for both files. Include the following views in the first pass.
@@ -166,6 +186,20 @@ spans at half the central brightness and compares them with the actual
 panel edges. Either axis outside 10% fails. A clipped reflection can fail
 even when the lamp dimensions are correct. Keep this diagnostic separate
 from the ordinary portraits.
+
+In the body/14 study, [the wet boundary](../crates/franken-people/src/portrait/wet.rs)
+keeps one attachment per ring on the original lid triangles. The four
+synthetic heads gave lid widths of 1.551–2.432 fitted mm. No ring centre
+was farther than 0.060 fitted mm from its seat. The largest change in
+offset was 0.00036 fitted mm.
+
+The portrait and window lights gave upper-to-middle brightness ratios
+of 0.352–0.640 in the 16 sampled regions. The largest error across the
+16 horizontal and vertical reflection spans was 6.58%. The 7° views
+used 128 samples with 32 bounce samples. The reflection tests used the
+isolated panel and 384 samples. The pink inner corner still ends abruptly
+against a dark crease. The lashes look wiry and the skin smooth. Passing
+these checks leaves photographic realism unverified.
 
 ## Move the face
 
