@@ -303,9 +303,10 @@ async function boot() {
     // A long exposure may move the camera. Record its pose at the frame time.
     const position=camera.position.toArray(),sharp=photo?focusing(keys,time):undefined;
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens:.0035,distance:sharp,
+    const lens=.0035,aim=photo?bounds.center.clone().add(travel(time)):undefined;
+    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:sharp,
       pose:open?s=>focusing(keys,time+s*open):undefined,
-      aim:bounds.center.clone().add(travel(time)),radius:bounds.radius*1.05}):undefined;
+      aim,radius:bounds.radius*1.05}):undefined;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
@@ -316,6 +317,10 @@ async function boot() {
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
     return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,scatteringHints:[...skinMaterials],
+      // The summed photograph has its own exposure and sky. The live renderer's
+      // preset alone cannot reproduce it.
+      photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
+        lensRadiusM:lens,aim:aim.toArray(),stage:whole}:undefined,
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can
