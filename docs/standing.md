@@ -53,6 +53,31 @@ The same script measures the records of the people again. `DATA` holds `BDSinfo.
 python3 scripts/check_standing.py --people DATA
 ```
 
+## How much of the volume comes from the shoulders?
+
+On the same standing skeleton, measure the volume twice. Read the complete
+animation first. Then set only the `Ribs` and `Belly` weights to zero in
+memory, keeping every joint transform. The difference gives the volume
+added by trunk inflation. Comparing the second reading with the resting
+pose shows how much volume the moving shoulders alone add to the surface.
+
+```bash
+python3 scripts/check_breath.py target/release/people out/breath
+python3 -m unittest discover -s scripts -p test_breath.py
+```
+
+This test reads back six synthetic GLBs. Each has a two-second breath,
+including seven nonzero samples. Both shoulders must rise. The trunk
+gain must be within 5% of the requested litres, and the shoulder contribution
+must stay below 10% in magnitude. These are checks on this animation.
+An increase in enclosed mesh volume does not measure a person's lung function.
+
+The two errors can cancel. In the original body/12 readback, the 34-year-old
+man's half-litre breath added 59.5 mL through shoulder motion alone. The
+120 kg example added 81.3 mL. `report.json` records both contributions,
+the two shoulder displacements, the time of each sample, the model and
+artifact hashes, and any failed checks.
+
 ## What is missing
 
 The arms hang still. Clothes and hair do not feel the motion. Age, illness, tiredness and closed eyes change how people sway, and none of that is here.
