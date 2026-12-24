@@ -167,6 +167,29 @@ The [neutral mouth check](../scripts/check_mouth.py) looks for a slit that the f
 
 The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles per subject. Keep failures even when the still looks plausible. A closed mesh and a moving jaw do not establish a lip seal under load, expression, speech, developmental fidelity or photographic quality.
 
+### Follow the hair through a head turn
+
+The [turn](../scripts/hair-turn.json) looks 60° to one side, holds, and turns through 120° to the other. Use a fresh directory and the same clip for all four styles.
+
+```sh
+mkdir -p out
+mkdir out/hair-turn
+for style in crop bob ponytail coils
+do
+    people portrait --example woman --hair "$style" --clip scripts/hair-turn.json \
+        --fps 30 -o "out/hair-turn/$style.glb"
+done
+python3 -B scripts/check_hair_turn.py --dense out/hair-turn/*.glb >out/hair-turn/turn.jsonl
+python3 -B scripts/test_hair_turn.py
+python3 -B scripts/test_hair_turn.py out/hair-turn/bob.glb out/hair-turn/ponytail.glb
+```
+
+The [reader](../scripts/check_hair_turn.py) needs NumPy and SciPy. It separates the scalp strips from the brows and lashes. It follows each joint of the second skin through the node hierarchy and subtracts the head's own motion. Joint numbers in a vertex refer to the skin's list, which can skip many nodes. At least one loose point must move more than 8 mm on the bob and 40 mm on the ponytail. The crop and coils have no loose joints.
+
+At rest a root must be within 4 mm of a skin vertex and within 1 mm along its normal. Only the swinging tail and the band can start off the scalp. The reader identifies those strips by their weights and segment counts before checking their positions. Their starts must cluster within 12 mm of their mean and within 12 mm of the exported hinge. The [damage checks](../scripts/test_hair_turn.py) break a strip, remove its weights, move a hinge, detach a root, hide a scalp root in the tail, bury a vertex and freeze the swinging links in copies of the two delivered files.
+
+The short check samples every sixth key and every fifth scalp vertex. `--dense` visits all 73 keys and every scalp vertex. At each instant the reader counts points at or below the neck station separately and searches 4 mm around the rest. For each point inside that search radius, projection more than 1.5 mm below the nearest skin vertex's tangent plane fails. This measures a local depth estimate. The counts outside the window remain explicit. Check the rendered outline, the spaces between vertices and the intervening motion separately.
+
 ### Watch the eye turn and close
 
 Use the same four adults for all three clips. This writes 24 head exports, the exact commands, both output streams, digests, per-sample measurements and `report.json` under a new directory. Add `--capture` for one FrankenThreeD film and six window-lit stills per person. Inspect those separately, including the last open frame on either side of each blink.

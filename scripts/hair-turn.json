@@ -1,0 +1,9 @@
+{
+  "keys": [
+    {"time_s": 0,   "pose": {"angles_deg": {"gaze": 0}}},
+    {"time_s": 0.5, "pose": {"angles_deg": {"gaze": 60}}},
+    {"time_s": 1,   "pose": {"angles_deg": {"gaze": 60}}},
+    {"time_s": 1.8, "pose": {"angles_deg": {"gaze": -60}}},
+    {"time_s": 2.4, "pose": {"angles_deg": {"gaze": -60}}}
+  ]
+}
