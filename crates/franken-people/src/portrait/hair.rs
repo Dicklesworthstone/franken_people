@@ -23,6 +23,7 @@ use std::{
 };
 
 mod lids;
+mod tail;
 
 /// Head centre of the rest section.
 const CENTRE: Point = [0., 10., 1712.];
@@ -92,6 +93,15 @@ fn lock_centre(p: Point, cell: f64, seed: u64) -> Point {
         }
     }
     best.1
+}
+
+fn lock_dice(centre: Point, seed: u64) -> Dice {
+    Dice::new(
+        centre
+            .map(f64::to_bits)
+            .into_iter()
+            .fold(seed, |a, b| a ^ b.rotate_left(17)),
+    )
 }
 
 /// A repeatable stream of values in 0..1.
@@ -179,6 +189,18 @@ impl Growth {
     /// The same for hair cut short, which thins out over a wider band.
     fn faded(&self, p: Point) -> f64 {
         smooth(self.inside(p), -5., 17.)
+    }
+
+    /// Fine roots per rest square millimetre. At the nape, fill the
+    /// difference between two fades. Adding the full forehead fringe here
+    /// made a narrow ridge of roots in front of the longer hair.
+    fn fringe_density(&self, p: Point) -> f64 {
+        let d = self.inside(p);
+        let temples = 0.55 * smooth(d, -7., 1.) * smooth(d, 11., 2.);
+        // The least dense cut has 0.17 long strands per square millimetre.
+        // Its two populations together follow the earlier, wider fade.
+        let rear = 0.17 * (smooth(d, -10.5, 12.) - smooth(d, -5., 17.));
+        mix_1(temples, rear, smooth(around(p), 106., 136.))
     }
 
     /// Height of a point above the hairline, in rest millimetres.
@@ -624,21 +646,22 @@ impl Groomer<'_> {
         unit(sub(away, mul(r.normal, dot(away, r.normal))))
     }
 
-    fn emit(&mut self, r: &Root, path: &[Point], dice: &mut Dice, lay: Lay) {
+    fn emit(&mut self, r: &Root, path: &[Point], dice: &mut Dice, mut lay: Lay) {
+        // Only hairs that grow out of the skin get finer at the hairline.
+        lay.width *= 0.33 + 0.67 * self.growth.cover(r.rest);
         let facing: Vec<Point> = path.iter().map(|&p| self.shell.out(p)).collect();
-        self.emit_facing(r, path, &facing, dice, lay);
+        self.emit_facing(r.bind, path, &facing, dice, lay);
     }
 
     fn emit_facing(
         &mut self,
-        r: &Root,
+        bind_vertex: usize,
         path: &[Point],
         facing: &[Point],
         dice: &mut Dice,
         lay: Lay,
     ) {
-        // The first hairs of a hairline are finer than the rest.
-        let width = lay.width * (0.33 + 0.67 * self.growth.cover(r.rest));
+        let width = lay.width;
         let colour = mul(self.growth.strand(dice, width), lay.light);
         let look = Look {
             width: width * self.scale,
@@ -649,7 +672,7 @@ impl Groomer<'_> {
             twist: lay.twist,
         };
         let bind = {
-            let (j, w) = self.bind(r.bind);
+            let (j, w) = self.bind(bind_vertex);
             (j.to_vec(), w)
         };
         // No hair passes through an ear.
@@ -763,12 +786,7 @@ impl Groomer<'_> {
         let back = smooth(r.rest[1], 30., 78.);
         // Hairs of one lock share their brightness and their length.
         let centre = lock_centre(r.rest, 5.5, 0xB0B);
-        let mut own = Dice::new(
-            centre
-                .map(f64::to_bits)
-                .iter()
-                .fold(0xB0B, |a, &b| a ^ b.rotate_left(17)),
-        );
+        let mut own = lock_dice(centre, 0xB0B);
         let shade = own.between(0.82, 1.18);
         // The short side sweeps behind the ear. Longer locks remain
         // in front on the opposite side and the back rises at the nape.
@@ -1047,97 +1065,6 @@ impl Groomer<'_> {
         self.emit(r, &path, dice, Lay::flat(0.85, 0.45 + 0.45 * layer));
     }
 
-    fn tail(&mut self, tie: Point, bind: usize) -> Chain {
-        const ROWS: usize = 20;
-        const LINKS: usize = 6;
-        /// Longest strand as a share of the usual length.
-        const LONGEST: f64 = 1.04;
-        let scale = self.scale;
-        let len = 225. * scale;
-        let axis = |s: f64| {
-            let fall = s * len;
-            let away = 34. * scale * (1. - (-fall / (26. * scale)).exp());
-            add(
-                tie,
-                [
-                    3. * scale * (TAU * s * 0.8).sin(),
-                    away - 0.05 * fall,
-                    -(fall - 0.72 * away).max(-2.) + 4. * scale * bell(fall, 14., 12.),
-                ],
-            )
-        };
-        for i in 0..2600_u64 {
-            let mut dice = Dice::new(0x7A11 ^ i << 4);
-            let (turn, off) = (TAU * dice.next(), dice.next().sqrt());
-            let long = len * dice.between(0.78, LONGEST);
-            let mut path = Vec::with_capacity(ROWS);
-            let mut facing = Vec::with_capacity(ROWS);
-            for k in 0..ROWS {
-                let s = k as f64 / (ROWS - 1) as f64 * long / len;
-                // Gathered at the band, fullest a third of the way down, thin at the end.
-                let full = 5.5 + 13. * smooth(s, 0., 0.3) - 11. * smooth(s, 0.45, 1.05);
-                let wave = 0.9 * (TAU * (1.4 * s + 0.2 * turn)).sin();
-                let r = (full * off + wave) * self.scale;
-                // The section stays square to the tail, which leaves the band backwards.
-                let ahead = unit(sub(axis(s + 0.01), axis((s - 0.01).max(0.))));
-                let side = unit(cross(ahead, cross([1., 0., 0.], ahead)));
-                let section = add(
-                    mul(side, r * turn.cos()),
-                    mul(cross(side, ahead), 0.8 * r * turn.sin()),
-                );
-                facing.push(unit(section));
-                let p = add(axis(s), section);
-                path.push(self.shell.lift(p, 2. * self.scale));
-            }
-            let at = Root {
-                at: tie,
-                rest: tie,
-                normal: [0., 1., 0.],
-                bind,
-            };
-            let lay = Lay {
-                twist: 1.2 * dice.swing(),
-                ..Lay::flat(0.9, 0.35 + 0.65 * off)
-            };
-            self.emit_facing(&at, &path, &facing, &mut dice, lay);
-            self.out
-                .hang(ROWS, |k, _| [k as f64 / (ROWS - 1) as f64 * long, 1.]);
-        }
-        // The band itself.
-        let ring: Vec<Point> = (0..=36)
-            .map(|k| {
-                let a = TAU * f64::from(k) / 36.;
-                add(tie, mul([a.cos(), 0.35, a.sin()], 7.4 * self.scale))
-            })
-            .collect();
-        let dark = [0.012, 0.012, 0.014];
-        let look = Look {
-            width: 4.2 * self.scale,
-            taper: 1.,
-            root: dark,
-            tip: dark,
-            twist: 0.,
-        };
-        let (j, w) = self.bind(bind);
-        let j = j.to_vec();
-        self.out.push(&ring, |_, p| sub(p, tie), &look, (&j, w));
-        let at: Vec<Point> = (0..=LINKS)
-            .map(|k| axis(LONGEST * k as f64 / LINKS as f64))
-            .collect();
-        // The tail is about 18 mm thick on each side of its middle.
-        let clear = at
-            .iter()
-            .map(|&p| (self.shell.gap(p) - 0.3).min(18. * scale))
-            .collect();
-        Chain {
-            at,
-            step: LONGEST * len / LINKS as f64,
-            clear,
-            stiff: 5.,
-            damping: 0.22,
-        }
-    }
-
     /// A curl spirals around a slightly bowed lock. The roots share a
     /// direction and a reach, with individual pitches, tapers and turns.
     fn coil(&mut self, r: &Root, dice: &mut Dice) {
@@ -1297,7 +1224,14 @@ pub(super) fn primitive(
             (write(own, material, data), shapes)
         });
     Some(Drawn {
-        fixed: (!hair.faces.is_empty()).then(|| (write(hair, material, data), sway)),
+        fixed: (!hair.faces.is_empty()).then(|| {
+            let mut draw = write(hair, material, data);
+            if growth.style != Hair::None {
+                // The scalp topology changes independently of the body fit.
+                draw["extras"]["groom"] = json!("frankenpeople.groom/2");
+            }
+            (draw, sway)
+        }),
         moving,
     })
 }
@@ -1377,10 +1311,7 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
         g.bind_loose(&chains, body.index("head").ok()? as u8);
     }
     if growth.style != Hair::None {
-        let edge = |p| {
-            let d = growth.inside(p);
-            0.55 * thin * smooth(d, -7., 1.) * smooth(d, 11., 2.)
-        };
+        let edge = |p| thin * growth.fringe_density(p);
         for (r, mut dice) in g.roots(&skin, &ns, 0xED6E, edge) {
             g.fringe(&r, &mut dice);
         }
