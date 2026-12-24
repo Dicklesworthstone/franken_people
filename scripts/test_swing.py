@@ -67,7 +67,7 @@ def example(height):
     model = Export.__new__(Export)
     model.joints, model.parents, model.nodes = [0, 1], [None, 0], [{}, {}]
     model.times = np.array([0., 1.])
-    model.targets, model.default = [], np.array([])
+    model.targets, model.strengths, model.default = [], [], np.array([])
     model.binds = np.stack((np.eye(4), np.eye(4)))
     face = np.array([[.1, 0., 0.], [.101, 0., 0.], [.1, .001, 0.]])
     model.vertices = np.concatenate((face+[0., 0., height], face))
@@ -150,6 +150,7 @@ def between_keys():
     offset = np.zeros_like(model.vertices)
     offset[:3, 1] = .08
     model.targets, model.default = [offset], np.zeros(1)
+    model.strengths = [(2, np.zeros(1))]
     model.channels = {(2, "weights"):np.array([[0.], [1.]])}
     result = bound(model, ids)
     assert result["lower_m"] > 0. and abs(result["upper_m"]-.002) < 1e-12
