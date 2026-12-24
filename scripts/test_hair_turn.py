@@ -91,6 +91,25 @@ class HairTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "misplaced band"):
             turn.tail_starts(first, 184, joints, 107)
 
+    def test_tail_station_count_must_agree_with_the_groom_revision(self):
+        revised = {"groom": "frankenpeople.groom/2"}
+        for rows, extras, wrong in [(20, {}, revised), (57, revised, {})]:
+            first = np.cumsum([0, 20, 2*rows, 2*rows, 74])
+            stop = first[-1] + 10
+            joints = np.zeros((stop, 4), np.uint8)
+            joints[first[1:3] + 7, 1] = 107
+            args = first, stop, joints, 107
+            np.testing.assert_array_equal(turn.tail_starts(*args, extras=extras),
+                                          [False, True, True, True, False])
+            with self.assertRaisesRegex(ValueError, "misplaced band"):
+                turn.tail_starts(*args, extras=wrong)
+            with self.assertRaisesRegex(ValueError, "unknown tail groom"):
+                turn.tail_starts(*args, extras={"groom": "frankenpeople.groom/99"})
+            shifted = first.copy()
+            shifted[2] += 2
+            with self.assertRaisesRegex(ValueError, "misplaced band"):
+                turn.tail_starts(shifted, stop, joints, 107, extras=extras)
+
 
 def damage(file):
     blob = file.read_bytes()
@@ -136,7 +155,7 @@ def damage(file):
         data = bytearray(blob)
         pos = view(data, attr["POSITION"])
         first, stop = turn.scalp(m.read(draw["indices"]), len(pos), draw["extras"]["brows"])
-        tail = turn.tail_starts(first, stop, m.read(attr["JOINTS_0"]), len(m.joints))
+        tail = turn.tail_starts(first, stop, m.read(attr["JOINTS_0"]), len(m.joints), extras=draw["extras"])
         start = first[tail][0]
         pos[:2] = pos[start:start+2]
         check("scalp root hidden in tail", data, lambda out: out["attachment"]["misplaced_starts"] == 1)

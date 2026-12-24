@@ -26,6 +26,7 @@ class Groom:
         self.origin = np.linalg.inv(model.binds[self.head])[:3, 3] * 1000
         hair, = [m for m in doc["meshes"] if m["name"] == "hair"]
         prim, = hair["primitives"]
+        self.extras = prim["extras"]
         self.data = {k: model.read(i) for k, i in prim["attributes"].items()}
         self.indices = model.read(prim["indices"])
         points = self.data["POSITION"]
@@ -77,7 +78,8 @@ class Groom:
         x, y, z = self.start.T
         selected = (np.abs(x) <= 30) & (z < -15)
         if self.style == "ponytail":
-            selected &= ~tail_starts(self.first, self.stop, self.data["JOINTS_0"], len(self.model.joints))
+            selected &= ~tail_starts(self.first, self.stop, self.data["JOINTS_0"], len(self.model.joints),
+                                     extras=self.extras)
         grid = np.arange(-42., 41., 2.)
         area = band_areas(self.model.vertices * 1000 - self.origin, self.model.faces, grid)
         need((area > 0).all(), "nape band without skin")

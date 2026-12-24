@@ -114,8 +114,14 @@ def pose(points, joints, weights, matrices, *, normals=False):
     return out
 
 
-def tail_starts(roots, stop, joints, base):
+def tail_starts(roots, stop, joints, base, *, extras=None):
     """Separate the swinging tail and its closed band from the pulled and fine hairs."""
+    # A missing version identifies the original 20-station export. Don't
+    # infer the revision from a damaged index or an arbitrary row count.
+    rows = 20
+    if extras is not None and "groom" in extras:
+        need(extras["groom"] == "frankenpeople.groom/2", "unknown tail groom")
+        rows = 57
     count = np.diff(np.r_[roots, stop]) // 2
     hanging = np.maximum.reduceat((joints[:stop] >= base).any(axis=1), roots)
     # The 36 segments in the band share a single strip immediately
@@ -125,7 +131,7 @@ def tail_starts(roots, stop, joints, base):
     ring = bands[0]
     first = np.flatnonzero(hanging)
     need(len(first) and np.array_equal(first, np.arange(first[0], ring))
-         and (count[first] == 20).all(), "missing tail or misplaced band")
+         and (count[first] == rows).all(), "missing tail or misplaced band")
     hanging[ring] = True
     return hanging
 
@@ -208,7 +214,7 @@ def inspect(path, blob, dense=False):
     if style == "ponytail":
         hinge, = [node for node, parent, _, _ in links if parent == head]
         tie = np.linalg.inv(bind[skin["joints"].index(hinge)])[:3, 3] * 1000
-        tail = tail_starts(first, stop, joints, base)
+        tail = tail_starts(first, stop, joints, base, extras=draw["extras"])
     roots = roots_at_rest(points*1000, first, m.vertices*1000, m.normals, tie, tail)
     widths = length(points[first] - points[first+1])*1000
     need((widths > 0).all(), "collapsed root")
