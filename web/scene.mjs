@@ -15,6 +15,8 @@ export async function createStudio(canvas,options,onError) {
     visualPreset:preset, forwardStudio:photo||options.has('forward'), skinScattering:photo?'through':undefined,
     visualStaging:options.get('staging')??undefined,
     loadRustCore, requireRustWasm:true,
+    // The studio brings its own sky. See `surround`.
+    ...(preset==='studio'&&!photo?{autoIbl:'none'}:{}),
     // Long hair and a deep pose with several shape corrections pass the default 128 MiB.
     scene:{maxDeformationBytes:512*1024*1024},
   });
@@ -41,7 +43,9 @@ export function journey(clip) {
 /** The same setups for a photograph, with lamps of real size. `at` and `half` are in metres for a head
  * and grow with `scale` for a whole person. `turn` walks the lamps around them. `exposure` is the
  * camera's, set for the light on the face and not for the colour of the skin. The tone curve is flat at
- * the bright end, so light skin in full light needs about a stop more than a meter says. See exposure.mjs. */
+ * the bright end, so light skin in full light needs about a stop more than a meter says. See exposure.mjs.
+ * Sun and sky have colours of the CIE D series, 4850 K for the sun and 8500 to 10500 K for the sky. A few
+ * percent more green in a sky turns skin in shade khaki. */
 export function rig(setup,scale,turn=0) {
   const around=at=>new T.Vector3(...at).applyAxisAngle(T.Object3D.DEFAULT_UP,turn*Math.PI/180);
   const panel=(color,lux,at,half)=>({color,lux,at:around(at).multiplyScalar(scale).toArray(),half:half.map(v=>v*scale)});
@@ -52,31 +56,50 @@ export function rig(setup,scale,turn=0) {
   };
   const sky=(lux,above,below)=>({lux,above,below});
   return {
-    daylight:{exposure:2.2,lamps:[sun(0xffe2c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6e2ff,0xc9b195)},
+    daylight:{exposure:2.2,lamps:[sun(0xffe8c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6daff,0xc9b195)},
     window:{exposure:3.2,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
     // Keep the key's reflection above the pupils. A broad fill opens up
     // the sockets and a strip light separates the far temple.
     portrait:{exposure:2.6,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
       panel(0xeef4ff,1.32,[1.17,.34,.82],[.72,.78]),panel(0xfff3e5,2.7,[.7,.65,-1.18],[.29,.61])],
-      sky:sky(.98,0xd9ebff,0xc6aa93)},
+      sky:sky(.98,0xd9e7ff,0xc6aa93)},
     softbox:{exposure:2.4,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
-      panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6ecff,0xd5b99e)},
+      panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6e5ff,0xd5b99e)},
     rim:{exposure:2.7,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
-      panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6ecff,0xd5b99e)},
+      panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6e5ff,0xd5b99e)},
     overcast:{exposure:2.6,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
   }[setup];
 }
 
-export function illuminate(scene,setup,level) {
+/** Light from everywhere for the live view: the sky of the photograph, and below it what the floor of the
+ * stage sends back, or the glow of the photograph where no floor stands. The renderer's own surroundings are
+ * the lamps of another studio. They shone from below the chin and into the armpits. */
+export function surround(scene,setup,stands) {
+  const {exposure,lamps,sky}=rig(setup,1);
+  const above=new T.Color(sky.above),below=new T.Color(sky.below);
+  if(stands){
+    below.copy(above);
+    for(const {color,lux,at} of lamps)
+      below.add(new T.Color(color).multiplyScalar(lux/sky.lux*Math.max(0,at[1]/Math.hypot(...at))));
+    below.multiply(new T.Color(FLOOR));
+  }
+  // Skin in shade comes out as bright as in a photograph with this share.
+  const light=new T.HemisphereLight(0,0,.19*exposure*sky.lux);
+  light.color.copy(above);
+  light.groundColor.copy(below);
+  scene.add(light);
+}
+
+export function illuminate(scene,setup,level,surrounded) {
   // More than this fills every shadow, and the body looks flat.
-  scene.add(new T.HemisphereLight(0xd6ecff,0xd5b99e,.25));
+  if(!surrounded)scene.add(new T.HemisphereLight(0xd6e5ff,0xd5b99e,.25));
   function light(color,intensity,x,y,z,point=false) {
     const l=point?new T.PointLight(color,intensity):new T.DirectionalLight(color,intensity);
     l.position.set(x,y,z);scene.add(l);return l;
   }
   // Only the first of these casts a shadow. Another from behind would shine through the body onto every edge.
   const lights={
-    daylight:[[0xffe2c7,2.35,-3,3.7,3.9]],
+    daylight:[[0xffe8c7,2.35,-3,3.7,3.9]],
     window:[[0xfff1dc,2.42,-3.25,2.35,4.2],[0xccdbff,.44,4,1,2]],
     portrait:[[0xfff2e5,1.81,-.94,.91,1.13],[0xeef4ff,.76,1.17,.34,.82],
       [0xfff3e5,1.48,.7,.65,-1.18],[0xfff8ef,.54,-.29,level+.34,1.19,true]],
@@ -90,6 +113,7 @@ export function illuminate(scene,setup,level) {
   return lights;
 }
 
+const FLOOR=0x6f777b;
 /** A floor that curves up into a wall on every side, so that people stand on something and darken it.
  * It faces inwards only: the camera looks through the near side. It follows the whole path of a walk. */
 export function stage(scene,{x,z},floor,height,path,glow=0x1d2123) {
@@ -121,7 +145,7 @@ export function stage(scene,{x,z},floor,height,path,glow=0x1d2123) {
   shape.setAttribute('position',new T.Float32BufferAttribute(position,3));
   shape.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
   shape.setIndex(index);
-  const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({name:'Backdrop',color:0x6f777b,roughness:.93,
+  const mesh=new T.Mesh(shape,new T.MeshStandardMaterial({name:'Backdrop',color:FLOOR,roughness:.93,
     emissive:glow}));
   mesh.receiveShadow=true;
   scene.add(mesh);

@@ -3,7 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
-import { createStudio, illuminate, journey, rig, stage } from '/scene.mjs';
+import { createStudio, illuminate, journey, rig, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -40,10 +40,11 @@ function executed(renderer,scene,preset,staging,taken,gpuMs) {
   // A frame drawn wholly by the plain Three.js path has no enhanced record at all.
   const d=renderer._dispatcher?.entry(scene)?.lastDiagnostics
     ??{drawCalls:0,deformedMeshCount:0,shadowBytes:0,environmentBytes:0};
-  let skinned=0, sun=!!taken, scatters=false;
+  let skinned=0, sun=!!taken, sky=false, scatters=false;
   scene.traverseVisible(node=>{
     skinned+=node.isSkinnedMesh?1:0;
     sun||=node.isDirectionalLight===true;
+    sky||=node.isHemisphereLight===true&&node.intensity>0;
     scatters||=node.isMesh===true&&evaluateSssActivation(node.material,preset).active;
   });
   const asked=preset!=='parity';
@@ -52,7 +53,9 @@ function executed(renderer,scene,preset,staging,taken,gpuMs) {
   const timed=gpuMs!==0;
   const features={
     shadows:{requested:asked&&sun&&(!!taken||staging!=='none'),ran:timed&&d.shadowBytes>0},
-    environment:{requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:timed&&d.environmentBytes>0},
+    // The live studio is lit from all around by its own sky, other presets by a map of the renderer.
+    environment:preset==='studio'&&!taken?{requested:true,ran:timed&&sky}:
+      {requested:asked&&(renderer.info.f3d.visualPreset?.autoIbl??'none')!=='none',ran:timed&&d.environmentBytes>0},
     scattering:{requested:asked&&scatters,
       ran:timed&&scatters&&enhanced!==false&&!!renderer.info.f3d.visualPreset?.skinScattering
         &&(!taken||taken.spread.length>0)}
@@ -144,7 +147,7 @@ async function boot() {
   if(photo&&viewing)status.textContent='Exposing photograph…';
   const exposing=photo?await createExposure(renderer,canvas):null;
   exposing?.resize(innerWidth,innerHeight);
-  let lights=photo?null:illuminate(scene,setup,level);
+  let lights=photo?null:illuminate(scene,setup,level,preset==='studio');
   const views={
     body:[0,.50,0,1.13], face:[0,.934,.013,.194], eye:[.0177,.935,.05,.053],
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],
@@ -216,8 +219,9 @@ async function boot() {
       model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
       sun.castShadow=renderer.shadowMap.enabled=true;
     }
-    backdrop=stage(scene,focus,box.min.y,height,path);
+    backdrop=stage(scene,focus,box.min.y,height,path,preset==='studio'?0:undefined);
   }
+  if(!photo&&preset==='studio')surround(scene,setup,whole);
   const travel=time=>path.clone().multiplyScalar(clip?Math.min(1,Math.max(0,time/clip.duration)):0);
   // Clips move arms and hips out of the bounds of the first pose.
   if(photo&&clip){

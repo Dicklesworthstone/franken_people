@@ -67,6 +67,8 @@ try {
   // The page asks for shadows but the renderer is told to draw none.
   const unlit=await draw(url,{'scene.mjs':["visualStaging:options.get('staging')??undefined","visualStaging:'none'"],
     'studio.mjs':['renderer.shadowMap.enabled=true','renderer.shadowMap.enabled=false']});
+  // The studio without its sky.
+  const dark=await draw(url,{'scene.mjs':['scene.add(light);','']});
   // No room to deform the meshes on the pipeline that scatters light.
   const refused=await draw(url,{'scene.mjs':['maxDeformationBytes:512*1024*1024','maxDeformationBytes:1024']});
   // A photograph, one in which the renderer leaves out the light through the skin, and one without the light inside it.
@@ -75,7 +77,7 @@ try {
   const photo=await draw(still.href);
   const dry=await draw(still.href,{'scene.mjs':["skinScattering:photo?'through':undefined",'skinScattering:false']});
   const hard=await draw(still.href,{'studio.mjs':['skins:[...skins]','skins:[]']});
-  for(const [name,r] of Object.entries({whole,plain,unlit,photo,dry,hard}))
+  for(const [name,r] of Object.entries({whole,plain,unlit,dark,photo,dry,hard}))
     console.log(JSON.stringify({name,missing:r.missing,features:r.features,draws:r.draws,deformed:r.deformedMeshes,gpuMs:r.gpuMs}));
   assert.deepEqual(whole.missing,[]);
   assert.ok(Object.values(whole.features).every(f=>f.requested&&f.ran));
@@ -84,6 +86,8 @@ try {
   assert.ok(!plain.picture.equals(whole.picture),'Skin looks the same without scattering');
   assert.deepEqual(unlit.missing,['shadows']);
   assert.ok(!unlit.picture.equals(whole.picture),'The head looks the same without shadows');
+  assert.deepEqual(dark.missing,['environment']);
+  assert.ok(!dark.picture.equals(whole.picture),'The head looks the same without the sky');
   assert.deepEqual(photo.missing,[]);
   assert.deepEqual(dry.missing,['scattering']);
   assert.deepEqual(hard.missing,['scattering']);

@@ -24,6 +24,7 @@ The native tool moved to the `body/3` surface and anatomy solids during the chan
 
 ### Delivered capability
 
+- Skin in shade no longer looks khaki. The skies of the studio held 4 to 8% more green than daylight of the same blue, and its sun 6% less, so shade turned greenish and sunlit edges pink. Both now have [colours of daylight](web/scene.mjs). The live view takes its light in shade from the same sky and from the floor, not from the lamps of another studio, which drew a blue band under the chin and pale streaks on the back.
 - The live view shows depth. A lamp from behind cast no shadow, so it shone through the body and drew white streaks on collarbones, shoulders and nose. It is gone, and [the light from everywhere is halved](web/scene.mjs). Seen from behind, one man's trunk was 39 % brighter than in the photograph and is now 9 % brighter. The mesh of dots in the shadow of the head is gone too.
 - Whole-body photographs scatter light inside skin. The near wall of the studio, which the camera looks through, [covered the person](web/skin.mjs) in the picture that says where skin is, so only close views had soft shadows.
 - Reflected light no longer paints orange patches at the corner of the jaw and between the legs. The studio [evens it out on skin](web/skin.mjs), so 256 lamps look better there than 2,048 did, in a quarter of the time. [`check_exposure.mjs`](scripts/check_exposure.mjs) fails without this.

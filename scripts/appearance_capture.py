@@ -46,14 +46,14 @@ PARTS = {"grey": ("body",), "head": ("face", "eye", "mouth", "ear"), "limbs": ("
 HEAD = {"face": (0, -2, -39, 254), "eye": (32, 0, 10, 43),
         "mouth": (0, -67, 29, 74), "ear": (74, -13, -87, 94)}
 LIGHTS = {
-    "softbox": dict(exposure=2.4, sky=dict(lux=.95, above=0xd6ecff, below=0xd5b99e),
+    "softbox": dict(exposure=2.4, sky=dict(lux=.95, above=0xd6e5ff, below=0xd5b99e),
                     frames=[11, 8, 10, 8], lamps=[
                         dict(color=0xfff0e0, lux=4.4, at=[-.75, .5, .95], half=[.45, .6]),
                         dict(color=0xe6f1ff, lux=.95, at=[1.3, .15, .9], half=[.6, .75]),
                         dict(color=0xe9efff, lux=3.7, at=[.62, .62, -.95], half=[.18, .6])]),
-    "daylight": dict(exposure=2.2, sky=dict(lux=1.5, above=0xc6e2ff, below=0xc9b195),
+    "daylight": dict(exposure=2.2, sky=dict(lux=1.5, above=0xc6daff, below=0xc9b195),
                      frames=[18, 14], lamps=[
-                         dict(color=0xffe2c7, lux=4.4, round=True, half=[.056, .056],
+                         dict(color=0xffe8c7, lux=4.4, round=True, half=[.056, .056],
                               at=[-5.847670532753243, 7.212126990395667, 7.601971692579216])]),
 }
 
