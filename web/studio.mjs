@@ -85,6 +85,8 @@ async function boot() {
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
   scene.add(model.scene);
   const skinMaterials=new Set(),skins=new Set();
+  const corneaKey=options.has('cornea-key');
+  let corneas=0;
   // Keep the same fit, joint tracks, lens and bounds as the coloured take.
   // Strand ribbons look like solid sheets under an opaque material.
   const clay=options.has('clay')?new T.MeshStandardMaterial({
@@ -95,6 +97,12 @@ async function boot() {
     // Bounds are measured once in the bind pose. A body that walks away from them would vanish.
     if (node.isSkinnedMesh) node.frustumCulled=false;
     const material=node.material;
+    if(corneaKey && material?.name==='Corneal film and sclera'){
+      // Only the diffuse term is black. The authored surface, normals,
+      // IOR, roughness, clearcoat and all occluders stay in the scene.
+      material.color.setRGB(0,0,0);
+      corneas++;
+    }
     if(clay&&node.isMesh){
       if(material.name==='Hair'){node.visible=false;hidden++;}
       else {
@@ -193,6 +201,11 @@ async function boot() {
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
     still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,bounce:q('bounce',0),reach:whole?3*height+path.length():undefined};
+    if(corneaKey){
+      if(corneas!==2 || clay || still.bounce)throw Error('The key diagnostic needs both corneas and no bounce');
+      still.lamps=still.lamps.slice(0,1);
+      still.sky={...still.sky,lux:0};
+    }
     // The glow from below stands in for light off a floor. This floor reflects by itself.
     if(backdrop && still.bounce)still.sky={...still.sky,below:0};
     lights=still.lamps;
@@ -321,7 +334,8 @@ async function boot() {
       // The summed photograph has its own exposure and sky. The live renderer's
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
-        lensRadiusM:lens,aim:aim.toArray(),stage:whole}:undefined,
+        lensRadiusM:lens,aim:aim.toArray(),stage:whole,
+        diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can
@@ -481,7 +495,7 @@ async function boot() {
     scale:q('s',interactive&&view==='body'?1.09:1),time:q('t',0)};
   const first=await shot(opening);
   status.hidden=true;
-  window.study={shot,first,duration:clip?.duration??0};
+  window.study={shot,first,duration:clip?.duration??0,read:exposing?.read};
   if(viewing)controls(options.get('live').split('/'));
 }
 
