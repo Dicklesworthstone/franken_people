@@ -3,10 +3,13 @@
 Coordinates here follow glTF (+Y up). Head framing uses the distance between
 the two eye transforms. The body pass is always the untextured inspection mesh.
 """
+from functools import cache
 from hashlib import sha256
+from hmac import compare_digest
 import json
 import math
 from pathlib import Path
+import re
 import struct
 import subprocess
 
@@ -84,6 +87,16 @@ def inputs(revision):
         require(result[part] == sha256(git("show", path + ".fpsolid")).hexdigest(),
                 f"wrong pack at {path}")
     return result
+
+
+@cache
+def model_version(commit):
+    """Two fitting algorithms can use the same pair of Sculta solids."""
+    require(re.fullmatch(r"[0-9a-f]{40,64}", commit), "expected resolved commit")
+    code = subprocess.check_output(["git", "show", f"{commit}:crates/franken-people/src/body.rs"],
+                                   cwd=ROOT, text=True)
+    version, = re.findall(r'^pub const MODEL_VERSION: &str = "([^"]+)";', code, re.MULTILINE)
+    return version
 
 
 def read_glb(path):
@@ -240,6 +253,16 @@ def check_shot(entry, region, light, height, points, optics_m):
                 np.allclose(lens[key], value, atol=DISTANCE_M, rtol=0), "changed camera " + key)
 
 
+def standing_pose(part):
+    """Freeze the original 5811a1b controls even if the CLI standing preset changes."""
+    require(part in PARTS, "unknown capture part")
+    angles = {side+"."+joint: value for side in ("left", "right") for joint, value in
+              dict(abduct=10, elbow=12, index=10, little=20, middle=14, ring=18, thumb=10).items()}
+    if part == "limbs":
+        angles["left.shoulder"] = 44
+    return dict(angles_deg=angles, support="both", translation_m=[0, 0, 0])
+
+
 def verify_asset(case, subject, part, assets):
     path = case / (part + ".glb")
     meta = json.loads((case / (part + ".json")).read_bytes())["data"]
@@ -248,18 +271,15 @@ def verify_asset(case, subject, part, assets):
     description, tone, person = SUBJECTS[subject]
     require(meta["person"]["id"] == extra["id"] == "fp1_" + person, "changed request " + description)
     require(extra["appearance"] == meta["appearance"] == dict(hair="none", tone=tone), "changed palette")
+    require(extra["model"] == model_version(assets["commit"]), "wrong fitting model")
     require(extra["shapeBasis"] == assets["body"], "wrong inspection basis")
     require(bool(doc.get("images")) == (part != "grey"), "wrong detail")
     if part != "grey":
         require(extra["portrait"] == assets["portrait"], "wrong portrait")
-    angles = {side+"."+joint: value for side in ("left", "right") for joint, value in
-              dict(abduct=10, elbow=12, index=10, little=20, middle=14, ring=18, thumb=10).items()}
-    if part == "limbs":
-        angles["left.shoulder"] = 44
-    require(meta["pose"] == dict(angles_deg=angles, support="both", translation_m=[0, 0, 0]),
-            "changed standing pose")
+    require(meta["pose"] == standing_pose(part), "changed standing pose")
     sha = digest(path)
-    require(meta["artifact"]["sha256"] == sha and meta["artifact"]["published"], "changed export")
+    require(compare_digest(meta["artifact"]["sha256"], sha) and meta["artifact"]["published"],
+            "changed export")
     return dict(sha256=sha, model=extra["model"], id=extra["id"], pose=meta["pose"],
                 height_m=meta["person"]["height_m"]), {n: t[:3, 3] for n, t in transforms(doc).items()}
 
@@ -279,7 +299,8 @@ def inspect(case, subject, part, light, assets, optics_m):
         check_shot(entry, region, light, glb["height_m"], points, optics_m)
         filename = f"{i:03d}-{SHOTS[region][0]}.png"
         frame = folder / filename
-        require(entry["file"] == filename and digest(frame) == entry["sha256"], "changed frame " + filename)
+        require(entry["file"] == filename and compare_digest(digest(frame), entry["sha256"]),
+                "changed frame " + filename)
         with Image.open(frame) as image:
             require(image.size == (SIZE, SIZE) and image.format == "PNG", "wrong image format")
             image.verify()
@@ -297,9 +318,11 @@ def capture(program, run, case, subject, part, assets):
     description, tone, _ = SUBJECTS[subject]
     model = case / (part + ".glb")
     commands = {"head": ["portrait"], "grey": ["pose", "--detail", "surface"],
-                "limbs": ["pose", "--detail", "person", "--set", "left.shoulder=44"]}
+                "limbs": ["pose", "--detail", "person"]}
+    pose = case / (part + "-pose.json")
+    receipt(pose, standing_pose(part))
     run(case / (part + ".json"), program, *commands[part], description,
-        "--tone", tone, "--hair", "none", "--json", "-o", model)
+        "--pose-file", pose, "--tone", tone, "--hair", "none", "--json", "-o", model)
     verify_asset(case, subject, part, assets)
     return model
 

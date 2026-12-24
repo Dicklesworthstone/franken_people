@@ -51,6 +51,19 @@ def inventory():
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_pose_is_independent_of_the_current_thumb_preset(self):
+        still = cap.standing_pose("grey")
+        self.assertEqual(still, cap.standing_pose("head"))
+        for side in ("left", "right"):
+            self.assertEqual(still["angles_deg"][side+".thumb"], 10)
+        self.assertEqual(len(still["angles_deg"]), 14)
+        raised = cap.standing_pose("limbs")
+        self.assertEqual(raised["angles_deg"].pop("left.shoulder"), 44)
+        self.assertEqual(raised, still)
+        self.assertEqual(len(cap.standing_pose("limbs")["angles_deg"]), 15)
+        with self.assertRaises(ValueError):
+            cap.standing_pose("other")
+
     def test_distinct_defects_and_crops(self):
         original = synthetic()
         other = original.copy()

@@ -41,6 +41,8 @@ Six synthetic adults each have a fixed immutable request ID. The subjects sharin
 
 Each subject supplies three GLBs. The standing inspection surface is matte grey. The head supplies the face, eye, mouth and ear. A separate detailed pose raises the left arm 44° for the hand and foot studies. The body row measures **only the exterior outline**, with the interior filled in. The other six rows use colour. Review their scores separately.
 
+The study supplies a pose file for each export. It holds the thumb at the original 10° on both sides and leaves thumb lift and opposition at zero. Changing the CLI standing preset therefore cannot move the hand between revisions. Replays check the actual pose in the export receipt against the same controls.
+
 | View | Azimuth | Elevation | Vertical field | Roll | Scale |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Body | 0° | 0° | 26° | 0° | 1 |
