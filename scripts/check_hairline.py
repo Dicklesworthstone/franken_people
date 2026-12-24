@@ -1,0 +1,181 @@
+"""Read the nape on a fitted GLB in millimetres. See study_hair.py for input selection.
+
+The crop has short locks with the same number of stations as the fine edge.
+Find that edge independently on a second cut of the same fit, where it has
+its own station count. Identify the actual strips by comparing root positions.
+"""
+from hashlib import sha256
+
+import numpy as np
+from scipy.optimize import least_squares
+
+from check_hair_turn import Export, frame, length, need, palette, pose, scalp, tail_starts
+
+
+class Groom:
+    """One of the plain head turns accepted by check_hair_turn."""
+
+    def __init__(self, path):
+        model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
+        doc = model.doc
+        self.model = model
+        self.meta = doc["asset"]["extras"]
+        self.sha = sha256(model.blob).hexdigest()
+        self.style = self.meta["hair"]
+        self.head, = (i for i in model.joints if model.nodes[i]["name"] == "head")
+        self.origin = np.linalg.inv(model.binds[self.head])[:3, 3] * 1000
+        hair, = [m for m in doc["meshes"] if m["name"] == "hair"]
+        prim, = hair["primitives"]
+        self.data = {k: model.read(i) for k, i in prim["attributes"].items()}
+        self.indices = model.read(prim["indices"])
+        points = self.data["POSITION"]
+        self.first, self.stop = scalp(self.indices, len(points), prim["extras"]["brows"])
+        self.stations = np.diff(np.r_[self.first, self.stop]) // 2
+        self.start = (points[self.first] + points[self.first + 1]) * 500 - self.origin
+        self.width = length(points[:self.stop:2] - points[1:self.stop:2]) * 1000
+        self.skin = doc["skins"][-1]
+        self.bind, self.links = palette(model, self.skin, self.head)
+
+    def same_fit(self, other):
+        for field in ("id", "model", "shapeBasis", "portrait"):
+            need(self.meta[field] == other.meta[field], f"different {field}")
+        need(np.array_equal(self.model.vertices, other.model.vertices)
+             and np.array_equal(self.model.faces, other.model.faces)
+             and np.array_equal(self.origin, other.origin), "different head surface")
+
+    def pigment(self, other):
+        """Control colour at fixed age. An age change may also change the hairline."""
+        self.same_fit(other)
+        need(self.style == other.style and self.meta["appearance"]["tone"] != other.meta["appearance"]["tone"],
+             "expected two tones on the same style")
+        need(np.array_equal(self.first, other.first) and self.stop == other.stop
+             and np.array_equal(self.indices, other.indices), "different hair topology")
+        error = float(np.max(np.abs(self.width - other.width)))
+        need(error == 0., f"width changed by {error} mm")
+        for name in ("POSITION", "JOINTS_0", "WEIGHTS_0"):
+            need(np.array_equal(self.data[name], other.data[name]), f"different hair {name}")
+        need(np.array_equal(self.bind, other.bind) and self.skin["joints"] == other.skin["joints"]
+             and np.array_equal(self.model.times, other.model.times)
+             and self.model.channels.keys() == other.model.channels.keys()
+             and all(np.array_equal(v, other.model.channels[k]) for k, v in self.model.channels.items()),
+             "different rig or motion")
+        changed = (self.data["COLOR_0"][:self.stop] != other.data["COLOR_0"][:self.stop]).any(1)
+        altered = np.logical_or.reduceat(changed, self.first)
+        need(altered.any(), "no scalp colour changed")
+        return dict(stations=len(self.width), strips=len(self.first), changed_strips=int(altered.sum()),
+                    max_width_error_mm=error, comparison_sha256=other.sha)
+
+    def nape(self, coils):
+        self.same_fit(coils)
+        need(coils.style == "coils", "need a coils reference")
+        fringe = coils.start[coils.stations == 5]
+        n = len(fringe)
+        need(0 < n < len(self.first) and np.array_equal(fringe, coils.start[-n:])
+             and (self.stations[-n:] == 5).all(), "no separate fine edge")
+        error = float(length(fringe - self.start[-n:]).max())
+        need(error < .001, f"edge roots differ by {error} mm")
+        x, y, z = self.start.T
+        selected = (np.abs(x) <= 30) & (z < -15)
+        if self.style == "ponytail":
+            selected &= ~tail_starts(self.first, self.stop, self.data["JOINTS_0"], len(self.model.joints))
+        grid = np.arange(-42., 41., 2.)
+        area = band_areas(self.model.vertices * 1000 - self.origin, self.model.faces, grid)
+        need((area > 0).all(), "nape band without skin")
+        total = np.histogram(y[selected], grid)[0]
+        fine = np.histogram(y[-n:][selected[-n:]], grid)[0]
+        widths = np.histogram(y[selected], grid, weights=self.width[self.first[selected] // 2])[0]
+        main = total - fine
+        need(main.sum() and fine.sum() and (main >= 0).all(), "missing main or fine roots")
+        return dict(origin_mm=self.origin.tolist(), bounds_mm=grid.tolist(), area_mm2=area.tolist(),
+                    main=main.tolist(), fine=fine.tolist(), all=total.tolist(), root_width_sum_mm=widths.tolist(),
+                    main_transition=transition(main, area, grid), combined_transition=transition(total, area, grid),
+                    fringe_sha256=coils.sha, shared_fringe_strips=n, shared_root_error_mm=error)
+
+    def at_start(self):
+        """Return skin and scalp surfaces in the first exported key for the static camera checks."""
+        m = self.model
+        need(not m.targets and m.times[0] == 0, "expected a plain turn from rest")
+        world = frame(m.transforms(0, 0.), self.links, self.skin["joints"], 0)
+        matrices = world @ self.bind
+        face = pose(m.vertices, m.indices, m.weights, matrices[:len(m.joints)])
+        hair = pose(self.data["POSITION"][:self.stop], self.data["JOINTS_0"][:self.stop],
+                    self.data["WEIGHTS_0"][:self.stop] / 65535., matrices)
+        ribbons = self.indices.reshape(-1, 3)
+        scalp_faces = ribbons[ribbons[:, 0] < self.stop]
+        need(scalp_faces.max() < self.stop, "ribbon crosses into brows")
+        # Each pair of successive stations supplies a quad, two triangles.
+        strips = np.repeat(np.arange(len(self.first)), 2 * (self.stations - 1))
+        return (face, m.faces), (hair, scalp_faces), strips
+
+
+def clip(poly, axis, value, sign):
+    """Clip a convex polygon against one plane without snapping its vertices."""
+    if not poly:
+        return []
+    result = []
+    last = poly[-1]
+    inside = sign * (last[axis] - value) >= 0
+    for point in poly:
+        now = sign * (point[axis] - value) >= 0
+        if inside != now:
+            t = (value - last[axis]) / (point[axis] - last[axis])
+            result.append(last + (point - last) * t)
+        if now:
+            result.append(point)
+        last, inside = point, now
+    return result
+
+
+def band_areas(points, faces, grid):
+    """Area of the rear 60 mm strip in each height band. glTF has Y up and the back at negative Z."""
+    tri = points[faces]
+    lo, hi = tri.min(1), tri.max(1)
+    use = ((hi[:, 0] >= -30) & (lo[:, 0] <= 30) & (lo[:, 1] <= grid[-1])
+           & (hi[:, 1] >= grid[0]) & (lo[:, 2] < -15))
+    pieces = []
+    for face in tri[use]:
+        poly = clip(clip(clip(list(face), 2, -15, -1), 0, -30, 1), 0, 30, -1)
+        pieces.extend([poly[0], poly[i], poly[i+1]] for i in range(1, len(poly)-1))
+    need(pieces, "no skin behind the head")
+    p = np.asarray(pieces)
+    area = length(np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0])) / 2
+    a, b, c = np.sort(p[:, :, 1], axis=1).T
+
+    def below(y):
+        # A triangle cut from the lower corner has the full area times
+        # the two edge fractions. Above b, remove the upper corner instead.
+        ratio = np.zeros(len(a))
+        ratio[y >= c] = 1
+        i = (a < y) & (y < b)
+        ratio[i] = (y-a[i])**2 / ((b[i]-a[i]) * (c[i]-a[i]))
+        i = (b <= y) & (y < c)
+        ratio[i] = 1 - (c[i]-y)**2 / ((c[i]-b[i]) * (c[i]-a[i]))
+        return ratio @ area
+
+    return np.diff([below(y) for y in grid])
+
+
+def transition(counts, area, grid):
+    """Fit a rising cubic to root density. Keep measured peaks even if the curve misses them."""
+    level = counts[-10:].sum() / area[-10:].sum()
+    need(level > 0, "no roots in upper bands")
+    y = (grid[:-1] + grid[1:]) / 2
+    density = counts / area
+
+    def residual(x):
+        start, span, top = x
+        t = np.clip((y-start) / span, 0, 1)
+        return (top * t*t*(3-2*t) - density) * np.sqrt(area)
+
+    trials = [least_squares(residual, [-10-span/2, span, level], bounds=([-42, .5, 0], [10, 52, 10]))
+              for span in (4, 14, 22, 35)]
+    result = dict(peak_per_mm2=float(density.max()), peak_at_mm=float(y[density.argmax()]),
+                  upper_mean_per_mm2=float(level))
+    # A spike of fine roots need not have a monotone transition at all.
+    # Keep its counts. An unconverged estimate is not a measured width.
+    best = min(trials, key=lambda r: r.cost)
+    if not best.success or not np.isfinite(best.x).all():
+        return dict(**result, converged=False, span_mm=None, under_15_mm=None)
+    start, span, top = map(float, best.x)
+    return dict(**result, converged=True, start_mm=start, span_mm=span, plateau_per_mm2=top,
+                under_15_mm=span < 15., rms_per_mm2=float(length(best.fun) / np.sqrt(area.sum())))

@@ -1,0 +1,268 @@
+"""Capture four haircuts in a head turn and remeasure their delivered geometry.
+
+python3 -B scripts/study_hair.py out/hair --people target/release/people --jobs 2
+python3 -B scripts/study_hair.py out/hair --verify
+
+A complete study includes five original photographs and one film per case.
+A successful readback does not accept appearance, every clump, or motion between keys.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hmac import compare_digest
+from math import atan2, degrees
+from pathlib import Path
+import sys
+import threading
+from time import monotonic
+
+from body_views import renderer_sha256
+from check_hair_turn import inspect, need
+from check_hairline import Groom
+from check_hair_outline import outline
+from study_command import command, digest
+from study_files import matches, read, store
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+CLIP = HERE / "hair-turn.json"
+WIDTH, HEIGHT = 640, 608
+ANGLES = (0, 90, 135, 180, -90)
+STYLES = ("crop", "bob", "ponytail", "coils")
+CASES = [(style, age) for style in STYLES for age in ((34, 68) if style == "crop" else (26, 68))]
+INPUTS = [HERE / name for name in (
+    "study_hair.py", "check_hair_turn.py", "check_motion_surface.py", "check_hairline.py",
+    "check_hair_outline.py", "test_hair_turn.py", "test_hairline.py", "studio.mjs",
+    "body_views.py", "study_command.py", "study_files.py",
+)] + [CLIP, ROOT/"assets/body.fpsolid", ROOT/"assets/portrait.fpsolid"]
+GPU = threading.Lock()
+
+
+def receipt(folder, label, args, verify):
+    if not verify:
+        command(folder, label, *args)
+    rec = read(folder/(label+".json"))
+    need(rec["exit_status"] == 0 and rec["cwd"] == str(ROOT) and rec["argv"] == list(map(str, args)),
+         f"bad command for {label}")
+    for stream, suffix in (("stdout", ".log"), ("stderr", ".log.err")):
+        need(matches(folder/(label+suffix), rec[stream+"_sha256"]), f"changed {label} {stream}")
+    return digest(folder/(label+".json"))
+
+
+def inputs():
+    """A fixed-age pigment control for each cut, plus the same man's coils to identify the fine edge."""
+    files = {}
+    for style, age in CASES:
+        man = style == "crop"
+        who = f"{age}y " + ("man 5ft 11in 185lb 12% body fat long legs" if man else "woman 165cm 60kg")
+        tag = f"{style}-{age}"
+        for tone in ("warm", "deep"):
+            files[tag+"-"+tone] = (age, who, style, tone)
+        if man:
+            files[f"reference-{age}"] = (age, who, "coils", "warm")
+    return files
+
+
+def publication(report, output, groom, age):
+    """Bind the published bytes and motion to the subject that the CLI says it fitted."""
+    need(report["ok"] and not report["dry_run"] and report["command"] == "portrait", "failed portrait")
+    data, meta = report["data"], groom.meta
+    artifact = data["artifact"]
+    need(artifact["published"] is True and artifact["path"] == str(output)
+         and artifact["bytes"] == output.stat().st_size and compare_digest(groom.sha, artifact["sha256"]),
+         "wrong portrait artifact")
+    need(data["person"]["request"]["age_years"] == age and data["person"]["id"] == meta["id"]
+         and data["appearance"] == meta["appearance"] and data["playback"] == meta["playback"]
+         and compare_digest(data["portrait_sha256"], meta["portrait"]), "different fit or playback")
+    need(data["detail"] == "head_and_neck" and data["motion"]["samples"] == 73
+         and data["motion"]["duration_s"] == 2.4, "incomplete turn")
+
+
+def export(folder, exe, key, verify):
+    age, who, style, tone = inputs()[key]
+    output = folder/(key+".glb")
+    args = [exe, "portrait", who, "--tone", tone, "--hair", style, "--clip", CLIP, "--fps", 30,
+            "-o", output, "--json"]
+    log = receipt(folder, key, args, verify)
+    groom = Groom(output)
+    publication(read(folder/(key+".log")), output, groom, age)
+    meta = groom.meta
+    need(meta["hair"] == style and meta["appearance"] == dict(hair=style, tone=tone), "wrong appearance")
+    need(matches(ROOT/"assets/portrait.fpsolid", meta["portrait"])
+         and matches(ROOT/"assets/body.fpsolid", meta["shapeBasis"]), "changed portrait or body")
+    need(meta["playback"]["source"]["kind"] == "bare", "wrong clip provenance")
+    return dict(sha256=groom.sha, receipt=log, subject=who, model=meta["model"], fit=meta["id"],
+                style=style, tone=tone, file=output.name)
+
+
+def photograph(folder, glb, sha, film, verify, surfaces):
+    label = "turn" if film else "stills"
+    scale, samples = (1.28, 48) if film else (1.12, 64)
+    angles = [116] if film else ANGLES
+    shots = ",".join(f"head:{a}:0:0:{scale}:17" for a in angles)
+    dest = folder/label
+    args = ["node", HERE/"studio.mjs", glb, "--capture", dest, "--shots", shots, "--light", "portrait",
+            "--width", WIDTH, "--height", HEIGHT, "--photo", samples, "--bounce", 16]
+    if film:
+        args += ["--film", 10, "--shutter", 0]
+    # Only the shared graphics adapter is serialized.
+    with GPU:
+        log = receipt(folder, "shoot-"+label, args, verify)
+    return capture_data(dest, sha, film, log, surfaces)
+
+
+def capture_data(dest, sha, film, log, surfaces):
+    scale, samples = (1.28, 48) if film else (1.12, 64)
+    meta = read(dest/"capture.json")
+    need(not meta["warnings"] and meta["viewport"] == dict(width=WIDTH, height=HEIGHT)
+         and meta["hashes"]["/person"] == sha, "wrong head or viewport")
+    frames = meta["shots"]
+    need(len(frames) == (24 if film else len(ANGLES)), "incomplete capture")
+    result = dict(receipt=log, capture=digest(dest/"capture.json"),
+                  renderer=renderer_sha256(meta["hashes"]), frames=[], lights=frames[0]["result"]["lights"])
+    if film:
+        time = meta["film"]
+        key = dict(view="head", azimuth=116, elevation=0, time=0, scale=scale, roll=0, fov=17)
+        need(time["count"] == 24 and time["fps"] == 10 and time["shutter"] == time["start"] == 0
+             and abs(time["end"]-2.4) < 1e-6 and time["keys"] == [key] and time["video"] == "film.mp4",
+             "wrong timeline")
+        film_path = dest/"film.mp4"
+        need(film_path.stat().st_size > 0, "empty film")
+        result["video_sha256"] = digest(film_path)
+    for i, row in enumerate(frames):
+        data = row["result"]
+        name = f"{i:05}.png" if film else f"{i:03}-head.png"
+        t, angle = (i/10, 116) if film else (0., ANGLES[i])
+        need(row["file"] == name and matches(dest/name, row["sha256"]), "missing or changed photograph")
+        cam, photo, owner = data["optical"], data["photograph"], data["rust"]
+        pos, target = cam["position"], cam["focus"]
+        actual = degrees(atan2(pos[0]-target[0], pos[2]-target[2]))
+        need(cam["fov"] == 17 and cam["roll"] == 0 and abs(pos[1]-target[1]) < 1e-6
+             and abs((actual-angle+180)%360-180) < 1e-5, "wrong optical axis")
+        if film:
+            need(row["shot"]["open"] == 0 and row["shot"]["time"] == t, "wrong film instant")
+        else:
+            need(row["shot"] == dict(view="head", azimuth=angle, elevation=0, time=0,
+                                     scale=scale, roll=0, fov=17), "wrong static view")
+        need(data["view"] == "head" and abs(data["time"]-t) < 1e-6 and data["setup"] == "portrait"
+             and data["preset"] == "studio" and not data["clay"] and data["lights"] == result["lights"]
+             and photo["count"] == samples and photo["bounce"] == 16, "changed light or sampling")
+        active = sorted(k for k, v in data["executed"]["features"].items() if v["ran"])
+        need(owner["implementationOwner"] == "rust-wasm-f3d-runtime" and owner["enabled"]
+             and owner["initialized"] and owner["wasmCalls"] > 0 and not data["errors"]
+             and not data["executed"]["missing"] and {"scattering", "shadows"}.issubset(active),
+             "incomplete renderer")
+        frame = dict(file=name, sha256=row["sha256"], time_s=t, angle_deg=angle, features=active,
+                     camera=cam, samples=samples, bounce=16)
+        if not film:
+            frame["outline"] = outline(surfaces, cam, WIDTH, HEIGHT)
+            need(frame["outline"]["hair_vertices_outside"] == 0, "cropped hair outline")
+        result["frames"].append(frame)
+    return result
+
+
+def study(folder, exports, case, verify):
+    style, age = case
+    key = f"{style}-{age}"
+    dest = folder/key
+    if not verify:
+        dest.mkdir()
+
+    def file(label):
+        row = exports[label]
+        path = folder/row["file"]
+        need(matches(path, row["sha256"]), f"changed {label}")
+        return path
+
+    path = file(key+"-warm")
+    turn = inspect(path, path.read_bytes(), dense=True)
+    if not verify:
+        store(dest/"turn.json", turn)
+    else:
+        need(read(dest/"turn.json") == turn, "different turn measurements")
+    need(turn["passed"], "root, swing or depth failure")
+    base = Groom(path)
+    control = f"reference-{age}" if style == "crop" else f"coils-{age}-warm"
+    nape = base.nape(base if style == "coils" else Groom(file(control)))
+    colour = base.pigment(Groom(file(key+"-deep")))
+    geometry = dict(turn_sha256=digest(dest/"turn.json"), nape=nape, pigment=colour)
+    if not verify:
+        store(dest/"geometry.json", geometry)
+    else:
+        need(read(dest/"geometry.json") == geometry, "changed geometry")
+    print(key, "checked roots, motion, colour and density", flush=True)
+    stills = photograph(dest, path, base.sha, False, verify, base.at_start())
+    print(key, "checked five views", flush=True)
+    film = photograph(dest, path, base.sha, True, verify, None)
+    need(stills["renderer"] == film["renderer"] and stills["lights"] == film["lights"], "changed renderer")
+    print(key, "checked 24 film frames", flush=True)
+    return dict(key=key, geometry=digest(dest/"geometry.json"), stills=stills, film=film,
+                main=nape["main_transition"], all_roots=nape["combined_transition"],
+                outline_review=[r["angle_deg"] for r in stills["frames"] if r["outline"]["inspect_over_10_mm"]])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--people", type=Path)
+    mode.add_argument("--verify", action="store_true")
+    parser.add_argument("--jobs", type=int, default=2)
+    args = parser.parse_args()
+    if not __debug__ or args.jobs < 1:
+        parser.error("enable assertions and use at least one job")
+    start = monotonic()
+    folder = args.folder.resolve()
+    target = folder/"report.json"
+    if args.verify:
+        prior = read(target)
+        exe = prior["program"]
+    else:
+        exe = str(args.people.resolve(strict=True))
+        folder.mkdir(parents=True)
+    sources = {str(p.relative_to(ROOT)): digest(p) for p in INPUTS}
+    report = dict(schema="frankenpeople.hair-study/1", program=exe, sources=sources, exports={}, cases=[],
+                  controls={}, photographic_acceptance=False, exit_status=1,
+                  nape_frame="glTF mm about the head bind, |X| <= 30, Z < -15, Y up",
+                  outline="Outer contour only. Review spans over 10 mm within half a pixel of the chord.",
+                  density="15 mm full rising transition. Check the measured bands for additional peaks.")
+    if not args.verify:
+        report.update(command=sys.argv, program_sha256=digest(Path(exe)))
+    try:
+        if args.verify:
+            need(prior["exit_status"] == 0 and sources == prior["sources"], "failed report or changed study")
+            need(matches(Path(exe), prior["program_sha256"]), "changed people executable")
+        with ThreadPoolExecutor(args.jobs) as pool:
+            files = {key: pool.submit(export, folder, exe, key, args.verify) for key in inputs()}
+            for key, future in files.items():
+                report["exports"][key] = future.result()
+                print(key, "checked export", flush=True)
+            jobs = [pool.submit(study, folder, report["exports"], case, args.verify) for case in CASES]
+            for job in jobs:
+                report["cases"].append(job.result())
+        tests = {"geometry": ["test_hairline.py"], "turn": ["test_hair_turn.py"],
+                 "publication": ["test_hairline.py", folder/"bob-26-warm.glb"],
+                 "damage": ["test_hair_turn.py", folder/"bob-26-warm.glb", folder/"ponytail-26-warm.glb"]}
+        for label, (script, *extra) in tests.items():
+            cmd = [sys.executable, "-B", HERE/script, *extra]
+            report["controls"][label] = receipt(folder, "test-"+label, cmd, args.verify)
+            print(label, "controls checked", flush=True)
+        need(len({c["film"]["renderer"] for c in report["cases"]}) == 1, "mixed renderers")
+        need(all(matches(ROOT/k, sha) for k, sha in sources.items()), "study changed during run")
+        need(all(matches(folder/r["file"], r["sha256"]) for r in report["exports"].values()), "changed files")
+        if args.verify:
+            need(all(v == prior[k] for k, v in report.items() if k != "exit_status"), "saved result differs")
+        else:
+            need(matches(Path(exe), report["program_sha256"]), "program changed during run")
+        report["exit_status"] = 0
+    except Exception as err:
+        report["error"] = str(err) or type(err).__name__
+        print("failed", report["error"], file=sys.stderr)
+    finally:
+        if not args.verify:
+            store(target, dict(report, elapsed_s=monotonic()-start))
+    return report["exit_status"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

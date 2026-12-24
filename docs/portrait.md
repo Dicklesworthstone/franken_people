@@ -190,6 +190,52 @@ At rest a root must be within 4 mm of a skin vertex and within 1 mm along its no
 
 The short check samples every sixth key and every fifth scalp vertex. `--dense` visits all 73 keys and every scalp vertex. At each instant the reader counts points at or below the neck station separately and searches 4 mm around the rest. For each point inside that search radius, projection more than 1.5 mm below the nearest skin vertex's tangent plane fails. This measures a local depth estimate. The counts outside the window remain explicit. Check the rendered outline, the spaces between vertices and the intervening motion separately.
 
+### Compare the haircut at two ages
+
+Use a new directory and the [studio setup](build.md). The first command
+runs the eight cases in pairs, with one capture at a time on the GPU.
+The second reads the files again without launching the renderer.
+
+```sh
+python3 -B scripts/study_hair.py out/hair-study --people "$PEOPLE" --jobs 2
+python3 -B scripts/study_hair.py out/hair-study --verify --jobs 2
+```
+
+The [study](../scripts/study_hair.py) exports the crop on the same man at
+34 and 68, and the bob, ponytail and coils on the same woman at 26 and 68.
+Age can change the hairline. To isolate pigment it also changes the tone
+at **fixed age** on each fit. At least one scalp strip must change colour.
+Every strip must keep its points, widths, indices, weights and motion.
+Two further exports put coils on the man to identify his fine fringe.
+The report includes all 18 publication receipts and the results of
+[damaging the receipts](../scripts/test_hairline.py) in memory.
+
+In each case, inspect `turn.json` for the dense motion check and
+`geometry.json` for the [nape and width measurements](../scripts/check_hairline.py).
+The rear strip extends 30 mm either side of the head joint in the bind pose,
+behind glTF Z = −15 mm relative to that joint. In each 2 mm height band,
+divide the number of roots by the skin area clipped to the same band. Omit
+the loose tail and band. The five-station strips at the end of the coils
+identify the fine fringe by root position, even on a short crop.
+
+Compare the main roots with the combined counts. A cubic fit estimates
+the full rise from zero to the plateau. Check its span against 15 mm and
+inspect the measured peak and residual. A narrow concentration of short
+hairs can leave a sharp edge even when the main cut tapers. An unconverged
+fit has a null span.
+
+Open the five head views in `stills` and the 24-frame film in `turn`.
+Each `capture.json` records the camera, lights and active passes.
+The [outline check](../scripts/check_hair_outline.py) projects the ribbons,
+face and ears through the recorded still camera. It marks outer spans
+longer than 10 mm whose intermediate row or column samples lie within
+half a pixel of the chord. Length uses the closest depth along the span.
+Use the endpoint pixels and strip IDs in `report.json` to distinguish
+a single strand from a line formed by several strands. A shallow curve
+can also look straight at this resolution. This check cannot see the
+edges of clumps inside the silhouette. A completed run leaves taper,
+clump shape and photographic acceptance open for review.
+
 ### Watch the eye turn and close
 
 Use the same four adults for all three clips. This writes 24 head exports, the exact commands, both output streams, digests, per-sample measurements and `report.json` under a new directory. Add `--capture` for one FrankenThreeD film and six window-lit stills per person. Inspect those separately, including the last open frame on either side of each blink.
