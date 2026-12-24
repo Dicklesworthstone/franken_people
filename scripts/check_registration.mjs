@@ -7,7 +7,9 @@ import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 
-const rolling=/^((RADIUS|ULNA)_[LR]|(DISC_)?[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR])$/;
+const rolling=/^((RADIUS|ULNA)_[LR]|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR])$/;
+// A disc hangs between two bones, on a skin of its own.
+const hung=/^DISC_[LTC]\d+$/;
 
 function decode(buffer) {
     assert.equal(buffer.readUInt32LE(0),0x46546c67);
@@ -36,7 +38,8 @@ function decode(buffer) {
             out[i+4*j]+=a[i+4*k]*b[k+4*j];
         return out;
     }
-    assert.equal(doc.skins.length,1);
+    const discs=doc.nodes.filter(n=>hung.test(n.extras?.id??"")).length;
+    assert.equal(doc.skins.length,1+discs);
     const skin=doc.skins[0], inverse=view(skin.inverseBindMatrices);
     const palette=Array(skin.joints.length);
     function own({rotation:[x,y,z,w],translation}) {
@@ -57,7 +60,14 @@ function decode(buffer) {
     function posed(node) {
         // No joint of the rig moves like the radius or the ulna. They bring their own motion.
         const free=rolling.test(node.extras.id??"");
-        assert.equal(node.skin,free?undefined:0,node.name);
+        const between=hung.test(node.extras.id??"") && doc.skins[node.skin];
+        if(between) {
+            const root=doc.nodes[between.skeleton];
+            assert(node.skin>0 && between.name===node.extras.id && between.joints.length===2,node.name);
+            assert.deepEqual(root.children,between.joints);
+            assert(!root.rotation && !root.translation && !("inverseBindMatrices" in between),node.name);
+        } else assert.equal(node.skin,free?undefined:0,node.name);
+        const bones=between ? between.joints.map(i=>own(doc.nodes[i])) : palette;
         const mesh=doc.meshes[node.mesh], p=mesh.primitives[0];
         assert.equal(mesh.primitives.length,1,node.name);
         assert.equal(p.mode??4,4,node.name);
@@ -89,7 +99,7 @@ function decode(buffer) {
         for(let i=0,j=0;i<points.length;i+=3,j+=4){
             let total=0;
             for(let k=0;k<4;k++){
-                const m=alone||palette[joints[j+k]], weight=weights[j+k];
+                const m=alone||bones[joints[j+k]], weight=weights[j+k];
                 if(!weight) continue;
                 total+=weight;
                 for(let axis=0;axis<3;axis++)v[i+axis]+=weight*(m[axis]*points[i]+m[axis+4]*points[i+1]+m[axis+8]*points[i+2]+m[axis+12]);

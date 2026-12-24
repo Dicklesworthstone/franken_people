@@ -353,7 +353,10 @@ mod tests {
                 let binding = r.bind(e, &m);
                 let posed = r.pose(&binding, &f).unwrap();
                 assert!(posed.iter().flatten().all(|x| x.is_finite()));
-                if e.span.is_none() {
+                if e.layer == "disc" {
+                    // It hangs between two bones and has to give.
+                    assert!(binding.iter().all(|v| v.upper.is_some()), "{}", e.id);
+                } else if e.span.is_none() {
                     for i in (1..binding.len()).step_by(13) {
                         assert!(
                             (dist(posed[i], posed[0]) - dist(binding[i].rest_m, binding[0].rest_m))

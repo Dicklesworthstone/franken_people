@@ -52,7 +52,9 @@ HAND = WRIST + [f"METACARPAL_{i}" for i in range(1, 6)] + [f"PROXIMAL_PHALANX_{i
     f"MIDDLE_PHALANX_{i}" for i in FINGERS] + [f"DISTAL_PHALANX_{i}" for i in range(1, 6)]
 ARM = ["CLAVICLE", "SCAPULA", "HUMERUS", "ULNA", "RADIUS"]
 SMALL = ["OUTER_SESAMOID", "INNER_SESAMOID"]
-FREE = re.compile(r"(RADIUS|ULNA)_[LR]|(DISC_)?[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR]")
+FREE = re.compile(r"(RADIUS|ULNA)_[LR]|[LTC]\d+|(RIB|CARTILAGE)_\d+_[LR]")
+# A disc hangs between two bones, on a skin of its own.
+HUNG = re.compile(r"DISC_[LTC]\d+")
 KIND = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 # Bones are drawn to a third of a millimetre. Anything deeper is a crossing.
 CROSS_MM = .5
@@ -99,7 +101,7 @@ def read(path):
         m[:3, :3], m[:3, 3] = turn(node.get("rotation", [0, 0, 0, 1])), node.get("translation", [0, 0, 0])
         return m
 
-    skin, = doc["skins"]
+    skin, *between = doc["skins"]
     world, queue = {}, [(skin["skeleton"], np.eye(4))]
     while queue:
         i, parent = queue.pop()
@@ -114,6 +116,20 @@ def read(path):
             continue
         name, primitive = extras["id"], doc["meshes"][node["mesh"]]["primitives"][0]
         points = table(primitive["attributes"]["POSITION"]).astype(float)
+        faces = table(primitive["indices"]).reshape(-1, 3).astype(int)
+        need(name not in bones, f"{name} occurs twice")
+        need(bool(HUNG.fullmatch(name)) == (node.get("skin", 0) > 0), f"{name} hangs in the wrong place")
+        if node.get("skin", 0):
+            pair = between[node["skin"] - 1]
+            root = doc["nodes"][pair["skeleton"]]
+            need(pair["name"] == name and root["children"] == pair["joints"] and len(pair["joints"]) == 2, f"{name} hangs badly")
+            need("rotation" not in root and "translation" not in root and "inverseBindMatrices" not in pair, f"{name} is moved twice")
+            joints, weights = (table(primitive["attributes"][k]) for k in ("JOINTS_0", "WEIGHTS_0"))
+            need((joints == [0, 1, 0, 0]).all() and (weights >= 0).all() and (weights[:, 2:] == 0).all()
+                 and abs(weights.sum(1) - 1).max() < 1e-6, f"{name} has other weights")
+            ends = [points @ m[:3, :3].T + m[:3, 3] for m in (own(doc["nodes"][j]) for j in pair["joints"])]
+            bones[name] = (1000 * (weights[:, :1] * ends[0] + weights[:, 1:2] * ends[1]), faces)
+            continue
         if "skin" in node:
             need(not FREE.fullmatch(name), f"{name} hangs on a joint of the rig")
             joints, weights = (table(primitive["attributes"][k]) for k in ("JOINTS_0", "WEIGHTS_0"))
@@ -122,8 +138,7 @@ def read(path):
         else:
             need(FREE.fullmatch(name), f"{name} has no joint")
             m = own(node)
-        need(name not in bones, f"{name} occurs twice")
-        bones[name] = (1000 * (points @ m[:3, :3].T + m[:3, 3]), table(primitive["indices"]).reshape(-1, 3).astype(int))
+        bones[name] = (1000 * (points @ m[:3, :3].T + m[:3, 3]), faces)
     return bones, hashlib.sha256(data).hexdigest()
 
 

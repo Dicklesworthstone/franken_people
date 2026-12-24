@@ -1,4 +1,4 @@
-use super::*;
+use super::{limb::Carrier, *};
 use crate::gltf::{Buffer, animation, joint_nodes, orientation, validate_samples, y_up};
 use crate::{Body, JOINTS, Sample, math::*};
 use serde_json::{Value, json};
@@ -71,7 +71,7 @@ fn material(p: &Element) -> (&str, [f64; 4]) {
 }
 /// Each triangle counts by its angle at the point. Counting by area lets the long slivers
 /// along a cut edge outweigh the faces around them, and the edge then looks torn.
-fn face_normals(points: &[Point], faces: &[[u32; 3]]) -> Vec<Point> {
+pub(super) fn face_normals(points: &[Point], faces: &[[u32; 3]]) -> Vec<Point> {
     let mut normals = vec![[0.; 3]; points.len()];
     for triangle in faces {
         let p = triangle.map(|v| points[v as usize]);
@@ -104,8 +104,48 @@ struct Scene {
     materials: Vec<Value>,
     slots: BTreeMap<String, usize>,
     motions: Vec<(usize, &'static str, usize)>,
+    skins: Vec<Value>,
 }
 impl Scene {
+    /// Lets the node `at` follow a bone that moves by itself.
+    fn carry(&mut self, node: &mut Value, at: usize, bone: &dyn Carrier, samples: &[Sample]) {
+        let mut moves: Vec<_> = samples.iter().map(|s| bone.motion(&s.frame)).collect();
+        for i in 1..moves.len() {
+            // Keep neighbouring keys on the same side, or a viewer turns the long way.
+            if moves[i].0.dot(&moves[i - 1].0) < 0. {
+                let q = moves[i].0;
+                moves[i].0 = Q::new(-q.x, -q.y, -q.z, -q.w);
+            }
+        }
+        node["rotation"] = json!(orientation(moves[0].0));
+        node["translation"] = json!(y_up(moves[0].1));
+        if moves.windows(2).any(|w| w[0] != w[1]) {
+            let turns = moves.iter().map(|m| orientation(m.0));
+            let turns = self.data.floats(turns, "VEC4", false, false);
+            let shifts = moves.iter().map(|m| y_up(m.1));
+            let shifts = self.data.floats(shifts, "VEC3", false, false);
+            self.motions.push((at, "rotation", turns));
+            self.motions.push((at, "translation", shifts));
+        }
+    }
+
+    /// A skin over the two bones around a disc, which stand below one node of their own.
+    fn hang(&mut self, id: &str, bones: [&dyn Carrier; 2], samples: &[Sample]) -> usize {
+        let root = self.nodes.len();
+        let ends = [root + 1, root + 2];
+        self.roots.push(root);
+        self.nodes
+            .push(json!({"name":format!("{id} between"),"children":ends}));
+        for ((at, bone), name) in ends.into_iter().zip(bones).zip(["below", "above"]) {
+            let mut node = json!({"name":format!("{id} {name}")});
+            self.carry(&mut node, at, bone, samples);
+            self.nodes.push(node);
+        }
+        self.skins
+            .push(json!({"name":id,"skeleton":root,"joints":ends}));
+        self.skins.len() - 1
+    }
+
     fn push(
         &mut self,
         part: &Element,
@@ -117,13 +157,19 @@ impl Scene {
         let mut attributes = json!({});
         // Some bones follow no single joint, so each becomes a node that moves by itself.
         let carrier = bindings.and_then(|items| items.first()?.carrier.clone());
+        // A disc hangs between two of them.
+        let upper = bindings.and_then(|items| Some(items.first()?.upper.clone()?.0));
         if let Some(items) = bindings {
             let mut joints = Vec::with_capacity(items.len() * 4);
             for (i, b) in items.iter().enumerate() {
                 mesh.vertices[i] = b.rest_m;
-                joints.extend_from_slice(&b.joints);
+                joints.extend_from_slice(&if upper.is_some() {
+                    [0, 1, 0, 0]
+                } else {
+                    b.joints
+                });
             }
-            if carrier.is_none() {
+            if carrier.is_none() || upper.is_some() {
                 attributes["JOINTS_0"] =
                     json!(
                         self.data
@@ -132,7 +178,7 @@ impl Scene {
                 attributes["WEIGHTS_0"] =
                     json!(
                         self.data
-                            .floats(items.iter().map(|b| b.weights), "VEC4", true, false)
+                            .floats(items.iter().map(Binding::lanes), "VEC4", true, false)
                     );
             }
         }
@@ -204,25 +250,11 @@ impl Scene {
         let mut node = json!({"name":name,"mesh":self.meshes.len(),"extras":{
             "id":part.id,"concept":part.concept,"layer":part.layer,"joint":part.main_joint,"span":part.span,
             "laterality":part.laterality(),"fittedEnvelope":shell}});
-        if let Some(bone) = carrier {
-            let mut moves: Vec<_> = samples.iter().map(|s| bone.motion(&s.frame)).collect();
-            for i in 1..moves.len() {
-                // Keep neighbouring keys on the same side, or a viewer turns the long way.
-                if moves[i].0.dot(&moves[i - 1].0) < 0. {
-                    let q = moves[i].0;
-                    moves[i].0 = Q::new(-q.x, -q.y, -q.z, -q.w);
-                }
-            }
-            node["rotation"] = json!(orientation(moves[0].0));
-            node["translation"] = json!(y_up(moves[0].1));
-            if moves.windows(2).any(|w| w[0] != w[1]) {
-                let turns = moves.iter().map(|m| orientation(m.0));
-                let turns = self.data.floats(turns, "VEC4", false, false);
-                let shifts = moves.iter().map(|m| y_up(m.1));
-                let shifts = self.data.floats(shifts, "VEC3", false, false);
-                self.motions.push((self.nodes.len(), "rotation", turns));
-                self.motions.push((self.nodes.len(), "translation", shifts));
-            }
+        if let (Some(below), Some(above)) = (&carrier, &upper) {
+            let bones = [below.as_ref(), above.as_ref()];
+            node["skin"] = json!(self.hang(&part.id, bones, samples));
+        } else if let Some(bone) = &carrier {
+            self.carry(&mut node, self.nodes.len(), bone.as_ref(), samples);
         } else if bindings.is_some() {
             node["skin"] = json!(0);
         }
@@ -267,6 +299,7 @@ impl Scene {
                     rest_m,
                     calf: None,
                     carrier: None,
+                    upper: None,
                     weights,
                     joints,
                 }
@@ -367,6 +400,7 @@ impl Atlas<'_> {
             materials: vec![],
             slots: BTreeMap::new(),
             motions: Vec::new(),
+            skins: vec![],
         };
         let mut doc = json!({"asset":{"version":"2.0","generator":"FrankenPeople","copyright":CREDIT,"extras":{
             "license":LICENSE,"source":SOURCE,"digest":ATLAS_SHA256,"edition":"Sculta 2",
@@ -382,7 +416,7 @@ impl Atlas<'_> {
             let reg = Registration::new(b);
             doc["asset"]["extras"]["registration"] = json!(reg.report());
             let inverse = b.inverse_binds(&mut scene.data);
-            doc["skins"] = json!([{"name":"Fitted rig","inverseBindMatrices":inverse,"skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}]);
+            scene.skins.push(json!({"name":"Fitted rig","inverseBindMatrices":inverse,"skeleton":0,"joints":(0..JOINTS).collect::<Vec<_>>()}));
             if samples.len() > 1 {
                 doc["animations"] = json!([animation(&mut scene.data, samples)]);
             }
@@ -409,6 +443,9 @@ impl Atlas<'_> {
         doc["scenes"] = json!([{"nodes":scene.roots}]);
         doc["nodes"] = Value::Array(scene.nodes);
         doc["meshes"] = Value::Array(scene.meshes);
+        if !scene.skins.is_empty() {
+            doc["skins"] = Value::Array(scene.skins);
+        }
         doc["materials"] = Value::Array(scene.materials);
         if overlay && let Some((b, samples)) = fitted {
             b.write_flexion(&mut scene.data, &mut doc, samples);

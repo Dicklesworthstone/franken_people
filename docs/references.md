@@ -224,6 +224,23 @@ The vertebrae, discs, ribs and sacrum are original drawings too. Two surveys set
 
 Three sizes are different. Tan has no comparison for the front height of a body, so it keeps the wedge between his front and back heights. The spinous processes of the lumbar spine keep Tan's length, because Panjabi's are 25 to 35 percent longer. That is 15 to 19 mm on the drawn man, and only 6 to 10 mm of soft tissue cover these tips. The processes of T1, T2 and L1 are 3.5, 7 and 2.5 percent shorter than measured, because the skin of the back left them 1 to 4 mm. Now these three have at least 4.9 mm. The thinnest cover is 4.1 mm, over C7. The two topmost vertebrae, the slope of the spinous processes, the position of the joint faces and the shape of the ribs are drawn by eye. No survey here covers them.
 
+How far each level turns follows people who were scanned in turned positions. We read the abstracts, not the papers.
+
+| Turn to one side | Degrees | Measured in |
+|---|---|---|
+| Each lumbar level | 1.2 to 1.7, here 1.45 | 10 volunteers with the trunk turned by 45°, [Fujii and others 2007](https://doi.org/10.1007/s00586-007-0373-3) |
+| L1 to T12, then up to T2 to T1 | 0.5, 1.3, 2.6, 2.7, 2.5, 2.3, 1.9, 1.8, 1.6, 1.4, 1.6, 1.2 | 13 volunteers turned as far as they could, [Fujimori and others 2012](https://doi.org/10.1097/BRS.0b013e318267254b) |
+| T1 to C7, then up to C3 to C2 | 1.5, 1.6, 4.0, 4.6, 4.5, 2.2 | 10 volunteers with turned heads, [Ishii and others 2004](https://doi.org/10.1097/01.brs.0000147806.31675.6b) |
+| Axis to atlas, atlas to skull | 36.2, 1.7 | 15 volunteers with turned heads, [Ishii and others 2004](https://doi.org/10.1097/01.brs.0000116998.55056.3c) |
+
+[`column.rs`](../crates/franken-people/src/atlas/column.rs) divides `twist` and `gaze` in these proportions. `twist` goes up to 50°, while all these levels of the trunk together reach 29. Real people turn the rest in the hips. T1 turns as far as the breastbone, because the first ribs tie the two together.
+
+A neck that turns to the left also leans to the left, by 1.2 to 5.4° at each joint below the axis, and the two joints above bring the head upright again (both papers by Ishii). The rig holds a turned head upright over the shoulders, which leaves room for 0.3 of that.
+
+From chin up to chin down C2 to C7 move by 45.5° ([Nagamoto and others 2014](https://doi.org/10.3171/2014.5.SPINE13702), patients before an operation on the neck). C2 to C3 and C6 to C7 move least of these ([Zhong and others 2026](https://doi.org/10.1302/2046-3758.155.BJR-2025-0464.R1), healthy people). The skull moves on the atlas by 17.9° ([Como and others 2024](https://doi.org/10.1016/j.jbiomech.2024.112236), 20 young adults), mostly backward: in 16 specimens the largest step with the chin up lay there, and with the chin down it lay between axis and atlas ([Panjabi and others 2001](https://doi.org/10.1097/00007632-200112150-00012)). So a nod is divided one way going down and another way going up. The single shares are estimates within these limits.
+
+A bend and a lean of the trunk keep the shares of the rig, because the skin leans with it. Measured shares for the lean put the spine up to 5 cm beside the middle of the skin.
+
 [check_spine.py](../scripts/check_spine.py) measures the finished bones. Run `python3 scripts/check_spine.py assets/anatomy.fpsolid out/spine.json`. It compares seven sizes at 22 levels with the survey, measures the gap between the joint faces of all neighbours and looks for bones that cut into each other. Two levels swapped in memory have to fail.
 
 ## Skull and teeth

@@ -5,7 +5,7 @@
 //! the limb around it. A tendon starts in muscle, so only its far end is rigid.
 use super::{
     Element, Mesh,
-    column::{Column, Level, site},
+    column::{Column, Level, site, upward},
     limb::{Arms, Carrier},
 };
 use crate::shape::smooth;
@@ -13,7 +13,7 @@ use crate::{Body, Frame, Point, Result, Sex, basis::Region, math::*, skeleton::S
 use serde::Serialize;
 use std::sync::{Arc, OnceLock};
 
-pub const METHOD: &str = "frankenpeople.atlas.sculta/7";
+pub const METHOD: &str = "frankenpeople.atlas.sculta/8";
 
 /// Share of a muscle's length over which each end leaves its bone.
 const ANCHOR: f64 = 0.2;
@@ -35,6 +35,8 @@ pub struct Binding {
     pub(super) calf: Option<Calf>,
     /// Radius, ulna, vertebrae and ribs move as one piece each, though not with any single joint.
     pub(super) carrier: Option<Arc<dyn Carrier>>,
+    /// The bone on the other side of a disc, and how much of this point follows it.
+    pub(super) upper: Option<(Arc<dyn Carrier>, f64)>,
 }
 
 /// Anterior shear of the calf belly as the thigh and calf approach.
@@ -61,7 +63,12 @@ impl Binding {
             weights: [1., 0., 0., 0.],
             calf: None,
             carrier: None,
+            upper: None,
         }
+    }
+    /// Weights of the bones that a mesh in a file names.
+    pub(super) fn lanes(&self) -> [f64; 4] {
+        (self.upper.as_ref()).map_or(self.weights, |&(_, share)| [1. - share, share, 0., 0.])
     }
     fn blend(a: Self, b: Self, t: f64) -> Self {
         if t <= 0. {
@@ -114,8 +121,14 @@ impl Binding {
     }
     pub(crate) fn at(&self, b: &Body, f: &Frame) -> Point {
         if let Some(bone) = &self.carrier {
-            let (turn, shift) = bone.motion(f);
-            return add(rot(turn, self.rest_m), shift);
+            let by = |bone: &Arc<dyn Carrier>| {
+                let (turn, shift) = bone.motion(f);
+                add(rot(turn, self.rest_m), shift)
+            };
+            return match &self.upper {
+                Some((above, share)) => mix(by(bone), by(above), *share),
+                None => by(bone),
+            };
         }
         let mut rest = self.rest_m;
         if let Some(calf) = self.calf {
@@ -379,11 +392,14 @@ impl<'b> Registration<'b> {
             let j = part.main_joint;
             let column = (self.column)
                 .get_or_init(|| Arc::new(Column::new(self.body, |p, j| self.place(p, j))));
-            let carrier: Arc<dyn Carrier> =
-                Arc::new(Level::new(column, site, |p| self.place(p, j)));
-            return (mesh.vertices.iter())
-                .map(|&p| Binding {
+            let level = Level::new(column, site, |p| self.place(p, j));
+            let above = level.above().map(|bone| Arc::new(bone) as Arc<dyn Carrier>);
+            let shares = above.as_ref().map(|_| upward(site, mesh));
+            let carrier: Arc<dyn Carrier> = Arc::new(level);
+            return (mesh.vertices.iter().enumerate())
+                .map(|(i, &p)| Binding {
                     carrier: Some(carrier.clone()),
+                    upper: above.clone().zip(shares.as_ref().map(|s| s[i])),
                     ..Binding::rigid(self.place(p, j), usize::from(j))
                 })
                 .collect();
@@ -449,17 +465,24 @@ impl<'b> Registration<'b> {
             return Err(super::bad());
         }
         // All points of a bone share its motion, so work it out once.
-        let mut last: Option<(&Arc<dyn Carrier>, _)> = None;
+        let mut last: [Option<(&Arc<dyn Carrier>, _)>; 2] = [None; 2];
+        let mut carried = |k: usize, bone, p| {
+            let (turn, shift) = match last[k] {
+                Some((same, motion)) if Arc::ptr_eq(same, bone) => motion,
+                _ => last[k].insert((bone, bone.motion(f))).1,
+            };
+            add(rot(turn, p), shift)
+        };
         Ok((bindings.iter())
             .map(|b| {
                 let Some(bone) = &b.carrier else {
                     return b.at(self.body, f);
                 };
-                let (turn, shift) = match last {
-                    Some((same, motion)) if Arc::ptr_eq(same, bone) => motion,
-                    _ => last.insert((bone, bone.motion(f))).1,
-                };
-                add(rot(turn, b.rest_m), shift)
+                let p = carried(0, bone, b.rest_m);
+                match &b.upper {
+                    Some((above, share)) => mix(p, carried(1, above, b.rest_m), *share),
+                    None => p,
+                }
             })
             .collect())
     }

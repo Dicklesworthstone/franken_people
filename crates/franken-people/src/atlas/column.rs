@@ -1,29 +1,59 @@
 //! A bent trunk turns a little at every disc. The rig has 11 joints from the pelvis to the skull, a
 //! spine has 24, so blocks of two or three vertebrae used to tip against each other as one piece.
-//! Here every rig joint hands its turn on to the discs around it. The shares follow from the
-//! distances alone. They are not measured ranges of motion. A rib turns about its head on the
-//! vertebra, so that its front end stays with the breastbone, and its cartilage joins the two.
-use super::{Element, limb::Carrier};
+//! Here the long axis of every vertebra leans as the rig does, shared among the discs around
+//! each joint, because the skin leans with it. How far each one turns about that axis follows what
+//! living people do: a lumbar joint can hardly turn, and more than half of a turned head comes from
+//! the joint below the atlas. The skin glides over that. A rib turns about its head on the vertebra, so
+//! that its front end stays with the breastbone, and its cartilage joins the two.
+use super::{Element, Mesh, export::face_normals, limb::Carrier};
 use crate::{
     Body, Frame, Point,
-    math::{Q, add, arc, compose, dist, dot, length, mul, rot, sub, unit},
+    math::{Q, add, arc, axis, compose, dist, dot, length, mul, rot, sub, unit},
     rig::inverse,
 };
 use std::sync::Arc;
 
-/// Joints of the rig from the lowest lumbar disc to the head. The head turns about a point between axis
-/// and atlas, 27 mm below the joint that a real skull nods in. So the atlas goes with the skull here.
-const RIG: [usize; 11] = [41, 42, 43, 44, 45, 46, 47, 100, 101, 102, HEAD];
+const Y: Point = [0., 1., 0.];
+const Z: Point = [0., 0., 1.];
+/// Joints of the rig from the lowest lumbar disc to the top of the chest. Four more carry the head.
+const RIG: [usize; 7] = [41, 42, 43, 44, 45, 46, CHEST];
+const CHEST: usize = 47;
 const HEAD: usize = 103;
 /// The joint whose place in the fitted body holds for all of the neck.
 const NECK: usize = 102;
 /// The joint of the rig that carries the breastbone.
 const BREASTBONE: usize = 46;
 const LEVELS: usize = 24;
+/// Levels up to the first thoracic vertebra.
+const TRUNK: usize = 17;
+/// Degrees that each level turns to one side at most, from the sacrum up to the second thoracic vertebra.
+/// Fujii and others 2007 give 1.2 to 1.7 for the lumbar levels, here their middle. The rest is from
+/// Fujimori and others 2012.
+const TWIST: [f64; TRUNK] = [
+    1.45, 1.45, 1.45, 1.45, 1.45, 0.5, 1.3, 2.6, 2.7, 2.5, 2.3, 1.9, 1.8, 1.6, 1.4, 1.6, 1.2,
+];
+/// The same for a turned head, from the first thoracic vertebra up to the skull on the atlas:
+/// Ishii and others 2004.
+const GAZE: [f64; LEVELS + 1 - TRUNK] = [1.5, 1.6, 4.0, 4.6, 4.5, 2.2, 36.2, 1.7];
+/// Degrees that a neck turned to the left leans to the left from its first to each further joint, up to
+/// the axis. The two joints above undo it. Same source, and 0.3 of what it gives, because the rig
+/// holds a turned head upright over the shoulders.
+const TILT: [f64; LEVELS + 1 - TRUNK] = [0.36, 1.83, 3.42, 4.92, 6.54, 7.62, 4.86, 0.];
+/// Shares of a nod with the chin going down. Between the axis and the last neck vertebra lie 45.5
+/// degrees from chin up to chin down (Nagamoto and others 2014), fewest at both ends (Zhong and others
+/// 2026). The atlas goes farthest on the axis (Panjabi and others 2001). The rest is estimated.
+const DOWN: [f64; LEVELS + 1 - TRUNK] = [4., 6., 10., 11., 11., 7.5, 10., 5.];
+/// The same with the chin going up. Here the skull goes farthest, on the atlas.
+const UP: [f64; LEVELS + 1 - TRUNK] = [4., 6., 10., 11., 11., 7.5, 4., 17.9];
+/// Where the skull nods on the atlas, on the drawn body in metres.
+const NODS: Point = [0., 0.014, 1.645];
 /// How far behind the middle of its disc a vertebra tips, in metres: lumbar, thoracic, cervical.
-/// Chosen by eye. The joints of the rig lie further back still. Tipping about the middle would
-/// leave the column 16 mm too long for a trunk that bends as far as it can.
-const BEHIND: [f64; 3] = [0.008, 0.004, 0.002];
+/// These and the next three are the ones that keep the drawn joint faces 1 to 3 mm apart in most bends.
+const BEHIND: [f64; 3] = [0.003, 0.008, 0.002];
+/// How far below its disc it tips. The joint faces of the neck lie at 45 degrees, so a vertebra slides
+/// along them only when it turns about a point in the body beneath. Lumbar faces stand upright. L5
+/// turns in its disc, or its joint faces would close on the sacrum in a deep bend.
+const UNDER: [f64; 3] = [0.005, 0.010, 0.014];
 /// Middle of the joint below each vertebra from L5 to the atlas: depth and height on the drawn body
 /// in metres. `column()` in tools/sculpt/spine.py puts the discs there.
 const BELOW: [[f64; 2]; LEVELS] = [
@@ -114,6 +144,12 @@ fn moved((turn, shift): Motion, p: Point) -> Point {
     add(rot(turn, p), shift)
 }
 
+/// The lean of the long axis in a turn, and the turn about that axis before it, in degrees.
+fn lean(turn: Q) -> (Q, f64) {
+    let angle = 2. * (turn.z * turn.w.signum()).atan2(turn.w.abs()).to_degrees();
+    (compose(turn, axis(Z, -angle)), angle)
+}
+
 /// The motion of a joint of the rig whose head lies at `head` at rest.
 fn joint(frame: &Frame, j: usize, head: Point) -> Motion {
     let turn = frame.world[j];
@@ -142,19 +178,19 @@ fn towards(turn: Q, [hold, far]: [Point; 2], at: Point, goal: Point) -> Motion {
 
 #[derive(Debug)]
 pub(super) struct Column {
-    /// Where the joint below each vertebra lies in the fitted body at rest.
-    pivots: [Point; LEVELS],
-    /// Share of the turn of each rig joint that each disc takes.
-    shares: [[f64; RIG.len()]; LEVELS],
-    /// Rest heads of the pelvis, the joint of the head and the joint of the breastbone.
-    heads: [Point; 3],
+    /// The point that each vertebra, and at last the skull, turns about in the fitted body at rest.
+    pivots: [Point; LEVELS + 1],
+    /// Share of the turn of each rig joint that each level of the trunk takes.
+    shares: [[f64; RIG.len()]; TRUNK],
+    /// Rest heads of the pelvis and of the joints of the head, the breastbone and the top of the chest.
+    heads: [Point; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     /// A vertebra, or a rib that ends free.
     Bone,
-    /// The disc below a vertebra. It turns half as far.
+    /// The disc below a vertebra. It hangs on that and on the bone beneath.
     Disc,
     Rib,
     Cartilage,
@@ -208,14 +244,15 @@ impl Column {
     /// `fit` maps a drawn point into the fitted body, given the joint that carries it.
     pub(super) fn new(body: &Body, fit: impl Fn(Point, u8) -> Point) -> Self {
         let drawn = RIG.map(|j| body.basis.joints[j].head_m[2]);
-        let mut shares = [[0.; RIG.len()]; LEVELS];
+        let mut shares = [[0.; RIG.len()]; TRUNK];
         for (i, &at) in drawn.iter().enumerate() {
             // A joint reaches as far as the next one on either side. Only one disc lies near the
             // lowest joint, so that one reaches half as far again.
             let up = (drawn.get(i + 1)).map_or_else(|| at - drawn[i - 1], |next| next - at);
             let down = if i > 0 { at - drawn[i - 1] } else { up };
             let up = if i > 0 { up } else { 1.5 * up };
-            let near = BELOW.map(|[_, z]| {
+            let near: [f64; TRUNK] = std::array::from_fn(|level| {
+                let z = BELOW[level][1];
                 let reach = if z > at { up } else { down };
                 (1. - (z - at).abs() / reach).max(0.)
             });
@@ -224,51 +261,115 @@ impl Column {
                 row[i] = w / sum;
             }
         }
+        let carrier = |z| {
+            let mut below = RIG.into_iter().chain(100..=NECK).rev();
+            below.find(|&j| body.basis.joints[j].head_m[2] <= z)
+        };
         Self {
             pivots: std::array::from_fn(|level| {
-                let [y, z] = BELOW[level];
-                let y = y + BEHIND[usize::from(level >= 5) + usize::from(level >= 17)];
-                let below = drawn.iter().rposition(|&head| head <= z);
-                fit([0., y, z], below.map_or(0, |i| RIG[i].min(NECK)) as u8)
+                let Some(&[y, z]) = BELOW.get(level) else {
+                    return fit(NODS, HEAD as u8);
+                };
+                let part = usize::from(level >= 5) + usize::from(level >= TRUNK);
+                let under = if level > 0 { UNDER[part] } else { 0. };
+                fit(
+                    [0., y + BEHIND[part], z - under],
+                    carrier(z).unwrap_or(0) as u8,
+                )
             }),
             shares,
-            heads: [0, HEAD, BREASTBONE].map(|j| body.joints[j].head_m),
+            heads: [0, HEAD, BREASTBONE, CHEST].map(|j| body.joints[j].head_m),
         }
     }
 
     /// The motion of every vertebra from the bind posture to a frame.
     fn motions(&self, frame: &Frame) -> [Motion; LEVELS] {
-        let mut now = joint(frame, 0, self.heads[0]);
-        let mut out = [now; LEVELS];
-        for ((out, &pivot), row) in out.iter_mut().zip(&self.pivots).zip(&self.shares) {
-            let at = moved(now, pivot);
+        let all = self.chain(frame);
+        std::array::from_fn(|level| all[level])
+    }
+
+    /// The same, and then that of the skull, which ends exactly where the rig holds it.
+    fn chain(&self, frame: &Frame) -> [Motion; LEVELS + 1] {
+        let pelvis = frame.world[0];
+        let on = |j: usize| compose(inverse(pelvis), frame.world[j]);
+        // The first ribs make a tight ring with the breastbone, so the vertebra behind them turns as far
+        // as that. The rig turns the top of the chest a little further, which is left to the neck.
+        let twist = lean(on(BREASTBONE)).1;
+        let chest = compose(lean(on(CHEST)).0, axis(Z, twist));
+        let mut turns = [pelvis; LEVELS + 1];
+        let mut now = Q::identity();
+        for (turn, row) in turns.iter_mut().zip(&self.shares) {
             for (&j, &share) in RIG.iter().zip(row) {
                 if share > 0. {
-                    now.0 = compose(now.0, *Q::identity().slerp(&frame.local[j], share));
+                    now = compose(now, *Q::identity().slerp(&frame.local[j], share));
                 }
             }
-            now.1 = sub(at, rot(now.0, pivot));
-            *out = now;
+            *turn = now;
         }
-        // Turning at other places and in smaller steps ends a little off the rig. Spread the rest
-        // evenly, so that the atlas meets the skull.
-        let top = self.pivots[LEVELS - 1];
-        let last = joint(frame, HEAD, self.heads[1]);
-        let from = moved(now, top);
-        let gap = sub(moved(last, top), from);
-        let missing = compose(last.0, inverse(now.0));
-        for (i, (turn, shift)) in out.iter_mut().enumerate() {
-            let share = (i + 1) as f64 / LEVELS as f64;
-            let part = *Q::identity().slerp(&missing, share);
-            *turn = compose(part, *turn);
-            *shift = add(add(rot(part, sub(*shift, from)), from), mul(gap, share));
+        // In smaller steps a bend and a lean mix a little differently. Spread the rest.
+        let rest = compose(chest, inverse(now));
+        let mut done = 0.;
+        for (i, turn) in turns[..TRUNK].iter_mut().enumerate() {
+            done += TWIST[i] / TWIST.iter().sum::<f64>();
+            let part = *Q::identity().slerp(&rest, (i + 1) as f64 / TRUNK as f64);
+            let (leant, _) = lean(compose(part, *turn));
+            *turn = compose(pelvis, compose(leant, axis(Z, twist * done)));
+        }
+        let chest = compose(pelvis, chest);
+        let (nod, gaze) = lean(compose(inverse(chest), frame.world[HEAD]));
+        // 1 with the chin straight down, 0 straight up and one half for a lean to the side.
+        let down = 0.5 + 0.5 * nod.x * nod.w.signum() / length([nod.x, nod.y, nod.z]).max(1e-12);
+        let shares: [f64; LEVELS + 1 - TRUNK] = std::array::from_fn(|i| {
+            let [up, low] = [UP, DOWN].map(|row| row[i] / row.iter().sum::<f64>());
+            up + (low - up) * down
+        });
+        let whole: f64 = GAZE.iter().sum();
+        let mut done = [0.; 2];
+        for (i, turn) in turns[TRUNK..].iter_mut().enumerate() {
+            done[0] += shares[i];
+            done[1] += GAZE[i] / whole;
+            let part = *Q::identity().slerp(&nod, done[0]);
+            let (leant, _) = lean(compose(axis(Y, gaze * TILT[i] / whole), part));
+            *turn = compose(chest, compose(leant, axis(Z, gaze * done[1])));
+        }
+        let mut out = turns.map(|turn| (turn, [0.; 3]));
+        let mut now = joint(frame, 0, self.heads[0]);
+        // Turning at other places ends a little off the rig. The trunk closes that gap by itself, so
+        // that a nod leaves the ribs alone, and then the neck does.
+        let ends = [
+            (0..TRUNK, joint(frame, CHEST, self.heads[3])),
+            (TRUNK..LEVELS + 1, joint(frame, HEAD, self.heads[1])),
+        ];
+        for (part, end) in ends {
+            let count = part.len() as f64;
+            let top = self.pivots[part.end.min(LEVELS)];
+            for (out, &pivot) in out[part.clone()].iter_mut().zip(&self.pivots[part.clone()]) {
+                now = (out.0, sub(moved(now, pivot), rot(out.0, pivot)));
+                *out = now;
+            }
+            let gap = sub(moved(end, top), moved(now, top));
+            for (i, (_, shift)) in out[part.clone()].iter_mut().enumerate() {
+                *shift = add(*shift, mul(gap, (i + 1) as f64 / count));
+            }
+            now = out[part.end - 1];
         }
         out
     }
 }
 
 impl Level {
-    /// `fit` maps a drawn point of this part into the fitted body.
+    /// The vertebra on top of a disc.
+    pub(super) fn above(&self) -> Option<Self> {
+        (self.site.kind == Kind::Disc).then(|| Self {
+            column: self.column.clone(),
+            site: Site {
+                kind: Kind::Bone,
+                ..self.site
+            },
+            rib: self.rib,
+        })
+    }
+
     pub(super) fn new(column: &Arc<Column>, site: Site, fit: impl Fn(Point) -> Point) -> Self {
         let rib = match site.kind {
             Kind::Bone | Kind::Disc => [[0.; 3]; 3],
@@ -284,6 +385,31 @@ impl Level {
     }
 }
 
+/// Share of every drawn point of a disc that follows the vertebra above it. The two faces keep to
+/// their bones, and the wall between them bulges and stretches.
+pub(super) fn upward(site: Site, mesh: &Mesh) -> Vec<f64> {
+    /// Cosine of the angle to the axis at which a face passes into the wall.
+    const FACE: f64 = 0.5;
+    let level = site.level;
+    let [low, high] = [level.saturating_sub(1), level + 1].map(|i| BELOW[i]);
+    let up = unit([0., high[0] - low[0], high[1] - low[1]]);
+    let normals = face_normals(&mesh.vertices, &mesh.triangles);
+    let to = |way: f64| {
+        let face: Vec<_> = (mesh.vertices.iter().zip(&normals))
+            .filter(|(_, n)| way * dot(**n, up) > FACE)
+            .map(|(&p, _)| p)
+            .collect();
+        move |p| (face.iter().map(|&q| dist(p, q))).fold(f64::INFINITY, f64::min)
+    };
+    let (floor, roof) = (to(-1.), to(1.));
+    (mesh.vertices.iter())
+        .map(|&p| {
+            let (a, b) = (floor(p), roof(p));
+            a / (a + b)
+        })
+        .collect()
+}
+
 impl Carrier for Level {
     fn motion(&self, frame: &Frame) -> Motion {
         let all = self.column.motions(frame);
@@ -291,20 +417,8 @@ impl Carrier for Level {
         let own = all[level];
         match self.site.kind {
             Kind::Bone => own,
-            Kind::Disc => {
-                let pivot = self.column.pivots[level];
-                let mut below = if level > 0 {
-                    all[level - 1]
-                } else {
-                    joint(frame, 0, self.column.heads[0])
-                };
-                // The two bones carry the middle of the disc to nearly the same place.
-                let ends = [below, own].map(|bone| moved(bone, pivot));
-                debug_assert!(dist(ends[0], ends[1]) < 0.02);
-                let half = *below.0.slerp(&own.0, 0.5);
-                let middle = mul(add(ends[0], ends[1]), 0.5);
-                (half, sub(middle, rot(half, pivot)))
-            }
+            Kind::Disc if level > 0 => all[level - 1],
+            Kind::Disc => joint(frame, 0, self.column.heads[0]),
             Kind::Rib | Kind::Cartilage => {
                 let [head, front, end] = self.rib;
                 let cage = joint(frame, BREASTBONE, self.column.heads[2]);
@@ -401,34 +515,118 @@ mod tests {
                 let whole: f64 = column.shares.iter().map(|row| row[i]).sum();
                 assert!((whole - 1.).abs() < 1e-12);
             }
-            for (turn, shift) in column.motions(&b.bind_frame()) {
+            for (turn, shift) in column.chain(&b.bind_frame()) {
                 assert!(turn.w.abs() > 1. - 1e-12 && dist(shift, [0.; 3]) < 1e-9);
             }
             for angles in BENT {
                 let f = bent(&b, angles);
-                let all = column.motions(&f);
-                // The atlas keeps its place under the skull.
-                let top = column.pivots[LEVELS - 1];
-                let atlas = all[LEVELS - 1];
-                assert!(dist(moved(atlas, top), f.transform(&b, HEAD, top)) < 1e-9);
-                assert!(degrees(atlas.0, f.world[HEAD]) < 1e-5);
+                let all = column.chain(&f);
+                // The column ends at the skull, and the chest sits where the rig turns it.
+                let top = column.pivots[LEVELS];
+                let skull = all[LEVELS];
+                assert!(dist(moved(skull, top), f.transform(&b, HEAD, top)) < 1e-9);
+                assert!(degrees(skull.0, f.world[HEAD]) < 1e-5);
+                // Its topmost vertebra leans as the rig does and turns with the breastbone.
+                let on = |turn| lean(compose(inverse(f.world[0]), turn));
+                let ring = on(all[TRUNK - 1].0);
+                assert!(degrees(ring.0, on(f.world[CHEST]).0) < 1e-5);
+                assert!((ring.1 - on(f.world[BREASTBONE]).1).abs() < 1e-6);
                 // No disc turns as far as the joint of the rig that used to carry whole blocks.
-                let rig = (RIG.iter())
+                let rig = (RIG.iter().chain(&[100, 101, 102, HEAD]))
                     .map(|&j| degrees(Q::identity(), f.local[j]))
                     .fold(0., f64::max);
-                let disc = (all.windows(2))
+                let disc = (all[..LEVELS - 1].windows(2))
                     .map(|w| degrees(w[0].0, w[1].0))
                     .fold(degrees(f.world[0], all[0].0), f64::max);
                 assert!(disc < 0.8 * rig, "{desc} {angles:?}: {disc} of {rig}");
                 // The rig's own line gets shorter in a deep bend. The spine must not, so two
-                // vertebrae carry the point they turn about to nearly the same place.
+                // vertebrae carry the point they turn about to nearly the same place. In living
+                // necks that is off by more, because a vertebra slides on its joint faces.
                 // scripts/check_spine.py --people looks for bones that leave the skin.
                 let mut below = joint(&f, 0, column.heads[0]);
                 for (i, &bone) in all.iter().enumerate() {
                     let p = column.pivots[i];
                     let apart = dist(moved(below, p), moved(bone, p));
-                    assert!(apart < 0.001, "{desc} {angles:?} {i}: {apart}");
+                    let most = if i < TRUNK { 0.001 } else { 0.002 };
+                    assert!(apart < most, "{desc} {angles:?} {i}: {apart}");
                     below = bone;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_level_turns_as_far_as_in_living_people() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let r = Registration::new(&b);
+        let column = Column::new(&b, |p, j| r.place(p, j));
+        let whole = [TWIST.iter().sum::<f64>(), GAZE.iter().sum()];
+        let turned = [("twist", whole[0]), ("gaze", whole[1])];
+        let levels = [&TWIST[..], &GAZE[..]].concat();
+        // A lean and a bend at the same time leave the turn about the long axis alone.
+        for more in [&[][..], &[("spine", 30.), ("lean", 15.), ("neck", -20.)]] {
+            let f = bent(&b, &[&turned, more].concat());
+            let mut last = [Q::identity(); 2];
+            let mut sums = [0.; 2];
+            for (i, (turn, _)) in column.chain(&f).into_iter().enumerate() {
+                let k = usize::from(i >= TRUNK);
+                let base = [f.world[0], column.chain(&f)[TRUNK - 1].0][k];
+                let now = compose(inverse(base), turn);
+                sums[k] += levels[i];
+                let at = lean(now).1;
+                let want = lean(compose(inverse(base), f.world[[BREASTBONE, HEAD][k]])).1;
+                assert!(
+                    (at / want - sums[k] / whole[k]).abs() < 1e-6,
+                    "{more:?} {i} {at}"
+                );
+                if more.is_empty() {
+                    // A little less in the trunk, because the breastbone goes less far than `twist`.
+                    let step = lean(compose(inverse(last[k]), now)).1;
+                    let full = levels[i] * want / whole[k];
+                    assert!((step - full).abs() < 1e-3, "{i} {step}");
+                }
+                last[k] = now;
+            }
+        }
+    }
+
+    #[test]
+    fn a_nod_leaves_the_trunk_alone() {
+        for desc in PEOPLE {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            let column = Column::new(&b, |p, j| r.place(p, j));
+            let still = column.chain(&bent(&b, &[("spine", 20.)]));
+            for more in [("neck", 55.), ("neck", -50.), ("gaze", 75.)] {
+                let all = column.chain(&bent(&b, &[("spine", 20.), more]));
+                for (one, other) in still[..TRUNK].iter().zip(&all) {
+                    assert!(degrees(one.0, other.0) < 1e-5 && dist(one.1, other.1) < 1e-9);
+                }
+                assert!(degrees(still[TRUNK].0, all[TRUNK].0) > 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn a_disc_keeps_to_the_bones_on_both_sides() {
+        let a = Atlas::open(PACK).unwrap();
+        let near = |p, bone: &Mesh| {
+            (bone.vertices.iter())
+                .map(|&v| dist(v, p))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let order = names();
+        for (i, name) in order[..LEVELS - 1].iter().enumerate() {
+            let disc = a.element(&format!("DISC_{name}")).unwrap();
+            let mesh = a.mesh(&disc.id).unwrap();
+            let low = if i > 0 { &order[i - 1] } else { "SACRUM" };
+            let [low, high] = [low, name].map(|id| a.mesh(id).unwrap());
+            let shares = upward(site(disc).unwrap(), &mesh);
+            for (&p, share) in mesh.vertices.iter().zip(shares) {
+                assert!((0. ..=1.).contains(&share), "{name} {share}");
+                let (a, b) = (near(p, &low), near(p, &high));
+                if a.min(b) < 0.0025 && a.max(b) > 2. * a.min(b) {
+                    assert_eq!(share > 0.5, b < a, "{name} {share} at {a} and {b}");
                 }
             }
         }
