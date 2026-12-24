@@ -157,6 +157,24 @@ def wet_motion(path):
     return ok
 
 
+def lining_distance(tree, face_ids, crown):
+    """Closest sampled crown vertex to the lining, in the GLB's metres.
+
+    This is an upper bound on the surface gap. Edges can cross between
+    vertices, so the separate triangle intersection test still decides
+    whether the two surfaces cross.
+    """
+    if not len(crown) or not np.isfinite(crown).all():
+        raise ValueError("missing or non-finite crown vertices")
+    hits = (tree.find_nearest(point) for point in crown)
+    gap, vertex, face = min((distance, i, triangle)
+                            for i, (_, _, triangle, distance) in enumerate(hits)
+                            if triangle is not None)
+    if not np.isfinite(gap):
+        raise ValueError("non-finite lining distance")
+    return dict(distance_m=gap, crown_vertex=vertex, skin_triangle=int(face_ids[face]))
+
+
 def mouth_motion(path, count=12):
     """Detect a crossing even on the hidden return below a lower canine.
 
@@ -185,16 +203,26 @@ def mouth_motion(path, count=12):
         triangles, crossings = mouth_pairs(points[first] @ basis, faces, world[eyes] @ basis)
         crowns={name:m.skin(i,0.)[0] for name,m in teeth.items()}
         arch=np.vstack(list(crowns.values()))
-        lo,hi=arch.min(axis=0),arch.max(axis=0)
+        # A triangle outside this box is at least a band away from every
+        # vertex on every crown. Fall back to the whole head for a wider gap.
+        band = .01
+        lo,hi=arch.min(axis=0)-band,arch.max(axis=0)+band
         near=np.ones(len(skin.faces),dtype=bool)
         for axis in range(3):
             col=points[:,axis][skin.faces]
             near&=(col.min(axis=1)<=hi[axis])&(col.max(axis=1)>=lo[axis])
-        trees={}
-        if near.any():
-            used,indices=np.unique(skin.faces[near],return_inverse=True)
-            trees['face']=BVHTree.FromPolygons(points[used].tolist(),
-                indices.reshape(-1,3).tolist(),all_triangles=True)
+        face_ids = np.flatnonzero(near)
+        if not len(face_ids):
+            raise ValueError("no skin near the dental arch")
+        used,indices=np.unique(skin.faces[near],return_inverse=True)
+        lining=BVHTree.FromPolygons(points[used].tolist(),
+            indices.reshape(-1,3).tolist(),all_triangles=True)
+        distances = {name: lining_distance(lining, face_ids, p) for name,p in crowns.items()}
+        if any(d["distance_m"] >= band for d in distances.values()):
+            lining = BVHTree.FromPolygons(points.tolist(),skin.faces_list,all_triangles=True)
+            distances = {name: lining_distance(lining, range(len(skin.faces)), p)
+                         for name,p in crowns.items()}
+        trees={'face':lining}
         hits={}
         for name,p in crowns.items():
             tree=BVHTree.FromPolygons(p.tolist(),teeth[name].faces_list,all_triangles=True)
@@ -203,7 +231,7 @@ def mouth_motion(path, count=12):
                 if pairs:
                     hits[name+' '+other]=len(pairs)
             trees[name]=tree
-        rows.append(dict(sample=i,time_s=float(t),intersections=hits,
+        rows.append(dict(sample=i,time_s=float(t),intersections=hits,lining=distances,
                          skin_triangles=triangles,skin_pairs=len(crossings),first_pairs=crossings[:8]))
     ok=not any(row['intersections'] or row['skin_pairs'] for row in rows)
     print(json.dumps(dict(file=path.name,sha256=hashlib.sha256(blob).hexdigest(),

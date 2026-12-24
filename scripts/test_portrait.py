@@ -4,12 +4,28 @@ import sys
 import unittest
 
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_portrait import crown_names, lid_pairs, mouth_pairs, wet_samples
+from check_portrait import crown_names, lid_pairs, lining_distance, mouth_pairs, wet_samples
 
 
 class Lips(unittest.TestCase):
+    def test_lining_sample_can_miss_a_crossing(self):
+        lining = BVHTree.FromPolygons([(-.01, -.01, 0.), (.01, -.01, 0.), (0., .01, 0.)],
+                                      [(0, 1, 2)], all_triangles=True)
+        points = np.array([[0., 0., .003], [0., .002, .001], [.001, 0., .002]])
+        row = lining_distance(lining, [19], points)
+        self.assertEqual((row["crown_vertex"], row["skin_triangle"]), (1, 19))
+        self.assertAlmostEqual(row["distance_m"], .001)
+        points[1, 2] *= -1
+        self.assertEqual(row, lining_distance(lining, [19], points))
+        crossed = BVHTree.FromPolygons(points.tolist(), [(0, 1, 2)], all_triangles=True)
+        self.assertEqual(lining.overlap(crossed), [(0, 0)])
+        for bad in (points[:0], np.array([[0., np.nan, 0.]])):
+            with self.assertRaisesRegex(ValueError, "crown vertices"):
+                lining_distance(lining, [19], bad)
+
     def test_arch_must_include_every_declared_crown_exactly_once(self):
         meshes = [dict(name=f"{arch}_{n}_{side}") for n in range(1, 5)
                   for arch in ("lower", "upper") for side in ("R", "L")]
