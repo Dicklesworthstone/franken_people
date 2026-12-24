@@ -1,5 +1,6 @@
 //! Read the delivered GLB and the CLI receipt independently.
 #![forbid(unsafe_code)]
+use franken_people::{Body, Clip, EXAMPLE_ADULT, Weights, parse};
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 
@@ -15,6 +16,55 @@ fn run(root: &Path, args: &[&str]) -> Vec<u8> {
         String::from_utf8_lossy(&output.stderr)
     );
     output.stdout
+}
+
+#[test]
+fn the_native_exports_keep_the_shared_clip_warning_and_clock() {
+    let input: Value = serde_json::from_slice(include_bytes!("playback_clip.json")).unwrap();
+    let warning = input["note"].clone();
+    let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+    let (samples, _) = Clip::decode(input).unwrap().sample(&body, 10).unwrap();
+    let mut playback = None;
+    let mut check = |bytes: Vec<u8>| {
+        let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!((word(4), word(8)), (2, bytes.len()));
+        assert_eq!(&bytes[16..20], b"JSON");
+        let end = 20 + word(12);
+        let doc: Value = serde_json::from_slice(&bytes[20..end]).unwrap();
+        assert_eq!(&bytes[end + 4..end + 8], b"BIN\0");
+        assert_eq!(end + 8 + word(end), bytes.len());
+        let extras = &doc["asset"]["extras"];
+        assert_eq!(extras["note"], warning);
+        let fields = &extras["playback"];
+        assert_eq!(fields["source"]["kind"], "bare");
+        assert_eq!(fields["fit_id"], body.person().id);
+        assert_eq!(fields["scope"], "kinematics_only");
+        assert_eq!(fields["inherited_evidence"], false);
+        assert_eq!(fields["samples"], 3);
+        assert_eq!(playback.get_or_insert_with(|| fields.clone()), fields);
+        let samplers = doc["animations"][0]["samplers"].as_array().unwrap();
+        assert!(!samplers.is_empty());
+        for sampler in samplers {
+            let index = |v: &Value| v.as_u64().unwrap() as usize;
+            let acc = &doc["accessors"][index(&sampler["input"])];
+            let view = &doc["bufferViews"][index(&acc["bufferView"])];
+            assert_eq!(acc["componentType"], 5126);
+            assert_eq!(acc["type"], "SCALAR");
+            assert_eq!(acc["count"], 3);
+            assert_eq!(view["buffer"], 0);
+            assert_eq!(view["byteStride"].as_u64().unwrap_or(4), 4);
+            let offset = |v: &Value| v["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let start = end + 8 + offset(view) + offset(acc);
+            for (i, time) in [0_f32, 0.1, 0.2].into_iter().enumerate() {
+                assert_eq!(word(start + 4 * i), time.to_bits() as usize);
+            }
+        }
+    };
+    check(body.glb(&samples, Weights::Four).unwrap());
+    check(body.glb(&samples, Weights::All).unwrap());
+    check(body.portrait_glb(&samples).unwrap());
+    check(body.person_glb(&samples).unwrap());
 }
 
 #[test]
