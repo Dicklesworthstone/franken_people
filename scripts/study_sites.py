@@ -19,6 +19,9 @@ from study_command import command, digest
 from study_files import matches, read, store
 
 HERE = Path(__file__).resolve().parent
+# The failed nearest-point control was measured with this hand posture.
+# Keep it reproducible when the studio's relaxed standing preset changes.
+START = HERE.parent/"crates/franken-people/tests/finger-curl-start.json"
 SOURCES = ["study_sites.py", "check_sites.py", "check_motion_surface.py",
            "study_command.py", "study_files.py"]
 SCHEMA = "frankenpeople.site-study/1"
@@ -97,11 +100,14 @@ def artifact(out, program, basis, label, action, path, *options):
 
 
 def make_clip(out, program, basis):
+    with (out/"start.json").open("xb") as f:
+        f.write(START.read_bytes())
     poses = {}
     for name, options in dict(stand=[], reach=[], pinch=["--pinch", "left=index"], squat=[]).items():
         preset = "stand" if name == "pinch" else name
         file = out/(name+".json")
-        data = artifact(out, program, basis, "pose-"+name, "pose", file, "--preset", preset, *options)
+        start = ["--pose-file", out/"start.json"] if name == "stand" else ["--preset", preset]
+        data = artifact(out, program, basis, "pose-"+name, "pose", file, *start, *options)
         poses[name] = read(file)["pose"]
         need(poses[name] == data["pose"], "different saved pose")
     poses["curl"] = deepcopy(poses["stand"])
@@ -121,7 +127,8 @@ def acquisition(out, program, triangles):
     requests = [dict(name=name, address=dict(kind="capture", point_m=p.tolist(), uncertainty_m=0.0001))
                 for name, p in zip(triangles, places, strict=True)]
     store(out/"acquire.json", dict(sites=requests))
-    data = cli(out, program, "acquired", "sites", "--sites", out/"acquire.json", "--preset", "stand")
+    start = out/"start.json"
+    data = cli(out, program, "acquired", "sites", "--sites", out/"acquire.json", "--pose-file", start)
     saved = {}
     for row in data["sites"]:
         site = row["trace"]["site"]
@@ -135,8 +142,8 @@ def acquisition(out, program, triangles):
     # Preserve a failing detector on this very export. No new material
     # address is accepted from this second search.
     old = ",".join(map(str, places[0].tolist()))
-    cli(out, program, "initial", "probe", "--preset", "stand", "--point", old)
-    cli(out, program, "repeated", "probe", "--preset", "stand", "--set", "left.index=90", "--point", old)
+    cli(out, program, "initial", "probe", "--pose-file", start, "--point", old)
+    cli(out, program, "repeated", "probe", "--pose-file", start, "--set", "left.index=90", "--point", old)
     return saved
 
 
@@ -202,6 +209,8 @@ def verify(out, result):
         need(matches(file, record["artifact"]["sha256"]), "changed pose")
         poses[name] = read(file)["pose"]
         need(poses[name] == record["pose"], "changed pose data")
+    need(matches(out/"start.json", result["start_sha256"]) and poses["stand"] == read(START),
+         "changed start of finger curl")
     poses["curl"] = deepcopy(poses["stand"])
     poses["curl"]["angles_deg"]["left.index"] = 90.
     need(clip == dict(keys=[dict(time_s=t, pose=poses[name]) for t, name in KEYS],
@@ -302,7 +311,7 @@ def main():
     out = args.out.resolve()
     if not args.verify:
         out.mkdir(parents=True)
-    result = dict(schema=SCHEMA, argv=sys.argv, patch_sha256=PATCHES,
+    result = dict(schema=SCHEMA, argv=sys.argv, patch_sha256=PATCHES, start_sha256=digest(START),
                   scripts={s: digest(HERE/s) for s in SOURCES}, exports={}, levels={},
                   limits=READBACK_LIMITS, verified=0, unverified=len(TARGETS), failed=0, exit_status=1)
     start = monotonic()
@@ -312,7 +321,8 @@ def main():
         if args.verify:
             prior = read(out/"report.json")
             need(prior["schema"] == SCHEMA and prior["exit_status"] == 0 and
-                 prior["scripts"] == result["scripts"], "different reader or incomplete study")
+                 prior["scripts"] == result["scripts"] and matches(START, prior["start_sha256"]),
+                 "different reader, changed fixture or incomplete study")
             need(inventory(out) == prior["files"], "saved files changed")
         else:
             program = args.people.resolve()

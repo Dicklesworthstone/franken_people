@@ -67,7 +67,9 @@ function compare(a, b, key, result) {
 
 function run(model, subject) {
     const clip = input('motion.json');
-    const capture = JSON.parse(model.sites('stand', input('acquire.json')));
+    const opening = JSON.parse(input('stand.json')).pose;
+    assert.deepEqual(opening, JSON.parse(clip).keys[0].pose);
+    const capture = JSON.parse(model.sites(stringify(opening), input('acquire.json')));
     keep('acquired.json', capture);
     const initial = original('acquired');
     assert.equal(capture.sites.length, initial.sites.length);
