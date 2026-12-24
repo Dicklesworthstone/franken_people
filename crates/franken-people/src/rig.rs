@@ -182,8 +182,8 @@ pub(crate) fn product(qs: &[Q]) -> Q {
     qs.iter().copied().fold(Q::identity(), compose)
 }
 
-/// The shoulders ride up on the ribs. How far is our choice: 2 mm in a quiet breath.
-const SHRUG_DEG_PER_L: f64 = 1.5;
+/// Chosen rise of the shoulders on a quiet breath for the 1.8 m form.
+const SHOULDER_RISE_M: f64 = 0.002;
 
 impl Body {
     pub fn bind_frame(&self) -> Frame {
@@ -295,7 +295,26 @@ impl Body {
         let lateral = a("abduct");
         let elevation = lift.max(0.).hypot(lateral.max(0.));
         let (assist, _) = collar(elevation);
-        let shrug = axis(Y, -s * (assist + SHRUG_DEG_PER_L * p.breath_l));
+        // A fixed angle per litre over-lifts a broad shoulder. Use the
+        // fraction of this person's quiet breath and the fitted lever arm
+        // from the collar pivot to the top of the arm.
+        let ride = if p.breath_l > 0. {
+            // Keep the slope continuous at one quiet breath. For a large
+            // explicit input on a small body the shoulder excursion tends
+            // to twice its quiet value. The trunk still receives every litre.
+            let fraction = p.breath_l / self.quiet_breath_l();
+            let lift = if fraction <= 1. {
+                fraction
+            } else {
+                2. - fraction.recip()
+            };
+            let rise = SHOULDER_RISE_M * (self.person.height_m / 1.8) * lift;
+            let span = (at(0)[0] - self.joints[base - 2].head_m[0]).abs();
+            rise.atan2(span).to_degrees()
+        } else {
+            0.
+        };
+        let shrug = axis(Y, -s * (assist + ride));
         q[base - 2] = shrug;
         let upper = product(&[
             axis(X, -lift),

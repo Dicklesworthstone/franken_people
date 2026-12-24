@@ -257,14 +257,21 @@ const LEG: [&str; 6] = ["hip", "hip_out", "turnout", "knee", "ankle", "invert"];
 const UNKNOWNS: usize = 15;
 
 impl Body {
-    fn build(&self, height_m: f64) -> Build {
-        // Fat needs no lungs, so nobody counts for more than a body mass index of 22.
+    // Use the same effective mass for the depth and frequency of breathing.
+    fn breathing_mass_kg(&self) -> f64 {
         let person = &self.person;
-        let mass = person.request.mass_kg.min(22. * person.height_m.powi(2));
+        person.request.mass_kg.min(22. * person.height_m.powi(2))
+    }
+
+    pub(crate) fn quiet_breath_l(&self) -> f64 {
+        BREATH_L_PER_KG * self.breathing_mass_kg()
+    }
+
+    fn build(&self, height_m: f64) -> Build {
         Build {
             height_m,
-            breath_l: BREATH_L_PER_KG * mass,
-            breaths_per_min: BREATHS_PER_MIN * (70. / mass).powf(0.25),
+            breath_l: self.quiet_breath_l(),
+            breaths_per_min: BREATHS_PER_MIN * (70. / self.breathing_mass_kg()).powf(0.25),
         }
     }
 
@@ -531,6 +538,35 @@ mod tests {
             .count();
         assert_eq!(peaks, 8);
         assert!(air.iter().all(|v| (0.0..0.57).contains(v)));
+    }
+
+    #[test]
+    fn a_quiet_breath_carries_narrow_and_broad_shoulders_by_the_same_share_of_stature() {
+        for text in [
+            "30y woman 160cm 48kg",
+            "55y man 175cm 120kg",
+            crate::EXAMPLE_CHILD,
+        ] {
+            let b = body(text);
+            let mut pose = Pose::preset("stand").unwrap();
+            let rest = b.pose(&pose).unwrap();
+            let height = b.person.height_m;
+            pose.breath_l = b.build(height).breath_l;
+            let raised = b.pose(&pose).unwrap();
+            pose.breath_l = 3.;
+            let deep = b.pose(&pose).unwrap();
+            assert_eq!(deep.breath_l, pose.breath_l);
+            for side in [Side::Left, Side::Right] {
+                let up = raised.heads()[side.arm()][2] - rest.heads()[side.arm()][2];
+                let expected = 0.002 * height / 1.8;
+                assert!((up / expected - 1.).abs() < 0.05, "{text} {side:?}: {up} m");
+                let extra = deep.heads()[side.arm()][2] - rest.heads()[side.arm()][2];
+                assert!(
+                    extra > up && extra < 2. * expected,
+                    "{text} {side:?}: {extra} m"
+                );
+            }
+        }
     }
 
     /// The body leans as one piece in slow sway, so the head goes further than the middle.

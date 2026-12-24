@@ -318,14 +318,23 @@ impl Shape {
         let flank = bump(z, 1283. + 0.31 * (y - 31.), 128.) * lateral;
         let groin = bump(z, 914. + 0.61 * r, 13.) * bump(r, 93., 63.);
         let oblique = bump(r, 82. + 0.21 * (z - 1100.), 31.) * bump(z, 1157., 107.);
-        let raphe = bump(r, 0., 11.) * bump(z, 1228., 172.);
+        // The Sculta trunk already carries a central groove and the
+        // transverse breaks in the two columns. Return some of the
+        // midline to the surface before varying the relief with tone.
+        let bridge = self.adult
+            * ((0.95 + 0.49 * f) * bump(r, 0., 9.) * bump(z, 1175., 151.)
+                - 1.45 * f * bump(r, 38., 32.) * bump(z, 1174., 147.));
+        let raphe = bump(r, 0., 19.) * bump(z, 1210., 99.);
         let mut rectus = bump(r, 38., 34.) * bump(z, 1169., 149.);
         for h in [1112., 1172., 1230.] {
-            rectus *= 1. - 0.53 * bump(z, h - 0.003 * x * x + 0.024 * x, 9.5);
+            rectus *= 1. - 0.31 * bump(z, h - 0.0027 * x * x + 0.054 * x, 13.);
         }
         let navel = bump(z, 1110., 7.3) * bump(r, 0., 8.);
-        let xy = tone
-            * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique) - 2.81 * raphe - 3.57 * groin)
+        let xy = bridge
+            + tone
+                * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique)
+                    - (0.85 - 0.46 * f) * raphe
+                    - 3.57 * groin)
             - self.adult * (7.7 * navel + 4.05 * bump(r, 0., 13.) * bump(z, 1454., 22.));
         [
             x.signum() * tone * ((13. - 5. * f) * flank - 3.88 * lateral * bump(z, 1084., 59.)),
@@ -388,10 +397,52 @@ impl Shape {
                 - 3.8 * sulcus
                 - 1.57 * joint_line);
         let sidewall = 3.6 * condyle - 1.83 * joint_line + 4.31 * fibular_head;
-        [
-            x.signum() * u.signum() * (tone * line + relief * sidewall),
-            tone * (leg_back - leg_front) - relief * knee,
-        ]
+        let mut width = u.signum() * (tone * line + relief * sidewall);
+        let mut depth = tone * (leg_back - leg_front) - relief * knee;
+        if self.adult > 0. && (139. ..445.).contains(&z) {
+            // The lower medial belly and higher lateral belly meet the
+            // two shoulders of the tendon above the ankle.
+            let calf = self.adult
+                * (1. - 0.39 * self.stocky)
+                * smooth(z, 139., 211.)
+                * smooth(z, 445., 391.);
+            let inside = smooth(u, 3., -32.);
+            let outside = smooth(u, 3., 37.);
+            let soleus = bump(z, 232., 75.) * smooth(y, -28., 15.);
+            // A ridge is present in the Sculta sheet. Fill the broad
+            // lateral plane without carving another groove beside it.
+            let tibialis = bump(u, 13. + 0.057 * (z - 300.), 23.) * bump(z, 299., 109.);
+            let ridge = 1.56 * tibialis - 2.1 * tone * tibia;
+            width += calf
+                * (outside * (2.55 * bump(z, 324., 62.) + 3.16 * soleus)
+                    - inside * (3.73 * bump(z, 288., 60.) + 2.43 * soleus));
+            // Carry the lower contour through the turn above the tendon.
+            // The steepest change on the unmodified sheet is near 310 mm.
+            let lower = 1.26 * bump(z, 261., 43.) - 1.05 * bump(z, 312., 23.);
+            let back = 2.42 * medial + 1.76 * lateral - 2.42 * bump(z, 337., 69.) + lower;
+            depth += calf * (back * rear - front * ridge);
+        }
+        [x.signum() * width, depth]
+    }
+
+    /// Lateral displacement in rest mm and width/depth redistribution
+    /// around the shaft. The thumb faces forward in the standing pose.
+    fn forearm(&self, across: f64, y: f64, z: f64) -> [f64; 3] {
+        if self.adult == 0. || !(905. ..1268.).contains(&z) {
+            return [0., 1., 1.];
+        }
+        let roll = self.adult
+            * (1. - 0.32 * self.stocky)
+            * smooth(z, 905., 953.)
+            * smooth(z, 1268., 1183.);
+        let oval = 1. + roll * (0.128 * bump(z, 986., 114.) + 0.058 * bump(z, 1180., 71.));
+        let sweep = roll
+            * bump(z, 1083., 87.)
+            * (3.1 * bump(y, -18., 23.) * smooth(across, -5., 21.)
+                - 1.67 * bump(y, 19., 18.) * smooth(across, 0., -18.));
+        // Keep thickness over the distal tendons as the two sides flatten.
+        let wrist = 0.042 * roll * bump(z, 946., 54.);
+        [sweep, oval, (1. + wrist) / oval]
     }
 
     fn arm_detail(&self, [x, y, z]: Point, tone: f64, line: f64) -> [f64; 2] {
@@ -658,11 +709,12 @@ impl Shape {
                 };
                 let across = x + delta[0] + ax - x.signum() * line;
                 let cap = self.girth.deltoid(across * x.signum(), z);
-                let cx = x.signum() * center + across * width * cap;
+                let [sweep, oval, depth] = self.forearm(across * x.signum(), y, z);
+                let cx = x.signum() * (center + sweep) + across * width * cap * oval;
                 let cy = lerp(-14., 9., smooth(z, 930., 1183.));
                 let arm = [
                     cx,
-                    cy + (y + delta[1] + ay - cy) * width,
+                    cy + (y + delta[1] + ay - cy) * width * depth,
                     self.shoulder - slope + (z - 1470.) * len + az,
                 ];
                 let shoulder_mix = lerp(
@@ -811,6 +863,44 @@ impl Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Silhouette regression for the two studio subjects. These ratios are
+    /// design checks between tapes, independent of the survey in girth.rs.
+    #[test]
+    fn the_forearm_and_calf_keep_their_width_between_tapes() {
+        use crate::math::{cross, dot, unit};
+        for who in ["26y woman 165cm 60kg", crate::EXAMPLE_ADULT] {
+            let body = crate::Body::fit(&crate::parse(who).unwrap()).unwrap();
+            let cut = |first: usize, t: f64| {
+                let a = body.joints[first].head_m;
+                let b = body.joints[first + 2].head_m;
+                let plane = crate::Plane::new(mix(a, b, t), sub(a, b)).unwrap();
+                let section = body.bind_section(&plane, true).unwrap();
+                let mut rings = section.rings.iter().filter(|r| r.contains_origin);
+                let ring = rings.next().unwrap();
+                assert!(rings.next().is_none());
+                let n = plane.normal;
+                let across = unit(sub([1., 0., 0.], mul(n, n[0])));
+                let span = |axis| {
+                    let range = ring.path_m.iter().map(|&p| dot(p, axis));
+                    range.clone().fold(f64::NEG_INFINITY, f64::max)
+                        - range.fold(f64::INFINITY, f64::min)
+                };
+                (span(across), span(cross(n, across)))
+            };
+            for (arm, leg) in [(52, 4), (78, 24)] {
+                for (start, fraction) in [(arm, 0.55), (leg, 0.60)] {
+                    let (width, depth) = cut(start, fraction);
+                    assert!(
+                        (0.85..1.15).contains(&(width / depth)),
+                        "{who} {start} {fraction} {width} by {depth}"
+                    );
+                }
+                let [upper, lower, ankle] = [0.35, 0.60, 0.90].map(|t| cut(leg, t).0);
+                assert!(upper > lower && lower > ankle, "{who} {leg}");
+            }
+        }
+    }
 
     #[test]
     fn the_neutral_pupil_keeps_its_chart_position_including_depth() {

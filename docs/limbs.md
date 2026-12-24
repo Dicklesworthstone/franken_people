@@ -72,3 +72,29 @@ All use 3° elevation, 26° field of view, 720 × 1080 pixels, grey clay,
 window light, 64 samples and 32 bounce samples. Read the active renderer
 settings in each `capture.json` and inspect the images and movies before
 judging the shape.
+
+## Body versions 12 and 13
+
+These are measurements on the exported standing meshes. At 60% of each
+left span the figures below give the width × depth in mm. The last column
+gives the median abdominal recess, including the navel, in mm.
+
+| Adult | Forearm, 12 → 13 | Calf, 12 → 13 | Recess, 12 → 13 |
+| --- | --- | --- | --- |
+| Woman, 60 kg | 51.5 × 71.6 → 58.7 × 64.7 | 84.8 × 95.0 → 92.2 × 96.8 | 3.74 → 1.23 |
+| Woman, 80 kg | 58.1 × 80.5 → 65.6 × 73.2 | 95.2 × 110.2 → 103.0 × 112.2 | 3.96 → 1.31 |
+| Man, 185 lb | 65.1 × 87.3 → 74.0 × 78.9 | 93.2 × 103.1 → 101.2 × 105.1 | 5.03 → 3.17 |
+| Man, 70 kg | 61.1 × 82.8 → 69.5 × 74.8 | 87.6 × 94.4 → 95.1 × 96.2 | 4.22 → 2.45 |
+
+The basis already has a groove down the abdomen. Version 13 reduces
+the second groove introduced during fitting. In the grey views the navel
+remains distinct and the forearm tapers more gradually from the front.
+The elbows still look narrow on the lightest man. A crease is visible
+across the sides of the knees, especially on the heavier woman.
+
+Solving again for mass moves points even outside the edited regions.
+Across the four adults, maximum displacement relative to the local joint
+was 0.009 mm at the head, 0.047 mm at the hands and 0.104 mm at the feet.
+All four younger controls matched exactly in the bind comparison. The
+sections describe surface shape only. They cannot establish bone clearance,
+muscle placement or contact accuracy.

@@ -23,7 +23,9 @@ use std::collections::BTreeMap;
 pub(super) const CUT_MM: f64 = 1542.;
 /// The body is drawn up to its next ring down. A band of triangles closes the step.
 const BODY_MM: f64 = 1538.;
-/// The two necks differ by about a millimetre. The head takes up the difference by here.
+/// Last common level section before the two napes follow different paths.
+const TANGENT_MM: f64 = 1546.;
+/// The head takes up the remaining difference by here.
 const FREE_MM: f64 = 1588.;
 /// Middle of the neck along Y.
 const AXIS_MM: f64 = 14.5;
@@ -169,19 +171,31 @@ impl Weld {
     pub(super) fn new(body: &Body, face: &Part) -> Self {
         let rest = || body.basis.points.iter().map(|&p| mul(p, 1000.));
         let own = ring(face.rest_mm.iter().copied(), CUT_MM);
-        let target: Vec<_> = ring(rest(), CUT_MM)
-            .into_iter()
-            .map(|(a, i)| (a, mul(body.vertices[i], 1000.)))
-            .collect();
         let mut points = fitted(body, face);
-        let gap: Vec<_> = own
-            .iter()
-            .map(|&(a, i)| (a, sub(along(&target, a), points[i])))
-            .collect();
+        // Match the slope as well as the position. Carrying the cut's
+        // offset straight up puts a crease where the two oblique ridges
+        // travel in slightly different directions on the two necks.
+        let gaps = |height, section: &[(f64, usize)]| {
+            let target: Vec<_> = ring(rest(), height)
+                .into_iter()
+                .map(|(a, i)| (a, mul(body.vertices[i], 1000.)))
+                .collect();
+            section
+                .iter()
+                .map(|&(a, i)| (a, sub(along(&target, a), points[i])))
+                .collect::<Vec<_>>()
+        };
+        let cut = gaps(CUT_MM, &own);
+        let next = gaps(TANGENT_MM, &ring(face.rest_mm.iter().copied(), TANGENT_MM));
         for (p, &r) in points.iter_mut().zip(&face.rest_mm) {
-            let near = smooth(r[2], FREE_MM, CUT_MM);
+            let near = smooth(r[2], FREE_MM, TANGENT_MM);
             if near > 0. {
-                *p = add(*p, mul(along(&gap, bearing(r)), near));
+                let line = if r[2] < CUT_MM + LEVEL_MM {
+                    &cut
+                } else {
+                    &next
+                };
+                *p = add(*p, mul(along(line, bearing(r)), near));
             }
         }
         let base = body.vertices.len();
@@ -465,7 +479,12 @@ mod tests {
 
     #[test]
     fn head_and_body_form_one_closed_skin() {
-        for text in [EXAMPLE_ADULT, EXAMPLE_CHILD, "26y woman 165cm 60kg"] {
+        for text in [
+            EXAMPLE_ADULT,
+            EXAMPLE_CHILD,
+            "26y woman 165cm 60kg",
+            "55y man 175cm 120kg",
+        ] {
             let body = Body::fit(&parse(text).unwrap()).unwrap();
             let face = face();
             let mut most = 0_f64;
@@ -499,6 +518,21 @@ mod tests {
                     assert_eq!(p, q);
                 } else if r[2] >= CUT_MM {
                     assert!(moved < 4., "{text} {moved}");
+                }
+            }
+            // Each of the first two portrait rings follows the original
+            // body contour, including the interval crossing the back seam.
+            for height in [CUT_MM, TANGENT_MM] {
+                let contour: Vec<_> =
+                    ring(body.basis.points.iter().map(|&p| mul(p, 1000.)), height)
+                        .into_iter()
+                        .map(|(at, i)| (at, mul(body.vertices[i], 1000.)))
+                        .collect();
+                let section = ring(face.rest_mm.iter().copied(), height);
+                assert!(!contour.is_empty() && !section.is_empty());
+                for (at, i) in section {
+                    let error = crate::math::dist(weld.points[i], along(&contour, at));
+                    assert!(error < 1e-9, "{text} at {height} mm: {error} mm");
                 }
             }
             // The body's own collar folds by up to 14 degrees here. The join adds little to it.

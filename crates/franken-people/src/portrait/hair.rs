@@ -678,7 +678,11 @@ impl Groomer<'_> {
             let s = k as f64 * 0.25;
             let tangent = unit(add(t, mul(across, lean + 1.45 * (s - 0.5) * bend)));
             let p = add(path[k - 1], mul(tangent, length * 0.25));
-            path[k] = self.shell.lift(p, 0.4 * self.scale + arch * (PI * s).sin());
+            let lifted = self.shell.lift(p, 0.4 * self.scale + arch * (PI * s).sin());
+            // Carry the deflection into the next step. A hair tucked
+            // between pinna and scalp can otherwise step across the rim
+            // before the ribbon is laid down.
+            path[k] = self.ears.clear(lifted, 0.5 * self.scale);
         }
         let lay = Lay::flat(dice.between(0.13, 0.25), 0.67);
         self.emit(r, &path, dice, lay);

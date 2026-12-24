@@ -5,7 +5,7 @@ use crate::{
     Body, Point, Sample,
     expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved, on_eye},
     gltf::{Buffer, weight_channel},
-    math::{add, axis, cross, dot, mul, normals, rot, sub},
+    math::{add, arc, axis, cross, dot, mul, normals, rot, sub},
 };
 use serde_json::{Value, json};
 use std::{
@@ -104,6 +104,40 @@ fn wet_edge(part: &Part) -> Option<Vec<Point>> {
             })
             .collect(),
     )
+}
+
+/// Translate a wet ring with its lid and turn its plane with the tangent.
+/// At a squint the nasal end can swing almost across its old plane. Keeping
+/// the old orientation there lets two neighbouring rings slice each other.
+fn turn_rings(points: &[Point], shift: &mut [Point]) {
+    let mean = |ring: &[Point; WET_RING]| {
+        mul(
+            ring.iter().copied().fold([0.; 3], add),
+            1. / WET_RING as f64,
+        )
+    };
+    let (rings, tail) = points.as_chunks::<WET_RING>();
+    debug_assert!(tail.is_empty());
+    let (shifts, tail) = shift.as_chunks_mut::<WET_RING>();
+    debug_assert!(tail.is_empty());
+    debug_assert_eq!(rings.len(), shifts.len());
+    let centres: Vec<_> = rings.iter().map(mean).collect();
+    let moved: Vec<_> = centres
+        .iter()
+        .zip(shifts.iter())
+        .map(|(&c, d)| add(c, d[0]))
+        .collect();
+    for (k, (group, by)) in rings.iter().zip(shifts).enumerate() {
+        let a = k.saturating_sub(1);
+        let b = (k + 1).min(rings.len() - 1);
+        let from = sub(centres[b], centres[a]);
+        let to = sub(moved[b], moved[a]);
+        let turn = arc(from, to);
+        for (&p, d) in group.iter().zip(by) {
+            let arm = sub(p, centres[k]);
+            *d = add(*d, sub(rot(turn, arm), arm));
+        }
+    }
 }
 
 /// Cosine between a triangle and the skin around it, from the normals at its corners.
@@ -261,12 +295,12 @@ impl<'a> Acting<'a> {
     }
 
     /// Fitted displacement in millimetres of every point of a part.
-    fn shifts(&self, channel: Channel, part: &Part) -> Option<Vec<Point>> {
+    fn shifts(&self, channel: Channel, part: &Part, mapped: &[Point]) -> Option<Vec<Point>> {
         let mut any = false;
         // Carry each whole section along its centreline. Squashing its
         // front and back independently can turn a wet edge inside out.
         let centres = wet_edge(part);
-        let shifts = part
+        let mut shifts: Vec<_> = part
             .rest_mm
             .iter()
             .enumerate()
@@ -281,6 +315,9 @@ impl<'a> Acting<'a> {
                 }
             })
             .collect();
+        if any && centres.is_some() {
+            turn_rings(mapped, &mut shifts);
+        }
         any.then_some(shifts)
     }
 
@@ -294,7 +331,7 @@ impl<'a> Acting<'a> {
             .copied()
             .collect();
         let bend = |&channel: &Channel| {
-            let mut shift = self.shifts(channel, part)?;
+            let mut shift = self.shifts(channel, part, mapped)?;
             let (hinge, turn) = (self.fit.jaw(), axis([1., 0., 0.], channel.jaw_deg()));
             even(mapped, &part.faces, &flat, &mut shift, |i, p| {
                 let arm = sub(p, hinge);
@@ -539,6 +576,35 @@ mod tests {
         }
         let frame = body.pose(&pose).unwrap();
         vec![Sample { time_s: 0., frame }]
+    }
+
+    #[test]
+    fn wet_rings_turn_with_their_centres_without_flattening() {
+        // Three circular rings with a tight bend at the middle station.
+        let moved = [[1., 1., 0.], [2., 2., 0.], [2., 3., 1.]];
+        let mut points = Vec::new();
+        let mut shift = Vec::new();
+        for (i, centre) in moved.iter().enumerate() {
+            for k in 0..WET_RING {
+                let angle = std::f64::consts::TAU * k as f64 / WET_RING as f64;
+                points.push([i as f64, angle.cos() * 0.1, angle.sin() * 0.1]);
+                shift.push(sub(*centre, [i as f64, 0., 0.]));
+            }
+        }
+        turn_rings(&points, &mut shift);
+        let posed = after(&points, &shift);
+        for (i, ring) in posed.as_chunks::<WET_RING>().0.iter().enumerate() {
+            let tangent = sub(moved[(i + 1).min(2)], moved[i.saturating_sub(1)]);
+            let centre = mul(
+                ring.iter().copied().fold([0.; 3], add),
+                1. / WET_RING as f64,
+            );
+            assert!(dist(centre, moved[i]) < 1e-12);
+            for &p in ring {
+                assert!((dist(centre, p) - 0.1).abs() < 1e-12);
+                assert!(dot(tangent, sub(p, centre)).abs() < 1e-12);
+            }
+        }
     }
 
     #[test]

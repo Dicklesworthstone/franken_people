@@ -78,6 +78,14 @@ man's half-litre breath added 59.5 mL through shoulder motion alone. The
 the two shoulder displacements, the time of each sample, the model and
 artifact hashes, and any failed checks.
 
+In body/13 a quiet breath raises the shoulder by 2 mm at 1.8 m stature.
+The angle depends on the span of the collarbone transform. For a deeper
+breath the rise approaches twice the quiet rise. The requested litres
+still drive trunk inflation directly. In the same half-litre trials,
+shoulder motion added 36.6 mL and 41.8 mL respectively. Across all 42
+nonzero samples it contributed at most 8.39% of the requested volume.
+The largest error from trunk inflation alone was 1.36%.
+
 ## What is missing
 
 The arms hang still. Clothes and hair do not feel the motion. Age, illness, tiredness and closed eyes change how people sway, and none of that is here.
