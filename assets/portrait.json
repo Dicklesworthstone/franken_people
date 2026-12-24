@@ -90,16 +90,16 @@
       "source": "17124a56ae1bb320de1f8bd259bb402858d9d217fb328e52f9cdbb674195e5fb"
     },
     "portrait_parts": {
-      "obj": "bf8c1ef00b986464ad073bb056f8eaf5f65ba69adc521eb0be923a860dd11182",
+      "obj": "29c6474eefce76b197fcdacc0cc33c2a7f3df67110595f91403a688e81be4001",
       "parts": {
         "corner_L": [
-          926,
-          968,
+          924,
+          882,
           1
         ],
         "corner_R": [
-          926,
-          968,
+          924,
+          882,
           1
         ],
         "face": [
@@ -148,26 +148,26 @@
           1
         ]
       },
-      "source": "b59064210d870fdcc8c5edb0e0cfedccf99b0277af1cda722b5f25f3cce04e78"
+      "source": "f0a63a2836d7203c92455ce41d65c6539823fcdbec55cd1121c2fb1b8ac77098"
     }
   },
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "99ee8866095ea6c1eee51ca5a56c3b70747c1ed0a7f47901aaf7ab81ecf76fc7",
+  "sha256": "33666d77aa0b186dd97df4e978ce7c9d3d61fb378a8b9627209aea00110a99de",
   "triangulated": [
     [
       [
         "corner_L",
-        926,
-        1848
+        924,
+        1844
       ]
     ],
     [
       [
         "corner_R",
-        926,
-        1848
+        924,
+        1844
       ]
     ],
     [

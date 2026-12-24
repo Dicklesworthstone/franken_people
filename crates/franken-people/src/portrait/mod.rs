@@ -115,6 +115,7 @@ impl Body {
                 meshes.push(json!({"name":"nails","primitives":[primitive]}));
             }
         }
+        let mut hair = None;
         for part in parts {
             let look = mesh::Look {
                 skin: &skin,
@@ -123,7 +124,13 @@ impl Body {
                 acting: acting.as_ref(),
                 sheet: &pieces,
             };
-            for (name, primitive, shapes) in mesh::primitives(self, part, &look, &mut b) {
+            let drawn = mesh::primitives(self, part, &look, &mut b);
+            if std::ptr::eq(part, head) {
+                // Attach the lashes before releasing the fitted facial shapes.
+                let motion = acting.as_ref().map(|a| (a, drawn.bends.as_slice()));
+                hair = hair::primitive(self, parts, &growth, motion, HAIR, &mut b);
+            }
+            for (name, primitive, shapes) in drawn.sections {
                 shaped.push(([nodes.len(), meshes.len()], shapes));
                 roots.push(nodes.len());
                 nodes.push(
@@ -132,9 +139,7 @@ impl Body {
                 meshes.push(json!({"name":name,"primitives":[primitive]}));
             }
         }
-        if let Some(hair::Drawn { fixed, moving }) =
-            hair::primitive(self, parts, &growth, acting.as_ref(), HAIR, &mut b)
-        {
+        if let Some(hair::Drawn { fixed, moving }) = hair {
             if let Some((primitive, shapes)) = moving {
                 shaped.push(([nodes.len(), meshes.len()], shapes));
                 roots.push(nodes.len());

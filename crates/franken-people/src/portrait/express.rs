@@ -29,9 +29,26 @@ fn base(face: &Part, jaw: u8) -> &'static Base {
     })
 }
 
+/// Where the lash emerges on the fitted lid. Use the same triangle for every
+/// action, including any adjustments made to keep a thin fold from inverting.
+#[derive(Clone, Copy)]
+pub(super) struct LidRoot {
+    pub triangle: [u32; 3],
+    pub weights: Point,
+}
+
+impl LidRoot {
+    pub(super) fn at(self, field: &[Point]) -> Point {
+        self.triangle
+            .into_iter()
+            .zip(self.weights)
+            .fold([0.; 3], |p, (i, w)| add(p, mul(field[i as usize], w)))
+    }
+}
+
 /// A strand of a brow or a lash row. It moves with its root and keeps its shape.
 pub(super) struct Strand {
-    pub lash: bool,
+    pub lid: Option<LidRoot>,
     /// First point and the one after the last.
     pub points: [usize; 2],
     pub rest: Point,
@@ -305,6 +322,7 @@ impl<'a> Acting<'a> {
     /// Shapes of the strands that grow from moving skin. `skip` points come before them.
     pub(super) fn strands(
         &self,
+        face: &[Bend],
         strands: &[Strand],
         skip: usize,
         at: &[Point],
@@ -316,30 +334,39 @@ impl<'a> Acting<'a> {
             let mut shift = vec![[0.; 3]; at.len()];
             let mut turned = shift.clone();
             let mut any = false;
+            let skin = face.iter().find(|bend| {
+                (bend.channel.slot, bend.channel.knot) == (channel.slot, channel.knot)
+            });
             for s in strands {
                 let goes = |p: Point| {
-                    let to = match s.lash {
-                        true => moved(self.base, channel, p, (0., &self.fit)),
-                        false => brow_moved(self.base, channel, p, &self.fit),
-                    }?;
-                    Some((to, sub(seat(self.body, to), seat(self.body, p))))
+                    let to = brow_moved(self.base, channel, p, &self.fit)?;
+                    Some(sub(seat(self.body, to), seat(self.body, p)))
                 };
-                let Some((to, by)) = goes(s.rest) else {
-                    continue;
-                };
-                any = true;
                 let [first, end] = s.points.map(|i| i - skip);
-                let turn = if s.lash {
-                    axis([1., 0., 0.], lash_turn(s.rest, to).to_degrees())
+                let (by, turn) = if let Some(pin) = s.lid {
+                    let Some(skin) = skin else { continue };
+                    let by = pin.at(&skin.shift);
+                    if by == [0.; 3] {
+                        continue;
+                    }
+                    // Keep the shaft's arc about the globe. The displacement
+                    // belongs to the exported lid, even at the corners.
+                    let to = moved(self.base, channel, s.rest, (0., &self.fit)).unwrap_or(s.rest);
+                    (
+                        by,
+                        axis([1., 0., 0.], (0.68 * lash_turn(s.rest, to)).to_degrees()),
+                    )
                 } else {
+                    let Some(by) = goes(s.rest) else { continue };
                     // The hair lies on the skin and turns with it, about the line of sight.
                     let [x, _, z] = sub(at[end - 1], s.root);
                     let tip = goes([s.rest[0] + x, s.rest[1], s.rest[2] + z]);
-                    let far = tip.map_or([0.; 3], |t| t.1);
+                    let far = tip.unwrap_or([0.; 3]);
                     let (tx, tz) = (x + far[0] - by[0], z + far[2] - by[2]);
                     let angle = (z * tx - x * tz).atan2(x * tx + z * tz);
-                    axis([0., 1., 0.], angle.to_degrees())
+                    (by, axis([0., 1., 0.], angle.to_degrees()))
                 };
+                any = true;
                 for i in first..end {
                     let arm = sub(at[i], s.root);
                     shift[i] = add(by, sub(rot(turn, arm), arm));

@@ -4,9 +4,9 @@ use crate::{
     Build, Error, Legs, Person, Point, Result, Sex,
     basis::{Basis, Region},
     body::DENSITY,
-    face::{Face, Head},
+    face::{EYE, EYE_CENTRE, Face, Head},
     girth::Girth,
-    math::{mix, volume},
+    math::{add, length, mix, mul, sub, volume},
 };
 
 /// How far the outer end of an adult's shoulder lies below a level shoulder line, in mm at a
@@ -146,7 +146,34 @@ impl Shape {
 
     /// Deform the same volumes on the inspection shell, portrait solids
     /// and their joint axes. Preserve an unbroken chart at the eyelids.
-    fn cranial(&self, [x, y, z]: Point, neck: Point, authored: Point) -> Point {
+    fn cranial(&self, p: Point, neck: Point, authored: Point) -> Point {
+        let mut centre = EYE_CENTRE;
+        centre[0] = centre[0].copysign(authored[0]);
+        let distance = length(sub(authored, centre));
+        if distance >= 27. {
+            return self.planes(p, neck, authored);
+        }
+        // Fitting the brow point by point over the eye tilts a neutral
+        // cornea up by as much as 12 degrees. Preserve the solved pupil
+        // position, but scale all three eye axes alike about that point.
+        // Use this same map for the lid, tear line and closing poses.
+        let anchor = [centre[0], EYE[1], centre[2]];
+        let eye = self.planes(add(anchor, self.face.shift(anchor)), neck, anchor);
+        let scale = self.head * (1. + 0.026 * self.female + 0.115 * self.juvenile);
+        let rigid = add(eye, mul(sub(authored, anchor), scale));
+        // The authored equator is 15.26 mm across each half. Past the
+        // globe blend back into the surrounding socket, brow and cheek.
+        if distance <= 16.5 {
+            return rigid;
+        }
+        mix(
+            rigid,
+            self.planes(p, neck, authored),
+            smooth(distance, 16.5, 27.),
+        )
+    }
+
+    fn planes(&self, [x, y, z]: Point, neck: Point, authored: Point) -> Point {
         let (h, f, j) = (self.head, self.female, self.juvenile);
         let r = x.abs();
         let anterior = smooth(y, 3., -72.);

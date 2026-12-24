@@ -1,6 +1,6 @@
 use super::{
     atlas::Sheet,
-    express::{Acting, Shapes},
+    express::{Acting, Bend, Shapes},
     hair::Growth,
     pack::Part,
     person::{Weld, drawn},
@@ -122,15 +122,15 @@ pub(super) struct Look<'a> {
     pub sheet: &'a Sheet,
 }
 
+pub(super) struct Drawn {
+    pub sections: Vec<(String, Value, Shapes)>,
+    pub bends: Vec<Bend>,
+}
+
 /// One draw for each section of a part, and two more for the skin of it that facial actions move.
 /// On a welded figure the skin takes its place and its normals from the joined surface, and stops at
 /// the cut.
-pub(super) fn primitives(
-    body: &Body,
-    part: &Part,
-    look: &Look,
-    data: &mut Buffer,
-) -> Vec<(String, Value, Shapes)> {
+pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffer) -> Drawn {
     let Look {
         skin,
         growth,
@@ -269,7 +269,10 @@ pub(super) fn primitives(
         let shapes = Shapes::of(&bends, &from().collect::<Vec<_>>(), data);
         draws.push((format!("{}{own}", s.name), primitive, shapes));
     }
-    draws
+    Drawn {
+        sections: draws,
+        bends,
+    }
 }
 
 #[cfg(test)]

@@ -10,14 +10,14 @@ use crate::{
 };
 
 /// Pivot of the left eye.
-pub(super) const EYE: Point = [32.1, -67.5, 1688.3];
+pub(super) const EYE: Point = crate::face::EYE_CENTRE;
 /// Shut lids meet this far outside the edge of the opening, on the flat of their rims.
 const RIM: f64 = 0.45;
 /// Height of the line where they meet, as a share of the opening. The upper lid does nearly all
 /// of the work.
 const MEET: f64 = 0.12;
 /// What is left of half the opening when the lids are shut.
-const SLIT: f64 = 0.021;
+const SLIT: f64 = 0.008;
 /// Nothing beyond this distance from the middle of the eye takes part.
 const WIDE: f64 = 20.;
 
@@ -46,19 +46,15 @@ fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
 
 /// Depth of the front of the eye at a place in the head, for the left side.
 pub(super) fn globe([x, z]: [f64; 2]) -> f64 {
-    const EDGE: f64 = 14.;
-    let (u, v) = (x - EYE[0], z - EYE[2]);
-    let sag = |r2: f64| 0.0345 * r2 + 0.00005 * r2 * r2;
-    let r2 = u * u + v * v;
-    let r = r2.sqrt();
-    // The series runs away beyond the globe, so it goes on in a straight line.
-    let back = if r < EDGE {
-        sag(r2)
-    } else {
-        sag(EDGE * EDGE) + (r - EDGE) * (0.069 * EDGE + 0.0002 * EDGE.powi(3))
-    };
-    let cap = (1.14 - 0.0314 * r2) * smooth(r, 6.4, 5.32);
-    EYE[1] - 12.04 + back + 0.00115 * u.clamp(-16., 16.).powi(3) - cap
+    // Rigid gaze leaves a spherical sclera unchanged. Continue its
+    // tangent outside the aperture, as in sculpt/ocular.py.
+    const RADIUS: f64 = 15.26;
+    const EDGE: f64 = 13.;
+    let r = (x - EYE[0]).hypot(z - EYE[2]);
+    let pole = (RADIUS * RADIUS - r.min(EDGE).powi(2)).sqrt();
+    let cap = 0.64 * (1. - (r / 6.02).powi(2)) * smooth(r, 6.02, 5.32);
+    let delta = (r - EDGE).max(0.);
+    EYE[1] - pole + delta * EDGE / (pole * (1. + 0.54 * delta)) - cap
 }
 
 /// The edges at which the lids meet, a little outside the opening. They join at both corners.
@@ -75,10 +71,15 @@ fn travel(kind: Kind, u: f64, at: f64, [upper, lower]: [f64; 2]) -> [f64; 2] {
     let free = smooth(open, 0., 6.);
     match kind {
         Kind::Close => {
-            let slit = SLIT.min(0.1 * open);
-            // The groove at each corner hides no eye and need not shut. Beside the nose the eye
-            // shows further into it.
-            let groove = if u < 0. { [13.87, 14.6] } else { [13.44, 14.4] };
+            // The thin rim continues along the nasal edge to the corner.
+            // Release it over the last half millimetre where the shelf
+            // ends. Pulling on the stationary fold here inverts it.
+            let slit = (SLIT * (1. - 0.48 * smooth(-u, 10., 13.6))).min(0.1 * open);
+            let groove = if u < 0. {
+                [13.83, 14.33]
+            } else {
+                [13.44, 14.4]
+            };
             let at = at * (1. - 0.7 * smooth(u.abs(), groove[0], groove[1]));
             [at * (MEET * open + slit - open), at * (MEET * open - slit)]
         }
@@ -182,7 +183,15 @@ impl Cover {
         let inside = smooth((upper - v).min(v - lower), 0.57, 1.25)
             * smooth(y - eye, 1.85, 2.85)
             * smooth(u.abs(), 14., 10.);
-        rise * (1. - held) + 0.018 * at * inside * (v - 0.5 * (upper + lower))
+        // Keep the deep lining in order behind the closed seam. The
+        // nasal pocket needs the full descent of the meeting line.
+        // At the temple only the return gives way. Carrying it as far
+        // as the nasal pocket separates the outer margins. Both
+        // contributions fade out before the pupil (see held).
+        let follow = if u < 0. { 1. } else { 0.22 };
+        let pocket = smooth((upper - v).min(v - lower), -1., 0.);
+        let middle = follow * (MEET - 0.5) * (upper - lower) * pocket;
+        rise * (1. - held) + at * (held * middle + 0.018 * inside * (v - 0.5 * (upper + lower)))
     }
 
     /// Depth of a point that closing takes from `q` to another place on the front of the face.

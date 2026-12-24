@@ -1,4 +1,6 @@
-"""Inspect the four lash rows against the exported neutral lid triangles.
+"""Inspect the four lash rows against exported lid triangles.
+
+Use --motion after -- for the separate moving attachment check.
 
 Run with Blender and NumPy. The Sculta tear sweeps identify which margin
 each row should follow. Surface depths come from the actual face draw.
@@ -169,10 +171,61 @@ def check(path, *, blob=None):
     return passed
 
 
+def check_motion(path):
+    """Inspect the moving face and independent ribbons at every exported key."""
+    blob = path.read_bytes()
+    face = Export(path, shared_meshes=['face'], blob=blob)
+    brows = Export(path, shared_meshes=['brows'], blob=blob)
+    assert len(face.times) > 1 and np.array_equal(face.times, brows.times)
+    hair, = (m for m in brows.doc['meshes'] if m['name'] == 'brows')
+    draw, = hair['primitives']
+    strips(brows, draw)
+    head, = (i for i in face.joints if face.nodes[i]['name'] == 'head')
+    meshes = {m['name']: m for m in face.doc['meshes']}
+    spans = {}
+    for name, _ in ROWS:
+        sweep, = meshes[name]['primitives']
+        rim = centerline(face, sweep)
+        spans[name] = abs(rim[-1, 0] - rim[0, 0]) * 1000
+    issues = []
+    for i, t in enumerate(face.times):
+        # Recover millimetres in the head frame, even when the clip turns it.
+        frame = face.transforms(i, 0.)[head]
+
+        def local(part):
+            points, _ = part.skin(i, 0.)
+            return (points - frame[:3, 3]) @ frame[:3, :3] * 1000
+
+        ribbons = local(brows)[-VERTICES:].reshape(STRANDS, STATIONS, 2, 3)
+        # The depth probes run parallel to local Z. Include every face
+        # whose projection can touch an edge of any of these ribbons.
+        points = local(face)
+        near = np.ones(len(face.faces), dtype=bool)
+        for axis in range(2):
+            bound = ribbons[..., axis]
+            tri = points[:, axis][face.faces]
+            near &= (tri.min(1) <= bound.max()) & (tri.max(1) >= bound.min())
+        skin = BVHTree.FromPolygons(points.tolist(), face.faces[near].tolist(), all_triangles=True)
+        start = 0
+        for name, count in ROWS:
+            row = ribbons[start:start + count]
+            start += count
+            _, counts = probe(skin, row, spans[name])
+            if any(counts.values()):
+                issues.append(dict(sample=i, time_s=float(t), lid=name, **counts))
+    print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
+                          samples=len(face.times), strands=STRANDS, failures=issues,
+                          passed=not issues), allow_nan=False), flush=True)
+    return not issues
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('enable assertions for GLB checks')
     files = sys.argv[sys.argv.index('--') + 1:]
-    failures = [name for name in files if not check(Path(name))]
+    run = check
+    if files[:1] == ['--motion']:
+        run, files = check_motion, files[1:]
+    failures = [name for name in files if not run(Path(name))]
     if not files or failures:
         raise ValueError(f'no input or invalid lash geometry: {failures}')

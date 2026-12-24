@@ -2,7 +2,7 @@
 from math import sin, cos, pi, sqrt, hypot
 from .engine import between, bell, loft
 from .skeleton import EYE
-from .solids import pipe, oval
+from .solids import pipe
 
 
 def aperture(u,side,*,pad=False):
@@ -21,12 +21,23 @@ def aperture(u,side,*,pad=False):
     return upper,lower
 
 
+RADIUS=15.26
+EDGE=13.0
+
+
+def cornea(r):
+    """Local corneal relief on a rotationally symmetric sclera."""
+    return .64*(1.-(r/6.02)**2)*between(r,6.02,5.32)
+
+
 def optical(u,v):
-    """Sag from the eye pivot to the outer tear surface. No lighting baked in."""
-    r2=u*u+v*v
-    limbus=between(sqrt(r2),6.40,5.32)
-    cap=(1.14-.0314*r2)*limbus
-    return EYE[1]-12.04+.0345*r2+.000050*r2*r2+.00115*u**3-cap
+    """Anterior envelope and its tangent continuation under the crease."""
+    r=hypot(u,v)
+    # The lid is defined a little past the projected limb. Continuing
+    # the tangent avoids a vertical wall under the corner of the eye.
+    pole=sqrt(RADIUS**2-min(r,EDGE)**2)
+    delta=max(r-EDGE,0.)
+    return EYE[1]-pole+delta*EDGE/(pole*(1.+.54*delta))-cornea(r)
 
 
 def orbit(x,z,y,inspection=False):
@@ -56,13 +67,26 @@ def orbit(x,z,y,inspection=False):
     lift=.5*(inferior-v+hypot(inferior-v,1.09))
     lid=globe-(1.13+.35*top+.25*bell(edge,1.,1.23))*along
     lid-=lift*(.60-.009*u)*between(lift,13.8,5.1)
+    # The tarsal plate rolls back before the hood descends over it.
+    # Keep some exposed lid between crease and lashes, narrowing to
+    # nothing at the inner corner. Support over the globe is checked
+    # again below, before cutting the aperture.
     arc=superior+3.28-.87*bell(u,-11,5)+.24*bell(u,6,5)-.018*u+.13*side
+    # Fade the crease before the inner corner. The lower roll is
+    # fullest below the pupil and merges into the cheek towards the ear.
+    rim=.39*bell(edge,.78,.82)
     crease=1.69*bell(v,arc,.68)
     hood=(2.05+1.04*bell(u,5,10))*bell(v,arc+2.34,3.03)
+    fan=between(u,-9.,-3.)*between(u,16.54,10.86)
+    plate=fan*bell(v,arc-1.38,1.25)*between(edge,.78,1.86)
+    crease+=fan*1.23*bell(v,arc+.49,.82)
+    hood+=fan*.61*bell(v,arc+3.77,2.61)
     roll=.68*bell(v,inferior-1.64,2.13)
-    rim=.39*bell(edge,.78,.82)
     transition=.46*bell(v,inferior-3.44+.004*u*u-.12*u,1.39)*bell(u,-2,13.)
-    fold=(crease+transition-roll-rim-hood)*along
+    bottom=between(u,-13.,-7.)*between(u,18.,12.)*between(inferior-v,1.42,3.12)
+    roll+=.70*bottom*bell(v,inferior-2.7,1.78)
+    transition+=.63*bottom*bell(v,inferior-4.95+.031*u+.009*u*u,1.23)
+    fold=(crease+transition-roll-rim-hood-.72*plate)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
     well=4.15*between(margin,.69,-.94)
@@ -77,10 +101,15 @@ def orbit(x,z,y,inspection=False):
     # The lateral lid is continuous with a smooth pad under the brow.
     surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
     surface-=1.32*bell(u,14.7,7.8)*bell(v,-5.,6.5)
+    # Return the lower edge under the upper lid at the temple. Its
+    # crease fades as the two shelves merge behind the last lashes.
+    end=bell(u,15.6,3.13)*between(u,13.7,15.3)
+    surface-=.72*end*bell(v,-.71,2.74)
+    surface+=.48*end*bell(v,.31+.18*(u-14.),.71)
     # Support the fold from beneath. A crease added after the globe sag
     # can otherwise cut through it on the temporal side. Blend this smooth
     # minimum out beyond the projected equator, then carve the opening.
-    radius=hypot(u/15.26,v/13.5)
+    radius=hypot(u,v)/RADIUS
     supported=globe-.48-.14*bell(edge,1,1.6)
     delta=surface-supported
     surface-=.5*(delta+hypot(delta,.67))*between(radius,1.27,1.)
@@ -104,6 +133,10 @@ def orbit(x,z,y,inspection=False):
         depth=2.25+.36*inset*(1.-.5*inset/max(.15,span-.62))
         bowl=between(-margin,.3,.62)*between(d,14.2,12.9)
         surface+=bowl*(globe+depth-surface)
+    # The nasal bridge supports the inner fold above the turning
+    # cornea. Carry this extra depth over the edge into the cheek.
+    lake=between(u,-8.,-13.5)*between(u,-22.,-16.)
+    surface-=1.12*lake*bell(v,-1.8,5.7)
     return surface
 
 
@@ -114,19 +147,16 @@ def globe(side,n=144,rows=90):
         # Stop 0.07 radians short of the poles. The closed planar cap then
         # retains a resolvable arc at the pack's one-micrometre precision.
         a=(j/rows-.5)*(pi-.14)
-        v=13.5*sin(a)
+        v=RADIUS*sin(a)
         row=[]
         for i in range(n):
             b=2*pi*i/n
-            u=15.26*sin(b)*cos(a)
-            x=side*EYE[0]+u
-            # The front lens is a graph over x,z only inside the visible
-            # region. Continue around a rounded equator and poles instead
-            # of folding that graph onto itself at the last longitude.
+            u=RADIUS*sin(b)*cos(a)
+            # Rotate the sclera around the same centre as the eye joint.
+            # Only the anterior pole carries the raised corneal surface.
             forward=cos(b)*cos(a)
-            y=EYE[1]+.24*side*u-12.1*forward
-            y+=(optical(side*u,v)-y)*between(forward,.04,.37)
-            row.append((x,y))
+            cap=cornea(hypot(u,v)) if forward>0. else 0.
+            row.append((side*EYE[0]+u,EYE[1]-RADIUS*forward-cap))
         rings.append((v+EYE[2],row))
     return loft(rings)
 
@@ -136,10 +166,24 @@ def boundary(side,upper=False):
     for j in range(60):
         u=-12.76+j/59*25.86
         v=aperture(u,side)[0 if upper else 1]+(-.12 if upper else .09)
-        path.append((side*(EYE[0]+u),optical(u,v)-.085,EYE[2]+v))
+        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-8.,-13.5)*bell(v,-1.8,5.7),EYE[2]+v))
     return pipe(path,.1 if upper else .146,.115,n=10)
 
 
 def caruncle(side):
-    return oval((side*(EYE[0]-13.10),optical(-13.10,-2.)-.12,EYE[2]-1.91),
-                 (2.21,.84,.88),n=44,rotation=(0,12*side,-28*side))
+    """The medial fold broadens into the lid and tapers towards the lake."""
+    rings=[]
+    for i in range(21):
+        a=pi*(i/20-.5)*.955
+        v=-2.08+1.04*sin(a)
+        edge=-13.63-.96*sin(a)
+        row=[]
+        for j in range(44):
+            b=2*pi*j/44
+            u=edge+side*2.26*cos(a)*cos(b)
+            # Follow the globe. Let the medial foot meet the caruncle
+            # behind the skin, leaving a sloping tip at the lower rim.
+            front=optical(u,v)-1.16+.16*between(u,-12.7,-10.79)
+            row.append((side*(EYE[0]+u),front+.69*cos(a)*sin(b)))
+        rings.append((EYE[2]+v,row))
+    return loft(rings)

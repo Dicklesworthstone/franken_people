@@ -2,7 +2,7 @@
 //! Every strand is a narrow opaque ribbon, so no viewer has to sort transparency.
 //! Regions are written in rest millimetres and strands follow the fitted head.
 use super::{
-    express::{Acting, Shapes, Strand},
+    express::{Acting, Bend, LidRoot, Shapes, Strand},
     mesh::fitted,
     micro::{bell, noise},
     pack::Part,
@@ -121,6 +121,9 @@ pub(super) struct Growth {
     pub(super) style: Hair,
     pub(super) colour: Point,
     pub(super) grey: f64,
+    // Keep the tiny follicle groups with this face across changes of
+    // age, hairstyle, pigmentation, lighting and expression.
+    follicles: u64,
     recession: f64,
     /// How far sideburns have grown.
     burns: f64,
@@ -150,6 +153,7 @@ impl Growth {
             style,
             colour: linear(mul(shade, 1. + 0.16 * child)),
             grey: smooth(r.age_years, 36., 82.),
+            follicles: (u64::from(r.face) << 32) ^ (u64::from(male) << 31),
             arch: brow_lift(b),
             rise: brow_rise(b),
             recession: if male {
@@ -535,10 +539,10 @@ impl Ribbons {
     }
 
     /// Record that everything since `first` grows from one place on the resting skin.
-    fn rooted(&mut self, first: usize, rest: Point, root: Point, lash: bool) {
+    fn rooted(&mut self, first: usize, rest: Point, root: Point, lid: Option<LidRoot>) {
         let points = [first, self.at.len()];
         self.strands.push(Strand {
-            lash,
+            lid,
             points,
             rest,
             root,
@@ -1227,7 +1231,7 @@ impl Groomer<'_> {
         let first = self.out.at.len();
         self.out.push(&path, |_, _| [0., -1., 0.], &look, (&j, w));
         self.out.brows += 1;
-        self.out.rooted(first, r.rest, r.at, false);
+        self.out.rooted(first, r.rest, r.at, None);
     }
 }
 
@@ -1275,17 +1279,19 @@ pub(super) fn primitive(
     body: &Body,
     parts: &[Part],
     growth: &Growth,
-    acting: Option<&Acting>,
+    acting: Option<(&Acting, &[Bend])>,
     material: usize,
     data: &mut Buffer,
 ) -> Option<Drawn> {
     let (mut hair, sway) = grow(body, parts, growth)?;
-    let moving = acting.filter(|_| !hair.strands.is_empty()).map(|a| {
-        let first = hair.strands.first().map_or(hair.at.len(), |s| s.points[0]);
-        let own = hair.split_off(first);
-        let shapes = a.strands(&own.strands, first, &own.at, &own.normal, data);
-        (write(own, material, data), shapes)
-    });
+    let moving = acting
+        .filter(|_| !hair.strands.is_empty())
+        .map(|(a, face)| {
+            let first = hair.strands.first().map_or(hair.at.len(), |s| s.points[0]);
+            let own = hair.split_off(first);
+            let shapes = a.strands(face, &own.strands, first, &own.at, &own.normal, data);
+            (write(own, material, data), shapes)
+        });
     Some(Drawn {
         fixed: (!hair.faces.is_empty()).then(|| (write(hair, material, data), sway)),
         moving,

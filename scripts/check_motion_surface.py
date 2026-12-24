@@ -77,7 +77,10 @@ class Export:
         self.blob = path.read_bytes() if blob is None else blob
         kind, version, length, n, chunk = struct.unpack_from("<4sIII4s", self.blob)
         assert (kind,version,length,chunk) == (b"glTF",2,len(self.blob),b"JSON")
-        doc = json.loads(self.blob[20:20+n])
+        try:
+            doc = json.loads(self.blob[20:20+n])
+        except ValueError as err:
+            raise ValueError(f"invalid GLB JSON in {path.name}") from err
         size, dtype = struct.unpack_from("<I4s", self.blob, 20+n)
         self.start = 28+n
         assert dtype==b"BIN\0" and self.start+size==length
@@ -105,8 +108,19 @@ class Export:
             assert draw["attributes"].keys()==attr.keys()
             draws.append(draw)
         # Each draw has its own points. Number them one after another.
+        def attribute(draw, key):
+            index = draw["attributes"][key]
+            values = self.read(index)
+            accessor = doc["accessors"][index]
+            if key.startswith("WEIGHTS_") and accessor.get("normalized"):
+                # Hair uses glTF unsigned normalized skin weights. Retain
+                # access to the raw integers via read() for topology checks.
+                if accessor["componentType"] not in (5121, 5123):
+                    raise ValueError(f"expected unsigned normalized weights in accessor {index}")
+                values = values.astype(np.float64) / np.iinfo(values.dtype).max
+            return values
         def gather(key):
-            return np.concatenate([self.read(draw["attributes"][key]) for draw in draws])
+            return np.concatenate([attribute(draw, key) for draw in draws])
         self.vertices = gather("POSITION")
         self.normals = gather("NORMAL")
         # Each draw has its own shapes and strengths too. A shape leaves the points of other draws.

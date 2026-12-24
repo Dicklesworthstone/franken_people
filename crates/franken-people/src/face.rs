@@ -77,8 +77,11 @@ const SPREAD: [f64; FREE] = [
 /// Half the height and half the breadth of an ear among the features above.
 const EAR: [usize; 2] = [10, 12];
 
-/// The skin in front of an eye on the authored head. Its first coordinate is mirrored.
-const EYE: Point = [32.1, -80., 1688.3];
+/// Centre of the authored left globe in millimetres. Mirror X for the right eye.
+pub(crate) const EYE_CENTRE: Point = [32.1, -67.5, 1688.3];
+
+/// The skin in front of the eye, used to solve pupil spacing.
+pub(crate) const EYE: Point = [EYE_CENTRE[0], -80., EYE_CENTRE[2]];
 
 /// Landmarks on the authored skin: side of the skull, brow, back of the skull, cheekbone, jaw
 /// angle, wing of the nose, corner of the mouth, root, base and tip of the nose, chin, pupil.
@@ -398,6 +401,37 @@ mod tests {
                 request.face = seed;
                 let basis = crate::basis::Basis::get().unwrap();
                 let shape = crate::shape::Shape::new(&request.resolve().unwrap(), 0.5, basis);
+                // A constant shift on the face alone does not keep the
+                // eye round. Check the complete fitted map as well. A
+                // neutral pupil must still face along the anterior axis.
+                for side in [-1., 1.] {
+                    let mut centre = EYE_CENTRE;
+                    centre[0] *= side;
+                    let fitted = |p: Point| shape.map(Region::Head, p.map(|a| a * 0.001));
+                    let origin = fitted(centre);
+                    let mut radius = 0.;
+                    for i in 0..3 {
+                        for direction in [-1., 1.] {
+                            let mut rim = centre;
+                            rim[i] += direction * 12.;
+                            let delta = crate::math::sub(fitted(rim), origin);
+                            let extent = direction * delta[i];
+                            if radius == 0. {
+                                radius = extent;
+                            }
+                            assert!(
+                                extent > 0. && (extent - radius).abs() < 1e-10,
+                                "{who} {seed} {rim:?}: {delta:?}"
+                            );
+                            for (j, step) in delta.iter().enumerate() {
+                                assert!(
+                                    i == j || step.abs() < 1e-10,
+                                    "{who} {seed} {rim:?}: {delta:?}"
+                                );
+                            }
+                        }
+                    }
+                }
                 let face = shape.face;
                 let eye = face.shift(EYE);
                 for turn in 0..16 {
