@@ -4,20 +4,40 @@ Cast parallel anterior rays through the actual bind triangles. Inside the
 opening the globe must be foremost. Each column through the central arc
 should cross a single interval, with the globe behind both rolls. This
 check is independent of the equations used to author either surface.
+With --against DIR, also compare the neutral pupil positions with the
+same subjects in DIR, using the same filenames and the GLB person IDs.
 """
 import argparse
+from hashlib import sha256
 import json
-from math import atan, ceil, degrees, floor, hypot, inf, isfinite
+from math import atan, ceil, degrees, dist, floor, hypot, inf, isfinite
 from pathlib import Path
-from struct import unpack_from, iter_unpack
+from struct import calcsize, unpack_from, iter_unpack
 
 
-def read(path):
+POLE_LIMIT_MM = .01
+
+
+def pupil(points, uv):
+    """The front and rear poles have the same projection on the iris map."""
+    poles = [p for p, st in zip(points, uv, strict=True) if st == (.5, .5)]
+    if len(poles) != 2 or not all(isfinite(v) for p in poles for v in p):
+        raise ValueError("missing or ambiguous pupil")
+    front, back = sorted(poles, key=lambda p: p[1])
+    if front[1] >= back[1]:
+        raise ValueError("coincident pupil poles")
+    return front
+
+
+def read(path, *, poles_only=False):
     raw = path.read_bytes()
     magic, version, size, length, kind = unpack_from('<4s4I', raw)
     if (magic, version, size, kind) != (b'glTF', 2, len(raw), 0x4e4f534a):
         raise ValueError('expected GLB 2.0')
-    doc = json.loads(raw[20:20+length])
+    try:
+        doc = json.loads(raw[20:20+length])
+    except ValueError as exc:
+        raise ValueError(f"invalid GLB header in {path.name}") from exc
     start = 28+length
 
     def accessor(index, component, kind, fmt):
@@ -28,18 +48,30 @@ def read(path):
         if view.get('byteStride') or acc.get('sparse'):
             raise ValueError('expected continuous bind coordinates')
         offset = start+view.get('byteOffset', 0)+acc.get('byteOffset', 0)
-        count = acc['count']*(12 if kind == 'VEC3' else 4)
+        count = acc['count']*calcsize(fmt)
+        if offset < start or offset+count > len(raw):
+            raise ValueError('bind coordinates outside the file')
         return iter_unpack(fmt, memoryview(raw)[offset:offset+count])
 
+    meshes, poles = {}, {}
     for mesh in doc['meshes']:
         name = mesh['name']
-        if name not in ('face', 'globe_L', 'globe_R'):
+        if name not in ('face', 'globe_L', 'globe_R') or (poles_only and name == 'face'):
             continue
+        if name in meshes:
+            raise ValueError(f"duplicate mesh {name}")
         prim, = mesh['primitives']
         coords = accessor(prim['attributes']['POSITION'], 5126, 'VEC3', '<fff')
         points = [(x*1000, -z*1000, y*1000) for x,y,z in coords]
+        if name != 'face':
+            uv = accessor(prim['attributes']['TEXCOORD_0'], 5126, 'VEC2', '<ff')
+            poles[name[-1]] = pupil(points, uv)
         indices = (i for i, in accessor(prim['indices'], 5125, 'SCALAR', '<I'))
-        yield name,(points,list(zip(indices, indices, indices, strict=True)))
+        meshes[name] = (points,list(zip(indices, indices, indices, strict=True)))
+    person = doc["asset"]["extras"]["id"]
+    if not person or set(poles) != {"L", "R"}:
+        raise ValueError("missing subject or globe")
+    return meshes, dict(id=person, sha256=sha256(raw).hexdigest(), pupil_mm=poles)
 
 
 # Spacing is relative to the subject's own eyeball. Eyes can lie wide apart or close together
@@ -125,8 +157,16 @@ def opening(face, globe, scale):
                 min_roll_mm=min(gaps,default=0.),fragmented=fragmented[:5])
 
 
-def check(path):
-    meshes = dict(read(path))
+def compare(present, previous):
+    if present["id"] != previous["id"]:
+        raise ValueError("different person in neutral pupil comparison")
+    delta = {s: dist(present["pupil_mm"][s], previous["pupil_mm"][s]) for s in "LR"}
+    return dict(previous=previous, shift_mm=delta, limit_mm=POLE_LIMIT_MM,
+                passed=all(v <= POLE_LIMIT_MM for v in delta.values()))
+
+
+def check(path, against=None):
+    meshes, summary = read(path)
     def breadth(side):
         x = [p[0] for p in meshes['globe_'+side][0]]
         return max(x)-min(x)
@@ -138,12 +178,21 @@ def check(path):
     ok = all(eye['corneal_tilt_deg']<=.5
              and not eye['fragmented'] and 5.<=eye['central_height']<=10.
              and eye['min_roll_mm']>0 for eye in eyes)
-    print(json.dumps(dict(path=str(path), scale=scale, eyes=eyes, passed=ok)))
+    if against:
+        previous = against/path.name
+        if previous.samefile(path):
+            raise ValueError("expected a separate baseline file")
+        _, origin = read(previous, poles_only=True)
+        summary["comparison"] = compare(summary, origin)
+        ok = ok and summary["comparison"]["passed"]
+    print(json.dumps(dict(path=str(path), scale=scale, eyes=eyes, passed=ok, **summary), allow_nan=False))
     return ok
 
 
 if __name__=='__main__':
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--against', type=Path, help='directory of earlier portraits for comparison')
     ap.add_argument('portrait',nargs='+',type=Path)
-    reports = [check(p) for p in ap.parse_args().portrait]
+    args = ap.parse_args()
+    reports = [check(p, args.against) for p in args.portrait]
     raise SystemExit(0 if all(reports) else 1)

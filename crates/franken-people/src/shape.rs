@@ -4,7 +4,7 @@ use crate::{
     Build, Error, Legs, Person, Point, Result, Sex,
     basis::{Basis, Region},
     body::DENSITY,
-    face::{EYE, EYE_CENTRE, Face, Head},
+    face::{CORNEAL_RISE, EYE_CENTRE, Face, GLOBE_RADIUS, Head},
     girth::Girth,
     math::{add, length, mix, mul, sub, volume},
 };
@@ -157,10 +157,19 @@ impl Shape {
         // cornea up by as much as 12 degrees. Preserve the solved pupil
         // position, but scale all three eye axes alike about that point.
         // Use this same map for the lid, tear line and closing poses.
-        let anchor = [centre[0], EYE[1], centre[2]];
+        // The neutral pupil was drawn at -80.68 mm in the fitting
+        // chart. Seat the pole there, carrying the pivot back with it.
+        // Anchoring the inside of the globe would move the visible
+        // pupil forward by the increase in radius and cap height.
+        let anchor = [centre[0], -80.68, centre[2]];
+        let pole = [
+            centre[0],
+            centre[1] - GLOBE_RADIUS - CORNEAL_RISE,
+            centre[2],
+        ];
         let eye = self.planes(add(anchor, self.face.shift(anchor)), neck, anchor);
         let scale = self.head * (1. + 0.026 * self.female + 0.115 * self.juvenile);
-        let rigid = add(eye, mul(sub(authored, anchor), scale));
+        let rigid = add(eye, mul(sub(authored, pole), scale));
         // The authored equator is 15.26 mm across each half. Past the
         // globe blend back into the surrounding socket, brow and cheek.
         if distance <= 16.5 {
@@ -794,6 +803,39 @@ impl Shape {
                 let shift = unit * gain * d[j];
                 p[j] += shift * if j == 2 { 1. } else { low };
                 q[j] += shift * if j == 2 { 1. } else { high };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_neutral_pupil_keeps_its_chart_position_including_depth() {
+        let basis = Basis::get().unwrap();
+        for who in [
+            "26y woman 165cm 60kg",
+            "28y man 178cm 78kg",
+            "3y girl 95cm 14kg",
+        ] {
+            for face in [0, 7, 14, 37] {
+                let mut request = crate::parse(who).unwrap();
+                request.face = face;
+                let shape = Shape::new(&request.resolve().unwrap(), 0.5, basis);
+                for side in [1., -1.] {
+                    // Evaluate the original central depth in the fitting chart,
+                    // independently of the spherical transport in cranial().
+                    let p = [32.1 * side, -67.5 - 12.04 - 1.14, 1688.3];
+                    let desired = shape.planes(add(p, shape.face.shift(p)), [0.; 3], p);
+                    let pole = [p[0], -67.5 - 15.26 - 0.64, p[2]];
+                    let actual = shape.map(Region::Head, mul(pole, 0.001));
+                    assert!(
+                        length(sub(actual, mul(desired, shape.height / 1800.))) < 1e-10,
+                        "{who} {face} {side}: {actual:?}"
+                    );
+                }
             }
         }
     }

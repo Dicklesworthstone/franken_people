@@ -6,6 +6,7 @@
 use super::{Kind, skin::Field};
 use crate::{
     Point,
+    face::{CORNEAL_RISE, GLOBE_RADIUS},
     shape::{bump, smooth},
 };
 
@@ -48,11 +49,10 @@ fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
 pub(super) fn globe([x, z]: [f64; 2]) -> f64 {
     // Rigid gaze leaves a spherical sclera unchanged. Continue its
     // tangent outside the aperture, as in sculpt/ocular.py.
-    const RADIUS: f64 = 15.26;
     const EDGE: f64 = 13.;
     let r = (x - EYE[0]).hypot(z - EYE[2]);
-    let pole = (RADIUS * RADIUS - r.min(EDGE).powi(2)).sqrt();
-    let cap = 0.64 * (1. - (r / 6.02).powi(2)) * smooth(r, 6.02, 5.32);
+    let pole = (GLOBE_RADIUS * GLOBE_RADIUS - r.min(EDGE).powi(2)).sqrt();
+    let cap = CORNEAL_RISE * (1. - (r / 6.02).powi(2)) * smooth(r, 6.02, 5.32);
     let delta = (r - EDGE).max(0.);
     EYE[1] - pole + delta * EDGE / (pole * (1. + 0.54 * delta)) - cap
 }
