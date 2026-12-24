@@ -140,7 +140,12 @@ fn part_along(
             let ends = [p.min(q), p.max(q)];
             *known.entry(ends).or_insert_with(|| {
                 let [s, e] = ends.map(&value);
-                crossings.push((ends, (s / (s - e)).clamp(0.04, 0.96)));
+                // A crossing is part of the public map. Compute it once
+                // at GLB precision before splitting either draw. Keeping
+                // additional bits of the plate field here makes an identical
+                // outline fail exact replay between native and Wasm math.
+                let fraction = f64::from((s / (s - e)) as f32).clamp(0.04, 0.96);
+                crossings.push((ends, fraction));
                 first + crossings.len() as u32 - 1
             })
         };
@@ -447,6 +452,31 @@ impl Weld {
         (FOUR.map(|k| shares[k].0), FOUR.map(|k| shares[k].1 / sum))
     }
 
+    /// Keep the original edge interpolation, fitted point and exported
+    /// skin weights of each cut. Only a material-site query needs this table.
+    pub(super) fn addresses(self, body: &Body, face: &Part) -> super::JoinedSkin {
+        let first_cut = body.vertices.len() + self.points.len();
+        let cuts = self
+            .outlines
+            .iter()
+            .enumerate()
+            .map(|(k, &(ends, fraction))| {
+                let i = first_cut + k;
+                super::NailCut {
+                    ends,
+                    fraction,
+                    point_m: mul(self.place(body, i), 0.001),
+                    skin: self.rig(body, face, i),
+                }
+            })
+            .collect();
+        super::JoinedSkin {
+            draws: [self.faces, self.nails],
+            first_cut,
+            cuts,
+        }
+    }
+
     /// The attributes that every draw of this surface has.
     fn attributes(&self, body: &Body, face: &Part, from: &[usize], data: &mut Buffer) -> Value {
         let (joints, weights): (Vec<_>, Vec<_>) =
@@ -475,6 +505,22 @@ mod tests {
 
     fn face() -> &'static Part {
         &pack::parts().unwrap()[2]
+    }
+
+    #[test]
+    fn nail_edges_have_one_portable_address_for_both_draws() {
+        let cut = |s: f64| part_along(&[[0, 1, 2], [1, 0, 3]], |i| if i == 0 { s } else { -2. }, 4);
+        // A one-ULP perturbation in a plate evaluation must not change
+        // these two child charts. A resolved change in the outline must.
+        let (faces, edges) = cut(1.);
+        assert_eq!((faces.clone(), edges.clone()), cut(1_f64.next_up()));
+        assert_ne!(edges, cut(1.001).1);
+        assert_eq!(edges.len(), 3);
+        let k = edges.iter().position(|x| x.0 == [0, 1]).unwrap();
+        assert_eq!(edges[k].1, f64::from(1_f32 / 3.));
+        for draw in faces {
+            assert!(draw.iter().any(|t| t.contains(&(4 + k as u32))));
+        }
     }
 
     #[test]

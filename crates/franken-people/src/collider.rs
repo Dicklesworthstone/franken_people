@@ -34,6 +34,7 @@ struct Node {
 /// Skin only. Decoration and painted clothing never generate false contact.
 pub struct Collider<'a> {
     body: &'a Body,
+    pose_sha256: String,
     vertices: Vec<Point>,
     order: Vec<usize>,
     nodes: Vec<Node>,
@@ -124,6 +125,7 @@ impl Body {
         let vertices = self.skin_frame(frame)?;
         let mut result = Collider {
             body: self,
+            pose_sha256: crate::site::pose_digest(frame),
             vertices,
             order: (0..self.triangles().len()).collect(),
             nodes: Vec::new(),
@@ -244,6 +246,79 @@ impl Collider<'_> {
         self.nearest(0, p, &mut h);
         h
     }
+    /// Acquire a site once. A radius r can change either distance by r,
+    /// so all triangles within 2r of the nearest distance can compete.
+    /// At zero or unspecified uncertainty still retain numerical seam ties.
+    pub fn capture_site(
+        &self,
+        p: Point,
+        uncertainty_m: Option<f64>,
+    ) -> Result<crate::site::Capture> {
+        use crate::site::{Candidate, Capture};
+        for x in p {
+            bounded("point_m", x, -10000., 10000.)?;
+        }
+        let radius = bounded("uncertainty_m", uncertainty_m.unwrap_or(0.), 0., 10000.)?;
+        let first = self.hit(p).d2.sqrt();
+        let roundoff = 64. * f64::EPSILON * (length(p) + first + 1.);
+        let limit = first + 2. * radius + roundoff;
+        let mut pending = vec![0];
+        let mut candidates = Vec::new();
+        while let Some(index) = pending.pop() {
+            let node = &self.nodes[index];
+            if box_distance(node.bbox, p) > limit * limit {
+                continue;
+            }
+            if let Some(children) = node.children {
+                pending.extend(children);
+                continue;
+            }
+            for &triangle in &self.order[node.range.clone()] {
+                let (q, mut barycentric) = closest(p, self.triangle(triangle));
+                let distance_m = dist(q, p);
+                if distance_m <= limit {
+                    // At the exact edge, (1-y)-z can round below zero
+                    // although the projected point passed y+z <= 1.
+                    if barycentric[0] < 0. && barycentric[1] + barycentric[2] <= 1. {
+                        barycentric[0] = 1. - (barycentric[1] + barycentric[2]);
+                    }
+                    candidates.push(Candidate {
+                        triangle,
+                        barycentric,
+                        distance_m,
+                    });
+                }
+            }
+        }
+        // Pick a deterministic patch owner at a shared edge. Keep true
+        // near-ties separate from coincident facets.
+        candidates.sort_unstable_by_key(|hit| hit.triangle);
+        let owner = candidates
+            .iter()
+            .position(|h| h.distance_m <= first + roundoff)
+            .ok_or_else(|| {
+                Error::new(
+                    "site_search",
+                    "No finite closest triangle",
+                    "Check the posed surface.",
+                )
+            })?;
+        let hit = candidates.remove(owner);
+        let site = self
+            .body
+            .material_site(hit.triangle, hit.barycentric, uncertainty_m)?;
+        let closest_m = crate::site::blend(self.triangle(hit.triangle), hit.barycentric);
+        Ok(Capture {
+            coordinate_frame: crate::site::FRAME,
+            pose_sha256: self.pose_sha256.clone(),
+            query_m: p,
+            closest_m,
+            distance_m: hit.distance_m,
+            site,
+            alternatives: candidates,
+        })
+    }
+
     pub fn query(&self, p: Point) -> Result<Contact> {
         for x in p {
             bounded("point_m", x, -10000., 10000.)?;

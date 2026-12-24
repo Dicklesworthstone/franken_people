@@ -7,6 +7,7 @@ mod execute;
 mod guide;
 mod input;
 mod mechanics;
+mod sites;
 mod store;
 
 use args::Cli;

@@ -23,6 +23,10 @@ pub(crate) fn capabilities() -> Value {
         "examples":[EXAMPLE_ADULT,EXAMPLE_CHILD,EXAMPLE_MUSCULAR],"poses":POSES,"motions":CLIPS,
         "exports":["json","obj","glb"],"units":{"length":"m","mass":"kg","time":"s","angle":"deg","force":"N"},
         "axes":"right handed. +X left, -Y front, +Z up. glTF maps to [X,Z,-Y].",
+        "sites":{"schema":"frankenpeople.sites/1","angle":"rad","frame":"body_world_x_left_y_posterior_z_up",
+            "addresses":["capture","saved","inverse"],
+            "targets":["collider","full_weights","four_weights","person"],
+            "unmapped":["light","medium","clothing"],"limits":{"sites":64,"site_samples":8192,"alternatives":16384}},
         "limits":{"keys":MAX_KEYS,"samples":MAX_SAMPLES,"description_bytes":MAX_DESCRIPTION_BYTES,"json_bytes":MAX_INPUT_BYTES,"note_utf8_bytes":MAX_NOTE_BYTES},
         "exits":{"0":"success","2":"usage or invalid input","3":"infeasible or outside model","4":"file, asset or database failure","5":"missing record or conflict","6":"cancelled","70":"internal failure"},
         "persistence":"explicit local FrankenSQLite only","network":false,
@@ -42,6 +46,7 @@ pub(crate) fn guide() -> Value {
         "Turnout support plants both feet. Supply symmetric knee and turnout angles. The solver owns the hip and ankle. See peak_left_foot_travel_from_start_m for movement within the clip.",
         "Use people reach for a hand target in metres. An unreachable error names the closest point. Pass --nearest to accept it.",
         "Use --pinch right=index to close a thumb on a finger. With people reach, --site pinch takes the held point to the target.",
+        "Use people sites --sites FILE to capture at the first sample. Replay trace.site as saved, or trace.mapping as inverse on the same fit and target. Check alternatives and mapping.coverage before acting.",
         "Use people loads for forces and joint moments. Read unsupported_samples first. Those samples need a contact the model does not have.",
         "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
         "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."

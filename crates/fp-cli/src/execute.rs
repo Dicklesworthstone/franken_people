@@ -150,6 +150,15 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             ("measure", data)
         }
         Action::Anatomy(a) => ("anatomy", crate::anatomy::run(a, cx, dry)?),
+        Action::Sites {
+            subject,
+            posture,
+            timeline,
+            sites,
+        } => (
+            "sites",
+            crate::sites::run(cx, subject, posture, timeline, sites)?,
+        ),
         Action::Probe {
             subject,
             posture,

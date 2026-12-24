@@ -205,9 +205,12 @@ The ankles stay planted, so bent knees alone push the shins through the floor. `
 |---|---|---|
 | `anatomy` | Search original parts by layer, group, name or stable ID | `people anatomy --reference --id FEMUR_L -o femur.obj` |
 | `probe` | Signed distance from a point to the skin | `people probe --example adult --point 0,-0.3,1.2 --json` |
+| [`sites`](docs/sites.md) | Follow the same skin triangle and weights through a motion | `people sites --example adult --sites saved.json --motion walk --seconds 1 --fps 8 --json` |
 | `finger` | Layered fingertip pressure and force | `people finger --depth-mm 1 --speed-m-s 0.02` |
 | `breathe` | Lung volume over a pressure phrase | `people breathe --json` |
 | `pulse` | One-dimensional cabin and belt loads | `people pulse --example adult --delta-v 10 --pulse-ms 120 --history --json` |
+
+When the fingers close, the skin nearest a fixed point can change from one finger to another. [Capture a fingertip once](docs/sites.md#try-it-on-a-fingertip) to follow its position, normal and velocity. A refit invalidates the saved address. The detailed person reports missing coverage where the portrait replaces the original head.
 
 ### Local records and discovery
 
@@ -317,7 +320,7 @@ Read `asset.extras.playback` to see which fit and clock produced the delivered f
 | [fp-core](crates/fp-core) | Grammar, SI normalization, height provenance, identity and recoverable errors |
 | [franken-people](crates/franken-people) | Fitting, rig, motion, contact, mechanics, anatomy and interchange |
 | [fp-cli](crates/fp-cli) | The `people` command, file publication and local storage |
-| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node cover bodies, motion, joints, measurements, probes, anatomy, reach, pinch, mass, balance and loads. Use the CLI for `finger`, `breathe`, `pulse` and local records. |
+| [fp-wasm](crates/fp-wasm) | In-memory bindings for browsers and Node cover bodies, motion, joints, measurements, probes, [material sites](docs/sites.md), anatomy, reach, pinch, mass, balance and loads. Use the CLI for `finger`, `breathe`, `pulse` and local records. |
 | [fp-mbd](crates/fp-mbd) | Optional. A fitted person as a 15-link model for FrankenSim's articulated solver, [built on its own](docs/build.md#frankensim-solver-bridge) |
 
 [FrankenThreeD](https://github.com/Dicklesworthstone/franken_threed) supplies rotation math and the [local WebGPU viewer](docs/build.md#viewer). [FrankenSim](https://github.com/Dicklesworthstone/frankensim) supplies the finger, chest and mouth mechanics. The CLI uses [Asupersync](https://github.com/Dicklesworthstone/asupersync) for its request scope and [FrankenSQLite](https://github.com/Dicklesworthstone/frankensqlite) for records.

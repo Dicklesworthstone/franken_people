@@ -26,6 +26,7 @@ pub use collider::{Collider, Contact, Containment};
 mod landmarks;
 mod math;
 mod measure;
+pub mod site;
 pub use basis::{BASIS_SHA256, FACES, Influence, JOINTS, VERTICES, verify_basis};
 pub use body::{Body, FitReport, Joint, MODEL_VERSION};
 pub use fp_core::*;

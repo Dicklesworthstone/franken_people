@@ -117,6 +117,19 @@ pub(crate) enum Action {
         after_help = "people anatomy --search femur --json\npeople anatomy --layer bone --example adult --overlay -o skeleton.glb\npeople anatomy --reference --id femur_L -o femur.obj"
     )]
     Anatomy(Anatomy),
+    /// Capture or replay material sites on a fitted body through a pose or clip.
+    #[command(after_help = "people sites --example adult --sites pads.json --motion squat --json")]
+    Sites {
+        #[command(flatten)]
+        subject: Subject,
+        #[command(flatten)]
+        posture: Posture,
+        #[command(flatten)]
+        timeline: Timeline,
+        /// JSON addresses or acquisition points in metres. Use - for stdin.
+        #[arg(long, value_name = "FILE")]
+        sites: PathBuf,
+    },
     /// Query signed clearance, nearest point, face ID and dominant joint. Metres.
     #[command(
         visible_alias = "distance",

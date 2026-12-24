@@ -54,6 +54,12 @@ fn motion(body: &Body, input: &str, duration_s: f64, fps: u32) -> Result<Clip> {
 pub struct Model(Body);
 
 impl Model {
+    fn site_json(&self, request: &str, samples: &[franken_people::Sample]) -> Result<String> {
+        let query = franken_people::read_json(request.as_bytes())?;
+        let report = self.0.site_report(&query, samples, || Ok(()))?;
+        serde_json::to_string(&report).map_err(Error::json)
+    }
+
     fn samples(
         &self,
         input: &str,
@@ -168,6 +174,25 @@ impl Model {
         let f = self.frame(pose).map_err(wire)?;
         self.0.obj(&f).map_err(wire)
     }
+    /// Capture at one pose or follow previously saved sites.
+    pub fn sites(&self, pose: &str, request: &str) -> std::result::Result<String, JsValue> {
+        let frame = self.frame(pose).map_err(wire)?;
+        self.site_json(request, &[franken_people::Sample { time_s: 0., frame }])
+            .map_err(wire)
+    }
+
+    /// Use the first motion sample for acquisition. Keep the weights fixed thereafter.
+    pub fn animate_sites(
+        &self,
+        input: &str,
+        duration_s: f64,
+        fps: u32,
+        request: &str,
+    ) -> std::result::Result<String, JsValue> {
+        let samples = self.samples(input, duration_s, fps).map_err(wire)?;
+        self.site_json(request, &samples).map_err(wire)
+    }
+
     pub fn probe(
         &self,
         pose: &str,
@@ -244,7 +269,8 @@ impl Model {
 pub fn capabilities() -> String {
     json!({"schema":"frankenpeople.wasm/1","controls":franken_people::controls(),
         "poses":franken_people::POSES,"motions":franken_people::CLIPS,
-        "animation":["animate","animate_portrait"],"limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES},
+        "animation":["animate","animate_portrait","animate_sites"],"sites":"frankenpeople.sites/1",
+        "limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES},
         "reference_pose":"fitted_bind","section":{"plane":["origin_m","normal"],"units":"m"},
         "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"]})
     .to_string()

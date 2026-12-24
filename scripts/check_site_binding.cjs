@@ -66,6 +66,7 @@ function compare(a, b, key, result) {
 }
 
 function run(model, subject) {
+    report.phase = 'acquisition';
     const clip = input('motion.json');
     const opening = JSON.parse(input('stand.json')).pose;
     assert.deepEqual(opening, JSON.parse(clip).keys[0].pose);
@@ -83,10 +84,12 @@ function run(model, subject) {
         assert.equal(a.site.triangle, b.site.triangle);
         assert.equal(a.site.uncertainty_m, b.site.uncertainty_m);
         const delta = Math.hypot(...a.closest_m.map((x,j)=>x-b.closest_m[j]));
-        assert(delta <= report.absolute_error_limit, row.name);
         report.captures.push({name:row.name, distance_m:delta, same_id:a.site.id===b.site.id});
+        assert(delta <= report.absolute_error_limit,
+               row.name+' acquisition differs by '+delta+' m (limit '+report.absolute_error_limit+' m)');
     }
     const replay = request => JSON.parse(model.animate_sites(clip, 1, 4, stringify(request)));
+    report.phase = 'replay';
     for (const target of targets) {
         report.current = target;
         const expected = original('follow-'+target);
@@ -130,8 +133,10 @@ function run(model, subject) {
             assert.deepEqual(recovered.sites, corresponding);
         }
         report.levels[target] = result;
+        delete report.current;
         console.log(target, result);
     }
+    report.phase = 'negative controls';
     const saved = input('full_weights-requests.json');
     const wrong = new api.Model(stringify({...subject, height_m:subject.height_m+0.03}));
     try {
@@ -144,15 +149,17 @@ function run(model, subject) {
     const back = mapping => replay({target:'person', sites:[{name:'tip',address:{kind:'inverse',mapping}}]});
     reject('other draw', 'invalid_site', ()=>back({...owner, mesh:'body'}));
     reject('other map', 'invalid_site', ()=>back({...owner, map_sha256:'0'.repeat(64)}));
-    delete report.current;
 }
 
 try {
+    report.phase = 'setup';
     assert.equal(JSON.parse(api.capabilities()).sites,'frankenpeople.sites/1');
     const subject = original('export-full_weights').person.request;
     const model = new api.Model(stringify(subject));
     try { run(model, subject); } finally { model.free(); }
+    report.phase = 'input integrity';
     for (const [file, before] of Object.entries(report.inputs)) assert.equal(digest(file), before);
+    delete report.phase;
     report.exit_status = 0;
 } catch (e) {
     report.first_failure = String(e);

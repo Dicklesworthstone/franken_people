@@ -52,6 +52,38 @@ fn materials(hair: f64, glow: Point) -> Value {
     ])
 }
 
+fn head_part() -> Result<&'static pack::Part> {
+    pack::parts()?
+        .iter()
+        .find(|p| p.sections[0].name == "face")
+        .ok_or_else(|| {
+            Error::new(
+                "portrait_data",
+                "The portrait has no face.",
+                "Rebuild the Sculta portrait and verify its receipt.",
+            )
+        })
+}
+
+/// The shader seams duplicate vertices but keep each triangle's order.
+pub(crate) struct JoinedSkin {
+    pub draws: [Vec<[u32; 3]>; 2],
+    pub first_cut: usize,
+    pub cuts: Vec<NailCut>,
+}
+
+pub(crate) struct NailCut {
+    pub ends: [u32; 2],
+    pub fraction: f64,
+    pub point_m: Point,
+    pub skin: ([u8; 4], [f64; 4]),
+}
+
+pub(crate) fn joined_skin(body: &Body) -> Result<JoinedSkin> {
+    let head = head_part()?;
+    Ok(person::Weld::new(body, head).addresses(body, head))
+}
+
 impl Body {
     /// Export the isolated head, cervical region and shoulder transition. The
     /// neutral inspection body and this study share the fitted kinematic rig.
@@ -68,16 +100,7 @@ impl Body {
     fn figure(&self, samples: &[Sample], whole: bool, sheet: usize) -> Result<Vec<u8>> {
         validate_samples(self, samples)?;
         let parts = pack::parts()?;
-        let head = parts
-            .iter()
-            .find(|p| p.sections[0].name == "face")
-            .ok_or_else(|| {
-                Error::new(
-                    "portrait_data",
-                    "The portrait has no face.",
-                    "Rebuild the Sculta portrait and verify its receipt.",
-                )
-            })?;
+        let head = head_part()?;
         let face = whole.then_some(head);
         let weld = face.map(|f| person::Weld::new(self, f));
         let skin = pigment::Skin::new(self);
