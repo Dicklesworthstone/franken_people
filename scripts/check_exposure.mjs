@@ -127,6 +127,40 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   return {taken,albedo:material.color.g,light:green,red,blue};
 }
 
+/** Runs in the page. Photograph a sheet or a ball of skin from straight above, with a small lamp at `at`.
+ * Returns one row of red light, and what the renderer sends through skin without any depth. */
+async function backlit({shape,at,glow,span,thick=.0018}) {
+  const T=await import('three/webgpu');
+  const {createStudio}=await import('/scene.mjs');
+  const {createExposure}=await import('/exposure.mjs');
+  const {evaluateSssActivation}=await import('/ingest/gpu_penner_sss.mjs');
+  const errors=[],size=256;
+  const canvas=document.body.appendChild(document.createElement('canvas'));
+  const {renderer}=await createStudio(canvas,new URLSearchParams('photo&staging=none'),e=>errors.push(e));
+  const scene=new T.Scene();
+  scene.background=new T.Color(0);
+  const material=new T.MeshPhysicalMaterial({color:0x808080,roughness:1,specularIntensity:0,thickness:.1,attenuationDistance:thick});
+  material.attenuationColor.setRGB(glow,0,0);
+  material.shadowSide=T.FrontSide;
+  const skin=new T.Mesh(shape.ball?new T.SphereGeometry(shape.ball,256,128):new T.BoxGeometry(.06,shape.sheet,.06,7,7,7),material);
+  skin.castShadow=skin.receiveShadow=true;
+  scene.add(skin);
+  const camera=new T.PerspectiveCamera(2*Math.atan(span/2)*180/Math.PI,1,.05,3);
+  camera.position.set(0,1,0);
+  camera.up.set(0,0,-1);
+  camera.lookAt(0,0,0);
+  camera.updateMatrixWorld();
+  const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
+  resize(size,size);
+  bare(scene);
+  await photograph({scene,camera,aim:new T.Vector3(),radius:.05,lamps:[{at,half:[5e-4,5e-4],lux:1,color:0xffffff}],
+    sky:{lux:0,above:0,below:0},count:16,skins:[material]});
+  const light=await read();
+  if(errors.length)throw Error(errors.join('\n'));
+  if(Math.abs(material.attenuationColor.r-glow)>1e-9)throw Error('The photograph changed what skin lets through');
+  return {red:Array.from({length:size},(_,i)=>light[4*(size/2*size+i)]),strength:evaluateSssActivation(material,'studio').backlitStrength};
+}
+
 const results=[];
 function record(name,measured,expected,limit) {
   results.push({name,measured:+measured.toPrecision(4),expected:+expected.toPrecision(4),limit,
@@ -315,6 +349,20 @@ try {
     assert(before[key][100]>2*before[key][400],'the patch was not painted');
     record(`largest change of ${colour} at the edge of a painted patch`,Math.max(...after[key].map((v,i)=>Math.abs(v/before[key][i]-1))),0,.02);
   }
+  // A sheet of skin with the lamp behind it. The light has the cosine at the side where it enters, fades along its way
+  // and leaves in the lobe that the renderer gives it.
+  const below=[.5,-1,0],far=Math.hypot(...below),steep=1/far,glow=.2,depth=.003;
+  const leaves=[below[0]/far,.35-steep],lobe=(-leaves[1]/Math.hypot(...leaves))**4;
+  const sheet=await page.evaluate(backlit,{shape:{sheet:depth},at:below,glow,span:.02});
+  const middle=sheet.red.slice(118,138).reduce((a,b)=>a+b)/20;
+  record('light through a sheet of skin, as a share of its cosine and depth',
+    middle/(glow*sheet.strength*steep*lobe*Math.exp(-depth/steep/.0018)),1,.03);
+  // The side of a ball that the lamp shines on gets nothing from behind. It used to get the full light without any depth.
+  // From .86 of the radius on, this ball faces a lamp that is almost behind it.
+  const orb={shape:{ball:.02},at:[.6,-1,0],span:.042},[clear,shut]=[await page.evaluate(backlit,{...orb,glow}),await page.evaluate(backlit,{...orb,glow:0})];
+  const rim=clear.red.map((v,i)=>[((i+.5)/128-1)*1.05,v,shut.red[i]]).filter(([x])=>x>.89&&x<.97);
+  assert(rim.length>8&&rim.every(([,,v])=>v>.002),'the lamp does not reach this side of the ball');
+  record('light from behind on the lit side of a ball',Math.max(...rim.map(([,v,w])=>Math.abs(v-w)))/(glow*clear.strength),0,.01);
   const mean=l=>l.slice(-60).reduce((a,b)=>a+b)/60;
   record('light on open skin after spreading',mean(soft.light)/mean(sharp.light),1,.01);
   console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter:await page.evaluate(()=>window.study.first.adapter),results},null,2));

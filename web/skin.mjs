@@ -10,6 +10,7 @@ export const SPREAD = [.51e-3, .23e-3, .18e-3];
 /**
  * Two plain scenes with everything in `scene`, in whatever pose it takes. `colour` shows the skin's own colour
  * and nothing else. `place` has skin in red and green on black, and its fog takes the green away with distance.
+ * `facing` shows where skin faces: red, green and blue go from 0 to 1 as its normal turns from -x, -y and -z to +x, +y and +z.
  * What is not made of `skins` hides whatever lies behind it.
  */
 export function createCoats(scene, skins) {
@@ -48,7 +49,60 @@ export function createCoats(scene, skins) {
   const colour = twin(m => matte({color: m.color, map: m.map, vertexColors: m.vertexColors, side: m.side}));
   const place = twin(m => matte({color: 0, emissive: new T.Color(1, 1, 0), side: m.side}));
   place.fog = new T.Fog(new T.Color(1, 0, 0));
-  return {colour, place};
+  const facing = twin(m => matte({color: 0xffffff, side: m.side}));
+  facing.remove(facing.children.find(o => o.isAmbientLight));
+  for (const [color, ...axis] of [[0xff0000, 1, 0, 0], [0x00ff00, 0, 1, 0], [0x0000ff, 0, 0, 1]]) {
+    const sky = new T.HemisphereLight(color, 0, Math.PI);
+    sky.position.set(...axis);
+    facing.add(sky);
+  }
+  return {colour, place, facing};
+}
+
+/**
+ * Add the light that one lamp sends through skin from behind. The renderer gives it to any skin between the lamp and
+ * the eye, even on the side that the lamp shines on, where it drew a red rim and streaks along the edge of the shadow.
+ * Light falls on the far side of an ear in proportion to the cosine there, and the near side of a thin part faces
+ * the other way. So count it by how far skin turns its back on the lamp, and not at all where it faces the lamp.
+ */
+export function createThrough(device) {
+  const pipeline = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'through',
+    module: device.createShaderModule({code: /* wgsl */`
+    struct View { eye: vec3f, weight: f32, right: vec3f, pitch: f32, up: vec3f, near: f32, ahead: vec3f, far: f32, lamp: vec3f }
+    @group(0) @binding(0) var<uniform> view: View;
+    @group(0) @binding(1) var frame: texture_2d<f32>;
+    @group(0) @binding(2) var<storage, read> place: array<vec4f>;
+    @group(0) @binding(3) var<storage, read> facing: array<vec4f>;
+    @group(0) @binding(4) var<storage, read_write> sum: array<vec4f>;
+    @compute @workgroup_size(8, 8) fn through(@builtin(global_invocation_id) p: vec3u) {
+      let size = textureDimensions(frame);
+      if (any(p.xy >= size)) { return; }
+      let i = p.y * size.x + p.x;
+      if (place[i].x < 1e-3) { return; }
+      let fog = 1.0 - clamp(place[i].y / place[i].x, 0.0, 1.0);
+      let z = mix(view.near, view.far, 0.5 - sin(asin(1.0 - 2.0 * fog) / 3.0));
+      let off = (vec2f(p.xy) + 0.5 - 0.5 * vec2f(size)) * view.pitch;
+      let at = view.eye + z * (view.ahead + off.x * view.right - off.y * view.up);
+      let normal = facing[i].rgb / place[i].x * 2.0 - 1.0;
+      let away = -dot(normal, view.lamp - at) / max(length(normal) * distance(view.lamp, at), 1e-6);
+      sum[i] += vec4f(textureLoad(frame, p.xy, 0).rgb * view.weight * clamp(away, 0.0, 1.0), 0.0);
+    }`})}});
+  const view = device.createBuffer({size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const eye = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3(), back = new T.Vector3();
+  return function addThrough({frame, place, facing, sum, camera, lamp, weight, pitch, near, far}) {
+    camera.matrixWorld.extractBasis(right, up, back);
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    device.queue.writeBuffer(view, 0, new Float32Array([...eye, weight, ...right, pitch, ...up, near,
+      ...back.negate(), far, ...lamp, 0]));
+    const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
+      entries: [{buffer: view}, frame.createView(), {buffer: place}, {buffer: facing}, {buffer: sum}]
+        .map((resource, binding) => ({binding, resource}))}));
+    pass.dispatchWorkgroups(Math.ceil(frame.width / 8), Math.ceil(frame.height / 8));
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
 }
 
 export function createSkin(device) {

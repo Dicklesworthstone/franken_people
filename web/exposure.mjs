@@ -2,7 +2,7 @@
 // lamp and its shadow map. Their average has lamps of real size, a lens of real width and clean hair.
 import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
-import { createCoats, createSkin } from '/skin.mjs';
+import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { choose, cone, createTracer, within } from '/bounce.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
@@ -117,10 +117,10 @@ export async function createExposure(renderer, canvas) {
   spot.castShadow = true;
   spot.shadow.mapSize.set(2048, 2048);
   spot.shadow.bias = -1e-4;
-  const spreadLight = createSkin(device);
-  // All light in `sum`. The rest is for skin: light without its own colour, that colour, and where it is.
+  const spreadLight = createSkin(device), addThrough = createThrough(device);
+  // All light in `sum`. The rest is for skin: light without its own colour, that colour, where it is and where it faces.
   // `glow` and `gloss` are the parts of the first two that came by way of another surface.
-  let frame, image, sum, shine, colour, place, glow, gloss, groups, coats;
+  let frame, image, sum, shine, colour, place, facing, glow, gloss, groups, coats;
 
   const mattes = new WeakMap();
   /** The same material without any shine. Materials of other kinds stay as they are. */
@@ -137,13 +137,13 @@ export async function createExposure(renderer, canvas) {
 
   function clear(width, height) {
     if (frame?.width !== width || frame.height !== height) {
-      for (const old of [frame, image, sum, shine, colour, place, glow, gloss]) old?.destroy();
+      for (const old of [frame, image, sum, shine, colour, place, facing, glow, gloss]) old?.destroy();
       [screen.width, screen.height] = [width, height];
       const texture = usage => device.createTexture({size: [width, height], format: 'rgba16float',
         usage: usage | GPUTextureUsage.TEXTURE_BINDING});
       frame = texture(GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
       image = texture(GPUTextureUsage.STORAGE_BINDING);
-      const buffers = [sum, shine, colour, place, glow, gloss] = Array.from({length: 6}, () => device.createBuffer({size: 16 * width * height,
+      const buffers = [sum, shine, colour, place, facing, glow, gloss] = Array.from({length: 7}, () => device.createBuffer({size: 16 * width * height,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC}));
       groups = new Map(buffers.map(buffer => [buffer, device.createBindGroup({layout, entries: [frame.createView(),
         {buffer}, {buffer: info}, image.createView()].map((resource, binding) => ({binding, resource}))})]));
@@ -231,12 +231,13 @@ export async function createExposure(renderer, canvas) {
         camera.updateProjectionMatrix();
       }
       camera.updateMatrixWorld();
-      for (const [buffer, what, change] of takes) {
+      for (const [buffer, what, change, through] of takes) {
         change?.();
         await renderer.renderAsync(what, camera);
         device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: frame, colorSpace: 'srgb'},
           [width, height]);
-        run(add, buffer, weight);
+        if (buffer) run(add, buffer, weight);
+        if (through) addThrough({frame, place, facing, sum, camera, lamp: spot.position, weight: through * weight, pitch, near: haze[0], far: haze[1]});
       }
       if (zoom !== 1) {
         scene.scale.setScalar(1);
@@ -250,16 +251,27 @@ export async function createExposure(renderer, canvas) {
     }
 
     const own = skins.map(m => ({m, color: m.color.clone(), through: m.attenuationColor.clone()}));
-    const bright = () => { for (const {m, color, through} of own) { m.color.copy(color); m.attenuationColor.copy(through); } };
+    const bright = () => { for (const {m, color} of own) { m.color.copy(color); m.attenuationColor.set(0); } };
+    // Black skin that still lets light through.
+    const backlit = () => { for (const {m, through} of own) { m.color.set(0); m.attenuationColor.copy(through); } };
+    const restore = () => { for (const {m, color, through} of own) { m.color.copy(color); m.attenuationColor.copy(through); } };
     const dull = () => { for (const {m} of own) { m.color.set(0); m.attenuationColor.set(0); } };
     const takes = own.length ? [[sum, scene, bright], [shine, scene, dull]] : [[sum, scene]];
+    // What black skin shows with light from behind and not without it has come through.
+    const behind = own.length ? [[sum, scene, bright], [null, scene, backlit, 1], [shine, scene, dull, -1]] : takes;
+    /** Whether the lamp may be behind something that the camera sees. */
+    const back = () => {
+      const lamp = spot.position.clone().sub(aim), eye = camera.position.clone().sub(aim);
+      const wide = v => Math.asin(Math.min(1, radius / v.length()));
+      return lamp.angleTo(eye) > Math.PI / 2 - wide(lamp) - wide(eye);
+    };
     const pitch = 2 * Math.tan(camera.fov * Math.PI / 360) / height, deep = Math.max(.1, .75 * pitch * height * distance);
-    const near = distance - .8 * deep, far = distance + 1.2 * deep, plain = Math.min(count, 128);
+    const near = distance - .8 * deep, far = distance + 1.2 * deep, haze = [near, far], plain = Math.min(count, 128);
     if (own.length) {
       coats ??= createCoats(scene, skins);
       Object.assign(coats.place.fog, {near, far});
       renderer.toneMappingExposure = 1;
-      for (let i = 0; i < plain; i++) await expose(i, 1 / plain, [[colour, coats.colour], [place, coats.place]]);
+      for (let i = 0; i < plain; i++) await expose(i, 1 / plain, [[colour, coats.colour], [place, coats.place], [facing, coats.facing]]);
       renderer.toneMappingExposure = 1 / HEADROOM;
     }
     /** Put the lamp at one point of a source. A sky has no source and its points climb from bottom to top. */
@@ -431,7 +443,7 @@ export async function createExposure(renderer, canvas) {
         for (let j = 0; j < mine; j++, n++) {
           const [s, t] = lamp(j);
           kindle(source, s, source ? t : (j + .5) / mine);
-          await expose(n, HEADROOM / mine, takes);
+          await expose(n, HEADROOM / mine, back() ? behind : takes);
         }
       }
     } finally {
@@ -441,12 +453,12 @@ export async function createExposure(renderer, canvas) {
         for (const k of saved.maps) m[k] = saved.roughnessMap;
         saved.oil?.dispose();
       }
-      bright();
+      restore();
       scene.background = background;
     }
     const reflected = bounce ? await reflect(n) : undefined;
     if (own.length) {
-      bright();
+      restore();
       const skin = {colour, place, width, height, pitch, near, far};
       if (reflected?.frames) {
         spreadLight({light: glow, shine: gloss, ...skin, reach: Math.min(EVEN[0], EVEN[1] * pitch * height * distance)});
