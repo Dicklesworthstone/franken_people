@@ -5,11 +5,11 @@ The frames and films require visual review and cannot earn acceptance here.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from hashlib import file_digest
 import json
 from pathlib import Path
-import subprocess
 import sys
+
+from study_command import command, digest
 
 HERE = Path(__file__).resolve().parent
 FPS = 8
@@ -26,26 +26,9 @@ CASES = {
 }
 
 
-def digest(path):
-    with path.open("rb") as data:
-        return file_digest(data, "sha256").hexdigest()
-
-
 def require(ok, message):
     if not ok:
         raise ValueError(message)
-
-
-def command(folder, label, *args):
-    """Keep exact commands, raw output and the original failure status."""
-    cmd = list(map(str, args))
-    path = folder / (label+".log")
-    with path.open("xb") as out, (folder / (label+".err")).open("xb") as err:
-        status = subprocess.run(cmd, cwd=HERE.parent, stdout=out, stderr=err).returncode
-    with (folder / (label+".json")).open("x", encoding="utf8") as out:
-        json.dump(dict(argv=cmd, exit_status=status, sha256=digest(path)), out, indent=2)
-    require(status == 0, f"exit {status} in {label}, see {path}")
-    return path
 
 
 def subject(folder, name, program, blender):

@@ -189,7 +189,8 @@ def summary(out, report, changes):
 def protocol(bundle, folder, log):
     scripts = [Path(__file__), Path(metrics.__file__), Path(cap.__file__),
                Path(__file__).with_name("appearance_pathtrace.py"),
-               Path(__file__).with_name("study_appearance.py"), Path(__file__).with_name("check_face.py")]
+               Path(__file__).with_name("study_appearance.py"), Path(__file__).with_name("study_command.py"),
+               Path(__file__).with_name("check_face.py")]
     versions = sorted({r["version"] for row in log["checks"]
                        if row["name"] == "offline comparison" for r in row["reports"]})
     cap.require(len(versions) == 1, "inconsistent offline versions")

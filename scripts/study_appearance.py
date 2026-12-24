@@ -7,23 +7,12 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 from PIL import Image, ImageDraw
 
 import appearance_capture as cap
-
-
-def command(output, *args):
-    """Keep even failed subprocess output. All generated paths have a fresh parent."""
-    cmd = list(map(str, args))
-    with output.open("xb") as out, output.with_suffix(output.suffix + ".err").open("xb") as err:
-        proc = subprocess.run(cmd, cwd=cap.ROOT, stdout=out, stderr=err)
-    cap.receipt(output.with_suffix(output.suffix + ".command.json"),
-                dict(argv=cmd, exit_status=proc.returncode, stdout_sha256=cap.digest(output)))
-    if proc.returncode:
-        raise ValueError(f"exit {proc.returncode}, see {output} and {output.name}.err")
+from study_command import run as command
 
 
 def for_part(task):
