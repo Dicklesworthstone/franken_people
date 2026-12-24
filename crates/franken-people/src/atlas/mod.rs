@@ -12,11 +12,11 @@ mod limb;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3";
+pub const ATLAS_SHA256: &str = "6542c5e9a7f0dd998b14911391503fb50c178c263ac0e924255f20b777b58c58";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
-pub const ELEMENT_COUNT: usize = 341;
+pub const ELEMENT_COUNT: usize = 345;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {
@@ -96,14 +96,14 @@ impl Element {
 
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 5496530 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        if data.len() != 5742488 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
         let (block, bytes) = data[12..].split_at_checked(n).ok_or_else(bad)?;
         let raw = inflate(block, 4_194_304).map_err(|_| bad())?;
         let index: Index = serde_json::from_slice(&raw).map_err(|_| bad())?;
-        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 31
+        if index.credit != CREDIT || index.parts.len() != ELEMENT_COUNT || index.groups.len() != 35
         {
             return Err(bad());
         }
@@ -438,6 +438,106 @@ mod tests {
                     c.tested,
                     c.largest_escape_m
                 );
+            }
+        }
+    }
+
+    /// A closed solid seen from above as columns of square cells: in each, the heights at which
+    /// the surface is crossed, sorted, so that pairs bound the inside.
+    fn columns(
+        points: &[Point],
+        triangles: &[[u32; 3]],
+        cell: f64,
+    ) -> BTreeMap<(i64, i64), Vec<f64>> {
+        let mut out: BTreeMap<_, Vec<f64>> = BTreeMap::new();
+        for tri in triangles {
+            let [a, b, c] = tri.map(|i| points[i as usize]);
+            let det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            if det.abs() < 1e-18 {
+                continue;
+            }
+            let range = |k: usize| {
+                let lo = a[k].min(b[k]).min(c[k]) / cell - 0.5;
+                let hi = a[k].max(b[k]).max(c[k]) / cell - 0.5;
+                (lo.ceil() as i64)..=(hi.floor() as i64)
+            };
+            for i in range(0) {
+                for j in range(1) {
+                    let (x, y) = ((i as f64 + 0.5) * cell, (j as f64 + 0.5) * cell);
+                    let u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det;
+                    let v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / det;
+                    if u >= 0. && v >= 0. && u + v <= 1. {
+                        let z = u * a[2] + v * b[2] + (1. - u - v) * c[2];
+                        out.entry((i, j)).or_default().push(z);
+                    }
+                }
+            }
+        }
+        // A column through a shared edge or vertex can count it twice; leave such columns out.
+        out.retain(|_, zs| {
+            zs.sort_by(f64::total_cmp);
+            zs.len() % 2 == 0
+        });
+        out
+    }
+
+    /// Volume two solids share, in cubic metres.
+    fn shared(
+        x: &BTreeMap<(i64, i64), Vec<f64>>,
+        y: &BTreeMap<(i64, i64), Vec<f64>>,
+        cell: f64,
+    ) -> f64 {
+        let mut height = 0.;
+        for (key, a) in x {
+            let Some(b) = y.get(key) else { continue };
+            for p in a.chunks(2) {
+                for q in b.chunks(2) {
+                    height += (p[1].min(q[1]) - p[0].max(q[0])).max(0.);
+                }
+            }
+        }
+        height * cell * cell
+    }
+
+    /// The lungs, the airway and the diaphragm are drawn 3 mm inside the ribs, cartilages,
+    /// breastbone, collarbones, spine and each other. Fitted to other people and standing, they
+    /// keep clear of all of them. Columns of 2 mm see a crossing that eats the whole margin.
+    #[test]
+    fn chest_organs_keep_clear_of_the_cage_and_each_other() {
+        const CELL: f64 = 0.002;
+        let a = Atlas::open(PACK).unwrap();
+        let organs = ["LUNG_L", "LUNG_R", "TRACHEA", "DIAPHRAGM"];
+        let wall = |e: &&Element| {
+            e.layer == "disc"
+                || ["RIB_", "CARTILAGE_", "STERNUM", "CLAVICLE"]
+                    .iter()
+                    .any(|w| e.id.starts_with(w))
+                || (e.layer == "bone" && e.id.starts_with('T') && e.id[1..].parse::<u8>().is_ok())
+        };
+        let cage: Vec<&Element> = a.elements().iter().filter(wall).collect();
+        assert!(cage.len() > 80, "{}", cage.len());
+        for desc in [
+            EXAMPLE_ADULT,
+            "26y woman 165cm 60kg",
+            "40y man 178cm 130kg",
+            EXAMPLE_CHILD,
+        ] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let r = Registration::new(&b);
+            let f = b.pose(&Pose::preset("stand").unwrap()).unwrap();
+            let solid = |e: &Element| {
+                let m = a.mesh(&e.id).unwrap();
+                columns(&r.pose(&r.bind(e, &m), &f).unwrap(), &m.triangles, CELL)
+            };
+            let around: Vec<(&str, _)> = cage.iter().map(|e| (e.id.as_str(), solid(e))).collect();
+            let inside: Vec<(&str, _)> = (organs.iter())
+                .map(|&id| (id, solid(a.element(id).unwrap())))
+                .collect();
+            for (k, (id, x)) in inside.iter().enumerate() {
+                for (other, y) in inside[k + 1..].iter().chain(&around) {
+                    let ml = 1e6 * shared(x, y, CELL);
+                    assert!(ml < 0.1, "{desc} {id} {other} {ml} mL");
+                }
             }
         }
     }

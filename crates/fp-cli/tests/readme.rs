@@ -57,6 +57,7 @@ fn the_counts_in_the_readme_match_the_program() {
         (1, " teeth", "tooth"),
         (1, " discs", "disc"),
         (1, " cartilages", "cartilage"),
+        (1, " respiratory solids", "respiratory"),
         (2, " muscles", "muscle"),
         (2, " tendons", "tendon"),
         (2, " ligaments", "ligament"),
@@ -67,7 +68,7 @@ fn the_counts_in_the_readme_match_the_program() {
             "{layer}"
         );
     }
-    assert_eq!(layers.as_object().unwrap().len(), 7, "a layer has no count");
+    assert_eq!(layers.as_object().unwrap().len(), 8, "a layer has no count");
     // Nobody counts the small bones in the tendons of the thumb among the 206.
     let present = count(anatomy[1], " of an adult's 206 bones");
     let small = count(anatomy[1], " sesamoids");

@@ -27,7 +27,7 @@ FACE = [(0, 1, 2)]
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 # Independent BVH list on this exact input (list_atlas_pairs.py), sorted first within
 # pairs and then over pairs, encoded as compact JSON. A count can hide swaps.
-REFERENCE = "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3"
+REFERENCE = "6542c5e9a7f0dd998b14911391503fb50c178c263ac0e924255f20b777b58c58"
 PAIR_DIGEST = "7620fa289b95200025d2d5c57b65c8aeab161ee0b49f92dbfb7ebd6610ab8a4c"
 
 
@@ -125,7 +125,7 @@ def verify(report, digest, parts):
     if counts != report["pairs"] or len(names) != report["crossing_pairs"]:
         raise ValueError("wrong pair counts")
     actual = sha256(json.dumps(sorted(names), separators=(",", ":")).encode()).hexdigest()
-    if digest == REFERENCE and (actual != PAIR_DIGEST or len(parts) != 341 or len(names) != 357
+    if digest == REFERENCE and (actual != PAIR_DIGEST or len(parts) != 345 or len(names) != 357
                                 or counts["bone/bone"] != 28 or counts["muscle/muscle"] != 74):
         raise ValueError("reference pair set changed")
     return actual

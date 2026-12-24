@@ -420,7 +420,9 @@ impl<'b> Registration<'b> {
         let at = |p, j: u8| Binding::rigid(self.place(p, j), usize::from(j));
         let Some((last, [a, b])) = part.span else {
             let map = match part.layer.as_str() {
-                "muscle" => Self::flesh,
+                // The diaphragm spans the inside of the ribs, so it fits with them and the lungs,
+                // not with the flesh outside them.
+                "muscle" if part.concept != "DIAPHRAGM" => Self::flesh,
                 _ => Self::place,
             };
             let j = part.main_joint;

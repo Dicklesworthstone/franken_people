@@ -21,8 +21,8 @@ import zlib
 from check_sections import read_object
 
 
-# Bound the diagnostic independently of file claims. The atlas has 341 parts,
-# 373,198 vertices and 745,304 faces with the skull and its teeth.
+# Bound the diagnostic independently of file claims. The atlas has 345 parts,
+# 389,581 vertices and 778,066 faces with the lungs, airway and diaphragm.
 # Reject incomplete runs.
 MAX_FILE = 32 << 20
 MAX_HEADER = 4 << 20

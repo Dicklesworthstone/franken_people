@@ -1,6 +1,6 @@
 {
-  "bytes": 5496530,
-  "groups": 31,
+  "bytes": 5742488,
+  "groups": 35,
   "jobs": {
     "foot0": {
       "obj": "e23aaf6e08fbeee004db07ab83d0b0c3f3d5b604ece49f95d1798ed673804ce5",
@@ -2199,6 +2199,32 @@
         ]
       },
       "source": "80f6fcf40b4e37b4967bcf3eb3b4fe74d883e26094dde2fa01b99ebffefe8042"
+    },
+    "viscera0": {
+      "obj": "ae3a879ff0125555e918ddeec1c1c908cc0f606e96ad5f9c9ec0133ad76fda38",
+      "parts": {
+        "DIAPHRAGM": [
+          2738,
+          2736,
+          1
+        ],
+        "LUNG_L": [
+          6236,
+          11299,
+          1
+        ],
+        "LUNG_R": [
+          4893,
+          8513,
+          1
+        ],
+        "TRACHEA": [
+          2516,
+          4072,
+          1
+        ]
+      },
+      "source": "70a2271753731173827f16fa358f0d1c8f43a2c89eb4ed417b9a6fefab5039e4"
     }
   },
   "layers": {
@@ -2206,13 +2232,14 @@
     "cartilage": 35,
     "disc": 23,
     "ligament": 10,
-    "muscle": 52,
+    "muscle": 53,
+    "respiratory": 3,
     "tendon": 10,
     "tooth": 28
   },
-  "parts": 341,
+  "parts": 345,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "d0c366f63613ceea89dda8d5d3612d63c839b6321115594bc5c88bac245ad5c3",
-  "triangles": 745304,
-  "vertices": 373198
+  "sha256": "6542c5e9a7f0dd998b14911391503fb50c178c263ac0e924255f20b777b58c58",
+  "triangles": 778066,
+  "vertices": 389581
 }

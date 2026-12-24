@@ -57,7 +57,7 @@ fn check_surfaces(examples: &[&str]) {
         .filter(|e| e.layer == "muscle")
         .map(|e| e.id.clone())
         .collect();
-    assert_eq!(ids.len(), 52);
+    assert_eq!(ids.len(), 53);
     ids.insert("PUBIC_SYMPHYSIS".to_owned());
     for side in ["L", "R"] {
         for part in [
