@@ -125,7 +125,9 @@ def read(path):
             need(pair["name"] == name and root["children"] == pair["joints"] and len(pair["joints"]) == 2, f"{name} hangs badly")
             need("rotation" not in root and "translation" not in root and "inverseBindMatrices" not in pair, f"{name} is moved twice")
             joints, weights = (table(primitive["attributes"][k]) for k in ("JOINTS_0", "WEIGHTS_0"))
-            need((joints == [0, 1, 0, 0]).all() and (weights >= 0).all() and (weights[:, 2:] == 0).all()
+            expected = np.zeros_like(joints)
+            expected[:, 1] = weights[:, 1] > 0
+            need(np.array_equal(joints, expected) and (weights >= 0).all() and (weights[:, 2:] == 0).all()
                  and abs(weights.sum(1) - 1).max() < 1e-6, f"{name} has other weights")
             ends = [points @ m[:3, :3].T + m[:3, 3] for m in (own(doc["nodes"][j]) for j in pair["joints"])]
             bones[name] = (1000 * (weights[:, :1] * ends[0] + weights[:, 1:2] * ends[1]), faces)

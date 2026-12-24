@@ -164,7 +164,9 @@ impl Scene {
             for (i, b) in items.iter().enumerate() {
                 mesh.vertices[i] = b.rest_m;
                 joints.extend_from_slice(&if upper.is_some() {
-                    [0, 1, 0, 0]
+                    // The lower end of a disc has no upper influence.
+                    // Write index zero for an unused glTF weight lane.
+                    [0, u8::from(b.lanes()[1] as f32 > 0.), 0, 0]
                 } else {
                     b.joints
                 });
@@ -458,6 +460,41 @@ impl Atlas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disc_names_the_upper_carrier_only_where_it_has_weight() {
+        use crate::{EXAMPLE_CHILD, Pose, parse};
+        let atlas = Atlas::open(include_bytes!("../../../../assets/anatomy.fpsolid")).unwrap();
+        let body = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
+        let disc = atlas.element("DISC_L5").unwrap();
+        let mesh = atlas.mesh(&disc.id).unwrap();
+        let expected = Registration::new(&body).bind(disc, &mesh);
+        let samples = [Sample {
+            time_s: 0.,
+            frame: body.pose(&Pose::preset("stand").unwrap()).unwrap(),
+        }];
+        let bytes = atlas
+            .glb(&[disc], Some((&body, &samples)), false, || Ok(()))
+            .unwrap();
+        let file = ::gltf::Gltf::from_slice(&bytes).unwrap();
+        let node = file.nodes().find(|n| n.mesh().is_some()).unwrap();
+        assert_eq!(node.skin().unwrap().joints().count(), 2);
+        let draw = node.mesh().unwrap().primitives().next().unwrap();
+        let reader = draw.reader(|_| file.blob.as_deref());
+        let joints = reader.read_joints(0).unwrap().into_u16();
+        let weights = reader.read_weights(0).unwrap().into_f32();
+        assert_eq!(joints.len(), expected.len());
+        assert_eq!(weights.len(), expected.len());
+        let mut ends = [false; 2];
+        for ((j, w), binding) in joints.zip(weights).zip(expected) {
+            let share = binding.lanes()[1];
+            assert_eq!(w, [(1. - share) as f32, share as f32, 0., 0.]);
+            assert_eq!(j, [0, u16::from(w[1] > 0.), 0, 0]);
+            ends[0] |= w[1] == 0.;
+            ends[1] |= w[0] == 0.;
+        }
+        assert_eq!(ends, [true; 2]);
+    }
 
     #[test]
     fn final_knee_bend_moves_only_the_corresponding_calf_bellies() {
