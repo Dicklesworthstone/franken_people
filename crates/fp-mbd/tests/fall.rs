@@ -130,6 +130,7 @@ fn a_relaxed_person_slumps_and_the_clip_shows_it() {
         assert_eq!(expected.get_or_insert_with(|| playback.clone()), playback);
     };
     inspect(body.glb(&samples, franken_people::Weights::Four).unwrap());
+    inspect(body.glb(&samples, franken_people::Weights::All).unwrap());
     inspect(body.portrait_glb(&samples).unwrap());
     inspect(body.person_glb(&samples).unwrap());
     assert!(gap.worst_offset.offset_m < 0.08, "{gap:?}");
