@@ -66,6 +66,15 @@ function executed(renderer,scene,preset,staging,taken,gpuMs) {
     missing:Object.keys(features).filter(k=>features[k].requested&&!features[k].ran)};
 }
 
+/** Light falls on everything, and everything that nobody can see through throws a shadow. */
+function shade(root) {
+  root.traverse(node=>{
+    if(!node.isMesh)return;
+    node.receiveShadow=true;
+    node.castShadow=![node.material].flat().every(m=>m.transparent);
+  });
+}
+
 async function boot() {
   const viewing=options.has('live'),photo=q('photo',0);
   const interactive=viewing&&!photo;
@@ -199,7 +208,7 @@ async function boot() {
   const whole=height>=.6&&options.get('stage')!=='off';
   let backdrop,bounds,still;
   if(photo){
-    model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
+    shade(model.scene);
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
@@ -216,7 +225,7 @@ async function boot() {
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.
     const sun=scene.getObjectByProperty('isDirectionalLight',true);
     if(sun){
-      model.scene.traverse(node=>{if(node.isMesh)node.castShadow=node.receiveShadow=true;});
+      shade(model.scene);
       sun.castShadow=renderer.shadowMap.enabled=true;
     }
     backdrop=stage(scene,focus,box.min.y,height,path,preset==='studio'?0:undefined);

@@ -235,6 +235,9 @@ export async function createExposure(renderer, canvas) {
       camera.updateMatrixWorld();
       for (const [buffer, what, change, through] of takes) {
         change?.();
+        // Lamps and bones are brought up to date once in each frame that the renderer counts, and it counts only
+        // those of its animation loop. Without this, many lamps in a row would share the cone of the first.
+        renderer._nodes.nodeFrame.update();
         await renderer.renderAsync(what, camera);
         device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: through === 'store' ? image : frame, colorSpace: 'srgb'},
           [width, height]);

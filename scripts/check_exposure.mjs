@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough,veil}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough,veil,sheer}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -58,8 +58,16 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   }
   ground.receiveShadow=true;
   scene.add(ground);
-  for(const {size:[x,y,z],at,color} of boxes){
-    const box=new T.Mesh(new T.BoxGeometry(x,y,z,7,7,7),color===undefined?material:new T.MeshLambertMaterial({color}));
+  for(const {size:[x,y,z],at,color,hung} of boxes){
+    const box=new T[hung?'SkinnedMesh':'Mesh'](new T.BoxGeometry(x,y,z,7,7,7),color===undefined?material:new T.MeshLambertMaterial({color}));
+    if(hung){
+      // The box hangs on a bone, as every part of a person does.
+      const bone=new T.Bone(),n=box.geometry.attributes.position.count;
+      box.geometry.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(4*n),4));
+      box.geometry.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(4*n).map((_,i)=>i%4?0:1),4));
+      box.add(bone);
+      box.bind(new T.Skeleton([bone]));
+    }
     box.position.set(...at);
     box.castShadow=box.receiveShadow=true;
     scene.add(box);
@@ -69,6 +77,11 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     const sheet=new T.Mesh(new T.PlaneGeometry(.2,.2,7,7).rotateX(Math.PI/2),new T.MeshLambertMaterial({color:0x808080}));
     sheet.position.y=.5;
     scene.add(sheet);
+  }
+  if(sheer){
+    // A see-through ball around everything, like the skin over a skeleton.
+    scene.add(new T.Mesh(new T.SphereGeometry(.45,64,32),
+      new T.MeshLambertMaterial({color:0,transparent:true,opacity:.1,depthWrite:false})));
   }
   let ball,oil;
   if(wet){
@@ -337,6 +350,13 @@ try {
   assert(Math.max(...seeps.map(Math.abs))>.2*top,'no light seeps under this edge');
   record('change of scattering behind a wall that faces away',
     Math.max(...seeps.map((v,i)=>Math.abs(veiled.light[i]-hard.light[i]-v)))/top,0,.005);
+  // A wall that hangs on a bone looks like a fixed one. Near anything with bones, the many lamps on a lit wall
+  // all had the cone of the first one, and the ground close to the wall got twice the light.
+  const still={...aside,span:.6,bounce:64,sheer:true},hung=still.boxes.map(b=>({...b,hung:true}));
+  const [fixed,boned]=[await page.evaluate(row,still),await page.evaluate(row,{...still,boxes:hung})];
+  assert(boned.taken.reflected.frames>30,'no reflected light to compare');
+  record('largest change when a wall hangs on a bone',
+    Math.max(...boned.light.map((v,i)=>Math.abs(v-fixed.light[i])))/Math.max(...fixed.light),0,.01);
   // Each of a few lamps on a lit wall draws a patch of its own on the ground. On skin they are evened out, which
   // must bring the light closer to that of many lamps. Look from 10 to 160 mm in front of the wall, in a wide view.
   const wide={...aside,span:.6},from=o=>page.evaluate(row,{...wide,...o}).then(r=>r.light.slice(222,350));
