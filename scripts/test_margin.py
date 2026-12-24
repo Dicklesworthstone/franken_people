@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 
 import check_margin as margin
+import study_margin as study
 from check_face import Fault
 
 
@@ -93,6 +94,56 @@ class MarginTests(unittest.TestCase):
         outer[10, 2] = np.nan
         with self.assertRaises(Fault):
             margin.metrics(inner, outer, inner, inner, 1.)
+
+
+def summaries():
+    rows = []
+    for name, (request, tone) in study.SUBJECTS.items():
+        source = dict(id=name, model="model", portrait="head", shapeBasis="basis")
+        entries = {"export": dict(id=name)}
+        for key in ("margin", "gaze"):
+            entries[key] = dict(source=source)
+        for lamp in study.LIGHTS:
+            entries[lamp] = dict(lights=[lamp, "fill"], renderer="common")
+            entries[lamp+"-key"] = dict(lights=[lamp], renderer="common")
+            entries[lamp+"-light"] = dict(passed=True)
+        checks = {k: dict(exit_status=0, data=v) for k, v in entries.items()}
+        rows.append(dict(subject=name, request=request, tone=tone, checks=checks, exit_status=0))
+    return rows
+
+
+class ReceiptTests(unittest.TestCase):
+    def test_all_four_distinct_models_and_both_lights_are_required(self):
+        valid = summaries()
+        study.compare(valid)
+        with self.assertRaises(ValueError):
+            study.compare(valid[:-1])
+        valid[1]["checks"]["margin"]["data"]["source"]["id"] = valid[0]["subject"]
+        with self.assertRaises(ValueError):
+            study.compare(valid)
+        valid = summaries()
+        valid[1]["checks"]["portrait-key"]["data"]["lights"] = ["window"]
+        with self.assertRaises(ValueError):
+            study.compare(valid)
+
+    def test_missing_failed_or_foreign_subchecks_cannot_hide_in_a_green_summary(self):
+        for change in ("omit", "fail", "renderer", "basis", "tone", "meter"):
+            rows = summaries()
+            target = rows[-1]["checks"]
+            if change == "omit":
+                del target["window-light"]
+            elif change == "fail":
+                target["gaze"]["exit_status"] = 1
+            elif change == "renderer":
+                target["window"]["data"]["renderer"] = "different"
+            elif change == "basis":
+                target["gaze"]["data"]["source"]["shapeBasis"] = "other"
+            elif change == "meter":
+                target["window-light"]["data"]["passed"] = False
+            else:
+                rows[-1]["tone"] = rows[0]["tone"]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                study.compare(rows)
 
 
 if __name__ == "__main__":

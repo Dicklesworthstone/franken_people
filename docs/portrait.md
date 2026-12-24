@@ -26,7 +26,9 @@ blender -b -noaudio --factory-startup -t 2 --python-exit-code 4 -P scripts/check
   --mouth-motion woman-mouth.glb man-mouth.glb
 ```
 
-This checks all twelve crowns against the skin and one another at each of 21 samples per file. Each result names the file, time in seconds and number of crossing triangle pairs by part. An intersection fails the run. The test covers sampled instants only. It does not measure contact pressure or prove clearance between samples.
+This checks all twelve crowns against the skin and one another at each of 21 samples per file. For an extended arch study, put `--crowns 16` before `--mouth-motion`. A missing, duplicate or unexpected crown fails either check.
+
+The reader also follows the skin around the mouth. It joins copies of the same point at rest and rejects a seam that opens in motion. `skin_pairs` counts intersections of nonadjacent triangles in the lip and cheek region. `first_pairs` gives up to eight pairs of triangle numbers in the exported face. Either a skin crossing or a crown intersection fails the run. This checks sampled instants only. It does not measure pressure or prove clearance between samples.
 
 ## Read the shape in several views
 
@@ -123,6 +125,47 @@ still show a conspicuous pink inner corner and a glassy reflection. These
 engineering limits apply at the sampled poses. They cannot establish
 continuous contact between samples, optical accuracy, tear-fluid dynamics
 or photographic acceptance.
+
+### Measure lid thickness and reflections
+
+```bash
+python3 -B scripts/test_margin.py
+python3 -B scripts/test_catchlight.py
+python3 -B scripts/study_margin.py out/lid-study --people "$PEOPLE" --jobs 2
+python3 -B scripts/study_margin.py out/lid-study --verify
+```
+
+Use a fresh directory for the first run. The last command reopens a
+successful study without launching the renderer. It reads the GLBs and
+linear light buffers again and compares the measurements, capture settings,
+output hashes and command exits with the saved report.
+
+The [geometry check](../scripts/check_margin.py) recovers 60 cross sections
+of each wet line by walking its triangles. For each centre it finds two
+points on the resting lid. One is the nearest skin in three dimensions.
+The other is on the outer bank, 0.9 reference mm towards the lash roots
+as seen from the front. Both follow the original skin triangles and weights
+through all 33 samples. Their straight-line distance must stay between 1.5
+and 2.5 fitted mm. The wet line's distance from its seat and the change in
+its offset from rest must each stay within 0.1 fitted mm. Four heads and
+four lids give 31,680 width measurements. The log identifies the worst
+stations on each lid at each time.
+
+For each lamp, inspect the six ordinary 632 × 458 close-ups first. They
+show the eye looking straight, aside, up, shut and reopening. The
+[light check](../scripts/check_catchlight.py) reads the first frame before
+tone mapping. In matched columns on each side of the iris it compares
+the white 0.4–0.8 reference mm below the upper lid with the middle of the
+opening. The median ratio must be at most 0.85 on each side.
+
+The separate `*-key` view isolates the first panel's reflection. It keeps
+the eye and occluding geometry, with the camera 12° below the eye and
+17° or 32° off axis so the lid clears the panel. The reader traces rays
+from the exported normals to the lamp plane. It measures both angular
+spans at half the central brightness and compares them with the actual
+panel edges. Either axis outside 10% fails. A clipped reflection can fail
+even when the lamp dimensions are correct. Keep this diagnostic separate
+from the ordinary portraits.
 
 ## Move the face
 

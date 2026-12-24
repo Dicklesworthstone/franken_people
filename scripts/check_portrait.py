@@ -1,8 +1,10 @@
 """Independent topology and pose check of the actual skinned portrait GLB.
 
 blender -b -noaudio --factory-startup --python-exit-code 4 -P scripts/check_portrait.py -- *.glb
-Pass --mouth-motion after -- for a separate check of all crowns against
+Pass --mouth-motion after -- to check lip folds and all crowns against
 the moving face and one another at every exported animation sample.
+Put --crowns 16 before --mouth-motion for an extended arch study. The
+declared count is checked even if an entire pair of teeth is absent.
 Use --lid-motion to look for hidden crossings between the moving lids.
 Use --wet-motion to check the four tear lines at keys and halfway between.
 
@@ -24,7 +26,15 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from check_motion_surface import Export, intersections, volume
 
 
-TEETH=tuple(f'{arch}_{i}_{side}' for arch in ('upper','lower') for i in (1,2,3) for side in 'LR')
+def crown_names(meshes, count):
+    if count not in (12, 16):
+        raise ValueError("expected 12 or 16 crowns")
+    expected = tuple(f'{arch}_{i}_{side}' for arch in ('upper', 'lower')
+                     for i in range(1, count//4+1) for side in 'LR')
+    actual = [m["name"] for m in meshes if m["name"].startswith(("upper_", "lower_"))]
+    if sorted(actual) != sorted(expected):
+        raise ValueError("missing, duplicate or unexpected crowns")
+    return expected
 
 
 def lid_pairs(points, faces, eyes):
@@ -47,10 +57,35 @@ def lid_pairs(points, faces, eyes):
         if not mask.any():
             raise ValueError("missing skin around eye")
         near |= mask
+    return local_pairs(points, faces, near)
+
+
+def local_pairs(points, faces, near):
+    """Report triangle numbers in the original face draw, including hidden layers."""
     original = np.flatnonzero(near)
     used, ids = np.unique(faces[near], return_inverse=True)
-    pairs = intersections(points[used], ids.reshape(-1, 3).tolist())
+    pairs = sorted(intersections(points[used], ids.reshape(-1, 3).tolist()))
     return len(original), original[np.asarray(pairs, dtype=int)].tolist()
+
+
+def mouth_pairs(points, faces, eyes):
+    """Test both lip rolls and the inner lining in the moving head frame.
+
+    Work in reference millimetres, with +Y up and +Z forward in glTF.
+    Cover the cheeks past both commissures and the return below the jaw.
+    Keep whole triangles crossing the box even if all vertices lie outside.
+    """
+    scale = np.linalg.norm(eyes[0] - eyes[1]) / 64.2
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("coincident or non-finite eye centres")
+    points = (points - eyes.mean(axis=0)) / scale
+    near = np.ones(len(faces), dtype=bool)
+    for axis, (lo, hi) in enumerate(((-46., 46.), (-128., -32.), (-38., 74.))):
+        column = points[:, axis][faces]
+        near &= (column.min(axis=1) <= hi) & (column.max(axis=1) >= lo)
+    if not near.any():
+        raise ValueError("missing skin around mouth")
+    return local_pairs(points, faces, near)
 
 
 def lid_motion(path):
@@ -122,7 +157,7 @@ def wet_motion(path):
     return ok
 
 
-def mouth_motion(path):
+def mouth_motion(path, count=12):
     """Detect a crossing even on the hidden return below a lower canine.
 
     A projection along the face normal can miss this contact. Use every
@@ -133,10 +168,21 @@ def mouth_motion(path):
     skin=Export(path,shared_meshes=('face',),blob=blob)
     if len(skin.times)<2:
         raise ValueError('expected an animated portrait')
-    teeth={name:Export(path,shared_meshes=(name,),blob=blob) for name in TEETH}
+    joints = {skin.nodes[i]["name"]: i for i in skin.joints}
+    eyes = [joints["eye.L"], joints["eye.R"]]
+    # UV and normal splits can give the same point several indices. Weld
+    # once at rest and require the copies to agree after every deformation.
+    _, first, ids = np.unique(skin.vertices, axis=0, return_index=True, return_inverse=True)
+    faces = ids.ravel()[skin.faces]
+    names = crown_names(skin.doc["meshes"], count)
+    teeth={name:Export(path,shared_meshes=(name,),blob=blob) for name in names}
     rows=[]
     for i,t in enumerate(skin.times):
-        points,_=skin.skin(i,0.)
+        points,world=skin.skin(i,0.)
+        if not np.array_equal(points, points[first[ids.ravel()]]):
+            raise ValueError(f"skin seam opened at {t:g} seconds")
+        basis = skin.transforms(i, 0.)[joints["head"], :3, :3]
+        triangles, crossings = mouth_pairs(points[first] @ basis, faces, world[eyes] @ basis)
         crowns={name:m.skin(i,0.)[0] for name,m in teeth.items()}
         arch=np.vstack(list(crowns.values()))
         lo,hi=arch.min(axis=0),arch.max(axis=0)
@@ -157,8 +203,9 @@ def mouth_motion(path):
                 if pairs:
                     hits[name+' '+other]=len(pairs)
             trees[name]=tree
-        rows.append(dict(sample=i,time_s=float(t),intersections=hits))
-    ok=not any(row['intersections'] for row in rows)
+        rows.append(dict(sample=i,time_s=float(t),intersections=hits,
+                         skin_triangles=triangles,skin_pairs=len(crossings),first_pairs=crossings[:8]))
+    ok=not any(row['intersections'] or row['skin_pairs'] for row in rows)
     print(json.dumps(dict(file=path.name,sha256=hashlib.sha256(blob).hexdigest(),
                           crowns=len(teeth),samples=rows,passed=ok),allow_nan=False),flush=True)
     return ok
@@ -228,17 +275,18 @@ def welded(model,posed):
     return posed[first],faces
 
 
-def check(path):
+def check(path, count=12):
     parts=[('face','pinna_L','pinna_R')]
-    parts.extend((name,) for name in TEETH)
+    blob=path.read_bytes()
+    head = Export(path, shared_meshes=parts[0], blob=blob)
+    parts.extend((name,) for name in crown_names(head.doc["meshes"], count))
     parts.extend((k+'_'+side,) for k in ('globe','corner','tear','film') for side in 'LR')
     results=[]
-    blob=path.read_bytes()
     trees={}
     overlap={}
     crowns={'upper':[],'lower':[]}
     for names in parts:
-        model=Export(path,shared_meshes=names,blob=blob)
+        model=head if names == parts[0] else Export(path,shared_meshes=names,blob=blob)
         posed,_=model.skin(0,0.)
         points,faces=welded(model,posed)
         v=volume(points,faces)
@@ -276,9 +324,17 @@ def check(path):
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions for GLB checks')
     files=sys.argv[sys.argv.index('--')+1:]
+    crowns = 12
+    declared = files[:1] == ['--crowns']
+    if declared:
+        crowns = int(files[1])
+        files = files[2:]
     modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion, "--wet-motion": wet_motion}
     run = modes.get(files[0], check) if files else check
     if run is not check:
         files = files[1:]
-    failures=[path for path in files if not run(Path(path))]
+    if declared and run not in (mouth_motion, check):
+        raise ValueError('--crowns requires the full portrait or mouth check')
+    kwargs = dict(count=crowns) if declared else {}
+    failures=[path for path in files if not run(Path(path), **kwargs)]
     if not files or failures:raise ValueError(f'no input or invalid portraits: {failures}')

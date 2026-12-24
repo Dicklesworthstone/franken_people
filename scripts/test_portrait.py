@@ -1,4 +1,4 @@
-"""Synthetic controls for the lid pockets and tear lines, run in Blender."""
+"""Synthetic controls for lip folds, lid pockets and tear lines, run in Blender."""
 from pathlib import Path
 import sys
 import unittest
@@ -6,7 +6,42 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_portrait import lid_pairs, wet_samples
+from check_portrait import crown_names, lid_pairs, mouth_pairs, wet_samples
+
+
+class Lips(unittest.TestCase):
+    def test_arch_must_include_every_declared_crown_exactly_once(self):
+        meshes = [dict(name=f"{arch}_{n}_{side}") for n in range(1, 5)
+                  for arch in ("lower", "upper") for side in ("R", "L")]
+        self.assertEqual(len(crown_names(meshes, 16)), 16)
+        self.assertEqual(len(crown_names(meshes[:12], 12)), 12)
+        for bad in [meshes[:12], meshes[:-1], meshes[:-1]+meshes[:1], meshes+meshes[:1]]:
+            with self.assertRaisesRegex(ValueError, "crowns"):
+                crown_names(bad, 16)
+        with self.assertRaisesRegex(ValueError, "crowns"):
+            crown_names(meshes, 12)
+
+    def test_fold_hidden_by_outer_lip_survives_reindex_and_scale(self):
+        # Triangle 0 is outside the box. Triangle 1 hides the fold. Triangle
+        # 2 spans the entire box without a single vertex inside it.
+        points = np.array([
+            [-1, 20, 4], [1, 20, 4], [0, 19, 4],
+            [-5, -75, 30], [5, -75, 30], [0, -65, 30],
+            [-50, -75, 20], [50, -75, 20], [0, -30, 20],
+            [0, -72, 19], [0, -72, 21], [0, -70, 21],
+        ], dtype=float)
+        eyes = np.array([[32.1, 0., 0.], [-32.1, 0., 0.]])
+        faces = np.arange(12).reshape(-1, 3)
+        for scale in (0.00071, 1., 1.16):
+            shift = np.array([0.3, 1.65, -0.1])
+            count, pairs = mouth_pairs(points*scale+shift, faces, eyes*scale+shift)
+            self.assertEqual((count, pairs), (3, [[2, 3]]))
+        points[9:, 2] -= 3.
+        self.assertEqual(mouth_pairs(points, faces, eyes), (3, []))
+        with self.assertRaisesRegex(ValueError, "missing skin"):
+            mouth_pairs(points, faces[:1], eyes)
+        with self.assertRaisesRegex(ValueError, "eye centres"):
+            mouth_pairs(points, faces, eyes[[1, 1]])
 
 
 class Lids(unittest.TestCase):
@@ -67,6 +102,7 @@ class Lids(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Lids))
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.wasSuccessful():
-        raise RuntimeError("lid motion sensitivity check failed")
+        raise RuntimeError("portrait motion sensitivity check failed")

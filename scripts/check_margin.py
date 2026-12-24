@@ -23,7 +23,7 @@ STATIONS = 60
 SIDES = 10
 SWEEPS = ("tear_L", "film_L", "tear_R", "film_R")
 # Probe the outer bank near the middle of the lash roots in the rest
-# chart (upper row 0.91, lower row 0.86 to 1.07 mm). No index from the
+# chart (the fans curve away from the fold at the outer corner). No index from the
 # eyelash generator or knowledge of the posed opening is needed.
 OFFSET = 0.9
 LIMITS = dict(min_width_mm=1.5, max_width_mm=2.5, separation_mm=0.1, slip_mm=0.1)
@@ -161,7 +161,7 @@ def metrics(inner, outer, wet, initial, scale):
 
 def faults(row):
     for key, limit in LIMITS.items():
-        if (row[key] < limit if key == "min_width_mm" else row[key] > limit):
+        if not np.isfinite(row[key]) or (row[key] < limit if key == "min_width_mm" else row[key] > limit):
             i = row[key.removesuffix("_mm") + "_station"]
             yield f"{key} {row[key]:.6f} at station {i}, limit {limit}"
 
@@ -174,7 +174,12 @@ def report(path, clip):
     head = face.Head(path)
     head.names = [*head.skin, *SWEEPS]
     raw = clip.read_bytes()
-    keys = json.loads(raw)["keys"]
+    try:
+        study = json.loads(raw)
+    except ValueError as err:
+        raise ValueError(f"invalid JSON in {clip}") from err
+    need(study["easing"] == "linear", "expected linear study")
+    keys = study["keys"]
     commands = {s: gaze.schedule(keys, s, head.times) for s in gaze.JOINT}
     rest = head.rest()
     base = field(head, rest)
