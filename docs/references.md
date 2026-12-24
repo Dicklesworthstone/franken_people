@@ -42,6 +42,44 @@ One factor used to widen the whole body until its mass was right. That gave arms
 
 Tests hold fitted adults who were not used to set the factors against these surveys. Soldiers are leaner and stronger than most people. Very lean lifters and heavy people lie near the edge of what the survey covers. The slope for children comes from upper arms alone.
 
+### Trunk circumference and proportions
+
+Run `python3 -B scripts/study_trunk.py target/release/people out/trunk` on
+the original build. Give the next build a new output directory and add
+`--against out/trunk`. Use the same inspection basis for both. The second
+run reopens the saved GLBs, checks the same three tapes against triangle
+sections and compares the bind geometry, rig and weights of two adult men
+and four younger controls. Add `--clay` for adult front, oblique, side and
+back views. These are untextured surface diagnostics.
+
+For the 165 cm, 60 kg case, Table 1 in
+[Comparison of American Women Apparel Sizes for Mass Customization](https://jtatm.textiles.ncsu.edu/index.php/JTATM/article/view/9857/4934)
+gives a comparison group of 1,537 women aged 18 to 25. Their mean height
+and mass were 64.03 inches and 142.65 lb. Multiply the reported bust, waist
+and hip means of 38.62, 32.04 and 41.09 inches by
+`0.0254 × sqrt((60 / 1.65) / (142.65 × 0.45359237 / (64.03 × 0.0254)))`.
+This gives estimates of 93.78, 77.80 and 99.78 cm. The scaling and the
+3 cm comparison band are project choices. The example is 26 years old.
+
+For variation in the ratios, use the [public ANSUR II female table](https://www.openlab.psu.edu/ansur2/)
+(SHA-256 `ed7e800aa97a4d42f8286b988be2fe1883a2e789588169db959864b707d1757a`).
+Within each row divide `chestcircumference` and `buttockcircumference`
+by `waistcircumference`. Take each ratio's arithmetic mean and sample
+standard deviation over the 1,986 rows, then again for each mass within
+5 kg and stature within 5 cm of 165 cm, including the endpoints. Stature
+is in millimetres and `weightkg` in tenths of a kilogram. The program
+uses only these aggregates. At 45 and 100 kg there were just 8 and 9
+matches. The study leaves those comparisons unknown and reports the
+pooled comparison separately. At 60 and 80 kg there were 326 and 218.
+
+The [measurement handbook](https://tools.openlab.psu.edu/publicData/ANSURII-TR11-017.pdf)
+places the waist tape at the navel. The project's material waist loop can
+lie higher. Each report keeps the project tapes and a second comparison
+using horizontal sections at 60.2% and 51.2% of stature for the waist
+and seat. Those mean levels do not locate a landmark on an individual.
+One standard deviation here describes the spread among service members.
+It cannot tell us whether a particular person's proportions are correct.
+
 ## Thumb and palm
 
 | Part of the hand | Source |
