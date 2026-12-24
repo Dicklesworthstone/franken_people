@@ -315,6 +315,8 @@ The [pucker check](../scripts/check_pucker.py) follows the same points on each c
 
 It writes every value to `report.json` and exits with 1 after a fault. The [damage test](../scripts/test_face.py) plants faults such as a torn corner, a lid that stays open or a swollen lip. It also moves the front teeth out of place and diverts the seam above a mouth corner. The check has to find each fault.
 
+Run the damage test on each fit. A fixed depth cutoff can pull both lip walls forward together. The test follows the vertices of each wall and all their copies across seams. Moving both walls forward by 1.5 mm must preserve volume. Moving only the outer wall by the same distance adds 399 mm³ to the 38 × 7 mm sample. The measured change must match that volume and trigger the 5% check on each lip.
+
 **What this does not show.** The check does not use the drawn skull. It judges sinking against published thicknesses, not against that bone. The regions, pulls and shares are authored by eye. No video of a real face has been compared yet. A living eyelid keeps spare skin folded under the brow, and this mesh does not. So a band about 4 mm high above the eye stretches two to four times when a brow rises or a lid shuts. With both at once, its shadows look slightly jagged in a close-up. The clear tear film may fold at the corners of a closing eye. Wrinkles do not change with age, and there is no tongue.
 
 ## Compare the cheeks and lower face at rest

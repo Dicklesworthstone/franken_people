@@ -117,10 +117,27 @@ def main(folder):
     # Lips and teeth.
     plant("crossing lips", "lip inside lip", "rest", lambda p: move(p, lambda x, y, z: along(
         2, -1.5 * middle(x) * (d(x, z) > 0) * fade(d(x, z), 14, 8) * fade(y, -70, -80))))
-    for name, sign in (("upper", 1), ("lower", -1)):
-        front = lambda x, y, z: middle(x) * fade(sign * d(x, z), 0, 1) * fade(sign * d(x, z), 14, 9) * fade(y, -90, -92)
-        plant(f"swollen {name} lip", f"volume change of the {name} lip", "rest",
-              lambda p: move(p, lambda x, y, z: along(1, -1.5 * front(x, y, z))))
+    # A depth cutoff can move both walls together on a different fit. Translating
+    # both walls preserves volume. Moving just the front by 1.5 mm adds the
+    # projected area of the sampled slab (38 x 7 mm) times that displacement.
+    _, rest_key = poses.get("rest")
+    for name, lip in skin.lips.items():
+        outer, inner = (np.unique(faces) for faces, _ in lip.walls)
+        assert not np.intersect1d(outer, inner).size, f"{name} walls share a vertex"
+        reason = f"volume change of the {name} lip"
+        distance = 1.5
+        area = (lip.ACROSS[1] - lip.ACROSS[0]) * (lip.HIGH[1] - lip.HIGH[0])
+        for vertices, added in ((np.union1d(outer, inner), 0.), (outer, area * distance)):
+            copies = np.flatnonzero(np.isin(skin.back, vertices))
+            moved = shift(rest, copies, [0., -distance, 0.])
+            row = check.measure(skin, moved, rest_key)
+            measured = row["volume"][name] * skin.volume[name]
+            assert abs(measured - added) < 1e-6, (name, measured, added)
+            faults = check.faults(skin.open, row)
+            if added:
+                expect(f"swollen {name} lip", reason, faults)
+            else:
+                assert not any(reason in f for f in faults), faults
     tooth = "upper_1_L"  # About 2 mm behind the lip at rest.
     plant("tooth in a lip", "tooth inside lip", "rest", lambda p: {**p, tooth: p[tooth] - [0., 2.5, 0.]})
     plant("shelf below the lips", "step below the lips", "rest",
