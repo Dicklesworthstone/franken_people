@@ -407,7 +407,10 @@ async function boot() {
       slider=document.createElement('input');
       Object.assign(slider,{type:'range',min:0,max:clip.duration,step:'any',value:time});
       slider.setAttribute('aria-label','Time in seconds');
-      slider.oninput=()=>{time=slider.valueAsNumber;playing=false;toggle.textContent='Play';};
+      const pause=()=>{playing=false;toggle.textContent='Play';};
+      // Taking hold of the moving handle changes no value, so it sends no input.
+      slider.onpointerdown=pause;
+      slider.oninput=()=>{time=slider.valueAsNumber;pause();};
       clock=document.createElement('output');
       bar.append(slider,clock);
     }

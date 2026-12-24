@@ -56,6 +56,18 @@ try{
   check('seek back to the first pose',(await now()).shown.time===0);
   await page.getByRole('button',{name:'Play',exact:true}).click();await wait();
   check('motion restarts',(await now()).time>0);
+  // Hold the handle where it is. It must stop there, without a change of its value.
+  const held=async()=>{
+    const {x,y,width,height}=await slider.boundingBox(),{time}=await now();
+    // The handle is as wide as the slider is high. A frame passes between looking and pressing.
+    await page.mouse.move(x+height/2+(time+.05)/await page.evaluate(()=>window.study.duration)*(width-height),y+height/2);
+    await page.mouse.down();await wait();const one=await now();await wait();const two=await now();
+    await page.mouse.up();
+    return !one.playing&&one.time===two.time&&one.time>0;
+  };
+  check('holding the handle of the slider stops the motion',await held());
+  if(!(await now()).playing)await page.getByRole('button',{name:'Play',exact:true}).click();
+  await wait();
   await slider.click({position:{x:32,y:5}});await wait();
   const paused=await now();
   check('seeking pauses a moving subject',!paused.playing&&paused.shown.time>0);
