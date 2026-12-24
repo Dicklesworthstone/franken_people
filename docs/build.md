@@ -137,6 +137,24 @@ For an animation or a moving portrait, compare the CLI's `data.note` and `data.p
 
 `source` records the declared fit, model, basis digest and rate where known. A model or basis pin that disagrees with the installed data stops the export. With a bare clip the missing fields and comparisons are `null`. The outer fields record the fitted person and requested rate for this take. Keys can add samples between clock ticks. Use the glTF time accessor for the exact grid. Replaying on another fit moves the controls to that body. Contact sites, loads and other fit-dependent results must be measured again. The `loads` report records its own uniform sampling grid.
 
+#### Replay the warning from the delivered bytes
+
+Build `people`, the [Node binding](#webassembly) and `fp-mbd` from matching sources. Run the solver build from `crates/fp-mbd` so Cargo picks up its configuration. On a managed worker that stages only part of the tree, include Asupersync's `assets/dashboard.html` and FrankenSim's `Cargo.lock` and `constellation.lock` from the pinned revisions. When invoking Cargo from elsewhere, supply the solver's `.cargo/config.toml` with `--config`.
+
+Use a fresh directory, a trusted copy of the older CLI which rejects `clip.note`, and a local Khronos `gltf-validator` module. The default player is the sibling Three.js tree used by the viewer. Set `--three` to another copy of that tree if needed.
+
+```bash
+python3 scripts/check_playback.py target/release/people out/js/fp_wasm.js out/playback \
+  --solver crates/fp-mbd/target/debug/fp-mbd --legacy "$PEOPLE_BEFORE_NOTES" \
+  --validator "$GLTF_VALIDATOR"
+node scripts/web_check.cjs out/js/fp_wasm.js "$GLTF_VALIDATOR" \
+  out/playback/short-motion.json out/playback/fall-motion.json
+```
+
+The reader reopens inspection surfaces, moving heads, nine-weight surfaces and joined people. It compares each animation sampler with the source keys and requested rate. It also checks publication against a dry run and expects a typed refusal for nine weights on the joined person. The ordinary four-weight surface plays in an unmodified Three.js animation mixer. A player can animate a file without showing its warning. Read the warning independently, including after changing fit or rate.
+
+Keep `events.jsonl`, the original solver output, both streams of every command and the emitted files together. The final successful event counts files read back, damaged copies rejected, player runs, dry runs and refusals separately. An interrupted log with no final result leaves the study unverified.
+
 ## Viewer
 
 Use a complete sibling checkout of FrankenThreeD with its Three.js r186 tree and built `out/browser-probe/f3d_runtime.js` and Wasm module. Node serves one or more models on a loopback URL. The viewer requires WebGPU. Headless checks also need Playwright Core and Chrome. Set `CHROMIUM_PATH` outside macOS.
