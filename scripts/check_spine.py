@@ -24,6 +24,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from check_arms import distance, near, read
 from sculpt.spine import GROWN, ORDER, SIZES, column
+from triangle_gap import closest
 
 SHARE = .10
 GAP_MM = (1., 3.)
@@ -97,15 +98,19 @@ def measure(name, mesh, frame):
         "height_front": float(np.ptp(lead[:, 2])), "height_back": float(np.ptp(wall[:, 2])),
         "canal_width": ray(p, f, middle, np.array([1., 0, 0])) + ray(p, f, middle, np.array([-1., 0, 0])),
         "canal_depth": ray(p, f, middle, np.array([0, 1., 0])) + ray(p, f, middle, np.array([0, -1., 0]))}
-    return {k: round(float(v), 2) for k, v in sizes.items()}
+    return {k: float(v) if np.isfinite(v) else None for k, v in sizes.items()}
 
 
 def wrong(name, sizes):
     """Sizes that differ from the survey by more than the allowed share."""
     out = {}
     for key, value in zip(KEYS, SIZES[name]):
-        if key and not abs(sizes[key] / (value * GROWN) - 1) <= SHARE:
-            out[key] = round(sizes[key] / (value * GROWN) - 1, 3)
+        if key is None:
+            continue
+        if sizes[key] is None or not np.isfinite(sizes[key]):
+            out[key] = None
+        elif abs(error := sizes[key] / (value * GROWN) - 1) > SHARE:
+            out[key] = error
     return out
 
 
@@ -137,7 +142,7 @@ def cut(one, two):
         some = some[within(some, q, g)] if len(some) else some
         if len(some):
             deep = max(deep, float(distance(some, q, near(q, g, lo - 12, hi + 12)).max()))
-    return round(deep, 2)
+    return deep
 
 
 def patch(mesh, at, normal):
@@ -154,12 +159,29 @@ def patch(mesh, at, normal):
 
 
 def apart(lower, upper, low_face, high_face):
-    """Smallest distance between two joint faces. Bone that has crossed over counts below zero."""
+    """Minimum patch distance in mm, negative if a patch vertex is inside the other bone.
+
+    A pair of skew edges can be closer than any vertex to the opposite
+    patch. A piercing has zero gap. The separate cut test samples depth.
+    """
     (p, f), (q, g) = lower, upper
-    a, b = p[np.unique(low_face)], q[np.unique(high_face)]
-    best = min(distance(a, q, high_face).min(), distance(b, p, low_face).min())
-    crossed = within(a, q, g).any() or within(b, p, f).any()
-    return round(float(-best if crossed else best), 2)
+    a, b = p[low_face], q[high_face]
+    count = len(a) * len(b)
+    if not count:
+        raise ValueError("empty joint face")
+    best = float("inf")
+    for start in range(0, count, 4096):
+        i, j = np.divmod(np.arange(start, min(start + 4096, count)), len(b))
+        distances, *_ = closest(a[i], b[j])
+        best = min(best, float(distances.min()))
+    crossed = within(p[np.unique(low_face)], q, g).any() or within(q[np.unique(high_face)], p, f).any()
+    return -best if crossed else best
+
+
+def joint_status(gaps, limits):
+    """Compare unrounded values and preserve containment even when JSON readers lose the sign of -0."""
+    return {"joints_outside": {k: v for k, v in gaps.items() if not limits[0] <= v <= limits[1]},
+            "joints_with_inside_vertex": [k for k, v in gaps.items() if np.signbit(v)]}
 
 
 def task(job):
@@ -200,10 +222,12 @@ def person(exe, folder, who, pose, joints):
     # A child's bones are smaller, and so is the room between them.
     scale = float(PEOPLE[who].split("cm")[0].split()[-1]) / 180
     gaps = {k: apart(bones[low], bones[high], *f) for k, (low, high, *f) in joints.items()}
-    loose = {k: v for k, v in gaps.items() if not GAP_MM[0] * scale <= v <= GAP_MM[1] * scale}
+    limits = [mm * scale for mm in GAP_MM]
+    status = joint_status(gaps, limits)
     deep = {f"{a}-{b}": d for a, b in pairs(bones) if (d := cut(bones[a], bones[b])) > CUT_MM}
-    return {**row, "ok": not loose and not deep and not bare, "gap_mm": [min(gaps.values()), max(gaps.values())],
-            "joints_outside": loose, "crossings": deep, "outside_skin": bare, "other_bones_outside_skin": other, "sha256": digest}
+    return {**row, "ok": not status["joints_outside"] and not deep and not bare, "gap_mm": [min(gaps.values()), max(gaps.values())],
+            "joint_gaps_mm": gaps, "gap_limits_mm": limits, **status,
+            "crossings": deep, "outside_skin": bare, "other_bones_outside_skin": other, "sha256": digest}
 
 
 def main():
@@ -238,7 +262,7 @@ def main():
             work = [pool.submit(person, exe, args.log.with_suffix(""), who, pose, joints) for who in PEOPLE for pose in POSES]
             for job in work:
                 people.append(job.result())
-                print(json.dumps(people[-1]), flush=True)
+                print(json.dumps(people[-1], allow_nan=False), flush=True)
     rows, refused = [], []
     for key, sizes in found["size"].items():
         swapped = " as " in key
@@ -246,20 +270,21 @@ def main():
         if swapped:
             refused.append(bool(bad))
         rows.append({"level": key, **sizes, "outside": bad, "swapped": swapped})
-        print(json.dumps(rows[-1]), flush=True)
-    loose = {k: v for k, v in found["joint"].items() if not GAP_MM[0] <= v <= GAP_MM[1]}
+        print(json.dumps(rows[-1], allow_nan=False), flush=True)
+    status = joint_status(found["joint"], GAP_MM)
     deep = {k: v for k, v in found["pair"].items() if v > CUT_MM}
-    print(json.dumps({"joint_gaps_mm": found["joint"]}))
+    print(json.dumps({"joint_gaps_mm": found["joint"]}, allow_nan=False))
     summary = {"levels": len(LEVELS), "sizes": sum(k is not None for k in KEYS) * len(LEVELS),
                "sizes_outside": sum(len(r["outside"]) for r in rows if not r["swapped"]), "allowed_share": SHARE,
-               "joints": len(found["joint"]), "gap_mm": GAP_MM, "joints_outside": loose,
+               "joints": len(found["joint"]), "gap_mm": GAP_MM, **status,
                "pairs": len(found["pair"]), "cut_mm": CUT_MM, "crossings": deep, "swaps_refused": refused, "atlas_sha256": digest,
                "people": len(people), "people_passed": sum(r["ok"] for r in people)}
-    summary["ok"] = not summary["sizes_outside"] and not loose and not deep and all(refused) and len(refused) == 2
+    summary["ok"] = not summary["sizes_outside"] and not status["joints_outside"] and not deep and all(refused) and len(refused) == 2
     summary["ok"] &= summary["people_passed"] == len(people)
-    print(json.dumps(summary))
+    print(json.dumps(summary, allow_nan=False))
     with args.log.open("x") as log:
-        json.dump({"summary": summary, "sizes": rows, "joints": found["joint"], "pairs": found["pair"], "people": people}, log, indent=1)
+        json.dump({"summary": summary, "sizes": rows, "joints": found["joint"], "pairs": found["pair"], "people": people},
+                  log, indent=1, allow_nan=False)
     raise SystemExit(not summary["ok"])
 
 

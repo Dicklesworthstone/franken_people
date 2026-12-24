@@ -245,6 +245,10 @@ In a breath the breastbone follows the skin in front of it. The front of the che
 
 [check_spine.py](../scripts/check_spine.py) measures the finished bones. Run `python3 scripts/check_spine.py assets/anatomy.fpsolid out/spine.json`. It compares seven sizes at 22 levels with the survey, measures the gap between the joint faces of all neighbours and looks for bones that cut into each other. Two levels swapped in memory have to fail.
 
+The gap is the shortest distance between two patches of triangles. It can run from the middle of one edge to the middle of another. The [distance calculation](../scripts/triangle_gap.py) also catches edges piercing a face. A patch vertex inside the opposite bone gives the gap a minus sign. When the patches intersect, the gap is zero and `joints_with_inside_vertex` keeps that information. A separate check samples how deep vertices lie inside the other solid. It can miss a crossing between samples.
+
+Add `--people target/release/people` to check four fits in ten poses each. The report keeps all 46 gaps and the limits for each fit in millimetres. It compares measurements before rounding. A missing canal ray leaves a `null` size and fails the comparison. In the 180 cm man with 40° of bend, 20° of lean and −30° of twist, the left T9–T8 gap is about 0.973 mm. Checking vertices alone and rounding to hundredths gave 1.00 mm, just inside the limit.
+
 ## Skull and teeth
 
 The skull, the lower jaw and 28 teeth are original drawings. Two surveys judge them.
