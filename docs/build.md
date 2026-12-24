@@ -139,7 +139,9 @@ For an animation or a moving portrait, compare the CLI's `data.note` and `data.p
 
 #### Replay the warning from the delivered bytes
 
-Build `people`, the [Node binding](#webassembly) and `fp-mbd` from matching sources. Run the solver build from `crates/fp-mbd` so Cargo picks up its configuration. On a managed worker that stages only part of the tree, include Asupersync's `assets/dashboard.html` and FrankenSim's `Cargo.lock` and `constellation.lock` from the pinned revisions. When invoking Cargo from elsewhere, supply the solver's `.cargo/config.toml` with `--config`.
+Build `people`, the [Node binding](#webassembly) and `fp-mbd` from matching sources. Run the solver build from `crates/fp-mbd` so Cargo picks up its configuration. When invoking Cargo from elsewhere, supply the solver's `.cargo/config.toml` with `--config`.
+
+For a partial checkout on a managed worker, include the compile-time data from the same pinned sibling revisions. Asupersync needs `assets/dashboard.html`. FrankenSim reads `Cargo.lock`, `constellation.lock` and both `manifest.tsv` and `properties.tsv` in `data/matdb/seed-v1/breath-woodwind-exhaled-coltman1966-nederveen1969/`. The thermochemistry tests also use `crates/fs-thermochem/tests/data/psychrolib_si_grid.tsv`. Keep their original relative paths.
 
 Use a fresh directory, a trusted copy of the older CLI which rejects `clip.note`, and a local Khronos `gltf-validator` module. The default player is the sibling Three.js tree used by the viewer. Set `--three` to another copy of that tree if needed.
 
