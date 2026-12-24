@@ -3,6 +3,7 @@
 import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin, createThrough } from '/skin.mjs';
+import { createComb, createStrands } from '/fibre.mjs';
 import { choose, cone, createTracer, within } from '/bounce.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
@@ -117,10 +118,10 @@ export async function createExposure(renderer, canvas) {
   spot.castShadow = true;
   spot.shadow.mapSize.set(2048, 2048);
   spot.shadow.bias = -1e-4;
-  const spreadLight = createSkin(device), addThrough = createThrough(device);
+  const spreadLight = createSkin(device), addThrough = createThrough(device), comb = createComb(device, HEADROOM);
   // All light in `sum`. The rest is for skin: light without its own colour, that colour, where it is and where it faces.
   // `glow` and `gloss` are the parts of the first two that came by way of another surface.
-  let frame, image, sum, shine, colour, place, facing, glow, gloss, groups, coats;
+  let frame, image, sum, shine, colour, place, facing, glow, gloss, groups, coats, strands;
 
   const mattes = new WeakMap();
   /** The same material without any shine. Materials of other kinds stay as they are. */
@@ -239,9 +240,10 @@ export async function createExposure(renderer, canvas) {
         // those of its animation loop. Without this, many lamps in a row would share the cone of the first.
         renderer._nodes.nodeFrame.update();
         await renderer.renderAsync(what, camera);
-        device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: through === 'store' ? image : frame, colorSpace: 'srgb'},
+        device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: ['store', 'ways'].includes(through) ? image : frame, colorSpace: 'srgb'},
           [width, height]);
         if (buffer) run(add, buffer, weight);
+        if (through === 'comb') comb({ways: image, lit: frame, sum, shine, camera, lamp: spot.position, weight, pitch, distance, ...tress});
         if (through === 'add') addThrough({frame, transmitted: image, place, facing, sum, camera, lamp: spot.position, weight, pitch, near: haze[0], far: haze[1]});
       }
       if (zoom !== 1) {
@@ -426,13 +428,32 @@ export async function createExposure(renderer, canvas) {
         glossy.set(m, {roughness, clearcoatRoughness, roughnessMap, maps});
       }
     });
-    let n = 0;
-    try {
+    // Strands get their own light from `comb`. In the other frames they only give back what many of them share.
+    strands ??= createStrands(scene);
+    const tress = {...strands.light}, dressed = strands.hair.map(({node}) => [node, node.material]);
+    for (const [node, m] of dressed) {
+      node.material = matte(m);
+      node.material.color.copy(m.color).multiply(strands.matted);
+    }
+    /** Light every piece of every lamp and draw it as frame n. */
+    async function everyPiece(size, draw) {
+      let n = 0;
       for (const [k, mine] of frames.entries()) {
         if (!mine) continue;
         const source = lamps[k], [w, h] = source ? source.half : [];
         const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
-        const piece = 1.4 * Math.sqrt(solid / (mine * Math.PI));
+        size(1.4 * Math.sqrt(solid / (mine * Math.PI)), source);
+        for (let j = 0; j < mine; j++, n++) {
+          const [s, t] = lamp(j);
+          kindle(source, s, source ? t : (j + .5) / mine);
+          await draw(n, HEADROOM / mine);
+        }
+      }
+      return n;
+    }
+    let n;
+    try {
+      n = await everyPiece((piece, source) => {
         for (const [m, saved] of glossy) {
           const {roughness, clearcoatRoughness, roughnessMap, maps} = saved;
           if (roughnessMap) {
@@ -445,12 +466,14 @@ export async function createExposure(renderer, canvas) {
         }
         // The room itself is seen once, with the sky.
         scene.background = source ? black : background;
-        for (let j = 0; j < mine; j++, n++) {
-          const [s, t] = lamp(j);
-          kindle(source, s, source ? t : (j + .5) / mine);
-          await expose(n, HEADROOM / mine, back() ? behind : takes);
-        }
-      }
+      }, (n, weight) => expose(n, weight, back() ? behind : takes));
+      if (dressed.length) await everyPiece(piece => { tress.piece = piece; }, (n, weight) => {
+        const {white, facing} = strands.face(spot.position.clone().sub(aim).normalize());
+        Object.assign(tress, {facing, light: spot.color.toArray()});
+        spot.color.setRGB(1, 1, 1);
+        white.add(spot, spot.target);
+        return expose(n, weight, [[null, strands.ways, () => { renderer.toneMappingExposure = 1; }, 'ways'], [null, white, () => { renderer.toneMappingExposure = 1 / HEADROOM; }, 'comb']]);
+      });
     } finally {
       for (const [m, saved] of glossy) {
         m.roughness = saved.roughness;
@@ -459,6 +482,9 @@ export async function createExposure(renderer, canvas) {
         saved.oil?.dispose();
       }
       restore();
+      renderer.toneMappingExposure = 1 / HEADROOM;
+      for (const [node, m] of dressed) node.material = m;
+      scene.add(spot, spot.target);
       scene.background = background;
     }
     const reflected = bounce ? await reflect(n) : undefined;

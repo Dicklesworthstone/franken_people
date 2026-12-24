@@ -140,6 +140,95 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   return {taken,albedo:material.color.g,light:green,red,blue};
 }
 
+/** Runs in the page. How much light one hair sends to the eye, summed over lamps in every direction, for eyes at some slants
+ * along the hair, and where the streak of black hair is brightest. This runs the code that photographs use. */
+async function hair({slants,sigma,deep=1,stray=0}) {
+  const T=await import('three/webgpu');
+  const {createStudio}=await import('/scene.mjs');
+  const {HAIR,lobes}=await import('/fibre.mjs');
+  const {renderer}=await createStudio(document.body.appendChild(document.createElement('canvas')),new URLSearchParams('photo&staging=none'),()=>{});
+  const device=renderer.backend.device,[M,N]=[1024,256];
+  const code=/* wgsl */`${lobes}
+    @group(0) @binding(0) var<storage,read> slant: array<f32>;
+    @group(0) @binding(1) var<storage,read_write> out: array<vec4f>;
+    @compute @workgroup_size(64) fn sum(@builtin(global_invocation_id) id: vec3u) {
+      let m=${M}u;
+      let so=slant[id.y];
+      let to=(f32(id.x)+0.5)/f32(m)*PI-PI/2.0;
+      var all=vec3f(0.0);
+      for (var k=0;k<${N};k++) {
+        let phi=(f32(k)+0.5)/${N}.0*2.0*PI;
+        all+=fibre(vec3f(1.0,0.0,0.0),vec3f(sin(so),cos(so),0.0),vec3f(sin(to),cos(to)*cos(phi),cos(to)*sin(phi)),
+          vec3f(${sigma.join()}),${HAIR.eta},${HAIR.tilt},${HAIR.along**2+stray**2},${.1+.15*HAIR.around},vec3f(1.0),f32(${deep}),f32(${stray}));
+      }
+      out[id.y*m+id.x]=vec4f(all*cos(to)*(PI/f32(m))*(2.0*PI/${N}.0),to);
+    }`;
+  const pipeline=device.createComputePipeline({layout:'auto',compute:{entryPoint:'sum',module:device.createShaderModule({code})}});
+  const usage=GPUBufferUsage,given=device.createBuffer({size:4*slants.length,usage:usage.STORAGE|usage.COPY_DST});
+  const size=16*M*slants.length,out=device.createBuffer({size,usage:usage.STORAGE|usage.COPY_SRC}),copy=device.createBuffer({size,usage:usage.MAP_READ|usage.COPY_DST});
+  device.queue.writeBuffer(given,0,new Float32Array(slants.map(d=>d*Math.PI/180)));
+  const encoder=device.createCommandEncoder(),pass=encoder.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[given,out].map((buffer,binding)=>({binding,resource:{buffer}}))}));
+  pass.dispatchWorkgroups(M/64,slants.length);
+  pass.end();
+  encoder.copyBufferToBuffer(out,0,copy,0,size);
+  device.queue.submit([encoder.finish()]);
+  await copy.mapAsync(GPUMapMode.READ);
+  const light=new Float32Array(copy.getMappedRange());
+  return slants.map((_,i)=>{
+    const row=Array.from({length:M},(_,j)=>light.slice(4*(i*M+j),4*(i*M+j)+4));
+    const best=row.reduce((a,b)=>a[0]/Math.cos(a[3])>b[0]/Math.cos(b[3])?a:b);
+    return {sum:[0,1,2].map(c=>row.reduce((s,v)=>s+v[c],0)),brightest:best[3]*180/Math.PI};
+  });
+}
+
+/** Runs in the page. Photograph a mat of black hairs that lie along x, from straight above, with a small lamp at \`at\`.
+ * Returns one row of light. A mat of \`paper\` is plain white instead. */
+async function mat({at,span,turned=false,paper=false,colour=[1e-4,1e-4,1e-4],count=64}) {
+  const T=await import('three/webgpu');
+  const {createStudio}=await import('/scene.mjs');
+  const {createExposure}=await import('/exposure.mjs');
+  const errors=[],size=256;
+  const canvas=document.body.appendChild(document.createElement('canvas'));
+  const {renderer}=await createStudio(canvas,new URLSearchParams('photo&staging=none'),e=>errors.push(e));
+  const scene=new T.Scene();
+  scene.background=new T.Color(0);
+  const hairs=80,steps=16,wide=.0011,long=1.2*span,position=[],normal=[],color=[],index=[];
+  for(let h=0;h<hairs;h++)for(let k=0;k<=steps;k++)for(const side of [0,1]){
+    const n=position.length/3;
+    // The ends of a hair name its root and its tip. Neighbours overlap a little.
+    position.push((turned?-1:1)*(k/steps-.5)*long,1e-5*(h%2),(h-hairs/2+(side?1.05:-.05))*wide);
+    normal.push(0,1,0);
+    color.push(...colour);
+    if(k<steps&&side===0)index.push(n,n+1,n+2,n+2,n+1,n+3);
+  }
+  const geometry=new T.BufferGeometry();
+  for(const [key,value] of Object.entries({position,normal,color}))geometry.setAttribute(key,new T.BufferAttribute(new Float32Array(value),3));
+  geometry.setIndex(index);
+  const material=paper?new T.MeshLambertMaterial({side:T.DoubleSide}):new T.MeshStandardMaterial({name:'Hair',vertexColors:true,side:T.DoubleSide,roughness:.44});
+  const mesh=new T.Mesh(paper?new T.PlaneGeometry(2,2,7,7).rotateX(-Math.PI/2):geometry,material);
+  mesh.castShadow=mesh.receiveShadow=true;
+  scene.add(mesh);
+  const camera=new T.PerspectiveCamera(2*Math.atan(span/2)*180/Math.PI,1,.05,3);
+  camera.position.set(0,1,0);
+  camera.up.set(0,0,-1);
+  camera.lookAt(0,0,0);
+  camera.updateMatrixWorld();
+  const {photograph,read,resize}=await createExposure(renderer,canvas);
+  resize(size,size);
+  await photograph({scene,camera,aim:new T.Vector3(),radius:.3,reach:2,lamps:[{at,half:[.01,.01],round:true,lux:1,color:0xffffff}],
+    sky:{lux:0,above:0xffffff,below:0xffffff},count,bounce:0,skins:[]});
+  const light=await read();
+  if(errors.length)throw Error(errors.join('\n'));
+  if(mesh.material!==material)throw Error('The photograph kept the hair in other clothes');
+  return Array.from({length:size},(_,i)=>{
+    let v=0;
+    for(let j=size/2-32;j<size/2+32;j++)v+=light[4*(j*size+i)+1]/64;
+    return v;
+  });
+}
+
 /** Runs in the page. Photograph a sheet or a ball of skin from straight above, with a small lamp at `at`.
  * Returns one row of red light, and what the renderer sends through skin without any depth. */
 async function backlit({shape,at,glow,span,thick=.0018,polished=false}) {
@@ -398,6 +487,24 @@ try {
   const polished=await page.evaluate(backlit,{...orb,glow:0,polished:true});
   assert(Math.max(...polished.red)>Math.max(...shut.red),'missing surface reflection');
   record('negative light next to a reflection on opaque skin',polished.minimum,0,0);
+  // Hair of clear glass gives back all the light it gets, and coloured hair gives back less.
+  const slants=[0,30,60,75],glass=await page.evaluate(hair,{slants,sigma:[0,.2,1]});
+  for(const [i,{sum}] of glass.entries()){
+    record(`light from clear hair at ${slants[i]} degrees`,sum[0],1,.01);
+    assert(sum[0]>sum[1]&&sum[1]>sum[2]&&sum[2]>.05,'coloured hair keeps no light');
+  }
+  // The scales of a hair lean to the root by 3 degrees and move its white streak twice as far.
+  for(const [i,{brightest}] of (await page.evaluate(hair,{slants:[0,20,-35],sigma:[30,30,30]})).entries())
+    record(`streak of black hair seen at ${[0,20,-35][i]} degrees`,brightest,-[0,20,-35][i]-6,1.5);
+  // In a photograph it lies on the side of the root, whichever way the hairs run.
+  const span=1.2,small={at:[.3,1.2,0],span},paper=await page.evaluate(mat,{...small,paper:true});
+  const slant=i=>{const x=((i+.5)/256-.5)*span;return (Math.atan(-x)+Math.atan((.3-x)/1.2))*180/Math.PI;};
+  for(const turned of [false,true]){
+    const strands=(await page.evaluate(mat,{...small,turned})).map((v,i)=>v/paper[i]);
+    // Take the middle of everything above half of the peak.
+    const top=Math.max(...strands),over=strands.map((v,i)=>[v-top/2,slant(i)]).filter(([v])=>v>0),weight=over.reduce((s,[v])=>s+v,0);
+    record(`streak on a mat of hair, ${turned?'turned round':'root on the left'}`,over.reduce((s,[v,d])=>s+v*d,0)/weight,turned?6:-6,2.5);
+  }
   const mean=l=>l.slice(-60).reduce((a,b)=>a+b)/60;
   record('light on open skin after spreading',mean(soft.light)/mean(sharp.light),1,.01);
   console.log(JSON.stringify({ok:results.every(r=>r.ok),adapter,results},null,2));

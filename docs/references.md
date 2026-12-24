@@ -267,3 +267,13 @@ Farkas, Katic, Hreczko, Deutsch and Munro (Anthropometric proportions in the upp
 [van den Bosch, Leenders and Mulder](https://pmc.ncbi.nlm.nih.gov/articles/PMC1722965) (Topographic anatomy of the eyelids, and the effects of sex and age, British Journal of Ophthalmology 83, 1999, 347–352) photographed 160 women and 160 men of 10 to 89 from the front. Straight above the middle of the pupil the lower margin of the brow stands 11.8 ± 3.9 mm above the margin of the upper lid in women and 9.4 ± 4.1 mm in men, and rises with age by the same trend in both. Read off their figure 6, the rise is about 0.03 mm a year. In the same figure the ten-year averages of women lie around 11.0 rather than 11.8, so we aim between the two. At 12 years both sexes have about 9 mm.
 
 [Gao and others](https://qims.amegroups.org/article/view/132908/html) (Quantitative Imaging in Medicine and Surgery 15, 2025) give similar numbers for 147 young adults, but take them on three-dimensional photographs and do not say whether they are heights or straight lines through space. The brow lies well in front of the lid, so the two differ by 1 to 4 mm on our heads over the pupil and by more towards the nose. We do not use them.
+
+## Light on hair
+
+The [light on a strand](../web/fibre.mjs) follows published models. No measurement of our own went into it.
+
+- [Marschner and others 2003](https://graphics.stanford.edu/papers/hair/) measured light on single human hairs. The scales of a hair lean by about 3° to the root. The white streak therefore lies 6° nearer to the root than on a smooth fibre, and the coloured one nearer to the tip. They give 1.55 for the refraction and 5 to 10° for the width of the white streak, half of that for the light that passes through and twice for the coloured streak. Ours is 7.5° wide.
+- [d'Eon and others 2011](https://doi.org/10.1111/j.1467-8659.2011.01976.x) and [Chiang and others 2016](https://doi.org/10.1111/cgf.12830) shape the three so that no light is lost or made. The second paper also gives the formula from the colour of a head of hair to the pigment in one strand.
+- [Walter and others 2007](https://www.graphics.cornell.edu/~bjw/microfacetbsdf.pdf) give the share of a rough surface that stays in view at a slant.
+
+A drawn ribbon stands for a bundle of about three hairs. Light has to cross all of them, and hairs side by side shade each other. Three numbers were judged by eye on two people in three lights: hairs stray by 8° from their ribbon, those of brows and lashes by 22°, and 60 % of the colour of the hair comes back after many turns inside the bundle. `node scripts/check_exposure.mjs` adds up the light of one strand on the GPU and finds the streak on photographs of a mat of black hair that runs either way.
