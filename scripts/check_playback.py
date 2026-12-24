@@ -1,13 +1,14 @@
 """Reopen native and Wasm animations and check every sampler against the source clip.
 
 Run with a fresh output directory. Requires Node, the Node Wasm binding,
-gltf-validator, a pre-note reader, and the separately built fp-mbd.
+gltf-validator, Three.js, a pre-note reader, and the separately built fp-mbd.
 Keeps each command, original bytes, digest and result, including failures.
 """
 import argparse
 from fractions import Fraction
 from math import ceil
 from hashlib import file_digest, sha256
+from hmac import compare_digest
 import json
 from pathlib import Path
 import struct
@@ -17,6 +18,7 @@ import sys
 
 
 FIXTURE = Path(__file__).resolve().parents[1]/"crates/fp-cli/tests/playback_clip.json"
+THREE = Path(__file__).resolve().parents[2]/"franken_threed/upstream/three.js"
 
 
 def unique(pairs):
@@ -28,8 +30,17 @@ def unique(pairs):
 
 
 def read(data):
-    return json.loads(data.decode("utf-8"), object_pairs_hook=unique,
-                      parse_constant=lambda k: int(k))
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique,
+                          parse_constant=lambda k: int(k))
+    except ValueError as error:
+        raise AssertionError("invalid UTF-8 JSON") from error
+
+
+def indexed(items, index):
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(items):
+        raise AssertionError("invalid animation index")
+    return items[index]
 
 
 def clock(clip, fps):
@@ -68,12 +79,10 @@ def check_clock(doc, binary, times):
     samplers = anim["samplers"]
     assert samplers and {x["sampler"] for x in anim["channels"]} == set(range(len(samplers)))
     for index in {s["input"] for s in samplers}:
-        assert 0 <= index < len(doc["accessors"])
-        acc = doc["accessors"][index]
+        acc = indexed(doc["accessors"], index)
         assert acc["type"] == "SCALAR" and acc["componentType"] == 5126
         assert "sparse" not in acc and acc["count"] == len(times), "sample count"
-        assert 0 <= acc["bufferView"] < len(doc["bufferViews"])
-        view = doc["bufferViews"][acc["bufferView"]]
+        view = indexed(doc["bufferViews"], acc["bufferView"])
         assert view["buffer"] == 0 and view.get("byteStride", 4) == 4
         offset = view.get("byteOffset", 0)
         end = offset + view["byteLength"]
@@ -101,8 +110,9 @@ def verify(fields, note, playback):
     assert fields["playback"].keys() == playback.keys()
     for key, value in playback.items():
         actual = fields["playback"][key]
-        # Numeric equality in Python would accept 0 and 1 for booleans.
-        assert type(actual) is type(value) and actual == value, f"wrong {key}"
+        # Preserve JSON types at every depth, including source clock fields.
+        assert json.dumps(actual, sort_keys=True, allow_nan=False) == json.dumps(
+            value, sort_keys=True, allow_nan=False), f"wrong {key}"
     assert not {"loads", "force_n", "injury", "report"}.intersection(fields), "inherited report"
 
 
@@ -195,6 +205,45 @@ require(validator).validateBytes(new Uint8Array(fs.readFileSync(file))).then(r=>
 });
 """
 
+# Use the upstream animation player unchanged. It never reads or
+# interprets FrankenPeople's motion warnings. Play the four-weight
+# inspection export so no browser, texture decoders or lights are needed.
+PLAY = r"""
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const [root, file] = process.argv.slice(1);
+const load = path => import(pathToFileURL(root+'/'+path).href);
+const T = await load('build/three.module.js');
+const {GLTFLoader} = await load('examples/jsm/loaders/GLTFLoader.js');
+const data = readFileSync(file);
+const glb = data.buffer.slice(data.byteOffset, data.byteOffset+data.byteLength);
+const {scene, animations} = await new GLTFLoader().parseAsync(glb, '');
+if (animations.length !== 1) throw Error('expected one animation');
+const [clip] = animations;
+const mixer = new T.AnimationMixer(scene);
+const action = mixer.clipAction(clip);
+action.setLoop(T.LoopOnce, 1);
+action.clampWhenFinished = true;
+action.play();
+function at(t) {
+    mixer.setTime(t);
+    scene.updateMatrixWorld(true);
+    const values = [];
+    scene.traverse(o => { if (o.isBone) values.push(...o.matrixWorld.elements); });
+    if (!values.length || !values.every(Number.isFinite)) throw Error('missing or invalid joints');
+    return values;
+}
+const start = at(0);
+const changed = new Set();
+for (let k=1; k<=4; k++) {
+    const now = at(clip.duration*k/4);
+    for (let i=0; i<now.length; i++)
+        if (Math.abs(now[i]-start[i])>1e-6) changed.add(Math.floor(i/16));
+}
+console.log(JSON.stringify({three:T.REVISION, tracks:clip.tracks.length, duration_s:clip.duration,
+                            bones:start.length/16, moving_bones:changed.size}));
+"""
+
 
 def save(path, value):
     with path.open("xb") as out:
@@ -248,19 +297,40 @@ class Run:
             assert not path.exists() and error in result.decode(), (name, result)
         return path
 
-    def reopen(self, path, clip, pb):
+    def reopen(self, path, clip, pb, representation=None):
         data = path.read_bytes()
         count = check_file(data, clip, pb)
+        if representation is not None:
+            doc, _ = unpack(data)
+            first = doc["meshes"][0]
+            groups = {k for k in first["primitives"][0]["attributes"] if k.startswith("WEIGHTS_")}
+            if representation == "person":
+                assert first["name"] == "body" and groups == {"WEIGHTS_0"}
+                assert doc["asset"]["extras"]["portrait"]
+            else:
+                assert representation == "full" and first["name"] == "Fitted surface"
+                assert groups == {"WEIGHTS_0", "WEIGHTS_1", "WEIGHTS_2"}
+                assert doc["asset"]["extras"]["weights"] == "all_nine"
         self.record(file=path.name, sha256=sha256(data).hexdigest(), samplers=count, published=True,
+                    representation=representation,
                     warning_bytes=len(clip.get("note", "").encode()), playback=pb,
                     warning_field="asset.extras.note" if "note" in clip else None)
         print("ok", path.name, count, "samplers", pb["samples"], "frames", flush=True)
 
-    def native(self, name, who, file, fps, target, command="animate"):
+    def play(self, path, duration_s):
+        before = digest(path)
+        result = read(self.call(path.stem+"-player", ["node", "--input-type=module", "-e",
+                                                       PLAY, self.opts.three, path]))
+        assert result["tracks"] > 0 and 0 < result["moving_bones"] <= result["bones"]
+        assert struct.pack("<f", duration_s) == struct.pack("<f", result["duration_s"])
+        assert compare_digest(before, digest(path))
+        self.record(player=result, path=path.name, sha256=before)
+
+    def native(self, name, who, file, fps, target, command="animate", options=()):
         path = self.root / target
-        data = self.cli(name, command, *who, "--clip", file, "--fps", str(fps), "-o", path)
+        data = self.cli(name, command, *who, "--clip", file, "--fps", str(fps), *options, "-o", path)
         receipt = data["artifact"]
-        assert receipt["published"] is True and receipt["sha256"] == digest(path)
+        assert receipt["published"] is True and compare_digest(receipt["sha256"], digest(path))
         assert receipt["bytes"] == path.stat().st_size
         self.record(writer=name, published=receipt["published"], sha256=receipt["sha256"])
         return data
@@ -328,21 +398,42 @@ def cases(run):
                 if test == "bare":
                     run.call(key+"-reader", ["node", "-e", VALIDATE, run.opts.validator, path])
                     run.call(key+"-node-reader", ["node", "-e", VALIDATE, run.opts.validator, web])
+                    if command == "animate":
+                        for motion in (path, web):
+                            run.play(motion, expected["duration_s"])
                     if name == "short" and command == "animate":
                         only_note((out/"plain-node.glb").read_bytes(), web.read_bytes(), warning)
                 if test == "retarget":
                     for f in (path, web):
                         run.record(file_damaged=f.name, rejected=damage(f.read_bytes(), clip, expected,
                                                                         initial["fit_id"]))
-            # The native integration test checks the full-detail metadata
-            # in memory. Do not publish a whole-person skin study here.
+            # Check actual binary readback separately from the publication decision.
             target = out/(label+"-detail.glb")
-            detail = run.cli(label+"-detail", "animate", *where, "--clip", filename,
+            detail = run.cli(label+"-dry", "animate", *where, "--clip", filename,
                              "--fps", str(fps), "--detail", "person", "--dry-run", "-o", target)
             verify(detail, warning, expected)
             assert detail["artifact"]["published"] is False and not target.exists()
-            run.record(writer=label+"-detail", published=False, mode="dry_run", playback=expected,
+            run.record(writer=label+"-dry", published=False, mode="dry_run", playback=expected,
                        sha256=detail["artifact"]["sha256"])
+            for variant, options in [("person", ["--detail", "person"]), ("full", ["--full-weights"])]:
+                key = label+"-"+variant
+                path = target if variant == "person" else out/(key+".glb")
+                record = run.native(key, where, filename, fps, path.name, options=options)
+                verify(record, warning, expected)
+                if variant == "person":
+                    assert compare_digest(record["artifact"]["sha256"], detail["artifact"]["sha256"])
+                run.reopen(path, clip, expected, variant)
+                if test == "bare":
+                    run.call(key+"-reader", ["node", "-e", VALIDATE, run.opts.validator, path])
+                if test == "retarget":
+                    run.record(file_damaged=path.name, rejected=damage(path.read_bytes(), clip, expected,
+                                                                     initial["fit_id"]))
+            refused = out/(label+"-unsupported.glb")
+            run.cli(label+"-unsupported", "animate", *where, "--clip", filename, "--fps", str(fps),
+                    "--detail", "person", "--full-weights", "-o", refused, error="invalid_format")
+            assert not refused.exists()
+            run.record(writer=label+"-unsupported", published=False, mode="unsupported",
+                       error="invalid_format")
         bad = name+"-bad-pin.json"
         save(out/bad, dict(doc, model="frankenpeople.body/1"))
         run.cli(name+"-pin", "animate", *who, "--clip", bad, error="model_mismatch")
@@ -396,6 +487,7 @@ def main():
         parser.add_argument(name, type=Path)
     for name in ("solver", "legacy", "validator"):
         parser.add_argument("--"+name, required=True, type=Path)
+    parser.add_argument("--three", type=Path, default=THREE)
     opts = parser.parse_args()
     for name, p in vars(opts).items():
         setattr(opts, name, p.resolve(strict=name != "out"))
@@ -403,6 +495,8 @@ def main():
     wasm = opts.binding.with_name(opts.binding.stem+"_bg.wasm")
     inputs = [opts.people, opts.solver, opts.binding, wasm, opts.legacy, FIXTURE, Path(__file__)]
     inputs += [p.with_suffix(".elf") for p in inputs[:2] if p.with_suffix(".elf").exists()]
+    inputs += [opts.three/p for p in ("build/three.module.js", "build/three.core.js",
+                                      "examples/jsm/loaders/GLTFLoader.js")]
     start = monotonic()
     run.record(inputs={str(p): digest(p) for p in inputs}, argv=sys.argv,
                units="metres, seconds, kilograms, radians except angles_deg")
@@ -412,11 +506,17 @@ def main():
         run.record(exit=1, failure=str(exc), case=run.test, elapsed_s=monotonic()-start)
         raise
     rows = [read(line) for line in run.log.read_bytes().splitlines()]
-    assert sum("samplers" in row for row in rows) == 36
-    assert sum(len(row.get("rejected", [])) for row in rows) == 96
-    run.record(exit=0, elapsed_s=monotonic()-start, reopened=36, damage_rejected=96,
+    assert sum("samplers" in row and not row.get("representation") for row in rows) == 36
+    assert sum(row.get("representation") == "full" for row in rows) == 8
+    assert sum(row.get("representation") == "person" for row in rows) == 8
+    assert sum(row.get("mode") == "dry_run" for row in rows) == 8
+    assert sum(row.get("mode") == "unsupported" for row in rows) == 8
+    assert sum("player" in row for row in rows) == 4
+    assert sum(len(row.get("rejected", [])) for row in rows) == 144
+    run.record(exit=0, elapsed_s=monotonic()-start, reopened=52, damage_rejected=144,
                commands=sum("command" in row for row in rows),
-               detailed_dry_runs=8, published_detail="unverified", solver_replays=16)
+               detailed_dry_runs=8, published_detail=8, full_weights=8,
+               unsupported_refusals=8, player_replays=4, solver_replays=24)
     print("Verified both sources and their exported clocks.", flush=True)
 
 
