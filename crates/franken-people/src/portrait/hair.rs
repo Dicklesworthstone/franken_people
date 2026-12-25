@@ -747,14 +747,14 @@ impl Groomer<'_> {
             *p = self.ears.clear(*p, 0.5 * self.scale);
         }
         let scalp = self.under.as_ref().unwrap_or(&self.shell);
-        self.pinnae.comb(
-            path,
-            r.normal,
-            lay.width * self.scale,
-            lay.profile,
-            scalp,
-            &self.ears,
-        );
+        // A pulled strand that cannot reach the band can fall loose at
+        // the temple. Give it its own stream without moving the colour
+        // draws or changing the small hairs under it.
+        let pulled =
+            self.growth.style == Hair::Ponytail && matches!(lay.profile, WidthProfile::Fine);
+        let wisp = pulled.then(|| Dice::new(dice.0 ^ 0x5A17));
+        self.pinnae
+            .comb(path, r.normal, lay, wisp, scalp, &self.ears);
         let facing: Vec<Point> = path.iter().map(|&p| self.shell.out(p)).collect();
         self.emit_facing(r.bind, path, &facing, dice, lay, positions);
     }

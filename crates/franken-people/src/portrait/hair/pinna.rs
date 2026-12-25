@@ -1,8 +1,8 @@
 //! Keep the strip between two stations clear of the fitted pinna.
 //! Work in fitted millimetres and keep the follicle on the original triangle.
 use super::{
-    Guard, HashMap, Part, Point, Shell, WidthProfile, add, cross, dist, dot, length, mix, mul,
-    smooth, sub, unit,
+    Dice, Guard, HashMap, Lay, Part, Point, Shell, add, cross, dist, dot, length, mix, mul, smooth,
+    sub, unit,
 };
 use crate::collider::closest;
 
@@ -61,6 +61,45 @@ fn alignment(rows: &[Point]) -> f64 {
     rows.windows(3)
         .map(|s| dot(unit(sub(s[1], s[0])), unit(sub(s[2], s[1]))))
         .fold(1., f64::min)
+}
+
+/// Turn a short strand down the temple when its path to the tie is
+/// obstructed. The slope, bow and length belong to this follicle. Try
+/// both arcs before asking the original short routes for more clearance.
+fn temple_wisp(
+    trial: &mut [Point],
+    normal: Point,
+    mut dice: Dice,
+    scalp: &Shell,
+    clear: impl Fn(&[Point]) -> bool,
+) -> bool {
+    let across = unit(cross([0., 0., 1.], normal));
+    let down = cross(across, normal);
+    let back = mul(across, normal[0].signum());
+    let reach = dice.between(5.5, 11.);
+    let lean = dice.between(-0.5, 0.2);
+    let bow = dice.between(0.08, 0.16);
+    let lift = dice.between(0.7, 1.5);
+    let first = trial[0];
+    let last = trial.len() - 1;
+    for tilt in [lean, lean - 0.65, lean + 0.65] {
+        let (sin, cos) = tilt.sin_cos();
+        let along = add(mul(down, cos), mul(back, sin));
+        let side = sub(mul(back, cos), mul(down, sin));
+        for bend in [bow, -bow] {
+            for (k, p) in trial.iter_mut().enumerate().skip(1) {
+                let s = k as f64 / last as f64;
+                let sweep = add(mul(along, s), mul(side, bend * 4. * s * (1. - s)));
+                let rise = lift * smooth(s, 0., 0.5);
+                let offset = add(mul(sweep, reach), mul(normal, rise));
+                *p = scalp.lift(add(first, mul(offset, scalp.scale)), 0.4 * scalp.scale);
+            }
+            if clear(trial) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A root against the rim may need to leave the scalp at a steep angle.
@@ -186,25 +225,25 @@ impl Pinnae {
         &self,
         path: &mut [Point],
         normal: Point,
-        width: f64,
-        profile: WidthProfile,
+        lay: Lay,
+        wisp: Option<Dice>,
         scalp: &Shell,
         guard: &Guard,
     ) {
         let scale = scalp.scale;
         let margin = 0.05 * scale;
-        let half = 0.5 * width;
+        let half = 0.5 * lay.width * scale;
         // Prefer room for the nominal width. If that much room is
         // unavailable at the fixed follicle, every route would fail
         // before its first step. A tapered ribbon is widest at its root.
         // Use its emitted half-width for the entire route in this case,
         // with the same extra margin around both edges.
-        let radius = if profile.root() < 1.
+        let radius = if lay.profile.root() < 1.
             && path
                 .first()
                 .is_some_and(|&p| self.blocked(p, p, half + margin))
         {
-            half * profile.root() + margin
+            half * lay.profile.root() + margin
         } else {
             half + margin
         };
@@ -278,6 +317,10 @@ impl Pinnae {
         // Leave a short temple wisp where a full-length lock would
         // have to double back over the rim. Keep the same root and
         // the same number of rows so its binding and taper are intact.
+        if wisp.is_some_and(|dice| temple_wisp(&mut trial, normal, dice, scalp, clear)) {
+            path.copy_from_slice(&trial);
+            return;
+        }
         let across = unit(cross([0., 0., 1.], normal));
         let up = cross(normal, across);
         let last = trial.len() - 1;
@@ -433,9 +476,66 @@ mod tests {
         assert!(ears.blocked(root, root, nominal));
         assert!(!ears.blocked(root, root, emitted));
         assert!(ears.blocked(root, path[1], emitted));
-        ears.comb(&mut path, normal, width, WidthProfile::Fine, &scalp, &guard);
+        let lay = Lay {
+            profile: super::super::WidthProfile::Fine,
+            ..Lay::flat(width, 1.)
+        };
+        ears.comb(&mut path, normal, lay, None, &scalp, &guard);
         assert_eq!(path[0], root);
         assert!(path.windows(2).all(|s| !ears.blocked(s[0], s[1], emitted)));
+    }
+
+    #[test]
+    fn loose_temple_hairs_fall_in_different_arcs_on_both_sides() {
+        let scalp = Shell::new([0.; 3], 1., &[]);
+        let fall = |side: f64, seed: u64| {
+            let root = [70. * side, 0., 0.];
+            let mut path = [root; 11];
+            assert!(temple_wisp(
+                &mut path,
+                [side, 0., 0.],
+                Dice::new(seed),
+                &scalp,
+                |_| true
+            ));
+            assert_eq!(path[0], root);
+            assert!(path[10][2] < -4.);
+            assert!(dist(path[5], mix(root, path[10], 0.5)) > 0.4);
+            assert!(alignment(&path) > 0.);
+            path
+        };
+        let a = fall(1., 42);
+        assert_eq!(a, fall(1., 42));
+        assert_ne!(a[10], fall(1., 43)[10]);
+        assert_eq!(a.map(|[x, y, z]| [-x, y, z]), fall(-1., 42));
+    }
+
+    #[test]
+    fn a_temple_arc_must_clear_the_whole_path() {
+        let scalp = Shell::new([0.; 3], 1., &[]);
+        let root = [70., 0., 0.];
+        let mut path = [root; 11];
+        let normal = [1., 0., 0.];
+        let mut first = path;
+        assert!(temple_wisp(
+            &mut first,
+            normal,
+            Dice::new(17),
+            &scalp,
+            |_| true
+        ));
+        let open = |p: &[Point]| dist(p[5], first[5]) > 0.5;
+        assert!(temple_wisp(&mut path, normal, Dice::new(17), &scalp, open));
+        assert!(open(&path));
+        assert_eq!(path[10], first[10]);
+        assert!(!temple_wisp(
+            &mut path,
+            normal,
+            Dice::new(17),
+            &scalp,
+            |_| false
+        ));
+        assert_eq!(path[0], root);
     }
 
     #[test]
@@ -454,7 +554,7 @@ mod tests {
         assert!(!ears.blocked(tucked[0], tucked[1], 0.25));
         assert_eq!(ears.support(&tucked, 1., 0.).tucked, 1);
         let comb = |path: &mut [Point]| {
-            ears.comb(path, [1., 0., 0.], 0.4, WidthProfile::Full, &scalp, &guard)
+            ears.comb(path, [1., 0., 0.], Lay::flat(0.4, 1.), None, &scalp, &guard)
         };
         comb(&mut path);
         assert_eq!(path[0], root);
