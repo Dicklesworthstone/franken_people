@@ -22,7 +22,9 @@ use std::{
     f64::consts::{PI, TAU},
 };
 
+mod bob;
 mod lids;
+mod pinna;
 mod tail;
 
 /// Head centre of the rest section.
@@ -38,6 +40,7 @@ const HINGE: f64 = 30.;
 const BOB: f64 = 122.;
 /// Directions around the head in which a bob swings by itself.
 const SECTORS: usize = 12;
+const NAPE_FLOOR_MM: f64 = 1585.;
 
 /// Lower edge of the scalp hair, as azimuth from the front in degrees and height.
 const HAIRLINE: [(f64, f64); 17] = [
@@ -198,14 +201,17 @@ impl Growth {
         let d = self.inside(p);
         let temples = 0.55 * smooth(d, -7., 1.) * smooth(d, 11., 2.);
         // The least dense cut has 0.17 long strands per square millimetre.
-        // Its two populations together follow the earlier, wider fade.
-        let rear = 0.17 * (smooth(d, -10.5, 12.) - smooth(d, -5., 17.));
+        // The fine roots start 7 mm before the long ones. Where the
+        // hairline wanders down, fade the very first roots to zero at
+        // the neck. Six mm covers the 3.6 + 1.8 mm of variation below.
+        let neck = smooth(p[2], NAPE_FLOOR_MM, NAPE_FLOOR_MM + 6.);
+        let rear = 0.17 * neck * (smooth(d, -12., 7.) - smooth(d, -5., 17.));
         mix_1(temples, rear, smooth(around(p), 106., 136.))
     }
 
     /// Height of a point above the hairline, in rest millimetres.
     fn inside(&self, p: Point) -> f64 {
-        if self.style == Hair::None || p[2] < 1585. {
+        if self.style == Hair::None || p[2] < NAPE_FLOOR_MM {
             return -100.;
         }
         let az = around(p);
@@ -476,10 +482,38 @@ struct Look {
     twist: f64,
 }
 
+/// Fraction of the nominal width along the guide. The wider locks
+/// of the bob and pulled hair start finer and narrow more slowly.
+/// Both profiles reach the same tip without widening at the root.
+#[derive(Clone, Copy)]
+enum WidthProfile {
+    Full,
+    Fine,
+}
+
+impl WidthProfile {
+    fn root(self) -> f64 {
+        match self {
+            Self::Full => 1.,
+            Self::Fine => 0.5,
+        }
+    }
+
+    fn fraction(self, s: f64, tip: f64) -> f64 {
+        let root = self.root();
+        let change = (root - tip) * s * s;
+        match self {
+            Self::Full => root - change,
+            Self::Fine => root - change * (0.2 + 0.8 * s * s),
+        }
+    }
+}
+
 /// How a scalp hair is drawn.
 #[derive(Clone, Copy)]
 struct Lay {
     width: f64,
+    profile: WidthProfile,
     /// Brightness at the root, where little light reaches.
     depth: f64,
     twist: f64,
@@ -487,10 +521,46 @@ struct Lay {
     light: f64,
 }
 
+/// Set out every lock before deciding which strands lie on the outside.
+struct BobGuide {
+    path: Vec<Point>,
+    step: f64,
+    lay: Lay,
+    wave: BobWave,
+}
+
+/// The lock has a slow bend and each of its hairs has a finer wave.
+struct BobWave {
+    stray: bool,
+    phase: f64,
+    period_mm: f64,
+    detail: f64,
+    amplitude_mm: f64,
+}
+
+/// Fraction of the distance along a pulled guide. Even at the hairline
+/// the derivative stays between 1/5 and 19/15, so the rows remain ordered.
+fn pulled_distance(s: f64, edge: f64) -> f64 {
+    s * (1. - 0.8 * edge * (1. - s) * (1. - s))
+}
+
+impl BobWave {
+    fn new(layer: f64, stray: bool, own: &mut Dice, dice: &mut Dice) -> Self {
+        Self {
+            stray,
+            phase: TAU * own.next(),
+            period_mm: own.between(27.2, 44.8),
+            detail: TAU * dice.next(),
+            amplitude_mm: if stray { 1.85 } else { 1. + 0.5 * layer },
+        }
+    }
+}
+
 impl Lay {
     fn flat(width: f64, depth: f64) -> Self {
         Self {
             width,
+            profile: WidthProfile::Full,
             depth,
             twist: 0.,
             light: 1.,
@@ -507,13 +577,28 @@ impl Ribbons {
         look: &Look,
         bind: (&[u8], [f64; 4]),
     ) {
+        self.push_spaced(path, None, WidthProfile::Full, facing, look, bind);
+    }
+
+    fn push_spaced(
+        &mut self,
+        path: &[Point],
+        positions: Option<&[f64]>,
+        profile: WidthProfile,
+        facing: impl Fn(usize, Point) -> Point,
+        look: &Look,
+        bind: (&[u8], [f64; 4]),
+    ) {
         let n = path.len();
         if n < 2 {
             return;
         }
         let first = self.at.len() as u32;
         for (k, &p) in path.iter().enumerate() {
-            let s = k as f64 / (n - 1) as f64;
+            let s = match positions {
+                Some(u) => u[k] / u[n - 1],
+                None => k as f64 / (n - 1) as f64,
+            };
             let along = unit(sub(path[(k + 1).min(n - 1)], path[k.saturating_sub(1)]));
             let mut out = facing(k, p);
             out = unit(sub(out, mul(along, dot(out, along))));
@@ -526,7 +611,7 @@ impl Ribbons {
                 add(mul(out, cos), mul(side, sin)),
                 sub(mul(side, cos), mul(out, sin)),
             );
-            let half = 0.5 * look.width * (1. - (1. - look.taper) * s * s);
+            let half = 0.5 * look.width * profile.fraction(s, look.taper);
             for sign in [-1., 1.] {
                 self.at.push(add(p, mul(side, sign * half)));
                 // Tilt the edges apart so that a flat ribbon shades like a round lock.
@@ -583,7 +668,9 @@ impl Ribbons {
 struct Groomer<'a> {
     growth: &'a Growth,
     shell: Shell,
+    under: Option<Shell>,
     ears: Guard,
+    pinnae: pinna::Pinnae,
     lids: lids::Lids,
     face: &'a Part,
     scale: f64,
@@ -646,11 +733,30 @@ impl Groomer<'_> {
         unit(sub(away, mul(r.normal, dot(away, r.normal))))
     }
 
-    fn emit(&mut self, r: &Root, path: &[Point], dice: &mut Dice, mut lay: Lay) {
+    fn emit(
+        &mut self,
+        r: &Root,
+        path: &mut [Point],
+        dice: &mut Dice,
+        mut lay: Lay,
+        positions: Option<&[f64]>,
+    ) {
         // Only hairs that grow out of the skin get finer at the hairline.
         lay.width *= 0.33 + 0.67 * self.growth.cover(r.rest);
+        for p in &mut path[1..] {
+            *p = self.ears.clear(*p, 0.5 * self.scale);
+        }
+        let scalp = self.under.as_ref().unwrap_or(&self.shell);
+        self.pinnae.comb(
+            path,
+            r.normal,
+            lay.width * self.scale,
+            lay.profile,
+            scalp,
+            &self.ears,
+        );
         let facing: Vec<Point> = path.iter().map(|&p| self.shell.out(p)).collect();
-        self.emit_facing(r.bind, path, &facing, dice, lay);
+        self.emit_facing(r.bind, path, &facing, dice, lay, positions);
     }
 
     fn emit_facing(
@@ -660,6 +766,7 @@ impl Groomer<'_> {
         facing: &[Point],
         dice: &mut Dice,
         lay: Lay,
+        positions: Option<&[f64]>,
     ) {
         let width = lay.width;
         let colour = mul(self.growth.strand(dice, width), lay.light);
@@ -675,15 +782,14 @@ impl Groomer<'_> {
             let (j, w) = self.bind(bind_vertex);
             (j.to_vec(), w)
         };
-        // No hair passes through an ear.
-        let gap = 0.5 * self.scale;
-        let path: Vec<Point> = path
-            .iter()
-            .enumerate()
-            .map(|(k, &p)| if k == 0 { p } else { self.ears.clear(p, gap) })
-            .collect();
-        self.out
-            .push(&path, |k, _| facing[k], &look, (&bind.0, bind.1));
+        self.out.push_spaced(
+            path,
+            positions,
+            lay.profile,
+            |k, _| facing[k],
+            &look,
+            (&bind.0, bind.1),
+        );
     }
 
     /// Short, fine hairs follow the skin beyond the last full locks. They
@@ -696,19 +802,22 @@ impl Groomer<'_> {
         let lean = dice.swing();
         let length = self.scale * dice.between(3.5, 14.);
         let arch = self.scale * dice.between(0.65, 2.6);
+        // Even on a bob, the fine hairs under the long locks follow
+        // the skull. Lifting them onto the pinna cuts through its rim.
+        let scalp = self.under.as_ref().unwrap_or(&self.shell);
         let mut path = [add(r.at, mul(r.normal, -0.35)); 5];
         for k in 1..path.len() {
             let s = k as f64 * 0.25;
             let tangent = unit(add(t, mul(across, lean + 1.45 * (s - 0.5) * bend)));
             let p = add(path[k - 1], mul(tangent, length * 0.25));
-            let lifted = self.shell.lift(p, 0.4 * self.scale + arch * (PI * s).sin());
+            let lifted = scalp.lift(p, 0.4 * self.scale + arch * (PI * s).sin());
             // Carry the deflection into the next step. A hair tucked
             // between pinna and scalp can otherwise step across the rim
             // before the ribbon is laid down.
             path[k] = self.ears.clear(lifted, 0.5 * self.scale);
         }
         let lay = Lay::flat(dice.between(0.13, 0.25), 0.67);
-        self.emit(r, &path, dice, lay);
+        self.emit(r, &mut path, dice, lay, None);
     }
 
     /// Short hair that lies close at the sides and stands a little on top.
@@ -768,11 +877,11 @@ impl Groomer<'_> {
             p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
             path.push(p);
         }
-        self.emit(r, &path, dice, Lay::flat(0.3 + 0.06 * top, 0.5));
+        self.emit(r, &mut path, dice, Lay::flat(0.3 + 0.06 * top, 0.5), None);
     }
 
     /// Straight hair, parted on one side, that falls past the ears.
-    fn bob(&mut self, r: &Root, dice: &mut Dice) {
+    fn bob_guide(&self, r: &Root, dice: &mut Dice) -> BobGuide {
         let part = PART + 3.4 * noise(r.rest[1] / 11., 3.5, 2048) + 1.6 * dice.swing();
         // Hairs next to the part fall across it, so it shows only a thin line of scalp.
         let gap = (r.rest[0] - part).abs();
@@ -927,26 +1036,69 @@ impl Groomer<'_> {
             }
         }
         // Hair is finer and denser on top, where it is seen strand by strand.
+        let stray = flyaway > 0.;
         let lay = Lay {
-            width: (0.72 - 0.29 * smooth(r.rest[2], 1735., 1775.)) * dice.between(0.67, 1.18),
+            profile: WidthProfile::Fine,
+            width: (0.72 - 0.29 * smooth(r.rest[2], 1735., 1775.))
+                * dice.between(0.67, 1.18)
+                * if stray { 0.54 } else { 1. },
             depth: 0.35 + 0.5 * layer,
             twist: 1.05 * dice.swing(),
             light: shade,
         };
-        self.emit(r, &path, dice, lay);
-        let (hinge, scale) = (self.shell.centre[2] - HINGE * self.scale, self.scale);
-        self.out.hang(rows, |k, p| {
-            let run = k as f64 * step;
-            [hinge - p[2], smooth(run, 4. * scale, 45. * scale)]
-        });
+        let wave = BobWave::new(layer, stray, &mut own, dice);
+        BobGuide {
+            path,
+            step,
+            lay,
+            wave,
+        }
+    }
+
+    fn bob(
+        &mut self,
+        r: &Root,
+        dice: &mut Dice,
+        guide: BobGuide,
+        exposure: &[u8],
+        controls: &mut Vec<(usize, f64)>,
+    ) {
+        let BobGuide {
+            mut path,
+            step,
+            lay,
+            wave,
+        } = guide;
+        wave.layer(&mut path, &self.shell);
+        let bob::Rows {
+            mut points,
+            positions,
+        } = wave.refine(&path, &self.shell, step, exposure, lay.twist);
+        let first = self.out.at.len();
+        self.emit(r, &mut points, dice, lay, Some(&positions));
+        let hinge = self.shell.centre[2] - HINGE * self.scale;
+        let support = self.pinnae.support(&points, self.scale, hinge);
+        let motion = |k| support.motion(&positions, step / self.scale, k);
+        // Every integer position is one of the original controls. Count
+        // each exactly once. Damping a strand by the ear should not move
+        // the shared hinge or stop a whole neighbouring lock from swinging.
+        for (i, u) in positions.iter().enumerate() {
+            if u.fract() == 0. {
+                controls.push((first + 2 * i, motion(i).0));
+            }
+        }
+        self.out
+            .hang(points.len(), |k, p| [hinge - p[2], motion(k).1]);
     }
 
     /// Chains through the middle of a bob, one for each direction that has enough loose hair.
-    fn curtain(&self) -> Vec<Option<Chain>> {
+    fn curtain(&self, controls: impl Iterator<Item = (usize, f64)>) -> Vec<Option<Chain>> {
         const LINKS: usize = 3;
         let link = (BOB - HINGE) * self.scale / LINKS as f64;
         let mut sums = vec![[([0.; 3], 0.); LINKS + 1]; SECTORS];
-        for (&p, &[drop, free]) in self.out.at.iter().zip(&self.out.loose) {
+        for (i, free) in controls {
+            let p = self.out.at[i];
+            let drop = self.out.loose[i][0];
             let level = (drop / link).round();
             if free < 0.5
                 || !(0. ..=LINKS as f64).contains(&level)
@@ -1048,21 +1200,84 @@ impl Groomer<'_> {
         }
     }
 
-    /// Hair drawn over the skull to a band at the back.
+    /// Comb from the scalp into the band. Equal steps along the chord
+    /// would bunch up near the tie and skip over the top of the skull.
     fn pulled(&mut self, r: &Root, dice: &mut Dice, tie: Point) {
-        const ROWS: usize = 10;
+        const INTERVALS: usize = 32;
         let layer = dice.next();
         let start = add(r.at, mul(r.normal, -0.4));
         let spread = [dice.swing(), 0., dice.swing()];
         let goal = add(tie, mul(spread, 6.5 * self.scale));
-        let combed = (1..ROWS).map(|k| {
-            let s = k as f64 / (ROWS - 1) as f64;
+        let strand = unit(sub(goal, start));
+        let flyaway = dice.next() < 0.033;
+        let phase = TAU * dice.next();
+        let patch = noise(r.rest[0] / 7., (r.rest[1] - r.rest[2]) / 7., 2048);
+        let stroke = dice.between(0.35, 1.1) + if flyaway { 2.6 } else { 0. };
+        let clear = |s: f64| {
+            let height = 0.5 + (0.6 + 2.6 * layer) * smooth(s, 0., 0.3);
+            let arch = stroke * (PI * s).sin() * (1. + 0.55 * (TAU * 3. * s + phase).sin());
+            (height + arch) * self.scale
+        };
+        let mut guide = [start; INTERVALS + 1];
+        let mut run = [0.; INTERVALS + 1];
+        for k in 1..=INTERVALS {
+            let s = k as f64 / INTERVALS as f64;
             let p = mix(start, goal, s);
-            let clear = 0.5 + (0.6 + 2.6 * layer) * smooth(s, 0., 0.3);
-            self.shell.lift(p, clear * self.scale)
-        });
-        let path: Vec<Point> = std::iter::once(start).chain(combed).collect();
-        self.emit(r, &path, dice, Lay::flat(0.85, 0.45 + 0.45 * layer));
+            let across = unit(cross(self.shell.out(p), strand));
+            let curl = (PI * s).sin() * (2.3 * patch + stroke * (TAU * 1.7 * s + phase).sin());
+            guide[k] = self
+                .shell
+                .lift(add(p, mul(across, self.scale * curl)), clear(s));
+            run[k] = run[k - 1] + dist(guide[k - 1], guide[k]);
+        }
+        let spacing = if flyaway { 6. } else { 18. };
+        // Redistribute the guide's samples, with at least four segments
+        // for the turn into the band and at most the guide's resolution.
+        let intervals = (run[INTERVALS] / (spacing * self.scale))
+            .ceil()
+            .clamp(4., INTERVALS as f64) as usize;
+        // Near the hairline, take shorter steps where a strand first
+        // leaves the skin. Keep the same number of rows and let the
+        // spacing return to normal at the tie.
+        let edge = smooth(self.growth.inside(r.rest), 23., 7.);
+        let mut path = Vec::with_capacity(intervals + 1);
+        let mut position = [0.; INTERVALS + 1];
+        position[intervals] = 1.;
+        path.push(start);
+        for (k, pos) in position.iter_mut().enumerate().take(intervals).skip(1) {
+            *pos = pulled_distance(k as f64 / intervals as f64, edge);
+            let wanted = run[INTERVALS] * *pos;
+            let i = run.partition_point(|&d| d < wanted).clamp(1, INTERVALS);
+            let span = run[i] - run[i - 1];
+            let f = if span > 0. {
+                (wanted - run[i - 1]) / span
+            } else {
+                0.
+            };
+            let p = mix(guide[i - 1], guide[i], f);
+            let s = ((i - 1) as f64 + f) / INTERVALS as f64;
+            // Fine hairs can bend away from the comb at the root.
+            // Fade the bend before they gather at the band.
+            let mm = wanted / self.scale;
+            let across = unit(cross(self.shell.out(p), strand));
+            let bow =
+                edge * smooth(mm, 0., 9.) * smooth(mm, 38., 13.) * 1.5 * (phase + 0.091 * mm).sin();
+            let p = add(p, mul(across, self.scale * bow));
+            path.push(self.shell.lift(p, clear(s)));
+        }
+        path.push(guide[INTERVALS]);
+        let lay = Lay {
+            profile: WidthProfile::Fine,
+            width: if flyaway {
+                0.26
+            } else {
+                dice.between(0.65, 0.91)
+            },
+            depth: 0.45 + 0.45 * layer,
+            twist: 0.46 * dice.swing(),
+            light: 1. + 0.12 * patch,
+        };
+        self.emit(r, &mut path, dice, lay, Some(&position[..=intervals]));
     }
 
     /// A curl spirals around a slightly bowed lock. The roots share a
@@ -1096,7 +1311,7 @@ impl Groomer<'_> {
         let radius = dice.between(1.4, 2.62) * (0.45 + 0.55 * edge);
         let ellipse = dice.between(0.71, 1.12);
         let bend = mul(add(mul(x, patch(5.)), mul(y, patch(6.))), 0.16 * long);
-        let path: Vec<Point> = (0..ROWS)
+        let mut path: Vec<Point> = (0..ROWS)
             .map(|k| {
                 let s = k as f64 / (ROWS - 1) as f64;
                 let angle = phase + hand * (TAU * turns * s + 0.33 * (TAU * s + phase).sin());
@@ -1113,12 +1328,13 @@ impl Groomer<'_> {
             })
             .collect();
         let lay = Lay {
+            profile: WidthProfile::Full,
             width: dice.between(0.32, 0.69),
             depth: 0.23,
             twist: dice.swing(),
             light: 1. + 0.17 * patch(7.),
         };
-        self.emit(r, &path, dice, lay);
+        self.emit(r, &mut path, dice, lay, None);
     }
 
     /// Fibres from the upper and lower banks converge as they turn
@@ -1258,7 +1474,13 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
     let mut g = Groomer {
         growth,
         shell: Shell::new(centre, scale, solid),
+        under: loose.then(|| Shell::new(centre, scale, &skin[..skull])),
         ears: Guard::new((skull..skin.len()).map(skin_at)),
+        pinnae: if growth.style == Hair::None {
+            pinna::Pinnae::default()
+        } else {
+            pinna::Pinnae::new(face, &skin)
+        },
         lids: lids::Lids::new(face, &skin),
         face,
         scale,
@@ -1283,10 +1505,32 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
                 let line = bell(p[0], PART, 7.) * smooth(p[1], 70., 30.);
                 0.21 * thin * growth.cover(p) * (1. + 1.18 * top + 1.65 * line)
             };
-            for (r, mut dice) in g.roots(&skin, &ns, 0xB0B0, parted) {
-                g.bob(&r, &mut dice);
+            let guides: Vec<_> = g
+                .roots(&skin, &ns, 0xB0B0, parted)
+                .into_iter()
+                .map(|(r, mut dice)| {
+                    let guide = g.bob_guide(&r, &mut dice);
+                    (r, dice, guide)
+                })
+                .collect();
+            let exposure = bob::exposure(
+                &g.shell,
+                guides.iter().map(|(_, _, guide)| guide.path.as_slice()),
+            );
+            let mut by_segment = exposure.as_slice();
+            let count = exposure.len() + guides.len();
+            let mut controls = Vec::with_capacity(count);
+            for (r, mut dice, guide) in guides {
+                let (samples, rest) = by_segment.split_at(guide.path.len() - 1);
+                g.bob(&r, &mut dice, guide, samples, &mut controls);
+                by_segment = rest;
             }
-            chains = g.curtain();
+            debug_assert_eq!(controls.len(), count);
+            chains = g.curtain(
+                controls
+                    .into_iter()
+                    .flat_map(|(i, free)| [(i, free), (i + 1, free)]),
+            );
         }
         Hair::Ponytail => {
             let tie = place([0., 104., 1738.]);
@@ -1379,6 +1623,75 @@ mod tests {
     const WOMAN: &str = "26y woman 165cm 60kg";
 
     #[test]
+    fn pulled_rows_start_close_to_the_skin_then_gather_at_the_same_tie() {
+        for i in 0..=16 {
+            let edge = i as f64 / 16.;
+            for steps in 4..=32 {
+                let n = steps as f64;
+                let pos = |k| pulled_distance(k as f64 / n, edge);
+                assert_eq!(pos(0), 0.);
+                assert_eq!(pos(steps), 1.);
+                for k in 1..=steps {
+                    let stride = (pos(k) - pos(k - 1)) * n;
+                    assert!((0.2..=19. / 15.).contains(&stride));
+                    if i == 0 {
+                        assert_eq!(pos(k), k as f64 / n);
+                    }
+                }
+                if i == 16 {
+                    assert!(pos(1) * n < 0.56);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_locks_taper_by_guide_distance_even_on_uneven_rows() {
+        let positions = [0., 0.25, 0.5, 1., 2.];
+        let path = positions.map(|s| [0., 0., 12. * s]);
+        let draw = |profile| {
+            let mut strips = Ribbons::default();
+            let look = Look {
+                width: 1.,
+                taper: 0.11,
+                root: [0.; 3],
+                tip: [1.; 3],
+                twist: 0.,
+            };
+            strips.push_spaced(
+                &path,
+                Some(&positions),
+                profile,
+                |_, _| [1., 0., 0.],
+                &look,
+                (&[0; 4], [1., 0., 0., 0.]),
+            );
+            let mut widths = [0.; 5];
+            for (i, p) in path.iter().enumerate() {
+                let a = strips.at[2 * i];
+                let b = strips.at[2 * i + 1];
+                assert_eq!(mix(a, b, 0.5), *p);
+                widths[i] = dist(a, b);
+            }
+            widths
+        };
+        let fine = draw(WidthProfile::Fine);
+        let full = draw(WidthProfile::Full);
+        assert_eq!((fine[0], full[0]), (0.5, 1.));
+        for widths in [fine, full] {
+            assert!(widths.windows(2).all(|w| w[0] > w[1]));
+            assert!((widths[4] - 0.11).abs() < 1e-12);
+        }
+        assert!((fine[2] - 0.49390625).abs() < 1e-12);
+        // The fourth row is halfway along this guide.
+        assert!((fine[3] - 0.461).abs() < 1e-12);
+        assert!((full[3] - 0.7775).abs() < 1e-12);
+        for i in 0..4 {
+            assert!(fine[i] < full[i]);
+        }
+    }
+
+    #[test]
     fn unused_links_are_zero_after_quantizing_loose_strands() {
         let mut joints = [103, 118, 121, 115];
         let weights = whole(&mut joints, [0.5, 0.000001, 0., 0.499999]);
@@ -1422,6 +1735,65 @@ mod tests {
                 assert!(length >= 15., "{style:?} at {x} fades in {length} mm");
             }
         }
+    }
+
+    #[test]
+    fn fine_hairs_extend_the_nape_without_a_second_density_peak() {
+        for (style, plateau) in [
+            (Hair::Crop, 1.05),
+            (Hair::Bob, 0.21),
+            (Hair::Ponytail, 0.27),
+            (Hair::Coils, 0.17),
+        ] {
+            let g = Growth::new(&body(WOMAN, style, Tone::Warm));
+            for x in [-35., -17., 0., 17., 35.] {
+                let mut profile = Vec::new();
+                for i in 0..220 {
+                    let z = 1585. + 0.25 * f64::from(i);
+                    let p = [x, 76., z];
+                    let main = if style == Hair::Crop {
+                        g.faded(p)
+                    } else {
+                        g.cover(p)
+                    };
+                    let fine = g.fringe_density(p);
+                    assert!(fine >= 0.);
+                    profile.push((g.inside(p), main, main + fine / plateau));
+                }
+                // Sort by distance inside the *local* hairline so that
+                // measuring across a wavy hairline cannot create a dip.
+                profile.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert_eq!(profile.first().unwrap().2, 0.);
+                assert_eq!(profile.last().unwrap().2, 1.);
+                assert!(profile.iter().any(|&(_, main, all)| main == 0. && all > 0.));
+                assert!(
+                    profile
+                        .windows(2)
+                        .all(|pair| pair[0].2 <= pair[1].2 + 1e-12)
+                );
+                let mut fade = profile.iter().filter(|&&(_, _, all)| all > 0. && all < 1.);
+                let begin = fade.next().unwrap().0;
+                assert!(fade.next_back().unwrap().0 - begin >= 15.);
+            }
+        }
+    }
+
+    #[test]
+    fn fine_hairs_fade_out_at_the_neck_even_in_a_dip_in_the_hairline() {
+        let g = Growth::new(&body(WOMAN, Hair::Coils, Tone::Warm));
+        let mut dips = 0;
+        for y in [65., 76., 85.] {
+            for x in -35..=35 {
+                let p = [f64::from(x), y, 1585.];
+                if g.inside(p) > -12. {
+                    dips += 1;
+                }
+                assert_eq!(g.fringe_density(p), 0., "{p:?}");
+                assert_eq!(g.cover(p), 0., "{p:?}");
+                assert_eq!(g.fringe_density([p[0], y, 1584.]), 0.);
+            }
+        }
+        assert!(dips > 0);
     }
 
     #[test]
@@ -1503,8 +1875,8 @@ mod tests {
         let check = |text: &str, hair: Hair| {
             let b = body(text, hair, Tone::Warm);
             // Most hair lies within 4 mm of the skin. Further off, a thinned skin picks out
-            // suspects quickly and the whole skin judges them. No strand takes a 32 mm step,
-            // so none can cross the skull unseen.
+            // suspects quickly and the whole skin judges them. This samples the stations.
+            // A short step can still cross a thin surface between its ends.
             let near = Skin::new(&b, parts, 4., 1);
             let thin = Skin::new(&b, parts, 32., 41);
             let whole = Skin::new(&b, parts, 32., 1);
@@ -1526,6 +1898,27 @@ mod tests {
             let depths = r.at.iter().filter_map(|&p| above(p)).filter(|&h| h < -1.);
             let (inside, deepest) = depths.fold((0, 0.), |(n, d), h| (n + 1, h.min(d)));
             let all = each(&r);
+            // Two clear rows can still span a fold of the ear. Check
+            // their swept half-widths on the finished strips at bind.
+            let face = parts.iter().find(|p| is(p, "face")).unwrap();
+            let skin = fitted(&b, face);
+            let pinnae = pinna::Pinnae::new(face, &skin);
+            for (i, strip) in all.iter().enumerate() {
+                for (k, edges) in strip.windows(4).step_by(2).enumerate() {
+                    let path = [middle(edges), middle(&edges[2..])];
+                    let radius = 0.5 * dist(edges[0], edges[1]).max(dist(edges[2], edges[3]));
+                    assert!(
+                        !pinnae.blocked(path[0], path[1], radius),
+                        "{hair:?} strip {i}, segment {k} overlaps the pinna"
+                    );
+                }
+            }
+            let max_step = all
+                .iter()
+                .flat_map(|s| s.windows(4).step_by(2))
+                .map(|w| dist(middle(w), middle(&w[2..])))
+                .fold(0., f64::max);
+            assert!(max_step <= 32., "{hair:?}: longest step {max_step} mm");
             let loose: Vec<Point> = all
                 .iter()
                 .map(|s| middle(s))
@@ -1564,6 +1957,11 @@ mod tests {
                 (WOMAN, Hair::Ponytail),
                 (WOMAN, Hair::Coils),
                 (EXAMPLE_ADULT, Hair::Crop),
+                (EXAMPLE_ADULT, Hair::Ponytail),
+                (
+                    "68y man 5ft 11in 185lb 12% body fat long legs",
+                    Hair::Ponytail,
+                ),
                 (EXAMPLE_CHILD, Hair::Auto),
             ]
             .map(|(text, hair)| scope.spawn(move || check(text, hair)))

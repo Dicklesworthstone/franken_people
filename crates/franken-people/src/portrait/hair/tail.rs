@@ -1,8 +1,8 @@
 //! Loose lengths tied at a band. The six motion links carry the whole
 //! tail. Its cross sections are drawn in the plane normal to that curve.
 use super::{
-    Chain, Dice, Groomer, Lay, Look, Point, TAU, add, bell, cross, lock_centre, lock_dice, mix,
-    mul, smooth, sub, unit,
+    Chain, Dice, Groomer, Lay, Look, Point, TAU, add, bell, cross, dist, lock_centre, lock_dice,
+    mix, mul, smooth, sub, unit,
 };
 
 const ROWS: usize = 57;
@@ -13,15 +13,24 @@ const LONGEST: f64 = 1.04;
 
 /// Rest millimetres from the band. Let the tail fall away from the
 /// skull before giving the hanging part a slight lateral bend.
-fn centreline(s: f64) -> Point {
+fn suspension(s: f64) -> Point {
     let fall = s * LENGTH_MM;
     let away = 34. * (1. - (-fall / 26.).exp());
-    let free = smooth(fall, 4., 115.);
     [
-        3. * (TAU * 0.8 * s).sin() + 4. * free * (TAU * (1.26 * s + 0.07)).sin(),
-        away - 0.05 * fall + 4.8 * free * (TAU * (0.96 * s + 0.11)).sin(),
+        3. * (TAU * 0.8 * s).sin(),
+        away - 0.05 * fall,
         -(fall - 0.72 * away).max(-2.) + 4. * bell(fall, 14., 12.),
     ]
+}
+
+/// Let the hair wave across the hanging links. Baking those waves into
+/// the six spring directions would pull the last link away from vertical.
+fn centreline(s: f64) -> Point {
+    let mut p = suspension(s);
+    let free = smooth(s * LENGTH_MM, 4., 115.);
+    p[0] += 4. * free * (TAU * (1.26 * s + 0.07)).sin();
+    p[1] += 4.8 * free * (TAU * (0.96 * s + 0.11)).sin();
+    p
 }
 
 /// A strand's position in the band and its bends relative to the rest curve.
@@ -83,6 +92,7 @@ impl TailStrand {
             ripples: dice.between(8.5, 11.8),
             lay: Lay {
                 width,
+                profile: super::WidthProfile::Full,
                 twist,
                 depth: 0.35 + 0.65 * off,
                 light: lock.between(0.84, 1.14),
@@ -128,11 +138,28 @@ impl TailStrand {
     }
 }
 
+/// Measure the spread about each straight link from both edges of the
+/// actual ribbons. Reserve room at both ends for the widest section
+/// in between. Include waves, strays and the lift over the fitted skin.
+fn radii(at: &[Point], step: f64, points: &[Point], loose: &[[f64; 2]]) -> [f64; LINKS + 1] {
+    let mut spread = [0_f64; LINKS + 1];
+    for (&p, &[run, _]) in points.iter().zip(loose) {
+        let t = run / step;
+        let i = (t as usize).min(LINKS - 1);
+        let axis = mix(at[i], at[i + 1], t - i as f64);
+        let r = dist(p, axis);
+        spread[i] = spread[i].max(r);
+        spread[i + 1] = spread[i + 1].max(r);
+    }
+    spread
+}
+
 impl Groomer<'_> {
     pub(super) fn tail(&mut self, tie: Point, bind: usize) -> Chain {
         let scale = self.scale;
         let len = LENGTH_MM * scale;
         let axis = |s: f64| add(tie, mul(centreline(s), scale));
+        let first = self.out.at.len();
         for i in 0..2600_u64 {
             let mut dice = Dice::new(0x7A11 ^ i << 4);
             let strand = TailStrand::new(&mut dice);
@@ -146,11 +173,28 @@ impl Groomer<'_> {
                     .shell
                     .lift(add(axis(s), mul(offset, scale)), 2. * scale);
             }
-            self.emit_facing(bind, &path, &facing, &mut dice, strand.lay);
+            self.emit_facing(bind, &path, &facing, &mut dice, strand.lay, None);
             self.out.hang(ROWS, |k, _| {
                 [k as f64 / (ROWS - 1) as f64 * strand.length * len, 1.]
             });
         }
+        let at: Vec<Point> = (0..=LINKS)
+            .map(|k| {
+                add(
+                    tie,
+                    mul(suspension(LONGEST * k as f64 / LINKS as f64), scale),
+                )
+            })
+            .collect();
+        let step = LONGEST * len / LINKS as f64;
+        let spread = radii(&at, step, &self.out.at[first..], &self.out.loose[first..]);
+        // Preserve the rest shape where the tail emerges from the band.
+        let clear = at
+            .iter()
+            .zip(spread)
+            .map(|(&p, radius)| (self.shell.gap(p) - 0.3).min(radius))
+            .collect();
+
         // The band itself.
         let ring: Vec<Point> = (0..=36)
             .map(|k| {
@@ -169,20 +213,68 @@ impl Groomer<'_> {
         let (j, w) = self.bind(bind);
         let j = j.to_vec();
         self.out.push(&ring, |_, p| sub(p, tie), &look, (&j, w));
-        let at: Vec<Point> = (0..=LINKS)
-            .map(|k| axis(LONGEST * k as f64 / LINKS as f64))
-            .collect();
-        // The tail is about 18 mm thick on each side of its middle.
-        let clear = at
-            .iter()
-            .map(|&p| (self.shell.gap(p) - 0.3).min(18. * scale))
-            .collect();
         Chain {
             at,
-            step: LONGEST * len / LINKS as f64,
+            step,
             clear,
             stiff: 5.,
             damping: 0.22,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_section_needs_space_at_both_ends_of_its_link() {
+        let axis: Vec<_> = (0..=LINKS).map(|i| [2., 0., -10. * i as f64]).collect();
+        let points = [
+            [2., 3., -13.],
+            [5., 4., -19.],
+            [2., 1., -20.],
+            [2., 6., -60.],
+        ];
+        let loose = [13., 19., 20., 60.].map(|run| [run, 1.]);
+        assert_eq!(
+            radii(&axis, 10., &points, &loose),
+            [0., 5., 5., 1., 0., 6., 6.]
+        );
+    }
+
+    #[test]
+    fn the_band_keeps_its_radius_as_the_tail_opens_and_feathers() {
+        let mut ends = Vec::new();
+        let mut widths = Vec::new();
+        for i in 0..2600_u64 {
+            let hair = TailStrand::new(&mut Dice::new(0x7A11 ^ i << 4));
+            let [x, y] = hair.section(0.);
+            assert!(x.hypot(y) <= 5.5);
+            assert!((x - 5.5 * hair.root[0]).abs() < 1e-12);
+            assert!((y - 4.4 * hair.root[1]).abs() < 1e-12);
+            assert!(hair.length > 0. && hair.length <= LONGEST);
+            widths.push(hair.lay.width);
+            let mut last = add(centreline(0.), hair.offset(0.));
+            for k in 1..ROWS {
+                let s = k as f64 / (ROWS - 1) as f64 * hair.length;
+                let here = add(centreline(s), hair.offset(s));
+                let step_mm = dist(here, last);
+                assert!(
+                    step_mm > 0. && step_mm < 10.,
+                    "strand {i}, step {k}: {step_mm} mm"
+                );
+                last = here;
+            }
+            ends.push(last[2]);
+        }
+        // A straight cut with uniformly distributed lengths has roughly
+        // as many tips at the lowest end as in the middle of the spread.
+        ends.sort_by(f64::total_cmp);
+        let mid = ends[ends.len() / 2];
+        let count = |z: f64| ends.iter().filter(|&&v| v >= z && v < z + 1.).count();
+        assert!(count(ends[0]) < count(mid));
+        assert!(widths.iter().any(|&x| x < 0.27));
+        assert!(widths.iter().any(|&x| x > 0.27));
     }
 }

@@ -6,7 +6,9 @@ python3 -B scripts/check_hair_turn.py bob.glb
 Uses NumPy and SciPy. The usual pass takes every sixth key and every fifth scalp
 vertex, as in the focused Rust test. --dense takes every vertex at every key.
 Depth is a signed projection on the nearest skin vertex normal. The report
-keeps the size of the search window and counts of unobserved points.
+keeps the size of the search window and counts of unobserved points. Both
+passes check taper at bind and test full ribbons against the pinnae.
+The dense pass also tests for crossings at each delivered key.
 """
 import argparse
 from hashlib import sha256
@@ -18,6 +20,7 @@ from time import monotonic
 import numpy as np
 from scipy.spatial import cKDTree
 
+from check_hair_ears import crossings, ear_indices
 from check_motion_surface import Export, rotation
 
 
@@ -136,6 +139,81 @@ def tail_starts(roots, stop, joints, base, *, extras=None):
     return hanging
 
 
+def ribbon_taper(points, first):
+    """Can each strip have nonincreasing widths before rounding to float32?"""
+    rows = points.reshape(-1, 2, 3)
+    packed = rows.astype(np.float32)
+    need(np.isfinite(packed).all() and np.array_equal(rows, packed), "invalid ribbon positions")
+    need((rows[:, 0] != rows[:, 1]).any(axis=1).all(), "collapsed ribbon row")
+    # The original coordinate lies between the midpoints to the next
+    # two floats. Bound the distance between the two boxes in metres.
+    lo, hi = [(rows + np.nextafter(packed, np.float32(end)).astype(float)) / 2
+              for end in (-np.inf, np.inf)]
+    a = lo[:, 0] - hi[:, 1]
+    b = hi[:, 0] - lo[:, 1]
+    lower = length(np.maximum(0., np.maximum(a, -b)))
+    upper = length(np.maximum(abs(a), abs(b)))
+    need(np.isfinite(upper).all(), "unbounded ribbon width")
+
+    # A series of small increases may be conclusive together even if
+    # every adjacent pair overlaps. Start over on each strip, including the band.
+    starts = first // 2
+    counts = np.diff(np.r_[starts, len(rows)])
+    gaps = np.zeros(len(first))
+    overlap = 0
+    for count in np.unique(counts):
+        strips = np.flatnonzero(counts == count)
+        at = starts[strips, None] + np.arange(count)
+        low, high = lower[at], upper[at]
+        ceiling = np.minimum.accumulate(high, axis=1)
+        gaps[strips] = np.max(low[:, 1:] - ceiling[:, :-1], axis=1)
+        overlap += int(np.count_nonzero((low[:, 1:] <= high[:, :-1]) & (low[:, :-1] <= high[:, 1:])))
+    bad = np.flatnonzero(gaps > 0.)
+    return dict(strips=len(first), steps=len(rows)-len(first), overlapping_steps=overlap,
+                inverted_strips=len(bad), first_inverted=int(bad[0]) if len(bad) else None,
+                max_increase_lower_bound_mm=1000 * float(gaps.max(initial=0.)))
+
+
+def strand_profile(points_mm, first, tail, tie_mm=None):
+    """Measure bind-space centreline steps within each strip, never between strips."""
+    centre = points_mm.reshape(-1, 2, 3).mean(axis=1, dtype=np.float64)
+    ends = np.r_[first[1:] // 2, len(centre)]
+    owner = np.repeat(np.arange(len(first)), ends - first // 2)
+    same = owner[:-1] == owner[1:]
+    steps = length(np.diff(centre, axis=0)[same])
+    strip = owner[:-1][same]
+    need(len(steps) and np.isfinite(steps).all(), "invalid strand steps")
+
+    def group(mask):
+        chosen = np.flatnonzero(mask[strip])
+        need(len(chosen), "empty strand group")
+        longest = chosen[steps[chosen].argmax()]
+        return dict(strips=int(mask.sum()), segments=len(chosen),
+                    max_step_mm=float(steps[longest]), longest_strip=int(strip[longest]),
+                    over_32_mm=int((steps[chosen] > 32.).sum()))
+
+    if tail is None:
+        return dict(rooted=group(np.ones(len(first), bool)))
+    # tail_starts includes the closed band as the last off-scalp
+    # strip. It has neither a follicle nor a free tip.
+    tied = np.flatnonzero(tail)
+    need(len(tied) >= 2, "no free tail")
+    loose = tail.copy()
+    loose[tied[-1]] = False
+    tips = centre[ends[loose] - 1, 1]  # glTF Y up, before posing
+    above = tips - tips.min()
+    # The pulled strips precede the loose tail. Fine edge hairs come
+    # after its band. A pulled strip can finish as a short temple wisp.
+    count = int(tied[0])
+    need(count > 0 and tie_mm is not None and np.isfinite(tie_mm).all(), "missing pulled hair or tie")
+    gap = length(centre[ends[:count] - 1] - tie_mm)
+    pulled = dict(strips=count, outside_12_mm=int((gap > 12.).sum()),
+                  furthest_strip=int(gap.argmax()), furthest_from_tie_mm=float(gap.max()))
+    return dict(rooted=group(~tail), pulled=pulled, band_strip=int(tied[-1]),
+                tail=dict(**group(loose), tip_range_mm=float(above.max()),
+                          within_lowest_1_mm=int((above <= 1.).sum())))
+
+
 def roots_at_rest(positions, roots, skin, normals, tie_mm=None, tail=None):
     """The separate tail starts at the tie. Its attachment is a cluster off the scalp."""
     middle = (positions[roots] + positions[roots + 1]) / 2
@@ -206,7 +284,11 @@ def inspect(path, blob, dense=False):
     need(doc["accessors"][attr["WEIGHTS_0"]].get("normalized") and raw.dtype == np.uint16
          and joints.dtype == np.uint8 and joints.shape == raw.shape == (len(points), 4)
          and (raw.sum(1) == 65535).all() and not joints[raw == 0].any(), "invalid hair weights")
-    first, stop = scalp(m.read(draw["indices"]), len(points), draw["extras"]["brows"])
+    indices = m.read(draw["indices"])
+    first, stop = scalp(indices, len(points), draw["extras"]["brows"])
+    quads = indices.astype(np.int64).reshape(-1, 6)
+    quads = quads[quads[:, 0] < stop]
+    ears = ear_indices(m)
     points, joints, weights = points[:stop], joints[:stop], raw[:stop] / 65535.
     base = len(m.joints)
     need(set(np.unique(joints[weights > 0])) <= {head, neck, *range(base, len(bind))}, "invalid hair joint")
@@ -216,8 +298,11 @@ def inspect(path, blob, dense=False):
         tie = np.linalg.inv(bind[skin["joints"].index(hinge)])[:3, 3] * 1000
         tail = tail_starts(first, stop, joints, base, extras=draw["extras"])
     roots = roots_at_rest(points*1000, first, m.vertices*1000, m.normals, tie, tail)
+    profile = strand_profile(points*1000, first, tail, tie)
+    profile["pinnae"] = crossings(points*1000, quads, first, {k: m.vertices[f]*1000 for k, f in ears.items()})
     widths = length(points[first] - points[first+1])*1000
     need((widths > 0).all(), "collapsed root")
+    profile["taper"] = ribbon_taper(points, first)
     take = np.arange(0, stop, 1 if dense else 5)
     swing = (joints[take] >= base).any(1)
     rows = []
@@ -237,14 +322,20 @@ def inspect(path, blob, dense=False):
         level = (rest @ world[neck])[1, 3]
         row = clearance(hair*1000, face*1000, normals, level*1000)
         row["point"] = int(take[row["point"]])
+        if dense:
+            row["pinnae"] = crossings(hair*1000, quads, first, {k: face[f]*1000 for k, f in ears.items()})
         travel = length(hair[swing] - points[take[swing]])
         rows.append(dict(key=i, time_s=float(m.times[i]), swing_mm=float(travel.max(initial=0)*1000), **row))
     furthest = max(r["swing_mm"] for r in rows)
     minimum = SWING_MM.get(style)
     passed = roots["passed"] and (minimum is None or furthest > minimum) and not any(r["too_deep"] for r in rows)
+    passed &= not any(side["crossing_pairs"] for r in [profile, *rows] for side in r.get("pinnae", {}).values())
+    passed &= profile["taper"]["inverted_strips"] == 0
+    passed &= not any(profile[k]["over_32_mm"] for k in ("rooted", "tail") if k in profile)
     return dict(**provenance, fit=meta["id"], model=meta["model"], portrait=meta["portrait"], style=style,
                 loose_joints=len(links), vertices=stop, width_quartiles_mm=np.percentile(widths, [25, 50, 75]).tolist(),
-                attachment=roots, swing_mm=furthest, required_over_mm=minimum, rows=rows, passed=passed)
+                groom=draw["extras"].get("groom"), ribbon_faces=2*len(quads), rest=profile, attachment=roots,
+                swing_mm=furthest, required_over_mm=minimum, rows=rows, passed=passed)
 
 
 def main():

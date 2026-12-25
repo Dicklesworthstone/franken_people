@@ -33,7 +33,7 @@ CASES = [(style, age) for style in STYLES for age in ((34, 68) if style == "crop
 INPUTS = [HERE / name for name in (
     "study_hair.py", "check_hair_turn.py", "check_motion_surface.py", "check_hairline.py",
     "check_hair_outline.py", "test_hair_turn.py", "test_hairline.py", "studio.mjs",
-    "body_views.py", "study_command.py", "study_files.py",
+    "body_views.py", "study_command.py", "study_files.py", "check_hair_ears.py", "triangle_gap.py",
 )] + [CLIP, ROOT/"assets/body.fpsolid", ROOT/"assets/portrait.fpsolid"]
 GPU = threading.Lock()
 
@@ -180,7 +180,7 @@ def study(folder, exports, case, verify):
         store(dest/"turn.json", turn)
     else:
         need(read(dest/"turn.json") == turn, "different turn measurements")
-    need(turn["passed"], "root, swing or depth failure")
+    need(turn["passed"], f"{key} failed a root, taper, step, swing, ear or depth check. See {dest/'turn.json'}")
     base = Groom(path)
     control = f"reference-{age}" if style == "crop" else f"coils-{age}-warm"
     nape = base.nape(base if style == "coils" else Groom(file(control)))
@@ -190,7 +190,7 @@ def study(folder, exports, case, verify):
         store(dest/"geometry.json", geometry)
     else:
         need(read(dest/"geometry.json") == geometry, "changed geometry")
-    print(key, "checked roots, motion, colour and density", flush=True)
+    print(key, "checked roots, motion, pinnae, colour and density", flush=True)
     stills = photograph(dest, path, base.sha, False, verify, base.at_start())
     print(key, "checked five views", flush=True)
     film = photograph(dest, path, base.sha, True, verify, None)
