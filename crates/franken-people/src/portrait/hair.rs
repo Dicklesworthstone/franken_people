@@ -214,13 +214,44 @@ impl Growth {
         if self.style == Hair::None || p[2] < NAPE_FLOOR_MM {
             return -100.;
         }
-        let az = around(p);
+        let wander = 3.6 * noise(p[0] / 5.2, (p[2] + p[1]) / 6.1, 2048)
+            + 1.8 * noise(p[0] * 0.6, p[1] * 0.4, 577);
+        p[2] - (self.margin_height(around(p)) + wander)
+    }
+
+    fn margin_height(&self, az: f64) -> f64 {
         // The temples recede first. Sideburns are a grown man's.
         let temple = 13. * self.recession * bell(az, 36., 15.) + 5. * self.recession;
         let burn = (1. - self.burns) * 26. * bell(az, 72., 7.);
-        let wander = 3.6 * noise(p[0] / 5.2, (p[2] + p[1]) / 6.1, 2048)
-            + 1.8 * noise(p[0] * 0.6, p[1] * 0.4, 577);
-        p[2] - (table(&HAIRLINE, az) + temple + burn + wander)
+        table(&HAIRLINE, az) + temple + burn
+    }
+
+    /// At a steep temple a root well above the local hairline can still
+    /// lie close to bare skin. Unroll a short arc on each side of this
+    /// root and project onto those two segments. Keep the irregularity
+    /// at the root, but use the smooth margin to estimate the slopes.
+    /// Return the distance in rest mm and the nominal width multiplier.
+    fn pulled_edge(&self, p: Point) -> (f64, f64) {
+        const SPAN_DEG: f64 = 6.;
+        let height = self.inside(p).max(0.);
+        let run = p[0].hypot(p[1] - CENTRE[1]) * SPAN_DEG.to_radians();
+        let az = around(p);
+        // The nape already has a separate, wider fade. Return to it
+        // over the same arc as the change in follicle density.
+        let side = smooth(az, 136., 106.);
+        if side == 0. || run == 0. {
+            return (height, 1.);
+        }
+        let here = self.margin_height(az);
+        let mut nearest = height;
+        for angle in [az - SPAN_DEG, az + SPAN_DEG] {
+            let rise = self.margin_height(angle.clamp(0., 180.)) - here;
+            let along = (rise * height / (rise * rise + run * run)).clamp(0., 1.);
+            nearest = nearest.min((run * along).hypot(height - rise * along));
+        }
+        let margin = mix_1(height, nearest, side);
+        let width = 1. - 0.32 * side * smooth(margin, 14., 3.);
+        (margin, width)
     }
 
     /// Tight coils scatter light, while straight locks keep a soft streak.
@@ -1239,7 +1270,8 @@ impl Groomer<'_> {
         // Near the hairline, take shorter steps where a strand first
         // leaves the skin. Keep the same number of rows and let the
         // spacing return to normal at the tie.
-        let edge = smooth(self.growth.inside(r.rest), 23., 7.);
+        let (margin, fineness) = self.growth.pulled_edge(r.rest);
+        let edge = smooth(margin, 23., 7.);
         let mut path = Vec::with_capacity(intervals + 1);
         let mut position = [0.; INTERVALS + 1];
         position[intervals] = 1.;
@@ -1266,13 +1298,14 @@ impl Groomer<'_> {
             path.push(self.shell.lift(p, clear(s)));
         }
         path.push(guide[INTERVALS]);
+        let width = if flyaway {
+            0.26
+        } else {
+            dice.between(0.65, 0.91)
+        };
         let lay = Lay {
             profile: WidthProfile::Fine,
-            width: if flyaway {
-                0.26
-            } else {
-                dice.between(0.65, 0.91)
-            },
+            width: width * fineness,
             depth: 0.45 + 0.45 * layer,
             twist: 0.46 * dice.swing(),
             light: 1. + 0.12 * patch,
@@ -1621,6 +1654,39 @@ mod tests {
     use std::collections::HashSet;
 
     const WOMAN: &str = "26y woman 165cm 60kg";
+
+    #[test]
+    fn account_for_the_rising_hairline_on_both_sides_of_each_ear() {
+        let g = Growth::new(&body("34y man 178cm 78kg", Hair::Ponytail, Tone::Warm));
+        for side in [-1., 1.] {
+            for az in [57_f64, 114.] {
+                let angle = az.to_radians();
+                let p = [
+                    side * 76. * angle.sin(),
+                    CENTRE[1] - 76. * angle.cos(),
+                    g.margin_height(az) + 14.,
+                ];
+                let height = g.inside(p);
+                let (margin, width) = g.pulled_edge(p);
+                assert!(width > 0. && width < 1.);
+                assert!(
+                    height > 8. && margin > 0. && margin < height * 0.5,
+                    "{az} {height} {margin}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_centre_of_the_nape_keeps_its_vertical_fade() {
+        let g = Growth::new(&body(WOMAN, Hair::Ponytail, Tone::Warm));
+        let behind = |z| [0., 90., z];
+        assert_eq!(g.pulled_edge(behind(1584.)), (0., 1.));
+        for mm in 0..50 {
+            let p = behind(1590. + f64::from(mm));
+            assert_eq!(g.pulled_edge(p), (g.inside(p).max(0.), 1.));
+        }
+    }
 
     #[test]
     fn pulled_rows_start_close_to_the_skin_then_gather_at_the_same_tie() {
