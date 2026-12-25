@@ -84,7 +84,7 @@ impl TailStrand {
             turns,
             amplitude,
             bend: TAU * lock.next(),
-            bends: 9.6 * lock.between(0.82, 1.18),
+            bends: 10.4 * lock.between(0.82, 1.18),
             wave,
             waves,
             spread,
@@ -107,7 +107,9 @@ impl TailStrand {
         let free = release * (1. + 0.50 * smooth(s, 0.63, 0.98));
         let full = 5.5 + 12.6 * smooth(s, 0., 0.30) - 10.2 * smooth(s, 0.45, 1.05);
         let [x, y, _] = mix(self.root, self.centre, 0.50 * release);
-        let spin = release * (0.41 * (4.2 * s).sin() + 0.39 * self.drift * s);
+        // The band holds the section at s = 0. Give the loose bundle
+        // a common turn of about a sixth of a revolution by the tips.
+        let spin = release * (0.41 * (4.2 * s).sin() + 0.39 * self.drift * s) - 1.2 * s;
         let (sin, cos) = spin.sin_cos();
         let sweep = TAU * self.turns * s + self.phase;
         let bend = TAU * self.bends * s + self.bend;
