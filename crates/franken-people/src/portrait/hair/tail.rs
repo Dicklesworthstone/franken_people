@@ -1,10 +1,13 @@
 //! Loose lengths tied at a band. The six motion links carry the whole
 //! tail. Its cross sections are drawn in the plane normal to that curve.
+use std::collections::BTreeMap;
+
 use super::{
     Chain, Dice, Groomer, Lay, Look, Point, TAU, add, bell, cross, dist, lock_centre, lock_dice,
     mix, mul, smooth, sub, unit,
 };
 
+const STRANDS: usize = 2600;
 const ROWS: usize = 57;
 const LINKS: usize = 6;
 const LENGTH_MM: f64 = 225.;
@@ -100,6 +103,29 @@ impl TailStrand {
         }
     }
 
+    /// The lattice point assigns a lock and seeds its wave. Near the
+    /// rim it can lie outside the band. Draw each lock towards the
+    /// mean of its actual roots, in the original strand order.
+    fn bundle() -> Vec<(Self, Dice)> {
+        let mut totals = BTreeMap::new();
+        let mut strands = Vec::with_capacity(STRANDS);
+        for i in 0..STRANDS {
+            let mut dice = Dice::new(0x7A11 ^ ((i as u64) << 4));
+            let strand = Self::new(&mut dice);
+            let (sum, count) = totals
+                .entry(strand.centre.map(f64::to_bits))
+                .or_insert(([0.; 3], 0_u32));
+            *sum = add(*sum, strand.root);
+            *count += 1;
+            strands.push((strand, dice));
+        }
+        for (strand, _) in &mut strands {
+            let (sum, count) = totals[&strand.centre.map(f64::to_bits)];
+            strand.centre = sum.map(|x| x / f64::from(count));
+        }
+        strands
+    }
+
     /// Coordinates in the section, in rest mm. Each lock has a slow
     /// sweep and a finer bend. Loose fibres depart from it gradually.
     fn section(&self, s: f64) -> [f64; 2] {
@@ -162,9 +188,7 @@ impl Groomer<'_> {
         let len = LENGTH_MM * scale;
         let axis = |s: f64| add(tie, mul(centreline(s), scale));
         let first = self.out.at.len();
-        for i in 0..2600_u64 {
-            let mut dice = Dice::new(0x7A11 ^ i << 4);
-            let strand = TailStrand::new(&mut dice);
+        for (strand, mut dice) in TailStrand::bundle() {
             let mut path = [[0.; 3]; ROWS];
             let mut facing = [[0.; 3]; ROWS];
             for k in 0..ROWS {
@@ -246,11 +270,42 @@ mod tests {
     }
 
     #[test]
+    fn each_lock_gathers_at_its_own_roots_inside_the_band() {
+        let strands = TailStrand::bundle();
+        assert_eq!(strands.len(), 2600);
+        let mut locks: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut outside = false;
+        for (i, (strand, dice)) in strands.iter().enumerate() {
+            let mut original = Dice::new(0x7A11 ^ ((i as u64) << 4));
+            let raw = TailStrand::new(&mut original);
+            assert_eq!(strand.root, raw.root);
+            assert_eq!(strand.length, raw.length);
+            assert_eq!(strand.lay.width, raw.lay.width);
+            assert_eq!(dice.0, original.0);
+            outside |= raw.centre[0].hypot(raw.centre[1]) > 1.;
+            locks
+                .entry(raw.centre.map(f64::to_bits))
+                .or_default()
+                .push(strand);
+        }
+        assert!(outside && locks.len() > 1);
+        for lock in locks.values() {
+            let centre = lock[0].centre;
+            assert!(centre[0].hypot(centre[1]) <= 1.);
+            let mut residual = [0.; 3];
+            for strand in lock {
+                assert_eq!(strand.centre, centre);
+                residual = add(residual, sub(strand.root, centre));
+            }
+            assert!(dist(residual, [0.; 3]) < 1e-12);
+        }
+    }
+
+    #[test]
     fn the_band_keeps_its_radius_as_the_tail_opens_and_feathers() {
         let mut ends = Vec::new();
         let mut widths = Vec::new();
-        for i in 0..2600_u64 {
-            let hair = TailStrand::new(&mut Dice::new(0x7A11 ^ i << 4));
+        for (i, (hair, _)) in TailStrand::bundle().into_iter().enumerate() {
             let [x, y] = hair.section(0.);
             assert!(x.hypot(y) <= 5.5);
             assert!((x - 5.5 * hair.root[0]).abs() < 1e-12);

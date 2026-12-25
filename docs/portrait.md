@@ -186,7 +186,11 @@ python3 -B scripts/test_hair_turn.py out/hair-turn/bob.glb out/hair-turn/ponytai
 
 The [reader](../scripts/check_hair_turn.py) needs NumPy and SciPy. It separates the scalp strips from the brows and lashes. It follows each joint of the second skin through the node hierarchy and subtracts the head's own motion. Joint numbers in a vertex refer to the skin's list, which can skip many nodes. At least one loose point must move more than 8 mm on the bob and 40 mm on the ponytail. The crop and coils have no loose joints.
 
-The scalp primitive records `extras.groom = "frankenpeople.groom/2"` independently of the body revision. The [tail](../crates/franken-people/src/portrait/hair/tail.rs) has 57 rows of paired edge points per loose strand, carried by six links. The six links follow the suspended curve. Individual locks can wave across it. Each end of a link reserves room for the most distant ribbon edge along that link, limited by the available clearance at rest. This estimates the space occupied by the loose tail. Check the moving vertices as well.
+The scalp primitive records `extras.groom = "frankenpeople.groom/2"` independently of the body revision. The [tail](../crates/franken-people/src/portrait/hair/tail.rs) has 57 rows of paired edge points per loose strand, carried by six links. The six links follow the suspended curve. Individual locks can wave across it.
+
+A repeatable set of points divides the band into small regions. The nearest point assigns each of the 2,600 loose strands to a lock and selects the wave shared by that lock. Some points fall outside the band. To keep the centres of the locks inside, the builder averages the starting positions of the strands in each region. As the tail opens, each strand moves halfway towards that average in the cross section. The whole section unwinds by 1.2 radians per 225 rest mm, in addition to each lock’s own turn.
+
+Each end of a link reserves room for the most distant ribbon edge along that link, limited by the available clearance at rest. This estimates the space occupied by the loose tail. Check the moving vertices as well.
 
 Older files without this field have 20 rows. The reader checks the expected count and separates the closed band from the loose tips. In `rest`, look for the longest step between row centres on each kind of strip and the number of tips within 1 mm of the lowest end. A step over 32 mm fails. A short step can still cut through an ear.
 
