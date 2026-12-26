@@ -52,11 +52,13 @@ struct Pulls {
 
 fn pulls(kind: Kind) -> Pulls {
     let (both, upper, lower): (&[Pull], &[Pull], &[Pull]) = match kind {
+        // At full strength the corner of the lips moves 12 mm in the example woman and 15 mm in
+        // the example man, within the four grades of smile in 3D scans (9.2 to 16 mm).
         Kind::CornerUp => (
             &const {
                 [
-                    pull([27., 1617.], [20., 25., 20., 27.], [6.2, 7.]),
-                    pull([39., 1649.], [18., 20., 20., 21.], [0.4, 3.4]),
+                    pull([27., 1617.], [20., 25., 20., 27.], [9.3, 10.5]),
+                    pull([39., 1649.], [18., 20., 20., 21.], [0.6, 5.1]),
                 ]
             },
             &[],
@@ -191,7 +193,7 @@ fn relief(kind: Kind, x: f64, p: Place) -> f64 {
     match kind {
         Kind::CornerUp => {
             let corner = bump(r, 27.5, 3.4) * bump(d, 0.3, 4.2);
-            fold(1.25, 1.7) + 1.1 * corner
+            fold(1.9, 2.55) + 1.65 * corner
         }
         Kind::LipUp => fold(0.8, 0.7),
         Kind::CornerDown => {

@@ -155,6 +155,18 @@ The rim is taken 15 mm above the middle of the eye. That follows from an orbit [
 
 The smile study does not say which side was slower. We chose the left. In the same blink study a closing lid reached 243 mm/s on average. The [face check](portrait.md#move-the-face) lets no point of the skin move faster than that during the motion.
 
+## Size of a smile
+
+At full strength `corner_pull` moves the corner of the lips 11.8 to 12.0 mm in the example woman and 14.5 to 14.9 mm in the example man, out, up and back, at 46° to 53° over level. We take the corner as the outermost point where `lips_part` still opens the mouth, and measure on the exported shapes.
+
+| What | People | Source |
+|---|---|---|
+| Travel of the mouth corner in four grades of smile | 9.2, 11.4, 13.5 and 16.0 mm | 3D scans of 100 people in the Binghamton facial expression database, [Fishman and others, 2022](https://doi.org/10.1016/j.bjps.2022.08.024), abstract |
+| Its direction, over all grades | 44 ± 21° azimuth and 37 ± 15° over level | the same |
+| Largest travel of the cheek in the same four grades | 4.5, 5.7, 6.8 and 7.9 mm | the same |
+
+We read only the abstract, which does not say from which axis the azimuth counts. Before this change the corner went 8.1 mm in the woman and 9.8 to 10.0 mm in the man, so her broadest smile was smaller than the slightest grade. The corners now rise more steeply than the scans' mean, near the top of their spread. By eye the lips thin at the corners in a full smile, because the upper lip and the cheeks do not yet rise with them.
+
 ## Joint strength
 
 The [strength page](strength.md) lists the tests behind `people strength`, their ages, angles and speeds, how each is scaled, and how far two other studies agree.

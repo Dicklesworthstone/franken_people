@@ -406,6 +406,9 @@ impl Channel {
 const YIELDS: &[(Kind, &[(Kind, f64)])] = &[
     (Kind::BrowIn, &[(Kind::Close, 0.35)]),
     (Kind::BrowOut, &[(Kind::Close, 0.35)]),
+    // A smile lifts the cheek into the groove beside the wing of the nose, which a wrinkled nose
+    // draws up as well. Together they folded the skin under the nostril of the example woman.
+    (Kind::Nose, &[(Kind::CornerUp, 0.25)]),
     (
         Kind::LidUp,
         &[(Kind::Close, 1.), (Kind::BrowLow, 0.3), (Kind::Nose, 0.2)],

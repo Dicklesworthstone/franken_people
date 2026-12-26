@@ -25,7 +25,7 @@ const MAX_BREATH_L: f64 = 3.;
 /// not yet a smile. More lid makes the woman look tired, and the inner brow raised looks sad. We
 /// found no published value.
 pub(crate) const RESTING_FACE: [(&str, f64); 6] = [
-    ("corner_pull", 0.2),
+    ("corner_pull", 0.13),
     ("cheek_raise", 0.12),
     ("lid_tighten", 0.12),
     ("lid_close", 0.07),
@@ -549,7 +549,7 @@ mod tests {
             let p = Pose::preset(key).unwrap();
             // Five actions on both sides, and the lips once.
             assert_eq!(p.expression.len(), 11, "{key}");
-            assert_eq!(p.expression["left.corner_pull"], 0.2, "{key}");
+            assert_eq!(p.expression["left.corner_pull"], 0.13, "{key}");
             assert_eq!(p.expression["right.lid_close"], 0.07, "{key}");
             assert_eq!(p.expression["lips_part"], 0.1, "{key}");
         }
