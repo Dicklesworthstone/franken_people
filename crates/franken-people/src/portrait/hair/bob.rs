@@ -111,23 +111,13 @@ impl BobWave {
         }
     }
 
-    /// A cubic has the same tangent on both sides of each control.
-    /// The centreline carries a shared, slow wave and a finer curl
-    /// particular to this hair. Soften the curl across the crown.
-    pub(super) fn refine(
-        &self,
-        path: &[Point],
-        shell: &Shell,
-        step: f64,
-        exposure: &[u8],
-        twist: f64,
-    ) -> Rows {
+    // Work from the original exposure decisions. A new midpoint must
+    // never propagate into the next hidden segment.
+    fn sampling(&self, path: &[Point], shell: &Shell, exposure: &[u8]) -> Vec<usize> {
         let last = path.len() - 1;
         debug_assert_eq!(last, exposure.len());
-        // Taper and separation expose some of a lock before its guide
-        // reaches the outer layer. Start curving the preceding long step,
-        // or two steps when most of that outer segment is exposed.
-        let steps = |i: usize| {
+        // The taper can reveal a little of a layer before it emerges.
+        let initial = |i: usize| {
             let n = self.divisions(exposure[i]);
             if n == 1
                 && path[i][2] < shell.centre[2] - LAYER_START_MM * shell.scale
@@ -140,7 +130,79 @@ impl BobWave {
                 n
             }
         };
-        let count = 1 + (0..last).map(steps).sum::<usize>();
+        (0..last)
+            .map(|i| {
+                let count = initial(i);
+                // The first two steps determine the direction at the root.
+                if i < 2 {
+                    return count;
+                }
+                let span = length(sub(path[i + 1], path[i]));
+                if span <= 6. * shell.scale {
+                    return 1;
+                }
+                // At ear height a long chord beside a curved patch can
+                // stand out when the overlying lock swings away.
+                if count == 1
+                    && span > 10. * shell.scale
+                    && (path[i][2] - shell.centre[2]).abs() <= 24. * shell.scale
+                    && (initial(i - 1) > 1 || (i + 1 < last && initial(i + 1) > 1))
+                {
+                    2
+                } else {
+                    count
+                }
+            })
+            .collect()
+    }
+
+    // Turn the loose ends as they leave the nape. Wind a shallow ellipse
+    // around each strand, using its phase relative to the whole lock.
+    // At small row spacings the fine ripple already separates the hairs.
+    fn loosen_ends(&self, points: &mut [Point], positions: &[f64], shell: &Shell, step: f64) {
+        debug_assert_eq!(points.len(), positions.len());
+        let rear = smooth((points[0][1] - shell.centre[1]) / shell.scale, 0., 32.);
+        if rear == 0. {
+            return;
+        }
+        let pitch = step / shell.scale;
+        for (i, p) in points.iter_mut().enumerate().skip(1) {
+            let drop = (shell.centre[2] - p[2]) / shell.scale;
+            if drop <= 64. {
+                continue;
+            }
+            let u = positions[i];
+            let next = positions.get(i + 1).copied().unwrap_or(u);
+            let gap = (u - positions[i - 1]).max(next - u) * pitch;
+            let mm = u * pitch;
+            let strength =
+                rear * smooth(drop, 64., 80.) * smooth(gap, 2., 6.) * smooth(mm, 16., 32.);
+            if strength == 0. {
+                continue;
+            }
+            let angle = TAU * mm / 48. + (self.detail - self.phase);
+            let out = shell.out(*p);
+            let side = unit(cross(out, [0., 0., -1.]));
+            let curl = add(mul(side, angle.sin()), mul(out, 0.4 * angle.cos()));
+            let amount = 0.32 * self.amplitude_mm * strength * shell.scale;
+            *p = shell.lift(add(*p, mul(curl, amount)), 0.6 * shell.scale);
+        }
+    }
+
+    /// A cubic has the same tangent on both sides of each control.
+    /// The centreline carries a shared, slow wave and a finer curl
+    /// particular to this hair. Soften the curl across the crown.
+    pub(super) fn refine(
+        &self,
+        path: &[Point],
+        shell: &Shell,
+        step: f64,
+        exposure: &[u8],
+        twist: f64,
+    ) -> Rows {
+        let last = path.len() - 1;
+        let steps = self.sampling(path, shell, exposure);
+        let count = 1 + steps.iter().sum::<usize>();
         let ripple_mm = self.ripple_mm();
         // Carry the lock's slow wave through every strand. Wind the
         // finer curl against the strand's own roll, so adjacent hairs
@@ -150,11 +212,10 @@ impl BobWave {
         let mut positions = Vec::with_capacity(count);
         points.push(path[0]);
         positions.push(0.);
-        for i in 0..last {
-            let divisions = steps(i);
+        for (i, &divisions) in steps.iter().enumerate() {
             let a = path[i];
             let b = path[i + 1];
-            if divisions == 1 && (i + 1 == last || steps(i + 1) == 1) {
+            if divisions == 1 && (i + 1 == last || steps[i + 1] == 1) {
                 points.push(b);
                 positions.push((i + 1) as f64);
                 continue;
@@ -184,6 +245,7 @@ impl BobWave {
                 positions.push(u);
             }
         }
+        self.loosen_ends(&mut points, &positions, shell, step);
         Rows { points, positions }
     }
 }
@@ -271,6 +333,71 @@ mod tests {
             let partial = rows([0, 0, 0, 3, 0, 0]);
             assert!(!partial.contains(&1.5) && partial.contains(&2.5));
             assert_eq!(rows([0; 6]), [0., 1., 2., 3., 4., 5., 6.]);
+        }
+    }
+
+    #[test]
+    fn curve_both_transitions_without_extending_the_visible_patch() {
+        let wave = BobWave::new(0.5, false, &mut Dice::new(3), &mut Dice::new(7));
+        for scale in [0.5, 1., 1.5] {
+            let origin = [0., 0., 1700.];
+            let shell = Shell::new(origin, scale, &[]);
+            let path = [48., 36., 24., 12., 0., -12., -24., -36., -48.]
+                .map(|z| add(origin, mul([90., 0., z], scale)));
+            let exposure = [0, 0, 0, 0, 7, 0, 0, 0];
+            assert_eq!(
+                wave.sampling(&path, &shell, &exposure),
+                [1, 1, 1, 2, 4, 2, 1, 1]
+            );
+            let rows = wave.refine(&path, &shell, 12. * scale, &exposure, 1.);
+            assert_eq!(rows.points[0], path[0]);
+            assert_eq!(
+                rows.positions.iter().filter(|x| x.fract() == 0.).count(),
+                path.len()
+            );
+            assert!(rows.positions.windows(2).all(|p| p[0] < p[1]));
+            // Preserve both root steps, simplify 6 mm but keep 7 mm.
+            // A 10 mm step at the edge stays single.
+            let short =
+                [0., 5., 10., 16., 23., 33., 44.].map(|y| add(origin, mul([90., y, 0.], scale)));
+            assert_eq!(
+                wave.sampling(&short, &shell, &[7, 7, 7, 7, 0, 0]),
+                [4, 4, 1, 4, 1, 1]
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_coarse_ends_at_the_back_need_the_extra_bend() {
+        let mut wave = BobWave::new(0.5, false, &mut Dice::new(3), &mut Dice::new(7));
+        wave.detail = wave.phase + TAU / 4.;
+        for scale in [0.5, 1., 1.5] {
+            let origin = [0., 0., 1700.];
+            let shell = Shell::new(origin, scale, &[]);
+            for y in [-90., 90.] {
+                let points =
+                    [32., 48., 64., 80., 96.].map(|drop| add(origin, mul([0., y, -drop], scale)));
+                let mut loose = points;
+                wave.loosen_ends(&mut loose, &[0., 1., 2., 3., 4.], &shell, 16. * scale);
+                assert_eq!(loose[..3], points[..3]);
+                if y < 0. {
+                    assert_eq!(loose, points);
+                } else {
+                    let radius = 0.32 * wave.amplitude_mm * scale;
+                    let sideways = add(points[3], [-radius, 0., 0.]);
+                    assert!(dist(loose[3], sideways) < 1e-10);
+                    // A quarter turn back leaves only the smaller outward lift.
+                    let mut raised = points;
+                    wave.detail = wave.phase;
+                    wave.loosen_ends(&mut raised, &[0., 1., 2., 3., 4.], &shell, 16. * scale);
+                    let outward = add(points[3], [0., 0.4 * radius, 0.]);
+                    assert!(dist(raised[3], outward) < 1e-10);
+                    wave.detail = wave.phase + TAU / 4.;
+                    let mut fine = points;
+                    wave.loosen_ends(&mut fine, &[0., 1., 2., 2.25, 2.5], &shell, 8. * scale);
+                    assert_eq!(fine, points);
+                }
+            }
         }
     }
 

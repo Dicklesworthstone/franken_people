@@ -188,18 +188,25 @@ impl Growth {
     /// Share of full root density at a point of the rest head, 0 to 1.
     pub(super) fn cover(&self, p: Point) -> f64 {
         let nape = smooth(around(p), 106., 136.);
-        let rise = if self.style == Hair::Crop {
-            9. + CROP_FADE_EXTRA_MM
+        let (height, rise) = if self.style == Hair::Crop {
+            (self.crop_height(p), 9. + CROP_FADE_EXTRA_MM)
         } else {
-            9.
+            (self.inside(p), 9.)
         };
-        smooth(self.inside(p), -1. - 4. * nape, 8. + rise * nape)
+        smooth(height, -1. - 4. * nape, 8. + rise * nape)
     }
 
     /// The same for hair cut short, which thins out over a wider band.
     fn faded(&self, p: Point) -> f64 {
         let nape = smooth(around(p), 106., 136.);
-        smooth(self.inside(p), -5., 17. + CROP_FADE_EXTRA_MM * nape)
+        smooth(self.crop_height(p), -5., 17. + CROP_FADE_EXTRA_MM * nape)
+    }
+
+    /// Short curls per rest square millimetre between the long spirals.
+    /// At the nape the first rise in density (long plus fine) ends at
+    /// 7 mm. Continue from there without a step. Leave the forehead open.
+    fn short_coils(&self, p: Point) -> f64 {
+        0.072 * smooth(self.inside(p), 7., 23.) * smooth(around(p), 65., 96.)
     }
 
     /// Fine roots per rest square millimetre. At the nape, fill the
@@ -234,21 +241,32 @@ impl Growth {
         table(&HAIRLINE, az) + temple + burn
     }
 
+    /// The short hairs under a pulled lock tend to lie with it.
+    /// Leave more of them loose at the very edge. Keep the draws for
+    /// their size, colour and lean independent of this decision.
+    fn brushed_back(&self, p: Point, dice: &Dice) -> bool {
+        if self.style != Hair::Ponytail {
+            return false;
+        }
+        let front = smooth(around(p), 53., 30.);
+        let loose = 0.25 * smooth(self.inside(p), 6., -5.);
+        Dice::new(dice.0 ^ 0xF102).next() < 0.95 * front * (1. - loose)
+    }
+
     /// At a steep temple a root well above the local hairline can still
     /// lie close to bare skin. Unroll a short arc on each side of this
     /// root and project onto those two segments. Keep the irregularity
     /// at the root, but use the smooth margin to estimate the slopes.
-    /// Return the distance in rest mm and the nominal width multiplier.
-    fn pulled_edge(&self, p: Point) -> (f64, f64) {
+    /// Return the distance in rest mm and how much of the side fade applies.
+    fn sloping_edge(&self, p: Point, height: f64) -> (f64, f64) {
         const SPAN_DEG: f64 = 6.;
-        let height = self.inside(p).max(0.);
         let run = p[0].hypot(p[1] - CENTRE[1]) * SPAN_DEG.to_radians();
         let az = around(p);
         // The nape already has a separate, wider fade. Return to it
         // over the same arc as the change in follicle density.
         let side = smooth(az, 136., 106.);
         if side == 0. || run == 0. {
-            return (height, 1.);
+            return (height, 0.);
         }
         let here = self.margin_height(az);
         let mut nearest = height;
@@ -257,7 +275,25 @@ impl Growth {
             let along = (rise * height / (rise * rise + run * run)).clamp(0., 1.);
             nearest = nearest.min((run * along).hypot(height - rise * along));
         }
-        let margin = mix_1(height, nearest, side);
+        (mix_1(height, nearest, side), side)
+    }
+
+    /// Measure the crop across the temple. A purely vertical fade
+    /// narrows to a sharp line here. Keep more hair in the narrow
+    /// sideburn and ease the transition behind the ear.
+    fn crop_height(&self, p: Point) -> f64 {
+        let height = self.inside(p);
+        let az = around(p);
+        if height <= 0. || az <= 36. || az >= 136. {
+            return height;
+        }
+        let (margin, _) = self.sloping_edge(p, height);
+        let strength = 0.5 + 0.5 * smooth(az, 70., 55.) + 0.25 * smooth(az, 80., 107.);
+        mix_1(height, margin, strength * smooth(az, 36., 52.))
+    }
+
+    fn pulled_edge(&self, p: Point) -> (f64, f64) {
+        let (margin, side) = self.sloping_edge(p, self.inside(p).max(0.));
         let width = 1. - 0.32 * side * smooth(margin, 14., 3.);
         (margin, width)
     }
@@ -560,6 +596,12 @@ struct Lay {
     light: f64,
 }
 
+#[derive(Clone, Copy)]
+enum CoilLayer {
+    Outer,
+    Short,
+}
+
 /// Set out every lock before deciding which strands lie on the outside.
 struct BobGuide {
     path: Vec<Point>,
@@ -717,6 +759,27 @@ struct Groomer<'a> {
     out: Ribbons,
 }
 
+/// Let neighbouring strands cross on their way off the forehead.
+/// Measure from each root so the turn ends before the hair gathers
+/// at the band, regardless of the spacing of the guide rows.
+fn bend_front(path: &mut [Point], shell: &Shell, strength: f64, phase: f64) {
+    if strength == 0. {
+        return;
+    }
+    let [root, inner @ .., _] = path else { return };
+    for p in inner {
+        let offset = sub(*p, *root);
+        let mm = length(offset) / shell.scale;
+        let amount = strength * smooth(mm, 0., 7.) * smooth(mm, 32., 12.);
+        if amount == 0. {
+            continue;
+        }
+        let across = unit(cross(shell.out(*p), offset));
+        let shift = -1.4 * shell.scale * amount * (phase + TAU * mm / 60.).cos();
+        *p = shell.lift(add(*p, mul(across, shift)), 0.5 * shell.scale);
+    }
+}
+
 /// Follow the comb through the first step, then turn the longer hairs
 /// on the crown away from one another. Rotate the direction of each
 /// original step, keeping its length before lifting it off the scalp.
@@ -866,19 +929,29 @@ impl Groomer<'_> {
     /// have their own root distribution so changing the cut does not
     /// advance the random sequence of a neighbouring long strand.
     fn fringe(&mut self, r: &Root, dice: &mut Dice) {
-        let t = self.flow(r);
-        let across = cross(r.normal, t);
+        let brushed = self.growth.brushed_back(r.rest, dice);
         let bend = dice.swing();
         let lean = dice.swing();
-        let length = self.scale * dice.between(3.5, 14.);
-        let arch = self.scale * dice.between(0.65, 2.6);
+        let (t, reach, spread, rise) = if brushed {
+            let back = [0., 0.6, 1.];
+            let along = unit(sub(back, mul(r.normal, dot(back, r.normal))));
+            (along, dice.between(8., 18.), 0.6, 0.73)
+        } else {
+            (self.flow(r), dice.between(3.5, 14.), 1., 1.)
+        };
+        let across = cross(r.normal, t);
+        let length = self.scale * reach;
+        let arch = self.scale * dice.between(0.65, 2.6) * rise;
         // Even on a bob, the fine hairs under the long locks follow
         // the skull. Lifting them onto the pinna cuts through its rim.
         let scalp = self.under.as_ref().unwrap_or(&self.shell);
         let mut path = [add(r.at, mul(r.normal, -0.35)); 5];
         for k in 1..path.len() {
             let s = k as f64 * 0.25;
-            let tangent = unit(add(t, mul(across, lean + 1.45 * (s - 0.5) * bend)));
+            let tangent = unit(add(
+                t,
+                mul(across, spread * (lean + 1.45 * (s - 0.5) * bend)),
+            ));
             let p = add(path[k - 1], mul(tangent, length * 0.25));
             let lifted = scalp.lift(p, 0.4 * self.scale + arch * (PI * s).sin());
             // Carry the deflection into the next step. A hair tucked
@@ -1338,6 +1411,8 @@ impl Groomer<'_> {
             path.push(self.shell.lift(p, clear(s)));
         }
         path.push(guide[INTERVALS]);
+        let front = smooth(around(r.rest), 46., 25.) * smooth(self.growth.inside(r.rest), 23., 7.);
+        bend_front(&mut path, &self.shell, front, phase);
         let width = if flyaway {
             0.26
         } else {
@@ -1355,15 +1430,21 @@ impl Groomer<'_> {
 
     /// A curl spirals around a slightly bowed lock. The roots share a
     /// direction and a reach, with individual pitches, tapers and turns.
-    fn coil(&mut self, r: &Root, dice: &mut Dice) {
-        const ROWS: usize = 24;
+    fn coil(&mut self, r: &Root, dice: &mut Dice, layer: CoilLayer) {
+        // The inner curls spread more across the scalp and make fewer
+        // turns. Give each turn about eight rows in either layer.
+        let (rows, reach, spread) = match layer {
+            CoilLayer::Outer => (24, 1., 1.),
+            CoilLayer::Short => (11, 0.35, 1.3),
+        };
         let [a, b, c] = r.rest;
         let patch = |i: f64| noise(a / 9. + 73. * i, (b - c) / 9., 2048);
         let edge = self.growth.cover(r.rest);
         let long = (15. + 20. * smooth(c, 1640., 1760.))
             * edge
             * (1. + 0.22 * patch(0.))
-            * dice.between(0.65, 1.06);
+            * dice.between(0.65, 1.06)
+            * reach;
         let lean = [
             0.32 * patch(1.) + 0.16 * dice.swing(),
             0.28 * patch(2.) + 0.16 * dice.swing(),
@@ -1372,21 +1453,22 @@ impl Groomer<'_> {
         let axis = unit(add(mix(r.normal, self.shell.out(r.at), 0.5), lean));
         let x = unit(cross(axis, [0.31, 0.95, 0.12]));
         let y = cross(axis, x);
-        // A short new curl makes fewer turns. Keeping the number of
-        // samples makes those turns round even at the silhouette.
-        let turns = (1.45 + 1.26 * smooth(long, 7., 31.)) * dice.between(0.84, 1.13);
+        let turns = match layer {
+            CoilLayer::Outer => 1.45 + 1.26 * smooth(long, 7., 31.),
+            CoilLayer::Short => 1.32,
+        } * dice.between(0.84, 1.13);
         let phase = TAU * dice.next();
         let hand = if patch(4.) + 0.44 * dice.swing() < 0. {
             -1.
         } else {
             1.
         };
-        let radius = dice.between(1.4, 2.62) * (0.45 + 0.55 * edge);
+        let radius = dice.between(1.4, 2.62) * (0.45 + 0.55 * edge) * spread;
         let ellipse = dice.between(0.71, 1.12);
         let bend = mul(add(mul(x, patch(5.)), mul(y, patch(6.))), 0.16 * long);
-        let mut path: Vec<Point> = (0..ROWS)
+        let mut path: Vec<Point> = (0..rows)
             .map(|k| {
-                let s = k as f64 / (ROWS - 1) as f64;
+                let s = k as f64 / (rows - 1) as f64;
                 let angle = phase + hand * (TAU * turns * s + 0.33 * (TAU * s + phase).sin());
                 let wide = radius * smooth(s, 0., 0.18) * (1. + 0.24 * (TAU * s - phase).sin());
                 let loop_at = add(
@@ -1620,7 +1702,14 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
         }
         Hair::Coils => {
             for (r, mut dice) in g.roots(&skin, &ns, 0xC011, dense(0.17 * thin)) {
-                g.coil(&r, &mut dice);
+                g.coil(&r, &mut dice, CoilLayer::Outer);
+            }
+            // Flip bit 7 in the seed, leaving the low bits for the
+            // strand index within the triangle. The outer curls keep
+            // their original roots, shape and colour draws.
+            let short = |p| thin * growth.short_coils(p);
+            for (r, mut dice) in g.roots(&skin, &ns, 0xC091, short) {
+                g.coil(&r, &mut dice, CoilLayer::Short);
             }
         }
     }
@@ -1725,6 +1814,50 @@ mod tests {
         for mm in 0..50 {
             let p = behind(1590. + f64::from(mm));
             assert_eq!(g.pulled_edge(p), (g.inside(p).max(0.), 1.));
+        }
+    }
+
+    #[test]
+    fn brush_fine_hairs_only_on_the_pulled_forehead() {
+        let front = [0., -75., 1756.];
+        let back = [0., 90., 1599.];
+        let side = [75., 10., 1699.];
+        let pulled = Growth::new(&body(WOMAN, Hair::Ponytail, Tone::Warm));
+        let grey = Growth::new(&body("68y woman 165cm 60kg", Hair::Ponytail, Tone::Brown));
+        let bob = Growth::new(&body(WOMAN, Hair::Bob, Tone::Warm));
+        let mut count = 0;
+        for seed in 0..128 {
+            let dice = Dice::new(seed);
+            let brushed = pulled.brushed_back(front, &dice);
+            count += usize::from(brushed);
+            assert_eq!(brushed, grey.brushed_back(front, &dice));
+            assert!(!pulled.brushed_back(back, &dice));
+            assert!(!pulled.brushed_back(side, &dice));
+            assert!(!bob.brushed_back(front, &dice));
+        }
+        assert!((1..128).contains(&count));
+    }
+
+    #[test]
+    fn pulled_bend_fades_before_the_band_and_scales_with_the_head() {
+        let turn = |scale: f64, strength, phase| {
+            let shell = Shell::new([0.; 3], scale, &[]);
+            let mut path = [0., 8., 18., 32., 40.].map(|x| mul([x, 0., 100.], scale));
+            let before = path;
+            bend_front(&mut path, &shell, strength, phase);
+            assert_eq!(path[0], before[0]);
+            assert_eq!(path[3..], before[3..]);
+            path
+        };
+        let straight = turn(1., 0., 0.);
+        let first = turn(1., 1., 0.);
+        let other = turn(1., 1., PI);
+        assert_ne!(first[1], straight[1]);
+        assert_ne!(first[1], other[1]);
+        for scale in [0.65, 1., 1.35] {
+            for (p, q) in first.into_iter().zip(turn(scale, 1., 0.)) {
+                assert!(length(sub(mul(p, scale), q)) < 1e-10);
+            }
         }
     }
 
@@ -1845,6 +1978,36 @@ mod tests {
     }
 
     #[test]
+    fn crop_thins_across_steep_margins_without_extending_the_hairline() {
+        for text in ["34y man 178cm 78kg", "68y man 178cm 78kg", WOMAN] {
+            let crop = Growth::new(&body(text, Hair::Crop, Tone::Warm));
+            let other = Growth::new(&body(text, Hair::Crop, Tone::Deep));
+            for side in [-1., 1.] {
+                for az in [57_f64, 114.] {
+                    let a = az.to_radians();
+                    let point = |h| {
+                        [
+                            side * 76. * a.sin(),
+                            CENTRE[1] - 76. * a.cos(),
+                            crop.margin_height(az) + h,
+                        ]
+                    };
+                    let p = point(14.);
+                    let d = crop.inside(p);
+                    let local = crop.crop_height(p);
+                    assert!(local > 0. && local < d);
+                    let top = 17. + CROP_FADE_EXTRA_MM * smooth(az, 106., 136.);
+                    assert!(crop.faded(p) < smooth(d, -5., top));
+                    assert_eq!(crop.faded(p), other.faded(p));
+                    assert_eq!(crop.cover(p), other.cover(p));
+                    assert_eq!(crop.crop_height(point(-7.)), crop.inside(point(-7.)));
+                    assert_eq!(crop.faded(point(-12.)), 0.);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_crop_fades_longer_at_the_neck_and_keeps_the_same_fine_roots() {
         let crop = Growth::new(&body(WOMAN, Hair::Crop, Tone::Warm));
         let bob = Growth::new(&body(WOMAN, Hair::Bob, Tone::Warm));
@@ -1866,6 +2029,56 @@ mod tests {
             let p = [0., -76., f64::from(z)];
             assert_eq!(crop.cover(p), bob.cover(p));
             assert_eq!(crop.faded(p), smooth(crop.inside(p), -5., 17.));
+        }
+    }
+
+    #[test]
+    fn short_coils_continue_the_nape_fade_and_leave_the_forehead_clear() {
+        let warm = Growth::new(&body(WOMAN, Hair::Coils, Tone::Warm));
+        let grey = Growth::new(&body("68y woman 165cm 60kg", Hair::Coils, Tone::Deep));
+        assert_eq!(warm.short_coils([0., -70., 1778.]), 0.);
+        assert_eq!(warm.short_coils([0., 80., 1597.]), 0.);
+        assert_eq!(warm.short_coils([0., 80., 1668.]), 0.072);
+        for x in [-35., 0., 35.] {
+            let mut profile = Vec::new();
+            for i in 0..280 {
+                let p = [x, 76., 1585. + 0.25 * f64::from(i)];
+                let short = warm.short_coils(p);
+                assert_eq!(short, grey.short_coils(p));
+                let d = warm.inside(p);
+                if d <= 7. {
+                    assert_eq!(short, 0.);
+                } else if d >= 23. {
+                    assert_eq!(short, 0.072);
+                } else {
+                    assert!(short > 0. && short < 0.072);
+                }
+                let total = 0.17 * warm.cover(p) + warm.fringe_density(p) + short;
+                profile.push((d, total));
+            }
+            profile.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert!(
+                profile
+                    .windows(2)
+                    .all(|pair| pair[0].1 <= pair[1].1 + 1e-12)
+            );
+            assert_eq!(profile.first().unwrap().1, 0.);
+            assert_eq!(profile.last().unwrap().1, 0.17 + 0.072);
+        }
+    }
+
+    #[test]
+    fn shorter_coils_grow_between_the_long_curls_and_the_fine_edge() {
+        let r = strands(&body(WOMAN, Hair::Coils, Tone::Warm));
+        let all = each(&r);
+        let long = all.iter().take_while(|s| s.len() == 2 * 24).count();
+        let short = all[long..].iter().take_while(|s| s.len() == 2 * 11).count();
+        assert!(long > short && short > 0);
+        assert_eq!(all[long + short].len(), 2 * 5);
+        for strand in &all[long..long + short] {
+            let root = middle(strand);
+            let end = middle(&strand[strand.len() - 2..]);
+            assert!(dist(root, end) < 20.);
         }
     }
 

@@ -196,6 +196,14 @@ def transition(counts, area, grid):
     best = min(trials, key=lambda r: r.cost)
     if not best.success or not np.isfinite(best.x).all():
         return dict(**result, converged=False, span_mm=None, under_15_mm=None)
+    # A constrained solution can converge even when the rise extends past
+    # the search window. A flat profile cannot locate both ends either.
     start, span, top = map(float, best.x)
-    return dict(**result, converged=True, start_mm=start, span_mm=span, plateau_per_mm2=top,
-                under_15_mm=span < 15., rms_per_mm2=float(length(best.fun) / np.sqrt(area.sum())))
+    names = ("start_mm", "span_mm", "plateau_per_mm2")
+    limits = {k: float(v) for k, v, active in zip(names, best.x, best.active_mask, strict=True) if active}
+    rank = int(np.linalg.matrix_rank(best.jac))
+    resolved = not limits and rank == len(names)
+    return dict(**result, converged=True, active_bounds=limits, fit_rank=rank,
+                start_mm=start, span_mm=span if resolved else None, plateau_per_mm2=top,
+                under_15_mm=span < 15. if resolved else None,
+                rms_per_mm2=float(length(best.fun) / np.sqrt(area.sum())))

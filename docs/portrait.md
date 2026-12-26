@@ -200,13 +200,17 @@ can turn away from their neighbours. The turn grows towards the tip.
 Each step keeps its length until the scalp or ear pushes it out. A
 separate sequence supplies the angle so the colour draws stay in order.
 
-The [bob](../crates/franken-people/src/portrait/hair/bob.rs) starts with guides for all the strands. The builder samples each segment seven times and records the outer depths in 2 mm cells along the three body axes and two horizontal diagonals. This finds exposed sections on both sides of a lock, including the underside beside the jaw. A sample within 0.8 mm of either surface contributes once, even if several directions expose it. These distances are in rest millimetres. Below the ear, the ends turn together by lock. Each strand ends at a slightly different height along the jaw. The builder adds up to three rows per segment, following the lock's bend and each strand's finer wave. The waves reach full amplitude at 12 rest mm from the root along the guide. The crown softens the shared wave by 14%. The finer curl fades by a further 36% there. Neighbouring strands share the slow bend. The finer curl winds against each ribbon’s own roll. Its pitch varies from 13.8 to 16.2 rest mm along the guide. This limits how far the tightest curls turn between rows. The fine edges of a lower layer can show a little before the guide emerges. More than 32 rest mm below the head centre, the builder adds a midpoint to a preceding step longer than 10 rest mm if at least three samples on the next segment or five on the one after it reach the surface. This leaves the crown alone. Check the resulting outlines separately. Taper, twist and swing use distance along the original guide. The motion links receive one pair of edge points per original station.
+The [bob](../crates/franken-people/src/portrait/hair/bob.rs) starts with guides for all the strands. The builder samples each segment seven times and records the outer depths in 2 mm cells along the three body axes and two horizontal diagonals. This finds exposed sections on both sides of a lock, including the underside beside the jaw. A sample within 0.8 mm of either surface contributes once, even if several directions expose it. These distances are in rest millimetres. Below the ear, the ends turn together by lock. Each strand ends at a slightly different height along the jaw. The builder adds up to three rows per segment, following the lock's bend and each strand's finer wave. The waves reach full amplitude at 12 rest mm from the root along the guide. The crown softens the shared wave by 14%. The finer curl fades by a further 36% there. Neighbouring strands share the slow bend. The finer curl winds against each ribbon’s own roll. Its pitch varies from 13.8 to 16.2 rest mm along the guide. This limits how far the tightest curls turn between rows. The fine edges of a lower layer can show a little before the guide emerges. More than 32 rest mm below the head centre, the builder adds a midpoint to a preceding step longer than 10 rest mm if at least three samples on the next segment or five on the one after it reach the surface. The first two segments retain their original sampling to keep the root direction. Farther along the strand a segment of 6 rest mm or less needs no extra rows.
+
+Within 24 rest mm above or below the head centre, a segment over 10 rest mm long gets a midpoint if either neighbour originally had extra rows. This softens both ends of an exposed section without extending the rule down the whole strand. At the nape, turn the loose ends in a shallow ellipse over 48 rest mm, using each strand’s phase relative to its lock. The outward motion is 40% of the sideways motion. Fade this curl in from 64 to 80 rest mm below the head centre and from 16 to 32 rest mm along the strand. It fades out where the rows already follow the fine ripple, from full strength at a 6 rest mm gap to zero when both gaps are 2 rest mm or less. Check the resulting outlines separately. Taper, twist and swing use distance along the original guide. The motion links receive one pair of edge points per original station.
 
 A broad ribbon represents several hairs. The main strands of the bob and the hair pulled into the tie start at half their nominal width. At distance fraction `s` along the guide, the fraction of the root-to-tip change is `0.2 s² + 0.8 s⁴`. This keeps the hairline fine and preserves more width farther down the lock. The loose tail still starts at its full width and uses `s²`. Both narrow continuously to 11% of nominal width. Neither pigment nor added rows change the taper. The comb normally reserves half the full nominal width on each side of the centreline. That space can overlap the ear at a fixed follicle, ruling out every route. In that case the comb uses the widest part of the emitted ribbon, at its root, for the whole path. Both checks add the same margin of 0.05 rest mm on either side.
 
 A root can be just behind the temple even when it sits well above the hairline. For hair pulled into the tie, the builder estimates the distance across this sloping edge. It unrolls six degrees on either side of the root at its radius from the head axis. It uses the local variation in height at the root and the smoother hairline to each side for the slope. This leaves the root positions and the density calculation unchanged.
 
 Along the forehead and temples the pulled strands nearest the edge use 68% of their usual nominal width. That share rises smoothly from 3 to 14 rest mm inside the edge. From 106 to 136 degrees around the head this adjustment and the change in slope fade out together. The nape keeps its wider transition. The first step is shorter near the edge, so the ribbon can bend as it leaves the scalp. Between 7 and 23 rest mm inside the hairline the bend and the change of spacing fade away. The guide keeps its row count and its intended endpoint at the band. The ear comb can still shorten a strand into a wisp. In `rest.pulled` the reader reports how many of these strips finish more than 12 mm from the exported hinge, the furthest strip and its distance. This count includes deliberate wisps. Only the separate loose tail and band must start at the tie.
+
+At the front of the ponytail, most short hairs lie up and back with the longer locks. They follow the fitted scalp for four steps, with 8 to 18 rest mm of travel before lifting. More fall loose at the edge. The long strands can drift sideways by up to 1.4 rest mm between their root and the first 32 rest mm of reach. This leaves the roots and the tie in place. Both changes fade towards the temples and preserve the colour sequence.
 
 Fine temple hairs follow the skull beneath the long locks. Near a pinna the [comb](../crates/franken-people/src/portrait/hair/pinna.rs) checks the space swept by the ribbon's half-width. It can bend a strand, sweep it along the scalp or leave a short wisp at the same root. If the sharpest bend is next to the root, the comb tries a shorter first step and returns to the original path over four rows. It keeps that route only if the bend softens and the strip stays clear. If a pulled hair cannot reach the band, the comb first tries to let it fall down the temple. The lean, bend and reach vary by follicle. Each arc must clear the ear along its full length. If both directions of curvature snag at every tilt, the shorter routes are still available. When a densely sampled wisp lifts into the fold, the comb can give its first segment more travel along the scalp before it rises.
 
@@ -222,7 +226,8 @@ The [ear check](../scripts/check_hair_ears.py) tests both triangles between each
 
 ### Compare the haircut at two ages
 
-Use a new directory and the [studio setup](build.md). The first command
+Use a new directory, the [studio setup](build.md), Pillow, ffmpeg and ffprobe.
+The first command
 runs the eight cases in pairs, with one capture at a time on the GPU.
 The second reads the files again without launching the renderer.
 
@@ -240,6 +245,15 @@ Two further exports put coils on the man to identify his fine fringe.
 The report includes all 18 publication receipts and the results of
 [damaging the receipts](../scripts/test_hairline.py) in memory.
 
+The reader also compares each decoded movie frame with its source PNG.
+It averages red, green and blue separately in 8 × 8 pixel squares and
+reports the root mean square difference in 8-bit levels. The error must
+stay below half the smallest change between adjacent source images
+during a turn. A hold can repeat a pose, so it supplies no scale for
+this test. The reader still compares every frame of the hold. See
+`film.comparison` in each case. Small changes inside a square can
+cancel out. Inspect the full images as well.
+
 In each case, inspect `turn.json` for the dense motion check and
 `geometry.json` for the [nape and width measurements](../scripts/check_hairline.py).
 The rear strip extends 30 mm either side of the head joint in the bind pose,
@@ -249,11 +263,16 @@ the loose tail and band. The five-station strips at the end of the coils
 identify the fine fringe by root position, even on a short crop.
 
 At the nape the main roots start 5 rest mm below the local hairline.
-They reach full density 17 mm above it on the bob, ponytail and coils.
+They reach full density 17 mm above it on the bob, ponytail and outer coils.
 On the denser crop, the rise continues to 25 mm. Strand width, length
 and the shadow on the scalp follow the wider fade. The extra 8 mm
-tapers away towards the temples. All four styles keep the same fine
-roots. Their density comes from the difference between a rise from
+tapers away towards the temples. Where the hairline slopes across the
+temple, the crop measures the fade towards the nearest edge along
+two short arcs of the scalp. The sideburn keeps half of the original
+vertical rise and the area just behind the ear keeps a quarter.
+The adjustment ends before the centre of the nape.
+
+All four styles keep the same fine roots. Their density comes from the difference between a rise from
 12 mm below the line to 7 mm above and the standard rise from 5 mm
 below to 17 mm above.
 Both rises use a smooth cubic. The difference is scaled by the lowest
@@ -262,14 +281,35 @@ hairline dips, the fine roots also fade out over the last 6 rest mm
 above the neck boundary at a rest height of 1585 mm. This avoids
 cutting a strip of positive density off at the neck.
 
+Viewed along their axes, the long spirals can leave patches of scalp
+visible between locks. A separate seed plants shorter curls on the
+sides and back. At the nape, the long strands and fine fringe together
+reach 0.17 strips per rest square millimetre at 7 rest mm inside the
+hairline. The short layer starts there and adds 0.072 strips per rest
+square millimetre by 23 mm.
+This layer fades towards the forehead between 96 and 65 degrees from the front.
+Both layers use the same width distribution. A short curl has 35% of
+the reach and 130% of the loop radius, with 11 rows for about 1.3
+turns. The original outer curls keep their 24 rows. Check the two
+layers together in the rear view and in motion.
+
 Compare the main roots with the combined counts. A cubic fit estimates
 the full rise from zero to the plateau. Check its span against 15 mm and
 inspect the measured peak and residual. A narrow concentration of short
-hairs can leave a sharp edge even when the main cut tapers. An unconverged
-fit has a null span.
+hairs can leave a sharp edge even when the main cut tapers. The reader leaves the span and the 15 mm comparison
+empty if the fit fails to converge, reaches a solver bound, or cannot
+distinguish the start, span and plateau. Check the measured counts and
+peak in those cases. A converged fit records any active bounds and the
+rank of the three-parameter fit.
 
 Open the five head views in `stills` and the 24-frame film in `turn`.
 Each `capture.json` records the camera, lights and active passes.
+The reader decodes every PNG even when the renderer reports success.
+It rejects blank, transparent or incorrectly sized images and a sequence
+that repeats exactly the same pixels throughout. Two adjacent frames may
+match. The reader also decodes the MP4 and checks that all 24 frames
+have the expected dimensions and times and that the film changes.
+Judge the haircut from the pictures.
 The [outline check](../scripts/check_hair_outline.py) projects the ribbons,
 face and ears through each recorded camera. For every film frame the
 reader locates the exposure between the timestamps stored in the GLB.
@@ -289,10 +329,41 @@ sampled depth along the span. In each case, `outline_review` lists the
 still angles to inspect and `film_review_s` lists the film times in
 seconds. The subset in `film_multiple_s` crosses strips.
 
-Strips can belong to different locks. A gap or bend can fall between
-samples and the outer silhouette cannot show the edges inside it.
-Check the photographs and the film before judging a clump. A completed
-run leaves taper, clump shape and photographic acceptance open for review.
+For each reported span over 10 mm, `between_samples` checks the projected
+hair triangles between those samples. It clips them against the two lines
+half a pixel to either side of the chord, using exact fractions of the
+projected coordinates. On a horizontal scan axis (`axis = 0`), the interval
+coordinates are image columns. On a vertical one (`axis = 1`), they are rows.
+
+* `no_support` marks intervals where even the outermost hair falls short of
+  the band, or there is no hair.
+* `protruding` marks intervals where hair projects beyond the outer side
+  of the band. Both measures include the total width in pixels and the
+  endpoints of the widest interval. A missing interval is `null`.
+
+Either finding rules out that particular chord as an uninterrupted outer
+hair edge within the band. The sampled flags stay in the report.
+
+When `ruled_out` is `false`, follow `between_samples.profile.pieces` in
+order along the scan axis. Each piece names the outermost strip over an
+interval of positive width. A `null` strip means the face or an ear reaches
+at least as far as the hair. The two `offset_px` values give the signed
+difference from the chord at the ends of the piece, positive down or
+right. Add them to the corresponding chord coordinates in the image.
+The two `depth_m` values measure distance along the camera axis. Reciprocal
+depth is linear along each projected edge.
+
+`skin_px` sums the intervals owned by skin. `extra_strips` lists strips
+that occur in the profile but were missing at the sampled centres.
+`max_step_px` and `max_depth_step_mm` compare the limits on opposite sides
+of each break. A line can look continuous while crossing between near and
+distant strands. These changes measure the projected boundary and say
+nothing about physical contact.
+
+The profile covers only the reported spans on the outer silhouette. Two
+strips may belong to different locks. Inspect the pictures for shorter
+chords, interior edges and the shape of each clump. Photographic acceptance
+remains a separate review.
 
 ### Watch the eye turn and close
 
@@ -405,8 +476,6 @@ people pose --example man --detail person --express lip_seal=1 --set jaw=5 -o hu
 ```
 
 In a pose or clip file they stand under `"expression"`, as in `{"angles_deg":{"jaw":5},"expression":{"left.lid_close":1}}`. A clip blends them like joint angles. Strengths run from 0 to 1. Only the detailed head shows them, so use `portrait` or `--detail person`.
-
-An awake face holds a little tone. With every action at zero the eyes stared, white below the iris, and the corners of the mouth sulked. Every preset but `a-pose` and `t-pose` gives the face `corner_pull` 0.2, `cheek_raise` 0.12, `lid_tighten` 0.12, `lid_close` 0.07 and `brow_raise_outer` 0.12 on both sides, and `lips_part` 0.1. So do the motions, which start from the presets. The lids then cover the top of the iris and meet its lower edge, and the lips part a little. Blinks still close the lids fully. We chose the strengths by eye on photographs of a man and a woman in portrait light: more lid made the woman look tired, and raising the inner brow looked sad. We found no published value. Any `--express` replaces the tone, and the face motion starts without it.
 
 `people portrait --example woman --motion face -o face.glb` plays a blink, a smile, a frown, a second blink and the lip shapes of "ah", "oo" and "ee". It takes 8 seconds and rests after that if you ask for more. The blinks and the start of the smile have [measured times](references.md#timing-of-the-face).
 

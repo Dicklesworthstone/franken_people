@@ -4,7 +4,10 @@ Read the triangles before shading. A long span is a place to look on the
 matched photograph. It could be a single stray hair, a shallow curve below
 pixel resolution, or several small strands. This does not find interior edges.
 """
+from fractions import Fraction
+from itertools import pairwise
 from math import radians, tan
+from typing import NamedTuple
 
 import numpy as np
 
@@ -192,6 +195,214 @@ def spans(position, inverse, visible, step, axis, owners=None):
     return dict(visible=int(visible.sum()), runs=runs, longest=witness(best), longest_multiple=witness(multiple))
 
 
+def _candidates(vertices, triangles, axis, sign, chord):
+    """Keep faces that could reach the band or project farther out."""
+    start, end = chord["start_px"], chord["end_px"]
+    a, b = Fraction(start[axis]), Fraction(end[axis])
+    y = sign * Fraction(start[1-axis])
+    z = sign * Fraction(end[1-axis])
+    slope = (z-y)/(b-a)
+    half = Fraction(1, 2)
+    # All rejection bounds round outwards. Do not reuse the scan-line
+    # filter here. A triangle could fit entirely between two samples.
+    limit = np.nextafter(float(max(y, z) + half), np.inf)
+    near = sign * vertices[:, 1-axis] <= limit
+    i, j, k = triangles.T
+    keep = np.flatnonzero(near[i] | near[j] | near[k])
+    u = vertices[triangles[keep], axis]
+    keep = keep[(u.min(axis=1) < float(b)) & (u.max(axis=1) > float(a))]
+
+    # Linear clipping is exact for the recorded, already projected doubles.
+    points = {}
+    for index in np.unique(triangles[keep]):
+        x = Fraction(float(vertices[index, axis]))
+        height = sign * Fraction(float(vertices[index, 1-axis]))
+        points[index] = x, height - y - slope*(x-a)
+
+    return a, b, keep, points
+
+
+def _strip_intervals(vertices, triangles, axis, sign, chord):
+    """Project each triangle clipped against the two sides of the chord band."""
+    a, b, keep, points = _candidates(vertices, triangles, axis, sign, chord)
+    half = Fraction(1, 2)
+
+    def interval(triangle, level):
+        # The projection of a clipped triangle is an interval. Its ends
+        # come from surviving vertices and crossings of the clipping line.
+        cuts = [x for x, h in triangle if h <= level]
+        if not cuts:
+            return None
+        if len(cuts) < 3:
+            for (x, h), (xx, hh) in zip(triangle, triangle[1:] + triangle[:1]):
+                if h < level < hh or hh < level < h:
+                    cuts.append(x + (xx-x)*(level-h)/(hh-h))
+        left, right = max(a, min(cuts)), min(b, max(cuts))
+        return (left, right) if left < right else None
+
+    support, beyond = [], []
+    for face in triangles[keep]:
+        triangle = [points[i] for i in face]
+        if piece := interval(triangle, half):
+            support.append(piece)
+        # Equality at half a pixel is allowed. The closure of a strict
+        # cut has the same width if there is a point strictly outside.
+        if any(h < -half for _, h in triangle) and (piece := interval(triangle, -half)):
+            beyond.append(piece)
+    return a, b, support, beyond
+
+
+def _union(pieces):
+    out = []
+    for left, right in sorted(pieces):
+        if not out or left > out[-1][1]:
+            out.append((left, right))
+        elif right > out[-1][1]:
+            out[-1] = out[-1][0], right
+    return out
+
+
+def between_samples(vertices, triangles, axis, sign, chord):
+    """Look for positive-width failures of a sampled outer chord.
+
+    In the scan direction there must be hair at or before the inner
+    boundary, and none farther out than the opposite boundary. A failure
+    persists even if skin hides the hair. Meeting these necessary conditions
+    alone says nothing about visibility, lock identity or continuity.
+    """
+    a, b, support, beyond = _strip_intervals(vertices, triangles, axis, sign, chord)
+    gaps = []
+    cursor = a
+    for left, right in _union(support):
+        if left > cursor:
+            gaps.append((cursor, left))
+        cursor = right
+    if cursor < b:
+        gaps.append((cursor, b))
+
+    def describe(ranges):
+        if not ranges:
+            return None
+        u, v = max(ranges, key=lambda r: r[1]-r[0])
+        return dict(total_px=float(sum(t-s for s, t in ranges)), widest_px=float(v-u),
+                    from_px=float(u), to_px=float(v))
+
+    return dict(axis=axis, ruled_out=bool(gaps or beyond),
+                no_support=describe(gaps), protruding=describe(_union(beyond)))
+
+
+class _Edge(NamedTuple):
+    """Over a projected edge, signed extent and reciprocal depth are affine."""
+    slope: Fraction
+    intercept: Fraction
+    rate: Fraction
+    inverse: Fraction
+    strip: int | None
+
+    def height(self, u):
+        return self.slope*u + self.intercept
+
+    def depth(self, u):
+        return 1 / (self.rate*u + self.inverse)
+
+    def order(self, u):
+        # As on the sampled scan, skin owns an exact tie against hair.
+        return self.height(u), self.strip is not None, self.depth(u), self.strip
+
+    def crossing(self, other):
+        if self.slope != other.slope:
+            return (other.intercept-self.intercept) / (self.slope-other.slope)
+        if self.intercept == other.intercept and self.rate != other.rate:
+            return (other.inverse-self.inverse) / (self.rate-other.rate)
+        return None
+
+
+def _merge(left, right):
+    """Merge two partial outer profiles, preserving breaks between strips."""
+    bounds = sorted({u for parts in (left, right) for a, b, _ in parts for u in (a, b)})
+    result = []
+
+    def append(a, b, edge):
+        if result and result[-1][1:] == (a, edge):
+            result[-1] = result[-1][0], b, edge
+        else:
+            result.append((a, b, edge))
+
+    i = j = 0
+    for a, b in pairwise(bounds):
+        while i < len(left) and left[i][1] <= a:
+            i += 1
+        while j < len(right) and right[j][1] <= a:
+            j += 1
+        p = left[i][2] if i < len(left) and left[i][0] <= a else None
+        q = right[j][2] if j < len(right) and right[j][0] <= a else None
+        if p is None or q is None:
+            if p or q:
+                append(a, b, p or q)
+            continue
+        at = p.crossing(q)
+        cuts = (a, at, b) if at is not None and a < at < b else (a, b)
+        for u, v in pairwise(cuts):
+            mid = (u+v)/2
+            append(u, v, p if p.order(mid) <= q.order(mid) else q)
+    return result
+
+
+def trace_outline(skin, hair, strips, axis, sign, chord):
+    """Follow skin and hair between samples once hair support is established."""
+    profiles = []
+    half = Fraction(1, 2)
+    for (vertices, triangles), owners in ((skin, None), (hair, strips)):
+        start, end, keep, points = _candidates(vertices, triangles, axis, sign, chord)
+        seen = set()
+        for index in keep:
+            i, j, k = triangles[index]
+            strip = None if owners is None else int(owners[index])
+            for p, q in ((i, j), (j, k), (k, i)):
+                if points[p][0] > points[q][0]:
+                    p, q = q, p
+                if (p, q, strip) in seen:
+                    continue
+                seen.add((p, q, strip))
+                x, h = points[p]
+                y, g = points[q]
+                a, b = max(x, start), min(y, end)
+                if a >= b or min(h, g) > half:
+                    continue
+                inv = Fraction(float(vertices[p, 2]))
+                rate = (Fraction(float(vertices[q, 2]))-inv)/(y-x)
+                slope = (g-h)/(y-x)
+                edge = _Edge(slope, h-slope*x, rate, inv-rate*x, strip)
+                if min(edge.height(a), edge.height(b)) <= half:
+                    profiles.append([(a, b, edge)])
+    # Only two winners can compete between consecutive breakpoints.
+    # Merge pairs in balanced rounds to avoid intersecting every edge pair.
+    while len(profiles) > 1:
+        profiles = [_merge(profiles[i], profiles[i+1]) for i in range(0, len(profiles)-1, 2)] + (
+            profiles[-1:] if len(profiles) % 2 else [])
+    need(profiles, "missing outline profile")
+    pieces = []
+    covered = jump = axial = Fraction(0)
+    cursor, prior = start, None
+    visible = set()
+    for a, b, edge in profiles[0]:
+        need(a == cursor, "gap in supported outline")
+        if edge.strip is None:
+            covered += b-a
+        else:
+            visible.add(edge.strip)
+        if prior is not None:
+            jump = max(jump, abs(prior.height(a)-edge.height(a)))
+            axial = max(axial, abs(prior.depth(a)-edge.depth(a)))
+        pieces.append(dict(strip=edge.strip, from_px=float(a), to_px=float(b),
+                           offset_px=[float(sign*edge.height(t)) for t in (a, b)],
+                           depth_m=[float(edge.depth(t)) for t in (a, b)]))
+        cursor, prior = b, edge
+    need(cursor == end, "short outline profile")
+    return dict(skin_px=float(covered), max_step_px=float(jump), max_depth_step_mm=float(axial*1000),
+                extra_strips=sorted(visible-set(chord["strip_ids"])), pieces=pieces)
+
+
 def outline(surfaces, optics, width, height):
     """Compare scalp ribbons with face and both ears. Return witnesses in top-left image coordinates."""
     projected = []
@@ -210,7 +421,19 @@ def outline(surfaces, optics, width, height):
         for k, side in enumerate(labels):
             coordinate = line[k] if not k else -line[k]
             visible = (line[k] < face[k]) & (coordinate >= 0) & (coordinate < (width if axis else height))
-            result[side] = spans(coordinate, inverse[k], visible, step, axis, owners[k])
+            row = spans(coordinate, inverse[k], visible, step, axis, owners[k])
+            measured = {}
+            for witness in (row["longest"], row["longest_multiple"]):
+                if witness and witness["span_mm"] > 10.:
+                    ends = (*witness["start_px"], *witness["end_px"])
+                    if ends not in measured:
+                        sign = 1 if k == 0 else -1
+                        proof = between_samples(*hair, axis, sign, witness)
+                        if not proof["ruled_out"]:
+                            proof["profile"] = trace_outline(skin, hair, strips, axis, sign, witness)
+                        measured[ends] = proof
+                    witness["between_samples"] = measured[ends]
+            result[side] = row
     need(any(row["visible"] for row in result.values()), "no outer hair outline")
 
     def review(field):

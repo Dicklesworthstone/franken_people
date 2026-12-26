@@ -8,12 +8,20 @@ A successful readback does not accept appearance, every clump, or motion between
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+from hashlib import sha256
 from hmac import compare_digest
+from io import BytesIO
+import json
 from math import atan2, degrees
 from pathlib import Path
+import subprocess
 import sys
 import threading
 from time import monotonic
+
+import numpy as np
+from PIL import Image
 
 from body_views import renderer_sha256
 from check_hair_turn import inspect, need
@@ -111,6 +119,106 @@ def photograph(folder, glb, groom, film, verify):
     return capture_data(dest, groom, film, log)
 
 
+def check_photographs(images):
+    """The GPU can finish an exposure while the compositor returns a blank page."""
+    pixels, originals = set(), []
+    for name, raw, expected in images:
+        need(compare_digest(sha256(raw).hexdigest(), expected), f"changed photograph {name}")
+        try:
+            with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+                need(image.size == (WIDTH, HEIGHT) and image.mode in ("RGB", "RGBA")
+                     and not image.is_animated, f"wrong photograph format or dimensions at {name}")
+                image.verify()
+            with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+                bands = image.convert("RGBA").getextrema()
+                need(bands[3] == (255, 255), f"transparent photograph {name}")
+                need(any(low != high for low, high in bands[:3]), f"blank photograph {name}")
+                raw_rgb = image.convert("RGB").tobytes()
+                pixels.add(sha256(raw_rgb).digest())
+                originals.append(rgb_blocks(raw_rgb))
+        except (OSError, SyntaxError, Image.DecompressionBombError) as err:
+            raise ValueError(f"invalid PNG {name}") from err
+    need(len(pixels) > 1, "all photographs in the capture have the same pixels")
+    return originals
+
+
+def rgb_blocks(raw):
+    """Keep channel sums for each 8 by 8 square. The codec is lossy."""
+    image = np.frombuffer(raw, dtype=np.uint8).reshape(HEIGHT // 8, 8, WIDTH // 8, 8, 3)
+    return image.sum(axis=(1, 3), dtype=np.int32)
+
+
+def frame_errors(originals, decoded, keys):
+    """Compare to the source at the recorded time, including during a hold."""
+    need(len(originals) == len(decoded) == 24, "incomplete film comparison")
+
+    def squared(a, b):
+        delta = a - b
+        # Channel sums are at most 64 * 255. Accumulate their squares in 64 bits.
+        return int(np.sum(delta * delta, dtype=np.int64))
+
+    # Use only adjacent exposures wholly inside a change of pose. A turn
+    # can revisit the same angle, and a hold can repeat the same image.
+    turning = [(a["time_s"], b["time_s"]) for a, b in zip(keys, keys[1:]) if a["pose"] != b["pose"]]
+    steps = [squared(a, b) for i, (a, b) in enumerate(zip(originals, originals[1:]))
+             if any(start <= i/10 and (i+1)/10 <= end for start, end in turning)]
+    need(steps and min(steps) > 0, "no measurable step during the turn")
+    smallest = min(steps)
+    errors = [squared(a, b) for a, b in zip(originals, decoded, strict=True)]
+    for i, error in enumerate(errors):
+        # Disjoint error balls for every adjacent pair on the moving arcs.
+        need(4 * error < smallest, f"film differs from photograph at {i}")
+
+    def rms(value):
+        return (value / originals[0].size) ** .5 / 64
+
+    return dict(block_px=8, moving_steps=len(steps), minimum_step_rms_rgb8=rms(smallest),
+                frame_rms_rgb8=[rms(e) for e in errors])
+
+
+def match_film(path, originals):
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-threads", "1",
+                                   "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough",
+                                   "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], timeout=90)
+    size = WIDTH * HEIGHT * 3
+    need(len(raw) == 24 * size, "incomplete RGB film")
+    pixels = memoryview(raw)
+    decoded = [rgb_blocks(pixels[i:i+size]) for i in range(0, len(raw), size)]
+    return frame_errors(originals, decoded, read(CLIP)["keys"])
+
+
+def check_timeline(info):
+    """Verify presentation times on the encoded stream's integer time base."""
+    streams, frames = info["streams"], info["frames"]
+    need(len(streams) == 1 and streams[0]["codec_type"] == "video", "expected one video stream")
+    stream = streams[0]
+    tick = Fraction(stream["time_base"])
+    need(tick > 0 and len(frames) == 24 and stream["duration_ts"] * tick == Fraction(24, 10),
+         "wrong film length")
+    for i, frame in enumerate(frames):
+        need((frame["width"], frame["height"]) == (WIDTH, HEIGHT), f"wrong film dimensions at {i}")
+        need(frame["best_effort_timestamp"] * tick == Fraction(i, 10), f"wrong film time at {i}")
+
+
+def check_film(path):
+    """Decode independently of the studio's count of encoded packets."""
+    fields = "frame=best_effort_timestamp,width,height:stream=time_base,duration_ts,codec_type"
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", fields, "-of", "json", str(path)],
+                           capture_output=True, check=True, timeout=90)
+    need(not probe.stderr, f"film decode error in {path}")
+    try:
+        check_timeline(json.loads(probe.stdout))
+    except (json.JSONDecodeError, KeyError, TypeError, ZeroDivisionError) as err:
+        raise ValueError(f"invalid video metadata in {path}") from err
+    lines = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-threads", "1",
+                                     "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough",
+                                     "-f", "framehash", "-hash", "sha256", "-"], timeout=90)
+    hashes = [line.rsplit(b",", 1)[-1].strip() for line in lines.splitlines()
+              if line and not line.startswith(b"#")]
+    need(len(hashes) == 24 and all(len(h) == 64 for h in hashes), "incomplete decoded film")
+    need(len(set(hashes)) > 1, "all decoded film frames have the same pixels")
+
+
 def capture_data(dest, groom, film, log):
     scale, samples = (1.28, 48) if film else (1.12, 64)
     meta = read(dest/"capture.json")
@@ -118,6 +226,10 @@ def capture_data(dest, groom, film, log):
          and meta["hashes"]["/person"] == groom.sha, "wrong head or viewport")
     frames = meta["shots"]
     need(len(frames) == (24 if film else len(ANGLES)), "incomplete capture")
+    names = [f"{i:05}.png" if film else f"{i:03}-head.png" for i in range(len(frames))]
+    need([row["file"] for row in frames] == names, "wrong photograph names")
+    originals = check_photographs((name, (dest/name).read_bytes(), row["sha256"])
+                                  for name, row in zip(names, frames, strict=True))
     result = dict(receipt=log, capture=digest(dest/"capture.json"),
                   renderer=renderer_sha256(meta["hashes"]), frames=[], lights=frames[0]["result"]["lights"])
     if film:
@@ -127,15 +239,15 @@ def capture_data(dest, groom, film, log):
              and abs(time["end"]-2.4) < 1e-6 and time["keys"] == [key] and time["video"] == "film.mp4",
              "wrong timeline")
         film_path = dest/"film.mp4"
-        need(film_path.stat().st_size > 0, "empty film")
+        check_film(film_path)
+        result["comparison"] = match_film(film_path, originals)
         result["video_sha256"] = digest(film_path)
     else:
         surfaces, pose = groom.at_time(0.)
     for i, row in enumerate(frames):
         data = row["result"]
-        name = f"{i:05}.png" if film else f"{i:03}-head.png"
+        name = row["file"]
         t, angle = (i/10, 116) if film else (0., ANGLES[i])
-        need(row["file"] == name and matches(dest/name, row["sha256"]), "missing or changed photograph")
         cam, photo, owner = data["optical"], data["photograph"], data["rust"]
         pos, target = cam["position"], cam["focus"]
         actual = degrees(atan2(pos[0]-target[0], pos[2]-target[2]))

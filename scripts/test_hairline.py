@@ -1,16 +1,94 @@
 """Area, density and calibrated silhouette controls for the head turn study."""
 from copy import deepcopy
+from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
 import unittest
 
 import numpy as np
+from PIL import Image
 
 from check_hairline import Groom, band_areas, instant, transition
-from check_hair_outline import _boundary, edges, outline, project, spans
+from check_hair_outline import _boundary, between_samples, edges, outline, project, spans, trace_outline
 from study_files import read
-from study_hair import publication
+from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_timeline,
+                        frame_errors, publication, rgb_blocks)
+
+
+class PhotographTests(unittest.TestCase):
+    @staticmethod
+    def frame(mark=None, size=(WIDTH, HEIGHT), alpha=255, compression=6):
+        image = Image.new("RGBA", size, (0, 0, 0, alpha))
+        if mark:
+            image.putpixel(mark, (1, 0, 0, alpha))
+        stream = BytesIO()
+        image.save(stream, "PNG", compress_level=compression)
+        raw = stream.getvalue()
+        return "sample.png", raw, sha256(raw).hexdigest()
+
+    def test_check_the_image_even_when_the_capture_hash_matches(self):
+        a, b = self.frame((1, 1)), self.frame((2, 1))
+        check_photographs([a, a, b])
+        for reason, damage in (("blank", self.frame()),
+                               ("transparent", self.frame((1, 1), alpha=0)),
+                               ("dimensions", self.frame((1, 1), size=(HEIGHT, WIDTH))),
+                               ("changed", (a[0], a[1], b[2])),
+                               ("invalid PNG", (a[0], a[1][:24], sha256(a[1][:24]).hexdigest()))):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                check_photographs([a, damage, b])
+
+    def test_reencoding_a_frozen_view_does_not_make_a_turn(self):
+        a, b = self.frame((2, 1)), self.frame((2, 1), compression=1)
+        self.assertNotEqual(a[2], b[2])
+        with self.assertRaisesRegex(ValueError, "same pixels"):
+            check_photographs([a, b])
+
+    def test_film_follows_the_source_through_turns_and_holds(self):
+        keys = read(CLIP)["keys"]
+        values = [*range(6), *([5] * 5), *range(4, -4, -1), *([-3] * 5)]
+        source = [np.array([v * 128], dtype=np.int32) for v in values]
+        near = [x + 63 for x in source]
+        proof = frame_errors(source, near, keys)
+        self.assertEqual(proof["moving_steps"], 13)
+        self.assertEqual(proof["minimum_step_rms_rgb8"], 2.)
+        self.assertEqual(proof["frame_rms_rgb8"], [63/64] * 24)
+        for bad in (near[:7] + [source[7] + 64] + near[8:], near[::-1], near[1:] + near[:1]):
+            with self.assertRaisesRegex(ValueError, "differs from photograph"):
+                frame_errors(source, bad, keys)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            frame_errors(source, near[:-1], keys)
+        with self.assertRaisesRegex(ValueError, "no measurable"):
+            frame_errors(source[:2] + source[1:2] + source[3:], near, keys)
+
+    def test_film_compares_all_channels_without_overflow(self):
+        white = rgb_blocks(bytes([255]) * (WIDTH * HEIGHT * 3))
+        self.assertEqual(white.shape, (HEIGHT // 8, WIDTH // 8, 3))
+        self.assertEqual(white.dtype, np.int32)
+        self.assertTrue((white == 64 * 255).all())
+        black = np.zeros_like(white)
+        cases = [black, white] * 12
+        exact = frame_errors(cases, cases, read(CLIP)["keys"])
+        self.assertEqual(exact["minimum_step_rms_rgb8"], 255.)
+        self.assertEqual(exact["frame_rms_rgb8"], [0.] * 24)
+        red = white.copy()
+        red[..., 0] = 0
+        with self.assertRaisesRegex(ValueError, "photograph at 1"):
+            frame_errors(cases, [black, red] * 12, read(CLIP)["keys"])
+
+    def test_decoded_film_uses_the_recorded_shutter_times(self):
+        stream = dict(codec_type="video", time_base="1/10240", duration_ts=24576)
+        frames = [dict(width=WIDTH, height=HEIGHT, best_effort_timestamp=i * 1024) for i in range(24)]
+        good = dict(streams=[stream], frames=frames)
+        check_timeline(good)
+        for bad in (dict(good, streams=[stream, stream]),
+                    dict(good, streams=[dict(stream, duration_ts=24575)]),
+                    dict(good, frames=frames[:-1]),
+                    dict(good, frames=frames[:6] + frames[5:6] + frames[7:]),
+                    dict(good, frames=frames[:-1] + [dict(frames[-1], height=HEIGHT-1)])):
+            with self.assertRaises(ValueError):
+                check_timeline(bad)
 
 
 class NapeTests(unittest.TestCase):
@@ -44,6 +122,21 @@ class NapeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no roots"):
             transition(np.zeros(len(y)), area, grid)
 
+    def test_a_bound_or_a_flat_plateau_cannot_establish_a_width(self):
+        grid = np.arange(-42., 41., 2.)
+        y = (grid[:-1] + grid[1:])/2
+        area = 140 + y
+        t = np.clip((y+18)/72, 0, 1)
+        broad = transition(area * (1.5*t**2 - t**3), area, grid)
+        flat = transition(area * .5, area, grid)
+        self.assertAlmostEqual(broad["active_bounds"]["span_mm"], 52.)
+        self.assertLess(flat["fit_rank"], 3)
+        for result in (broad, flat):
+            self.assertTrue(result["converged"])
+            self.assertGreater(result["peak_per_mm2"], 0)
+            self.assertIsNone(result["span_mm"])
+            self.assertIsNone(result["under_15_mm"])
+
     def test_report_extra_fine_roots_even_when_the_main_cut_tapers(self):
         grid = np.arange(-42., 41., 2.)
         counts = np.r_[np.zeros(10), np.arange(11)*10, np.full(20, 100)]
@@ -60,6 +153,115 @@ class NapeTests(unittest.TestCase):
 
 
 class OutlineTests(unittest.TestCase):
+    def test_crossing_the_band_between_samples_keeps_the_review_flag(self):
+        # Two 7 px ribbons with a gap too small to contain a sample.
+        # The face ends well inside both.
+        def panel(a, b, top, bottom):
+            return [[a, top, 0.], [b, top, 0.], [a, bottom, 0.], [b, bottom, 0.]]
+
+        camera = dict(focus=[0, 0, 0], position=[0, 0, 1], fov=90, roll=0)
+        gap = 1 / 4096
+        face = np.array(panel(-.9, .9, .4, -.4))
+        hair = np.array(panel(-.7, 0., .8, .7) + panel(gap/10, .7, .8, .7))
+        faces = np.array([[0, 1, 2], [2, 1, 3]])
+        surface = (face, faces), (hair, np.vstack([faces, faces+4])), np.array([0, 0, 1, 1])
+        result = outline(surface, camera, 20, 20)
+        self.assertIn("top", result["inspect_over_10_mm"])
+        self.assertIn("top", result["multiple_over_10_mm"])
+        for field in ("longest", "longest_multiple"):
+            line = result["sides"]["top"][field]
+            self.assertEqual(line["samples"], 14)
+            between = line["between_samples"]
+            self.assertTrue(between["ruled_out"])
+            self.assertNotIn("profile", between)
+            self.assertEqual(between["axis"], 0)
+            self.assertIsNone(between["protruding"])
+            self.assertAlmostEqual(between["no_support"]["widest_px"], gap)
+            self.assertAlmostEqual(between["no_support"]["from_px"], 10.)
+
+    def test_chord_clips_sloping_triangles_in_all_four_directions(self):
+        for sign in (1, -1):
+            for axis in (0, 1):
+                def at(x, offset):
+                    y = sign*(3 + x/2 + offset)
+                    return [x, y] if axis == 0 else [y, x]
+
+                chord = dict(start_px=at(.5, 0), end_px=at(4.5, 0))
+                base = [at(0., .5), at(5., .5), at(0., 2.)]
+                limit = [at(1., -.5), at(2., -.5), at(2., .5)]
+                peak = [at(2.25, 0.), at(2., -1.), at(1.75, 0.)]
+                triangles = np.arange(9).reshape(-1, 3)
+                vertices = np.array(base + limit + peak)
+                exact = between_samples(vertices, triangles[:2], axis, sign, chord)
+                self.assertFalse(exact["ruled_out"])
+                self.assertIsNone(exact["protruding"])
+                self.assertIsNone(exact["no_support"])
+                proof = between_samples(vertices, triangles, axis, sign, chord)
+                self.assertTrue(proof["ruled_out"])
+                self.assertEqual(proof["protruding"], dict(total_px=.25, widest_px=.25,
+                                                           from_px=1.875, to_px=2.125))
+
+    def test_strips_can_change_depth_without_a_step_in_the_picture(self):
+        # The two outside edges cross at x=2. The sloping edge and
+        # its reciprocal depth vary linearly with screen x.
+        chord = dict(start_px=[0., 0.], end_px=[4., 0.], strip_ids=[1, 2])
+        vertices = np.array([[0., 0., 1.], [4., .5, 3.], [2., 1., 1.],
+                             [0., .5, 1.], [4., 0., 1.], [2., 1., 1.]])
+        faces = np.array([[0, 1, 2], [3, 4, 5]])
+        skin = vertices, faces[:0]
+        trace = trace_outline(skin, (vertices, faces), [1, 2], 0, 1, chord)
+        self.assertEqual(trace["max_step_px"], 0.)
+        self.assertEqual(trace["max_depth_step_mm"], 500.)
+        self.assertEqual(trace["extra_strips"], [])
+        self.assertEqual(trace["pieces"], [
+            dict(strip=1, from_px=0., to_px=2., offset_px=[0., .25], depth_m=[1., .5]),
+            dict(strip=2, from_px=2., to_px=4., offset_px=[.25, 0.], depth_m=[1., 1.])])
+        reverse = trace_outline(skin, (vertices, faces[::-1, ::-1]), [2, 1], 0, 1, chord)
+        self.assertEqual(trace, reverse)
+
+    def test_short_occluders_and_skin_ties_between_samples(self):
+        for axis in (0, 1):
+            for sign in (-1, 1):
+                def point(x, y, z=1.):
+                    return [sign*y, x, z] if axis else [x, sign*y, z]
+
+                chord = dict(start_px=point(0., 0.)[:2], end_px=point(3., 0.)[:2], strip_ids=[3])
+                delta = 1 / 4096
+                face = np.array([[0, 1, 2]])
+                skin = np.array([point(2., 0.), point(2.+delta, 0.), point(2., 1.)]), face
+                main = [point(0., 0.), point(3., 0.), point(3., 1.)]
+                fine = [point(1., -.5), point(1.+delta, -.5), point(1., 0.)]
+                hair = np.array(main+fine), np.vstack([face, face+3])
+                trace = trace_outline(skin, hair, [3, 7], axis, sign, chord)
+                self.assertEqual([p["strip"] for p in trace["pieces"]], [3, 7, 3, None, 3])
+                self.assertEqual(trace["pieces"][1]["offset_px"], [-.5*sign]*2)
+                self.assertEqual(trace["extra_strips"], [7])
+                self.assertEqual(trace["skin_px"], delta)
+                self.assertEqual(trace["max_step_px"], .5)
+                self.assertEqual(trace["max_depth_step_mm"], 0.)
+                with self.assertRaisesRegex(ValueError, "gap in supported outline"):
+                    trace_outline(skin, (hair[0], hair[1][1:]), [7], axis, sign, chord)
+
+    def test_coincident_edges_prefer_the_nearer_strip_then_lower_id(self):
+        chord = dict(start_px=[1., 0.], end_px=[3., 0.], strip_ids=[7, 4])
+        fixed = np.array([[0., 0., 2.], [4., 0., 2.], [0., 2., 2.]])
+        moving = fixed.copy()
+        moving[:2, 2] = [3., 1.]
+        triangles = np.arange(9).reshape(-1, 3)
+        skin = fixed, triangles[:0]
+        hair = np.vstack([fixed, moving, fixed]), triangles
+        trace = trace_outline(skin, hair, [9, 7, 4], 0, 1, chord)
+        self.assertEqual([(p["strip"], p["from_px"]) for p in trace["pieces"]], [(7, 1.), (4, 2.)])
+        self.assertEqual(trace["max_depth_step_mm"], 0.)
+
+    def test_count_each_uncovered_interval_once(self):
+        chord = dict(start_px=[0., 0.], end_px=[8., 0.])
+        block = np.array([[0., 0.], [2., 0.], [0., 2.]])
+        vertices = np.vstack([block, block+[1., 0.], block+[4., 0.]])
+        triangles = np.arange(9).reshape(-1, 3)
+        gaps = between_samples(vertices, triangles, 0, 1, chord)["no_support"]
+        self.assertEqual(gaps, dict(total_px=3., widest_px=2., from_px=6., to_px=8.))
+
     def test_interior_triangle_can_still_win_on_its_last_scan(self):
         # The wide triangle is hidden on all scans. Shorten the last
         # covering strip and the wide triangle must win on scan 2.
@@ -209,6 +411,10 @@ class OutlineTests(unittest.TestCase):
         self.assertEqual(row["inspect_over_10_mm"], ["right"])
         self.assertEqual(row["multiple_over_10_mm"], [])
         self.assertAlmostEqual(row["sides"]["right"]["longest"]["span_mm"], 19.)
+        proof = row["sides"]["right"]["longest"]["between_samples"]
+        self.assertFalse(proof["ruled_out"])
+        self.assertEqual(proof["profile"]["skin_px"], 0.)
+        self.assertEqual(proof["profile"]["max_step_px"], 0.)
         self.assertEqual(row["sides"]["right"]["longest"]["strip_ids"], [0]*20)
         self.assertIn('"span_mm"', json.dumps(row, allow_nan=False))
 
