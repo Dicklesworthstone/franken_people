@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Compare brows and lashes of the live view with the same hairs averaged over 64 places of the pixel grid, on the GPU:
  * how dark they are and how much they flicker. Widened hairs that nothing shows through must fail. Hairs that a face moves
- * have to be where its shapes put them.
+ * have to be where its shapes put them. A hair seen from its back has to be as bright as from its front.
  * node scripts/check_fine_hair.mjs
  * Install playwright-core under out/vis. Use CHROMIUM_PATH for a different browser.
  */
@@ -165,6 +165,39 @@ async function lids() {
   return {rows,left:mesh.visible};
 }
 
+/** Runs in the page. How bright a lit hair is that shows its front, its back, and its back without a twin. */
+async function sides() {
+  const T=await import('three/webgpu'),{createStudio}=await import('/scene.mjs'),{bothSides}=await import('/fine_hair.mjs');
+  const errors=[],size=64,canvas=document.body.appendChild(document.createElement('canvas'));
+  const {renderer}=await createStudio(canvas,new URLSearchParams('preset=parity&staging=none'),e=>errors.push(e));
+  renderer.toneMapping=T.NoToneMapping;
+  renderer.setSize(size,size,false);
+  const scene=new T.Scene(),light=new T.DirectionalLight(0xffffff,3),camera=new T.PerspectiveCamera(20,1,.05,10);
+  scene.background=new T.Color(0);
+  light.position.set(0,0,1);
+  camera.position.z=1;
+  scene.add(light);
+  // Three hairs beside each other with the same normals. Only the order of their corners differs.
+  const hair=(x,index)=>{
+    const g=new T.BufferGeometry(),three=v=>new T.BufferAttribute(new Float32Array(v),3);
+    g.setAttribute('position',three([x-.04,-.1,0,x+.04,-.1,0,x-.04,.1,0,x+.04,.1,0]));
+    g.setAttribute('normal',three([0,0,1,0,0,1,0,0,1,0,0,1]));
+    g.setIndex(index);
+    return scene.add(new T.Mesh(g,new T.MeshStandardMaterial({color:0x808080,roughness:1,side:T.DoubleSide}))).children.at(-1);
+  };
+  const front=[0,1,2,1,3,2],back=[0,2,1,1,2,3];
+  bothSides(hair(-.1,front));
+  bothSides(hair(0,back));
+  hair(.1,back);
+  const target=new T.RenderTarget(size,size,{type:T.HalfFloatType,samples:4,colorSpace:T.LinearSRGBColorSpace});
+  renderer.setRenderTarget(target);
+  await renderer.renderAsync(scene,camera);
+  const data=await renderer.readRenderTargetPixelsAsync(target,0,0,size,size);
+  if(errors.length)throw Error(errors.join('\n'));
+  const wide=2*Math.tan(10*Math.PI/180);
+  return [-.1,0,.1].map(x=>T.DataUtils.fromHalfFloat(data[4*(size*size/2+Math.floor((x/wide+.5)*size))]));
+}
+
 let browser;
 try {
   const [url]=await once(server.stdout,'data').then(([d])=>String(d).trim().split('\n'));
@@ -175,7 +208,7 @@ try {
     await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
     return page.evaluate(work,crowd);
   };
-  const [moved,...runs]=await Promise.all([open(undefined,lids),open(6),open(400)]);
+  const [moved,bright,...runs]=await Promise.all([open(undefined,lids),open(undefined,sides),open(6),open(400)]);
   const results=[],record=(what,value,least,most)=>results.push({what,value,least,most,ok:value>=least&&value<=most});
   for(const {crowd,rows,left,short,total,strands} of runs) {
     record(`${crowd} hairs: brow hairs found`,strands,crowd,crowd);
@@ -194,6 +227,9 @@ try {
       record(at+': flicker over that of true hairs',live.flicker/truth.flicker,0,.5);
     }
   }
+  record('light on a hair seen from its front',bright[0],.05,Infinity);
+  record('light on a hair seen from its back over that',bright[1]/bright[0],.99,1.01);
+  record('light on it without a twin over that, a planted fault',bright[2]/bright[0],0,.5);
   record('hairs of a moving face: all found',moved.rows[0].strands,300,300);
   record('hairs of a moving face: none left behind',+moved.left,0,0);
   for(const {weights,version,missMm,staleMm} of moved.rows) {
@@ -203,7 +239,7 @@ try {
     if(weights.some(w=>w))record(at+': mm if they did not follow, a planted fault',staleMm,1,Infinity);
   }
   const ok=results.every(r=>r.ok);
-  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,moved,runs},null,2));
+  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,moved,bright,runs},null,2));
   assert(ok,'Brows and lashes of the live view differ from the true hairs');
 } finally {
   await browser?.close();

@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
 import { SENSITIVITY } from '/camera.mjs';
-import { fineHair } from '/fine_hair.mjs';
+import { bothSides, fineHair } from '/fine_hair.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -133,6 +133,8 @@ async function boot() {
       }
       return;
     }
+    // Photographs light hair by a model of their own.
+    if(material?.name==='Hair'&&node.isMesh&&!photo)bothSides(node);
     const props=material?.userData;
     if (!props?.fpThicknessM || !material.isMeshPhysicalMaterial) return;
     material.thickness=props.fpThicknessM;

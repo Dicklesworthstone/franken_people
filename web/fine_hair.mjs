@@ -11,6 +11,19 @@ const SHORT = .02, NEAR = .05;
 /** Hairs of a moving face are split into this many groups. The hairs of one group move nearly alike. */
 const GROUPS = 48;
 
+/** Light the strands of a hair mesh alike from both sides. Their normals point out of the skin, but the renderer turns them
+ * round where it sees the back of a triangle. A strand seen from there would be black, and so would the outline of the head.
+ * So each triangle gets a twin that faces the other way, and only fronts are drawn. */
+export function bothSides({geometry, material}) {
+  const {index} = geometry, all = [];
+  for (let t = 0; t < index.count; t += 3) {
+    const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+    all.push(i, j, k, i, k, j);
+  }
+  geometry.setIndex(all);
+  material.side = T.FrontSide;
+}
+
 /** First and last step of each strand. Points 2j and 2j+1 are the two sides of step j, and triangles join steps j and j+1. */
 export function strands(index, points) {
   const steps = points >> 1, next = new Uint8Array(steps), out = [];
