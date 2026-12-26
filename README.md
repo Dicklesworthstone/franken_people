@@ -191,6 +191,7 @@ GLB files carry the fitted skeleton. Reader support for multiple weight sets var
 |---|---|---|
 | `mass` | Mass, centre and inertia of 15 body segments | `people mass --example adult --segment left.foot=0.9 --json` |
 | `balance` | Centre of mass against the skin that touches the ground | `people balance --example adult --preset squat --json` |
+| `muscles` | Lines of pull, moment arms, fibre lengths and greatest force of 26 muscles per leg | `people muscles --example adult --set knee=60 --json` |
 | `loads` | Ground force, centre of pressure, friction and joint moments that a clip needs | `people loads --example adult --motion squat --carry left=8 --json` |
 
 Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up. The ground is z = 0. Write a negative first coordinate with an equals sign, as in `--right=-0.2,-0.4,1.1`.
@@ -198,6 +199,8 @@ Coordinates are in metres: +X is the person's left, −Y is forward and +Z is up
 `reach` moves the arms first and brings in the trunk when an arm is too short. A target out of range is an error that names the closest point. `--nearest` accepts that point. The solver does not stop a hand from passing through the body.
 
 The ankles stay planted, so bent knees alone push the shins through the floor. `pose` and `balance` report that depth as `ground_penetration_m`. `balanced` is always false when it exceeds 6 mm.
+
+`muscles` scales [published measurements](docs/muscles.md) to the body and marks what is missing. Its joint moments are averages at full effort. Bending the hip comes out too weak, because psoas and iliacus are not drawn.
 
 `loads` works backwards from the motion, so it says what the motion would require. It cannot say whether someone is strong enough. When both feet are down, it splits the load by a simple lever rule. `--history` lists the push on each foot like a force plate would, with its point and its twist about the vertical. FrankenSim finds [the same joint moments](docs/build.md#frankensim-solver-bridge). Look at `unsupported_samples` first: those moments need a contact such as a seat or a rail.
 

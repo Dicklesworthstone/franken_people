@@ -309,7 +309,7 @@ impl<'b> Registration<'b> {
     }
 
     /// Where a drawn point of a bone lies in the fitted body.
-    pub(super) fn place(&self, p: Point, joint: u8) -> Point {
+    pub(crate) fn place(&self, p: Point, joint: u8) -> Point {
         self.fit(p, joint, Skeleton::place)
     }
 

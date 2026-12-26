@@ -223,6 +223,19 @@ pub(crate) enum Action {
         #[command(flatten)]
         posture: Posture,
     },
+    /// Report where the leg muscles pull and the greatest moment they can hold.
+    #[command(
+        after_help = "people muscles --example adult --set knee=60 --json\npeople muscles 'woman 165cm 60kg' --set hip=80 --sweep knee=0:120:5 --json"
+    )]
+    Muscles {
+        #[command(flatten)]
+        subject: Subject,
+        #[command(flatten)]
+        posture: Posture,
+        /// Repeat the report over a range of one joint, in degrees, e.g. knee=0:120:5.
+        #[arg(long, value_name = "JOINT=FROM:TO:STEP")]
+        sweep: Option<String>,
+    },
     /// Work out the ground force and joint moments that a motion needs.
     #[command(
         visible_alias = "forces",

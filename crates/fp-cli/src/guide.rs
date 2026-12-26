@@ -53,6 +53,7 @@ pub(crate) fn guide() -> Value {
         "Use --pinch right=index to close a thumb on a finger. With people reach, --site pinch takes the held point to the target.",
         "Use people sites --sites FILE to capture at the first sample. Replay trace.site as saved, or trace.mapping as inverse on the same fit and target. Check alternatives and mapping.coverage before acting.",
         "Use people loads for forces and joint moments. Read unsupported_samples first. Those samples need a contact the model does not have.",
+        "Use people muscles for leg muscle paths, moment arms and greatest still force. Read missing and not_drawn before using a joint moment.",
         "Retry a joint_limit only after checking limits. Use a new path after already_exists.",
         "Store requests with save and --db. The database and output files contain sensitive body measurements. Keep them private."
     ],"trial_failure":"people pose --example adult --set left.knee=-10 --json",

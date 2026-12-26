@@ -261,6 +261,55 @@ pub(crate) fn balance(subject: &Subject, posture: &Posture) -> Result<Value> {
         "qualification":"Static balance on a level ground at z = 0. Seats, rails and muscle strength are not included."}))
 }
 
+/// Read `joint=from:to:step` into a joint and at most 361 angles.
+fn sweep_angles(text: &str) -> Result<(&str, Vec<f64>)> {
+    let read = || {
+        let (joint, range) = text.split_once('=')?;
+        let range: Vec<f64> = range
+            .split(':')
+            .map(|x| x.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        let [from, to, step] = range.try_into().ok()?;
+        let steps = ((to - from) / step + 1e-9).floor();
+        // A missing number or a zero step fails this test too.
+        (step > 0. && (0. ..=360.).contains(&steps))
+            .then(|| (0..=steps as usize).map(|i| from + step * i as f64))
+            .map(|angles| (joint.trim(), angles.collect()))
+    };
+    read().ok_or_else(|| {
+        usage(
+            format!("Cannot read the sweep {text:?}"),
+            "Use --sweep knee=0:120:5, in degrees, with at most 361 angles.",
+        )
+    })
+}
+
+pub(crate) fn muscles(subject: &Subject, posture: &Posture, sweep: Option<&str>) -> Result<Value> {
+    let (body, mut pose) = subject.posed(posture)?;
+    let legs = muscle::LegMuscles::new(&body)?;
+    let report = match sweep {
+        None => json!(legs.at(&body.pose(&pose)?)?),
+        Some(text) => {
+            let (joint, angles) = sweep_angles(text)?;
+            let mut samples = Vec::with_capacity(angles.len());
+            for angle in angles {
+                pose.edit(&format!("{joint}={angle}"))?;
+                let at = legs.at(&body.pose(&pose)?)?;
+                samples.push(json!({"angle_deg":angle,"legs":at}));
+            }
+            json!({"joint":joint,"samples":samples})
+        }
+    };
+    let key = if sweep.is_some() { "sweep" } else { "legs" };
+    let units = json!({"force":"N","moment":"N m","length":"m","area":"m2"});
+    Ok(
+        json!({"id":body.person().id,"units":units,"pose":pose,key:report,
+        "not_drawn":muscle::NOT_DRAWN,"tension_pa":muscle::TENSION_PA,
+        "table":muscle::MUSCLES,"sources":muscle::SOURCES,
+        "qualification":"Published averages scaled to this body, at full effort while holding still. Not a measurement of this person or a strength check. Muscles in not_drawn are left out, so bending the hip and lifting the foot come out too weak. Passive stretch and movement speed are not included."}),
+    )
+}
+
 pub(crate) fn loads(cx: &Cx, l: &Loads) -> Result<Value> {
     let input = l.subject.document()?;
     let body = input.body()?;

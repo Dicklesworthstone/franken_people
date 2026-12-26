@@ -66,4 +66,5 @@ pub use note::annotate;
 pub use program::{Program, Source, built_from, program};
 pub mod atlas;
 pub mod biomechanics;
+pub mod muscle;
 pub mod pulse;
