@@ -97,14 +97,14 @@ The [reference notes](references.md#photo-and-video-comparison) identify the fil
 
 | Quantity | Video parallel | Adult | Preschool |
 | --- | ---: | ---: | ---: |
-| Hip descent / shank | 0.963 | 0.808 | 0.836 |
-| Hip retreat / shank | 0.424 | 0.493 | 0.520 |
-| Knee advance / shank | 0.408 | 0.456 | 0.431 |
+| Hip descent / shank | 0.963 | 0.816 | 0.842 |
+| Hip retreat / shank | 0.424 | 0.513 | 0.532 |
+| Knee advance / shank | 0.408 | 0.442 | 0.422 |
 | Ankle travel / shank | 0.033 | <0.001 | <0.001 |
-| Trunk lean | 7.3° | 39.4° | 31.0° |
-| Shank lean | 25.8° | 30.7° | 29.9° |
+| Trunk lean | 7.3° | 34.1° | 30.1° |
+| Shank lean | 25.8° | 29.8° | 29.3° |
 | Knee flexion | 113.2° | 100.1° | 101.5° |
-| Hip height above knee / shank at bottom | 0.030 | 0.364 | 0.327 |
+| Hip height above knee / shank at bottom | 0.030 | 0.347 | 0.316 |
 
 The reader logs differences from both the parallel and deeper frames for both sides. The video shows an adult with bent elbows carrying weights on sand. Ankle travel is about two pixels. Perturbing each label by eight pixels per axis gives a parallel knee estimate ranging from 69.5° to 144.5°. The reference supplies a check on direction. It gives no calibrated ground residual and no independent observation of a child performing this task.
 

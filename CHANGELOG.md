@@ -137,6 +137,7 @@ The native tool moved to the `body/3` surface and anatomy solids during the chan
 - The adult example's neck measured 56 cm on the prototype. The new body and a higher cut give 36 cm ([`3a76903`](https://github.com/Dicklesworthstone/franken_people/commit/3a76903d1cad6dcf039c219678f6a14bfa8c0a0f)).
 - The collarbones and the top of the neck ended up to 15.6 mm away from the joints they lead to. All 71 shared points now meet in every preset pose ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
 - In custom clips, setting a whole finger in one key and one of its joints in the next no longer makes that joint swing. A finger held still used to move at about 112° per second ([`96a6401`](https://github.com/Dicklesworthstone/franken_people/commit/96a64017a519f30ad2d06135b10d84405084d1d4)).
+- The squat drew the hands up to the chest and bent the back, as if holding a kettlebell, so with nothing to hold the hands looked like claws. People now squat as they do without a weight: straight arms reach forward at shoulder height, palms down with loose fingers, and the trunk leans from the hip with a straight back. In every fourth frame of the man and the woman the skin crosses itself nowhere and the feet stay flat, and the balance margin grows by about 2 mm ([`6873a78`](https://github.com/Dicklesworthstone/franken_people/commit/6873a781844aa6ecc11cb8acebd62dafdcf7a07b)).
 
 ### Representative commits
 
