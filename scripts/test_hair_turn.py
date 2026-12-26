@@ -194,6 +194,23 @@ class HairTest(unittest.TestCase):
         self.assertEqual((bad["opposing_faces"], bad["reversed_widths"]), (1, 1))
         self.assertEqual(bad["first_bad_pair"], dict(strip=1, segment=0))
 
+    def test_single_set_with_integer_joints_and_normalized_weights(self):
+        attr = {"POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 1}
+        formats = [{}, {"normalized": True}, {}]
+        turn.check_weight_format(attr, formats)
+        turn.check_weight_format(attr, [{}, formats[1], {"normalized": False}])
+        for joints, weights in ((True, True), (False, False), (False, 1), (0, True), (None, True)):
+            with self.subTest(joints=joints, weights=weights), self.assertRaisesRegex(ValueError, "normalized"):
+                turn.check_weight_format(attr, [{}, {"normalized": weights}, {"normalized": joints}])
+        with self.assertRaisesRegex(ValueError, "normalized"):
+            turn.check_weight_format(attr, [{}, {}, {}])
+        for missing in ("JOINTS_0", "WEIGHTS_0"):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "one set"):
+                turn.check_weight_format({k: v for k, v in attr.items() if k != missing}, formats)
+        for extra in ({"JOINTS_1": 2}, {"WEIGHTS_1": 1}, {"JOINTS_1": 2, "WEIGHTS_1": 1}):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "one set"):
+                turn.check_weight_format({**attr, **extra}, formats)
+
     def test_shared_motion_depends_on_total_weight_per_joint(self):
         joints = np.array([[2, 3, 2, 0], [3, 2, 0, 0], [2, 3, 0, 0], [2, 3, 0, 0]], np.uint8)
         raw = np.array([[40000, 5535, 20000, 0], [5535, 60000, 0, 0],
@@ -345,8 +362,17 @@ def damage(file):
     view(data, draw["indices"])[0, 0] = 1
     check("broken ribbon", data, "broken hair")
     data = bytearray(blob)
-    view(data, attr["WEIGHTS_0"])[0] = 0
+    view(data, attr["WEIGHTS_0"])[:2] = 0
+    view(data, attr["JOINTS_0"])[:2] = 0
     check("unweighted root", data, "invalid hair weights")
+    # Keep each total at 65535 and both edges alike. Only the unused
+    # slot is wrong, as when a small share rounds to zero on export.
+    data = bytearray(blob)
+    weights = view(data, attr["WEIGHTS_0"])
+    slot = weights[0].argmin()
+    assert not weights[:2, slot].any()
+    view(data, attr["JOINTS_0"])[:2, slot] = len(m.joints)
+    check("unused hair joint", data, "nonzero hair joint in an unused slot")
     data = bytearray(blob)
     joints = view(data, attr["JOINTS_0"])
     slot = view(data, attr["WEIGHTS_0"])[0].argmax()

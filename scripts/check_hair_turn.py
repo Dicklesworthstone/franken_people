@@ -179,6 +179,16 @@ def ribbon_taper(points, first):
                 max_increase_lower_bound_mm=1000 * float(gaps.max(initial=0.)))
 
 
+def check_weight_format(attr, accessors):
+    """The turn reader skins four slots and reads the stored integers directly."""
+    sets = {key for key in attr if key.startswith(("JOINTS_", "WEIGHTS_"))}
+    need(sets == {"JOINTS_0", "WEIGHTS_0"}, "expected one set of hair joints and weights")
+    joints = accessors[attr["JOINTS_0"]]
+    weights = accessors[attr["WEIGHTS_0"]]
+    need(joints.get("normalized", False) is False and weights.get("normalized") is True,
+         "expected integer hair joints and normalized weights")
+
+
 def paired_binding(joints, raw):
     """Both ends of a row must follow the same mix of joints."""
     # Most pairs agree byte for byte. For the rest, sum the integer
@@ -352,10 +362,11 @@ def inspect(path, blob, dense=False):
     bind, links = palette(m, skin, head)
     need(bool(links) == (style in SWING_MM), "wrong hair rig for style")
     attr = draw["attributes"]
+    check_weight_format(attr, doc["accessors"])
     points, joints, raw = (m.read(attr[k]) for k in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
-    need(doc["accessors"][attr["WEIGHTS_0"]].get("normalized") and raw.dtype == np.uint16
-         and joints.dtype == np.uint8 and joints.shape == raw.shape == (len(points), 4)
-         and (raw.sum(1) == 65535).all() and not joints[raw == 0].any(), "invalid hair weights")
+    need(raw.dtype == np.uint16 and joints.dtype == np.uint8 and joints.shape == raw.shape == (len(points), 4)
+         and (raw.sum(1) == 65535).all(), "invalid hair weights")
+    need(not joints[raw == 0].any(), "nonzero hair joint in an unused slot")
     indices = m.read(draw["indices"])
     first, stop = scalp(indices, len(points), draw["extras"]["brows"])
     quads = indices.astype(np.int64).reshape(-1, 6)
