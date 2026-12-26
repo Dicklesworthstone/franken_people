@@ -61,16 +61,18 @@ def obj_program(data):
     return lines[0].removeprefix("# built from ") if len(lines) == 1 else lines
 
 
-def neighbours(clone):
-    """What the crates that come from the folders beside this one were built from."""
-    return {name: dict(revision=git((clone / name).resolve(), "rev-parse", "HEAD"),
-                       changed=bool(git((clone / name).resolve(), "--no-optional-locks", "status", "--porcelain", "--", *paths)))
+def neighbours(beside):
+    """What the crates that come from the folders beside a checkout were built from. `beside` holds the
+    checkout and the links to its neighbours."""
+    return {name: dict(revision=git((beside / name).resolve(), "rev-parse", "HEAD"),
+                       changed=bool(git((beside / name).resolve(), "--no-optional-locks", "status", "--porcelain", "--", *paths)))
             for name, paths in BESIDE.items()}
 
 
 class Builder:
-    def __init__(self, out, target):
-        self.out, self.target, self.builds, self.near = out, target, [], neighbours(out / "clone")
+    def __init__(self, out, target, beside):
+        self.out, self.target, self.builds, self.beside = out, target, [], beside
+        self.near = neighbours(beside)
         self.env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_INCREMENTAL="0", CARGO_TERM_COLOR="never")
         for name in [k for k in self.env if k.startswith("GIT_")]:
             del self.env[name]
@@ -85,7 +87,7 @@ class Builder:
             code = subprocess.run(["cargo", *args], cwd=here, env=self.env, stdin=subprocess.DEVNULL,
                                   stdout=text, stderr=subprocess.STDOUT).returncode
         self.builds.append(dict(name=name, command=["cargo", *args], exit=code, seconds=round(perf_counter() - start, 1)))
-        now = neighbours(self.out / "clone")
+        now = neighbours(self.beside)
         for project in now:
             if now[project] != self.near[project]:
                 print(f"{project} moved from {self.near[project]} to {now[project]} while {name} was built. Run this again.")
@@ -130,7 +132,7 @@ def main():
     out.mkdir(parents=True)
     sha = git(ROOT, "rev-parse", "HEAD")
     here = checkout(out / "clone", sha)
-    builder, checks, results = Builder(out, (args.target_dir or out / "target").resolve()), Checks(), {}
+    builder, checks, results = Builder(out, (args.target_dir or out / "target").resolve(), here.parent), Checks(), {}
     assets = {name: sha256((here / f"assets/{file}.fpsolid").read_bytes()).hexdigest()
               for name, file in (("body", "body"), ("portrait", "portrait"), ("anatomy", "anatomy"))}
 
