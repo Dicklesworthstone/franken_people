@@ -20,15 +20,15 @@ const MAX_BREATH_L: f64 = 3.;
 
 /// Tone of an awake face at rest, on both sides where an action has sides. We chose it by eye on
 /// photographs of a man and a woman in portrait light. With every action at zero the eyes stare,
-/// white below the iris, and the corners of the mouth sulk. The lids here cover the top of the iris
-/// and meet its lower edge, the corners lift a little and the lips part a little: calm and awake,
-/// not yet a smile. More lid makes the woman look tired, and the inner brow raised looks sad. We
-/// found no published value.
-pub(crate) const RESTING_FACE: [(&str, f64); 6] = [
+/// white below the iris, and the corners of the mouth sulk. The lower lids here meet the lower edge
+/// of the iris, the corners lift a little and the lips part a little: calm and awake, not yet a
+/// smile. The inner brow raised looks sad. The upper lid gets no `lid_close`: even 0.07 brought its
+/// margin to 2.7 to 2.9 mm over the corneal apex, as low as in people in their fifties
+/// (docs/references.md, height of the upper lid). There is no published value for the rest.
+pub(crate) const RESTING_FACE: [(&str, f64); 5] = [
     ("corner_pull", 0.13),
     ("cheek_raise", 0.12),
     ("lid_tighten", 0.12),
-    ("lid_close", 0.07),
     ("lips_part", 0.1),
     ("brow_raise_outer", 0.12),
 ];
@@ -547,10 +547,11 @@ mod tests {
     fn an_awake_face_holds_a_little_tone_until_it_is_given_an_expression() {
         for key in POSES.iter().filter(|&&k| !matches!(k, "a-pose" | "t-pose")) {
             let p = Pose::preset(key).unwrap();
-            // Five actions on both sides, and the lips once.
-            assert_eq!(p.expression.len(), 11, "{key}");
+            // Four actions on both sides, and the lips once. The upper lids stay where they are.
+            assert_eq!(p.expression.len(), 9, "{key}");
             assert_eq!(p.expression["left.corner_pull"], 0.13, "{key}");
-            assert_eq!(p.expression["right.lid_close"], 0.07, "{key}");
+            assert_eq!(p.expression["right.lid_tighten"], 0.12, "{key}");
+            assert!(!p.expression.contains_key("right.lid_close"), "{key}");
             assert_eq!(p.expression["lips_part"], 0.1, "{key}");
         }
         for key in ["a-pose", "t-pose"] {

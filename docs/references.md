@@ -167,6 +167,19 @@ At full strength `corner_pull` moves the corner of the lips 11.8 to 12.0 mm in t
 
 We read only the abstract, which does not say from which axis the azimuth counts. Before this change the corner went 8.1 mm in the woman and 9.8 to 10.0 mm in the man, so her broadest smile was smaller than the slightest grade. The corners now rise more steeply than the scans' mean, near the top of their spread. By eye the lips thin at the corners in a full smile, because the upper lip and the cheeks do not yet rise with them.
 
+## Height of the upper lid
+
+The upper lid of the resting face is measured as the height of its margin over the corneal apex, looking straight ahead. In the example woman and man it is 3.2 to 3.5 mm, read on the tear film along the margin of each eye.
+
+| Age | Height of the upper lid margin over the corneal apex | Source |
+|---|---|---|
+| 20 to 29 | 4.01 ± 0.54 mm | 40 adults with the lid in its normal place, 10 in each decade, measured from the lid margin to the corneal apex with anterior segment OCT, [Ogasawara, 2020](https://doi.org/10.2147/OPTH.S246731) |
+| 30 to 39 | 3.88 ± 0.60 mm | the same |
+| 40 to 49 | 3.96 ± 0.77 mm | the same |
+| 50 to 59 | 2.94 ± 0.79 mm | the same |
+
+With `lid_close` 0.07 in the resting tone the margin sat 2.7 to 2.9 mm high, as in the oldest group. The lid as authored still sits lower than the mean of the younger groups, by about one standard deviation.
+
 ## Joint strength
 
 The [strength page](strength.md) lists the tests behind `people strength`, their ages, angles and speeds, how each is scaled, and how far two other studies agree.
