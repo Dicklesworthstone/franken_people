@@ -219,7 +219,10 @@ It eases off from 3 to 48 rest mm to the anatomical left of the midline,
 following the same local variation as the part. The left temple then
 follows growth from the whorl, which breaks up the bright patch that
 caught the window light. Above 1740 rest mm, strands longer than 14 rest mm
-can turn away from their neighbours. The turn grows towards the tip.
+can turn away from their neighbours. Behind the ears the shorter hairs
+also turn, starting at 3 rest mm of length and reaching the full turn at
+8 rest mm. This part of the turn fades out from 1710 to 1770 rest mm
+as the strands approach the crown. The turn grows towards the tip.
 Each step keeps its length until the scalp or ear pushes it out. A
 separate sequence supplies the angle so the colour draws stay in order.
 
@@ -233,7 +236,7 @@ A root can be just behind the temple even when it sits well above the hairline. 
 
 Along the forehead and temples the pulled strands nearest the edge use 68% of their usual nominal width. That share rises smoothly from 3 to 14 rest mm inside the edge. From 106 to 136 degrees around the head this adjustment and the change in slope fade out together. The nape keeps its wider transition. The first step is shorter near the edge, so the ribbon can bend as it leaves the scalp. Between 7 and 23 rest mm inside the hairline the bend and the change of spacing fade away. The guide keeps its row count and its intended endpoint at the band. The ear comb can still shorten a strand into a wisp. In `rest.pulled` the reader reports how many of these strips finish more than 12 mm from the exported hinge, the furthest strip and its distance. This count includes deliberate wisps. Only the separate loose tail and band must start at the tie.
 
-At the front of the ponytail, most short hairs lie up and back with the longer locks. They follow the fitted scalp for four steps, with 8 to 18 rest mm of travel before lifting. More fall loose at the edge. The long strands can drift sideways by up to 1.4 rest mm between their root and the first 32 rest mm of reach. This leaves the roots and the tie in place. Both changes fade towards the temples and preserve the colour sequence.
+At the front of the ponytail, most short hairs lie up and back with the longer locks. They follow the fitted scalp for four steps, with 8 to 18 rest mm of travel before lifting. More fall loose at the edge. At both the forehead and the nape the long strands can drift sideways by up to 1.4 rest mm during their first 32 rest mm of travel. This movement fades towards the ears. The roots and the endpoint at the band stay in place. Neither change advances the colour sequence.
 
 Fine temple hairs follow the skull beneath the long locks. Near a pinna the [comb](../crates/franken-people/src/portrait/hair/pinna.rs) checks the space swept by the ribbon's half-width. It can bend a strand, sweep it along the scalp or leave a short wisp at the same root. If the sharpest bend is next to the root, the comb tries a shorter first step and returns to the original path over four rows. It keeps that route only if the bend softens and the strip stays clear. If a pulled hair cannot reach the band, the comb first tries to let it fall down the temple. The lean, bend and reach vary by follicle. Each arc must clear the ear along its full length. If both directions of curvature snag at every tilt, the shorter routes are still available. When a densely sampled wisp lifts into the fold, the comb can give its first segment more travel along the scalp before it rises.
 

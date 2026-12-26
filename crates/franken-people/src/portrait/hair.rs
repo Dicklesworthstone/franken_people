@@ -298,6 +298,15 @@ impl Growth {
         (margin, width)
     }
 
+    /// The roots at the nape and forehead can cross in the first
+    /// few rows. Keep the comb steady beside the ears and in the
+    /// interior, where the hair is already gathered.
+    fn pulled_bend(&self, p: Point) -> f64 {
+        let az = around(p);
+        let edge = smooth(az, 46., 25.) + smooth(az, 106., 136.);
+        edge * smooth(self.inside(p), 23., 7.)
+    }
+
     /// Tight coils scatter light, while straight locks keep a soft streak.
     pub(super) fn roughness(&self) -> f64 {
         if self.style == Hair::Coils {
@@ -871,10 +880,10 @@ struct Groomer<'a> {
     out: Ribbons,
 }
 
-/// Let neighbouring strands cross on their way off the forehead.
+/// Let neighbouring strands cross on their way off the skin.
 /// Measure from each root so the turn ends before the hair gathers
 /// at the band, regardless of the spacing of the guide rows.
-fn bend_front(path: &mut [Point], shell: &Shell, strength: f64, phase: f64) {
+fn bend_pulled(path: &mut [Point], shell: &Shell, strength: f64, phase: f64) {
     if strength == 0. {
         return;
     }
@@ -942,11 +951,19 @@ fn crop_sweep([x, y, z]: Point, part_noise: f64) -> Point {
     ]
 }
 
-/// Follow the comb through the first step, then turn the longer hairs
-/// on the crown away from one another. Rotate the direction of each
-/// original step, keeping its length before lifting it off the scalp.
-fn turn_crop(path: &mut [Point], shell: &Shell, z: f64, long: f64, dice: &Dice) {
-    let strength = smooth(z, 1740., 1792.) * smooth(long, 14., 27.);
+/// The long hairs diverge above the part. Behind the ears, even
+/// the clipped hairs can stand or lean at the tip. Leave stubble
+/// alone and let the shorter turn die away towards the crown.
+fn crop_turn(p: Point, long: f64) -> f64 {
+    let crown = smooth(p[2], 1740., 1792.) * smooth(long, 14., 27.);
+    let rear = smooth(around(p), 106., 136.) * smooth(p[2], 1770., 1710.) * smooth(long, 3., 8.);
+    mix_1(crown, 1., rear)
+}
+
+/// Follow the comb through the first step, then rotate each original
+/// step, keeping its length before lifting it off the scalp.
+fn turn_crop(path: &mut [Point], shell: &Shell, root: Point, long: f64, dice: &Dice) {
+    let strength = crop_turn(root, long);
     if strength == 0. {
         return;
     }
@@ -956,7 +973,7 @@ fn turn_crop(path: &mut [Point], shell: &Shell, z: f64, long: f64, dice: &Dice) 
     let phase = TAU * curl.next();
     let rate = 1.83 * curl.between(0.88, 1.12);
     let turn = if curl.next() < 0.5 { -rate } else { rate };
-    let top = smooth(z, 1694., 1782.);
+    let top = smooth(root[2], 1694., 1782.);
     let mut prior = path[1];
     for i in 2..path.len() {
         let s = i as f64 / (path.len() - 1) as f64;
@@ -1181,7 +1198,7 @@ impl Groomer<'_> {
             p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
             path.push(p);
         }
-        turn_crop(&mut path, &self.shell, z, long, dice);
+        turn_crop(&mut path, &self.shell, r.rest, long, dice);
         self.emit(r, &mut path, dice, Lay::flat(0.3 + 0.06 * top, 0.5), None);
     }
 
@@ -1570,8 +1587,12 @@ impl Groomer<'_> {
             path.push(self.shell.lift(p, clear(s)));
         }
         path.push(guide[INTERVALS]);
-        let front = smooth(around(r.rest), 46., 25.) * smooth(self.growth.inside(r.rest), 23., 7.);
-        bend_front(&mut path, &self.shell, front, phase);
+        bend_pulled(
+            &mut path,
+            &self.shell,
+            self.growth.pulled_bend(r.rest),
+            phase,
+        );
         let width = if flyaway {
             0.26
         } else {
@@ -2136,12 +2157,34 @@ mod tests {
     }
 
     #[test]
+    fn pulled_strands_cross_at_both_margins_and_keep_the_comb_at_the_ear() {
+        let g = Growth::new(&body(WOMAN, Hair::Ponytail, Tone::Warm));
+        let strand = |angle: f64, height| {
+            let a = angle.to_radians();
+            [
+                80. * a.sin(),
+                CENTRE[1] - 80. * a.cos(),
+                g.margin_height(angle) + height,
+            ]
+        };
+        for angle in [0., 22., 138., 162., 180.] {
+            assert_eq!(g.pulled_bend(strand(angle, 1.)), 1.);
+            assert_eq!(g.pulled_bend(strand(angle, 30.)), 0.);
+        }
+        for angle in [48., 72., 94., 105.] {
+            assert_eq!(g.pulled_bend(strand(angle, 1.)), 0.);
+        }
+        let middle = g.pulled_bend(strand(120., 1.));
+        assert!(middle > 0. && middle < 1.);
+    }
+
+    #[test]
     fn pulled_bend_fades_before_the_band_and_scales_with_the_head() {
         let turn = |scale: f64, strength, phase| {
             let shell = Shell::new([0.; 3], scale, &[]);
             let mut path = [0., 8., 18., 32., 40.].map(|x| mul([x, 0., 100.], scale));
             let before = path;
-            bend_front(&mut path, &shell, strength, phase);
+            bend_pulled(&mut path, &shell, strength, phase);
             assert_eq!(path[0], before[0]);
             assert_eq!(path[3..], before[3..]);
             path
@@ -2321,7 +2364,7 @@ mod tests {
             let shell = Shell::new([0.; 3], scale, &[]);
             let start = std::array::from_fn::<_, 5, _>(|i| mul([8. * i as f64, 0., 100.], scale));
             let mut points = start;
-            turn_crop(&mut points, &shell, z, long, &Dice::new(seed));
+            turn_crop(&mut points, &shell, [0., -70., z], long, &Dice::new(seed));
             assert_eq!(points[..2], start[..2]);
             for pair in points.windows(2) {
                 assert!((length(sub(pair[1], pair[0])) - 8. * scale).abs() < 1e-10);
@@ -2341,6 +2384,36 @@ mod tests {
                 assert!(length(sub(mul(p, scale), q)) < 1e-10);
             }
         }
+    }
+
+    #[test]
+    fn short_hairs_behind_the_ear_keep_their_roots_and_can_diverge_at_the_tip() {
+        let back = [0., 90., 1695.];
+        assert_eq!(crop_turn(back, 3.), 0.);
+        assert_eq!(crop_turn(back, 8.), 1.);
+        assert_eq!(crop_turn([78., 10., 1695.], 8.), 0.);
+        assert_eq!(crop_turn([0., 70., 1771.], 8.), 0.);
+        let make = |scale, seed| {
+            let shell = Shell::new([0.; 3], scale, &[]);
+            let mut path = [0., 2.5, 5., 7.5].map(|z| mul([0., 90., -z], scale));
+            let before = path;
+            turn_crop(&mut path, &shell, back, 7.5, &Dice::new(seed));
+            assert_eq!(&path[..2], &before[..2]);
+            for pair in path.windows(2) {
+                assert!((dist(pair[0], pair[1]) - 2.5 * scale).abs() < 1e-10);
+            }
+            path[3]
+        };
+        let mut heights = Vec::new();
+        for seed in 0..64 {
+            let tip = make(1., seed);
+            heights.push(tip[1]);
+            for scale in [0.65, 1.35] {
+                assert!(dist(make(scale, seed), mul(tip, scale)) < 1e-10);
+            }
+        }
+        assert!(heights.iter().any(|&y| y > 90.));
+        assert!(heights.iter().any(|&y| y < 90.));
     }
 
     #[test]
