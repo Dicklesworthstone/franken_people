@@ -31,7 +31,12 @@ function damage(label,edit) {
     bad.push(file);
 }
 damage("atlas",doc=>{ doc.asset.extras.digest="0".repeat(64); });
-damage("missing",(_,nodes)=>{ delete nodes.at(-1).mesh; });
+damage("missing",(_,nodes)=>{ delete nodes.find(n=>n.extras.id.endsWith("_R")).mesh; });
+damage("missing-diaphragm",(_,nodes)=>{ delete nodes.find(n=>n.extras.id==="DIAPHRAGM").mesh; });
+damage("duplicate-diaphragm",(doc,nodes)=>{
+    const diaphragm=nodes.find(n=>n.extras.id==="DIAPHRAGM");
+    doc.nodes.push(structuredClone(diaphragm));
+});
 damage("duplicate",(_,nodes)=>{ Object.assign(nodes[1],nodes[0]); });
 damage("layer",(_,nodes)=>{ nodes[0].extras.layer="bone"; });
 damage("id",(_,nodes)=>{ nodes[0].extras.id=nodes[1].extras.id; });
@@ -42,6 +47,16 @@ damage("disconnected",({accessors},_,p)=>{ accessors[p.indices].count-=3; });
 damage("short-view",({accessors,bufferViews},_,p)=>{
     bufferViews[accessors[p.attributes.POSITION].bufferView].byteLength=4;
 });
+if(options.length) {
+    // Shorten only the view. The bytes after it are still in the GLB.
+    for(const key of ["indices","values"]) damage("short-"+key,({accessors,bufferViews,meshes},nodes)=>{
+        const draws=nodes.map(n=>meshes[n.mesh].primitives[0]);
+        const target=draws.find(p=>p.targets?.length).targets[0];
+        const {sparse}=accessors[target.POSITION], entry=sparse[key];
+        const size=key==="values"?12:entry.componentType===5123?2:4;
+        bufferViews[entry.bufferView].byteLength=(entry.byteOffset??0)+sparse.count*size-1;
+    });
+}
 const malformed=bad.slice();
 const escape=join(directory,"outside.glb");
 damage("outside",({accessors,bufferViews},_,p,bytes)=>{
@@ -97,6 +112,8 @@ assert(errors.every(r=>r.error));
 assert.deepEqual(reports.map(r=>r.file),[...bad.slice(malformed.length),source]);
 const escaped=reports[0], clean=reports.at(-1);
 assert.equal(escaped.file,escape);
+assert.equal(clean.count,53);
+assert.equal(clean.records.filter(r=>r.name.split(" ")[0]==="DIAPHRAGM").length,1);
 assert.equal(clean.outside+clean.ambiguous,0);
 assert.equal(escaped.tested,clean.tested);
 assert.equal(escaped.outside,1);

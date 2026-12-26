@@ -38,7 +38,8 @@ function inspect(glb, report) {
         assert.equal(row.sha256, report.sha256);
         assert.equal(row.atlas_sha256, atlasDigest);
         assert.equal(row.subject, report.person.id);
-        assert.equal(row.count, 52);
+        assert.equal(row.count, 53);
+        assert.equal(row.records.filter(r => r.name.split(" ")[0] === "DIAPHRAGM").length, 1);
         assert(row.tested > 0);
         report.registration = row;
         assert.equal(run.status, 0);

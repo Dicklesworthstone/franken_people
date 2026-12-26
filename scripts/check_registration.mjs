@@ -85,10 +85,21 @@ function decode(buffer) {
         assert.equal(joints.length,weights.length);
         for(const [i,target] of (p.targets??[]).entries()){
             const a=doc.accessors[target.POSITION],s=a.sparse;
-            assert(s && !('bufferView' in a) && s.indices.componentType===5125);
-            const offset=entry=>bytes.byteOffset+(doc.bufferViews[entry.bufferView].byteOffset??0)+(entry.byteOffset??0);
-            const rows=new Uint32Array(bytes.buffer,offset(s.indices),s.count);
-            const delta=new Float32Array(bytes.buffer,offset(s.values),3*s.count);
+            assert(s && !('bufferView' in a) && [5123,5125].includes(s.indices.componentType));
+            const Row=s.indices.componentType===5123?Uint16Array:Uint32Array;
+            assert.equal(a.count,points.length/3);
+            assert.equal(a.type,"VEC3");
+            assert.equal(a.componentType,5126);
+            assert(Number.isSafeInteger(s.count) && s.count>0 && s.count<=a.count);
+            const array=(entry,Type,count)=>{
+                const b=doc.bufferViews[entry.bufferView];
+                const start=b.byteOffset??0, offset=entry.byteOffset??0;
+                assert(start>=0 && offset>=0 && b.buffer===0 && start+b.byteLength<=bytes.length);
+                assert(offset+count*Type.BYTES_PER_ELEMENT<=b.byteLength,"Sparse data exceeds its buffer view");
+                return new Type(bytes.buffer,bytes.byteOffset+start+offset,count);
+            };
+            const rows=array(s.indices,Row,s.count);
+            const delta=array(s.values,Float32Array,3*s.count);
             const amount=(node.weights??mesh.weights)[i];
             for(const [j,index] of rows.entries()){
                 assert(index<a.count && (!j || rows[j-1]<index));
@@ -243,8 +254,13 @@ if(pelvis) {
 const atlas=knees||thighs||pelvis||muscles||arms ? catalogue() : null;
 if(muscles) {
     const names=new Set();
-    for(const {layer,concept} of atlas.parts.values())
-        if(layer==="muscle") names.add(concept);
+    // A midline part such as the diaphragm has the concept's own id.
+    // A sided concept still requires both halves, even if one is absent.
+    for(const {id,layer,concept} of atlas.parts.values()) {
+        if(layer!=="muscle") continue;
+        if(id===concept) expected.set(id,layer);
+        else names.add(concept);
+    }
     assert(names.size>0,"No muscle layer");
     requirePair("muscle",...names);
 }
