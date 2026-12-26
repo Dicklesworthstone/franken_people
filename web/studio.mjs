@@ -3,7 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
-import { createStudio, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
+import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -95,6 +95,7 @@ async function boot() {
   const model=response.headers.get('content-type').includes('text/plain')
     ? readConstruction(await response.text())
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
+  foremost(model.scene);
   scene.add(model.scene);
   const skinMaterials=new Set(),skins=new Set();
   const corneaKey=options.has('cornea-key');

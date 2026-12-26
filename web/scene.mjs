@@ -95,6 +95,32 @@ export function splitInspection(model) {
   return draws;
 }
 
+/** For each picture on the second coordinates of a mesh the renderer keeps a copy of them. The skin of a whole person
+ * with a film of oil has four, and the copies pass its limit. So the coordinates that most pictures use come first. */
+export function foremost(root) {
+  const users=new Map(),shapes=new Map();
+  root.traverse(({isMesh,material,geometry})=>{
+    if(!isMesh||Array.isArray(material))return;
+    users.set(material,(users.get(material)??new Set()).add(geometry));
+    shapes.set(geometry,(shapes.get(geometry)??new Set()).add(material));
+  });
+  for(const [material,drawn] of users){
+    const maps=Object.keys(material).filter(k=>material[k]?.isTexture),second=maps.filter(k=>material[k].channel===1);
+    if(2*second.length<=maps.length||maps.some(k=>material[k].channel>1)||
+      [...drawn].some(g=>!g.attributes.uv||!g.attributes.uv1||shapes.get(g).size>1))continue;
+    for(const g of drawn){
+      const {uv,uv1}=g.attributes;
+      g.setAttribute('uv',uv1);
+      g.setAttribute('uv1',uv);
+    }
+    for(const k of maps){
+      // Another material may use the same picture.
+      material[k]=material[k].clone();
+      material[k].channel=1-material[k].channel;
+    }
+  }
+}
+
 /** For every joint that moves some of the drawn surface, a box around that surface in the frame of the joint. */
 export function reaches(scene) {
   const parts=new Map(),p=new T.Vector3(),q=new T.Vector3();
