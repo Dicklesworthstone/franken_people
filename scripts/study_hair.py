@@ -309,10 +309,12 @@ def study(folder, exports, case, verify):
     need(stills["renderer"] == film["renderer"] and stills["lights"] == film["lights"], "changed renderer")
     review = [r["time_s"] for r in film["frames"] if r["outline"]["inspect_over_10_mm"]]
     multiple = [r["time_s"] for r in film["frames"] if r["outline"]["multiple_over_10_mm"]]
-    print(key, "checked 24 film frames,", len(review), "over 10 mm,", len(multiple), "across strips", flush=True)
+    visible = [r["time_s"] for r in film["frames"] if r["outline"]["visible_multiple_over_10_mm"]]
+    print(key, "checked 24 film frames,", len(review), "over 10 mm,", len(multiple), "across strips,",
+          len(visible), "across visible strips", flush=True)
     return dict(key=key, geometry=digest(dest/"geometry.json"), stills=stills, film=film,
                 main=nape["main_transition"], all_roots=nape["combined_transition"],
-                film_review_s=review, film_multiple_s=multiple,
+                film_review_s=review, film_multiple_s=multiple, film_visible_multiple_s=visible,
                 outline_review=[r["angle_deg"] for r in stills["frames"] if r["outline"]["inspect_over_10_mm"]])
 
 
@@ -389,7 +391,8 @@ def main():
     report = dict(schema="frankenpeople.hair-study/2", program=exe, sources=sources, exports={}, cases=[],
                   controls={}, photographic_acceptance=False, exit_status=1,
                   nape_frame="glTF mm about the head bind, |X| <= 30, Z < -15, Y up",
-                  outline="Sampled exterior only. Review spans over 10 mm within half a pixel of the chord. "
+                  outline="Review exterior spans over 10 mm within half a pixel of the chord. "
+                          "Visible spans require two strips with positive width and no intervening skin. "
                           "Several strips can belong to different locks. Inspect the photograph for gaps.",
                   density="15 mm full rising transition. Check the measured bands for additional peaks.")
     if not args.verify:

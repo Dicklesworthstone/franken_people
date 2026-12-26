@@ -396,10 +396,22 @@ of each break. A line can look continuous while crossing between near and
 distant strands. These changes measure the projected boundary and say
 nothing about physical contact.
 
-The profile covers only the reported spans on the outer silhouette. Two
-strips may belong to different locks. Inspect the pictures for shorter
-chords, interior edges and the shape of each clump. Photographic acceptance
-remains a separate review.
+An interruption can hide a shorter straight section. On each side,
+`visible_multiple` gives the longest sampled span over 10 mm that stays
+within the band between samples, with at least two strips each owning
+some width and no interval owned by skin. A strip that only touches
+the outline at one point does not count. The search tries new endpoints
+in decreasing order of projected length, using each pair's own chord
+and closest sampled depth. It records `null` if no pair qualifies.
+`multiple_candidates` counts eligible sampled spans and `multiple_checked`
+counts how many the search examined through the first success or exhaustion.
+
+Use `visible_multiple_over_10_mm` for the sides to inspect and
+`film_visible_multiple_s` for the corresponding film times. The original
+review lists still include interrupted spans. The search covers the outer
+silhouette at sampled endpoints. Two strips may belong to different locks.
+Inspect the pictures for interior edges and the shape of each clump.
+Photographic acceptance remains a separate review.
 
 ### Watch the eye turn and close
 

@@ -13,7 +13,8 @@ import numpy as np
 from PIL import Image
 
 from check_hairline import Groom, band_areas, instant, transition
-from check_hair_outline import _boundary, between_samples, edges, outline, project, spans, trace_outline
+from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samples, edges,
+                                outline, project, spans, trace_outline)
 from study_files import read
 from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_timeline,
                         checked_export, collect, frame_errors, publication, rgb_blocks)
@@ -193,6 +194,10 @@ class OutlineTests(unittest.TestCase):
         result = outline(surface, camera, 20, 20)
         self.assertIn("top", result["inspect_over_10_mm"])
         self.assertIn("top", result["multiple_over_10_mm"])
+        self.assertNotIn("top", result["visible_multiple_over_10_mm"])
+        top = result["sides"]["top"]
+        self.assertIsNone(top["visible_multiple"])
+        self.assertEqual(top["multiple_checked"], top["multiple_candidates"])
         for field in ("longest", "longest_multiple"):
             line = result["sides"]["top"][field]
             self.assertEqual(line["samples"], 14)
@@ -203,6 +208,84 @@ class OutlineTests(unittest.TestCase):
             self.assertIsNone(between["protruding"])
             self.assertAlmostEqual(between["no_support"]["widest_px"], gap)
             self.assertAlmostEqual(between["no_support"]["from_px"], 10.)
+
+    def test_subpixel_skin_and_gap_leave_a_shorter_line_with_two_new_ends(self):
+        # At 2 mm per pixel the sampled line spans 50 mm. Skin ties
+        # between scans at 8, and a gap between strips straddles 20.
+        camera = dict(focus=[0, 0, 0], position=[0, 0, .064], fov=90, roll=0)
+        faces = np.array([[0, 1, 2], [2, 1, 3]])
+        for axis, sides in enumerate((("top", "bottom"), ("left", "right"))):
+            for sign, side in zip((1, -1), sides):
+                def point(x, y):
+                    a, b = (x-32)*.002, sign*(y-32)*.002
+                    return [b, -a, 0.] if axis else [a, -b, 0.]
+
+                def panel(a, b):
+                    return [point(a, 10), point(b, 10), point(a, 11), point(b, 11)]
+
+                skin = np.array(panel(7.875, 8.125)), faces
+                hair = np.array(panel(4, 12) + panel(12, 19.875) + panel(20.125, 30))
+                strips = hair, np.vstack([faces, faces+4, faces+8])
+                result = outline((skin, strips, np.repeat(np.arange(3), 2)), camera, 64, 64)
+                self.assertIn(side, result["multiple_over_10_mm"])
+                self.assertIn(side, result["visible_multiple_over_10_mm"])
+                row = result["sides"][side]
+                first, best = row["longest_multiple"], row["visible_multiple"]
+                self.assertAlmostEqual(first["span_mm"], 50.)
+                self.assertAlmostEqual(first["between_samples"]["no_support"]["widest_px"], .25)
+                self.assertGreater(row["multiple_checked"], 1)
+                self.assertLess(row["multiple_checked"], row["multiple_candidates"])
+                self.assertEqual((best["start_px"][axis], best["end_px"][axis]), (8.5, 19.5))
+                self.assertAlmostEqual(best["span_mm"], 22.)
+                self.assertEqual(best["strip_ids"], [0]*4 + [1]*8)
+                self.assertEqual(best["between_samples"]["profile"]["skin_px"], 0.)
+
+    def test_shared_profile_agrees_with_separate_clipping_of_every_sloping_chord(self):
+        # Disjoint groups, touching half-pixel limits, a narrow peak,
+        # a skin tie and an extra strip which wins only at one point.
+        for axis in (0, 1):
+            for sign in (1, -1):
+                def point(x, offset=0., depth=1.):
+                    y = sign*(4 + x/4 + offset)
+                    return [y, x, depth] if axis else [x, y, depth]
+
+                def edge(a, b, offset=0.):
+                    return [point(a, offset), point(b, offset), point(a, 1.)]
+
+                triangles = np.arange(21).reshape(-1, 3)
+                skin = np.array(edge(3., 3.125)), triangles[:1]
+                vertices = edge(0., 4.) + edge(4., 8.) + edge(10., 13.) + edge(13., 17.)
+                vertices += edge(6., 6.125, -.75) + edge(11., 11.25, -.5)
+                vertices += [point(2.5, 0., 2.), point(2., 1.), point(3., 1.)]
+                hair = np.array(vertices), triangles
+                ids = np.arange(len(triangles))
+                limits, inverse, owners = edges(*hair, axis, 17, ids)
+                k = int(sign < 0)
+                pos = sign * limits[k]
+                ranked = []
+                spans(pos, inverse[k], np.isfinite(pos), .006, axis, owners[k], ranked=ranked)
+                ordered = sorted(ranked, key=lambda r: -r[0])
+                winners = []
+                for _, i, j in ordered:
+                    chord = dict(start_px=point(i+.5)[:2], end_px=point(j+.5)[:2],
+                                 strip_ids=owners[k, i:j+1].tolist())
+                    proof = between_samples(*hair, axis, sign, chord)
+                    if proof["ruled_out"]:
+                        winners.append(False)
+                        continue
+                    trace = trace_outline(skin, hair, ids, axis, sign, chord)
+                    strips = {p["strip"] for p in trace["pieces"]}
+                    winners.append(None not in strips and len(strips) > 1)
+                self.assertIn(True, winners)
+                self.assertIn(False, winners)
+                # Remove earlier successes in turn so every rejection
+                # and every possible winner affects the comparison.
+                for start in range(len(ordered)):
+                    choices = ordered[start:]
+                    rank = next((n for n, ok in enumerate(winners[start:]) if ok), len(choices))
+                    expected = choices[rank] if rank < len(choices) else None
+                    self.assertEqual(_unbroken(pos, axis, sign, (skin, hair), ids, choices),
+                                     (expected, rank))
 
     def test_chord_clips_sloping_triangles_in_all_four_directions(self):
         for sign in (1, -1):
@@ -327,6 +410,32 @@ class OutlineTests(unittest.TestCase):
                 for actual, expected in zip(result, (value, -negative, order), strict=True):
                     np.testing.assert_array_equal(actual, expected)
 
+    def test_outer_faces_keep_ties_and_a_sliver_between_covering_triangles(self):
+        def face(a, b, y):
+            return [[a, y], [b, y], [a, y+.125]]
+
+        # The first two strips together cover the third one. They
+        # only tie with the fourth. Reversing the input changes neither.
+        triangles = np.arange(12).reshape(-1, 3)
+        for axis in (0, 1):
+            for sign in (1, -1):
+                for start in (2., np.nextafter(2., 3.)):
+                    points = np.array(face(0., 2., 0.) + face(start, 4., 0.)
+                                      + face(0., 4., .25) + face(0., 4., .125))
+                    points[:, 1] *= sign
+                    if axis:
+                        points = points[:, ::-1]
+                    for order in (np.arange(4), np.arange(3, -1, -1)):
+                        kept = _outer_faces(points, triangles, order, axis, sign, .5, 3.5)
+                        expected = order[order != 2] if start == 2. else order
+                        np.testing.assert_array_equal(kept, expected)
+
+        # A chord can start just before a float32 vertex. Clipping
+        # in float32 would round away the interval on its left.
+        points = np.array(face(2., 4., 0.) + face(0., 4., .25), dtype=np.float32)
+        kept = _outer_faces(points, triangles[:2], np.arange(2), 0, 1, np.nextafter(2., 0.), 3.5)
+        np.testing.assert_array_equal(kept, [0, 1])
+
     def test_reject_only_triangles_strictly_between_witnesses(self):
         points = np.array([[0., 0., 1.], [1., 0., 1.], [1., 1., 1.]])
         stack = np.vstack([points + [0, y, 0] for y in (0, 3, 6, 6)])
@@ -378,6 +487,29 @@ class OutlineTests(unittest.TestCase):
         visible[17] = True
         with self.assertRaisesRegex(ValueError, "missing strip"):
             spans(x, x, visible, .002, 0, owners)
+
+    def test_exactly_ten_mm_and_a_point_contact_do_not_qualify(self):
+        owners = np.array([0, 0, 1, 0, 0, 0])
+        ranked = []
+        inv = np.ones(6)
+        visible = np.ones(6, dtype=bool)
+        result = spans(np.zeros(6), inv, visible, .002, 0, owners, ranked=ranked)
+        self.assertEqual(result["longest_multiple"]["span_mm"], 10.)
+        self.assertEqual(ranked, [])
+
+        # Strip 1 is closer at the middle sample, but it touches the
+        # straight edge only there. Strip 0 owns all positive widths.
+        vertices = np.array([[0., 0., 1.], [6., 0., 1.], [0., 1., 1.],
+                             [2., 1., 2.], [2.5, 0., 2.], [3., 1., 2.]])
+        faces = np.arange(6).reshape(-1, 3)
+        hair = vertices, faces
+        skin = vertices, faces[:0]
+        ids = np.arange(2)
+        line, depth, strips = edges(*hair, 0, 6, ids)
+        np.testing.assert_array_equal(strips[0], owners)
+        spans(line[0], depth[0], visible, .012, 0, owners, ranked=ranked)
+        self.assertGreater(len(ranked), 1)
+        self.assertEqual(_unbroken(line[0], 0, 1, (skin, hair), ids, ranked), (None, len(ranked)))
 
     def test_projection_inverse_depth_and_clipped_neck(self):
         camera = dict(focus=[0, 0, 0], position=[0, 0, 1], fov=90, roll=0)

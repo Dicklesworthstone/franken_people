@@ -4,7 +4,9 @@ Read the triangles before shading. A long span is a place to look on the
 matched photograph. It could be a single stray hair, a shallow curve below
 pixel resolution, or several small strands. This does not find interior edges.
 """
+from bisect import bisect_right
 from fractions import Fraction
+from functools import cache
 from itertools import pairwise
 from math import radians, tan
 from typing import NamedTuple
@@ -126,8 +128,8 @@ def edges(vertices, triangles, axis, size, strips=None):
     return limits, inverse, owners
 
 
-def spans(position, inverse, visible, step, axis, owners=None):
-    """Search complete chords, testing every intermediate sample against the endpoints."""
+def spans(position, inverse, visible, step, axis, owners=None, *, ranked=None):
+    """Test all intermediate samples. Optionally collect multi-strip candidates over 10 mm."""
     best = None
     multiple = None
     if owners is not None:
@@ -165,34 +167,84 @@ def spans(position, inverse, visible, step, axis, owners=None):
             best = (float(sizes[k]), i, i+k+1)
         # A longer single strand can hide a shorter span that crosses
         # strips. The first change counts even if the same strip returns.
-        if owners is not None and (multiple is None or sizes[k] > multiple[0]):
+        if owners is not None and (ranked is not None or multiple is None or sizes[k] > multiple[0]):
             changes = np.flatnonzero(owners[i+1:end+1] != owners[i])
             if len(changes):
                 first = int(changes[0])
+                if ranked is not None:
+                    for index in np.flatnonzero(sizes[first:] > 10.):
+                        candidate = first + int(index)
+                        ranked.append((float(sizes[candidate]), i, i+candidate+1))
                 k = first + int(sizes[first:].argmax())
                 if sizes[k] > 0 and (multiple is None or sizes[k] > multiple[0]):
                     multiple = (float(sizes[k]), i, i+k+1)
 
     def witness(choice):
-        if choice is None:
-            return None
-        size, i, j = choice
-
-        def xy(row):
-            v = [float(row+.5), float(position[row])]
-            return v if axis == 0 else v[::-1]
-
-        delta = position[i+1:j+1] - position[i]
-        error = np.abs(delta - (delta[-1]/(j-i)) * np.arange(1, j-i+1))
-        row = dict(start_px=xy(i), end_px=xy(j), span_mm=size,
-                   nearest_depth_m=float(1/inverse[i:j+1].max()), samples=j-i+1, deviation_px=float(error.max()))
-        if owners is not None:
-            ids = owners[i:j+1]
-            row.update(strip_ids=ids.tolist(), distinct_strips=len(np.unique(ids)),
-                       strip_changes=int(np.count_nonzero(np.diff(ids))))
-        return row
+        return _witness(choice, position, inverse, axis, owners)
 
     return dict(visible=int(visible.sum()), runs=runs, longest=witness(best), longest_multiple=witness(multiple))
+
+
+def _witness(choice, position, inverse, axis, owners):
+    if choice is None:
+        return None
+    size, i, j = choice
+
+    def xy(row):
+        v = [float(row+.5), float(position[row])]
+        return v if axis == 0 else v[::-1]
+
+    delta = position[i+1:j+1] - position[i]
+    error = np.abs(delta - (delta[-1]/(j-i)) * np.arange(1, j-i+1))
+    row = dict(start_px=xy(i), end_px=xy(j), span_mm=size,
+               nearest_depth_m=float(1/inverse[i:j+1].max()), samples=j-i+1, deviation_px=float(error.max()))
+    if owners is not None:
+        ids = owners[i:j+1]
+        row.update(strip_ids=ids.tolist(), distinct_strips=len(np.unique(ids)),
+                   strip_changes=int(np.count_nonzero(np.diff(ids))))
+    return row
+
+
+def _outer_faces(vertices, triangles, keep, axis, sign, a, b):
+    """Discard faces proved interior over their entire overlap with the chord."""
+    x = np.asarray(vertices[triangles[keep], axis], dtype=float)
+    left = np.maximum(x.min(axis=1), float(a))
+    right = np.minimum(x.max(axis=1), float(b))
+    mask = left < right
+    keep = keep[mask]
+    if not len(keep):
+        return keep
+    heights = sign * np.asarray(vertices[triangles[keep], 1-axis], dtype=float)
+
+    # Between consecutive projected endpoints every covering triangle
+    # offers an edge at least as far out as its innermost vertex. Work
+    # with the recorded coordinates, including subpixel intervals.
+    bounds, indices = np.unique(np.r_[left[mask], right[mask]], return_inverse=True)
+    start, stop = np.split(indices, 2)
+    size = len(bounds) - 1
+    levels = size.bit_length()
+    row = np.searchsorted(1 << np.arange(levels), stop-start, side="right") - 1
+    last = stop - (1 << row)
+    # Two overlapping power-of-two blocks cover a triangle's range.
+    # Pass each upper bound down to both halves until each elementary
+    # interval has the tightest bound offered by any covering triangle.
+    table = np.full((levels, size), np.inf)
+    high = heights.max(axis=1)
+    np.minimum.at(table, (row, start), high)
+    np.minimum.at(table, (row, last), high)
+    for level in range(levels-1, 0, -1):
+        half = 1 << (level-1)
+        parent, child = table[level], table[level-1]
+        np.minimum(child, parent, out=child)
+        np.minimum(child[half:], parent[:-half], out=child[half:])
+
+    # Propagate the weakest bound back up. Keep all ties, since even
+    # coincident edges may exchange depth order within the interval.
+    for level in range(1, levels):
+        half = 1 << (level-1)
+        child = table[level-1]
+        table[level, :-half] = np.maximum(child[:-half], child[half:])
+    return keep[heights.min(axis=1) <= np.maximum(table[row, start], table[row, last])]
 
 
 def _candidates(vertices, triangles, axis, sign, chord):
@@ -209,8 +261,7 @@ def _candidates(vertices, triangles, axis, sign, chord):
     near = sign * vertices[:, 1-axis] <= limit
     i, j, k = triangles.T
     keep = np.flatnonzero(near[i] | near[j] | near[k])
-    u = vertices[triangles[keep], axis]
-    keep = keep[(u.min(axis=1) < float(b)) & (u.max(axis=1) > float(a))]
+    keep = _outer_faces(vertices, triangles, keep, axis, sign, a, b)
 
     # Linear clipping is exact for the recorded, already projected doubles.
     points = {}
@@ -348,8 +399,8 @@ def _merge(left, right):
     return result
 
 
-def trace_outline(skin, hair, strips, axis, sign, chord):
-    """Follow skin and hair between samples once hair support is established."""
+def _profile(skin, hair, strips, axis, sign, chord):
+    """Merge the outer edges of skin and hair. Gaps may remain."""
     profiles = []
     half = Fraction(1, 2)
     for (vertices, triangles), owners in ((skin, None), (hair, strips)):
@@ -380,12 +431,18 @@ def trace_outline(skin, hair, strips, axis, sign, chord):
     while len(profiles) > 1:
         profiles = [_merge(profiles[i], profiles[i+1]) for i in range(0, len(profiles)-1, 2)] + (
             profiles[-1:] if len(profiles) % 2 else [])
-    need(profiles, "missing outline profile")
+    return start, end, profiles[0] if profiles else []
+
+
+def trace_outline(skin, hair, strips, axis, sign, chord):
+    """Follow skin and hair between samples once hair support is established."""
+    start, end, profile = _profile(skin, hair, strips, axis, sign, chord)
+    need(profile, "missing outline profile")
     pieces = []
     covered = jump = axial = Fraction(0)
     cursor, prior = start, None
     visible = set()
-    for a, b, edge in profiles[0]:
+    for a, b, edge in profile:
         need(a == cursor, "gap in supported outline")
         if edge.strip is None:
             covered += b-a
@@ -401,6 +458,102 @@ def trace_outline(skin, hair, strips, axis, sign, chord):
     need(cursor == end, "short outline profile")
     return dict(skin_px=float(covered), max_step_px=float(jump), max_depth_step_mm=float(axial*1000),
                 extra_strips=sorted(visible-set(chord["strip_ids"])), pieces=pieces)
+
+
+def _visible_multiple(chord):
+    """Require positive-width intervals belonging to two strips and none to skin."""
+    profile = chord["between_samples"].get("profile")
+    if not profile:
+        return False
+    ids = {piece["strip"] for piece in profile["pieces"]}
+    return None not in ids and len(ids) > 1
+
+
+def _unbroken(position, axis, sign, surface, strips, ranked):
+    """Search the sampled alternatives, sharing one outer profile per overlapping group."""
+    windows = _union((i, j) for _, i, j in ranked)
+    starts = [i for i, _ in windows]
+    half = Fraction(1, 2)
+
+    @cache
+    def profile(index):
+        i, j = windows[index]
+        # No candidate can reach farther in than its innermost endpoint
+        # plus half a pixel. Use the innermost scan for the whole group.
+        height = float(np.max(sign * position[i:j+1]))
+
+        def xy(row):
+            point = [row + .5, sign * height]
+            return point if axis == 0 else point[::-1]
+
+        bound = dict(start_px=xy(i), end_px=xy(j))
+        _, _, pieces = _profile(*surface, strips, axis, sign, bound)
+        return Fraction(height), pieces, [b for _, b, _ in pieces]
+
+    def fits(i, j):
+        base, pieces, ends = profile(bisect_right(starts, i) - 1)
+        start, end = i + half, j + half
+        left = sign * Fraction(float(position[i]))
+        slope = (sign * Fraction(float(position[j])) - left) / (j-i)
+        cursor = start
+        present = set()
+        for index in range(bisect_right(ends, start), len(pieces)):
+            a, b, edge = pieces[index]
+            if a > cursor or edge.strip is None:
+                return False
+            stop = min(b, end)
+            # The difference between two affine functions has no
+            # interior extremum. Test both sides of every step.
+            for u in (cursor, stop):
+                if abs(edge.height(u) + base - left - slope*(u-start)) > half:
+                    return False
+            present.add(edge.strip)
+            if stop == end:
+                return len(present) > 1
+            cursor = stop
+        return False
+
+    for rank, (size, i, j) in enumerate(sorted(ranked, key=lambda r: -r[0])):
+        if fits(i, j):
+            return (size, i, j), rank
+    return None, len(ranked)
+
+
+def _review(surface, strips, axis, sign, coordinate, inverse, owners, visible, step):
+    skin, hair = surface
+    ranked = []
+    row = spans(coordinate, inverse, visible, step, axis, owners, ranked=ranked)
+    measured = {}
+
+    def measure(chord):
+        ends = (*chord["start_px"], *chord["end_px"])
+        if ends not in measured:
+            proof = between_samples(*hair, axis, sign, chord)
+            if not proof["ruled_out"]:
+                proof["profile"] = trace_outline(skin, hair, strips, axis, sign, chord)
+            measured[ends] = proof
+        chord["between_samples"] = measured[ends]
+
+    multiple = row["longest_multiple"]
+    for chord in (row["longest"], multiple):
+        if chord and chord["span_mm"] > 10.:
+            measure(chord)
+
+    # Keep the original flags even if their longest chord is interrupted.
+    best = None
+    checked = len(ranked)
+    if ranked and _visible_multiple(multiple):
+        best, checked = multiple, 1
+    elif len(ranked) > 1:
+        choice, rejected = _unbroken(coordinate, axis, sign, surface, strips, ranked)
+        best = _witness(choice, coordinate, inverse, axis, owners)
+        if best:
+            # Check the winner independently against its own two band limits.
+            measure(best)
+            need(_visible_multiple(best), "inconsistent outer profile")
+            checked = rejected + 1
+    row.update(visible_multiple=best, multiple_candidates=len(ranked), multiple_checked=checked)
+    return row
 
 
 def outline(surfaces, optics, width, height):
@@ -421,23 +574,13 @@ def outline(surfaces, optics, width, height):
         for k, side in enumerate(labels):
             coordinate = line[k] if not k else -line[k]
             visible = (line[k] < face[k]) & (coordinate >= 0) & (coordinate < (width if axis else height))
-            row = spans(coordinate, inverse[k], visible, step, axis, owners[k])
-            measured = {}
-            for witness in (row["longest"], row["longest_multiple"]):
-                if witness and witness["span_mm"] > 10.:
-                    ends = (*witness["start_px"], *witness["end_px"])
-                    if ends not in measured:
-                        sign = 1 if k == 0 else -1
-                        proof = between_samples(*hair, axis, sign, witness)
-                        if not proof["ruled_out"]:
-                            proof["profile"] = trace_outline(skin, hair, strips, axis, sign, witness)
-                        measured[ends] = proof
-                    witness["between_samples"] = measured[ends]
-            result[side] = row
+            result[side] = _review(projected, strips, axis, 1 if k == 0 else -1, coordinate,
+                                   inverse[k], owners[k], visible, step)
     need(any(row["visible"] for row in result.values()), "no outer hair outline")
 
     def review(field):
         return [side for side, r in result.items() if r[field] and r[field]["span_mm"] > 10.]
 
     return dict(sides=result, skin_vertices_outside=clipped(skin[0]), hair_vertices_outside=clipped(hair[0]),
-                inspect_over_10_mm=review("longest"), multiple_over_10_mm=review("longest_multiple"))
+                inspect_over_10_mm=review("longest"), multiple_over_10_mm=review("longest_multiple"),
+                visible_multiple_over_10_mm=review("visible_multiple"))
