@@ -27,7 +27,7 @@ fn collision() -> Error {
         "Choose a new --out path. Existing files are never replaced.",
     )
 }
-fn destination(path: &Path) -> Result<&Path> {
+pub(crate) fn destination(path: &Path) -> Result<&Path> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -92,7 +92,6 @@ pub(crate) fn output(
         }
         return Ok(Value::Null);
     };
-    destination(path)?;
     let ext = path
         .extension()
         .and_then(|s| s.to_str())

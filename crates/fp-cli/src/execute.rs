@@ -1,6 +1,6 @@
 use crate::{
     args::{Action, Cli, Export},
-    artifact::{checkpoint, output, publish},
+    artifact::{checkpoint, destination, output, publish},
     guide,
     input::read,
     mechanics,
@@ -63,24 +63,26 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
     let Some(command) = &cli.action else {
         return Ok(("capabilities", guide::capabilities()));
     };
-    if cli.select.is_some()
-        && !dry
-        && match command {
-            Action::Create(e)
-            | Action::Portrait { export: e, .. }
-            | Action::Animate { export: e, .. }
-            | Action::Reach { export: e, .. }
-            | Action::Pose { export: e, .. } => e.out.is_some(),
-            Action::Anatomy(a) => a.out.is_some(),
-            Action::Save { .. } => true,
-            _ => false,
-        }
-    {
+    let file = match command {
+        Action::Create(e)
+        | Action::Portrait { export: e, .. }
+        | Action::Animate { export: e, .. }
+        | Action::Reach { export: e, .. }
+        | Action::Pose { export: e, .. } => e.out.as_deref(),
+        Action::Anatomy(a) => a.out.as_deref(),
+        _ => None,
+    };
+    let saves = file.is_some() || matches!(command, Action::Save { .. });
+    if cli.select.is_some() && !dry && saves {
         return Err(Error::new(
             "usage",
             "A field selector cannot accompany publication",
             "Select fields in a read command or pass --dry-run first.",
         ));
+    }
+    // A detailed person can take minutes. Say at once that nothing can be written there.
+    if let Some(path) = file {
+        destination(path)?;
     }
     Ok(match command {
         Action::Version => (

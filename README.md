@@ -130,7 +130,7 @@ The `wasm-bindgen` CLI must be version 0.2.128. The [build notes](docs/build.md)
 6. **Reach for something.** `people reach -i woman.json --left 0.2,-0.4,1.1 -o reach.glb` puts the left palm on that point, in metres.
 7. **Ask what it takes.** `people loads -i woman.json --motion squat --carry both=10` reports the ground force and joint moments with 10 kg in each hand, 20 kg in all.
 
-To compare builds, try `people create --example muscular -o muscular.glb` and `people portrait --example muscular -o head.glb`. The [form editor](docs/forms.md) shows two fitted bodies at the same scale and can save an editable request. The [surface study](docs/surface-study.md) lists the exports, cameras and geometry checks needed to review a change.
+To compare builds, try `people create --example muscular -o muscular.glb` and `people portrait --example muscular -o muscular-head.glb`. The [form editor](docs/forms.md) shows two fitted bodies at the same scale and can save an editable request. The [surface study](docs/surface-study.md) lists the exports, cameras and geometry checks needed to review a change.
 
 Every export needs a fresh path. Add `--dry-run` to compute the result and its SHA-256 without creating the file.
 
@@ -159,7 +159,7 @@ These flags work with every command:
 | `pose` | Apply a preset and joint edits | `people pose --example adult --preset a-pose --set elbow=20 -o wearer.obj` |
 | `animate` | Sample a named or custom clip | `people animate --example woman --motion violin -o study.glb` |
 | `portrait --express` | Move the face with named actions | `people portrait --example woman --express corner_pull=0.8 --express cheek_raise=0.5 -o smile.glb` |
-| `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o reach.glb` |
+| `reach` | Put one or both hands on targets, within the joint limits | `people reach --example adult --left 0.2,-0.4,1.2 -o touch.glb` |
 | `joints` | World positions and rotations of joints. `--bind` gives the fitted skeleton before posing. | `people joints --example adult --preset squat --name left.ankle` |
 | `pose --pinch` | Close a thumb on a finger | `people pose --example adult --pinch right=index -o pinch.glb` |
 | `presets` | List poses, motions and examples | `people presets` |
@@ -215,7 +215,7 @@ Each joint's `time_s` identifies one sample with the largest moment. A symmetric
 |---|---|---|
 | `anatomy` | Search original parts by layer, group, name or stable ID | `people anatomy --reference --id FEMUR_L -o femur.obj` |
 | `probe` | Signed distance from a point to the skin | `people probe --example adult --point 0,-0.3,1.2 --json` |
-| [`sites`](docs/sites.md) | Follow the same skin triangle and weights through a motion | `people sites --example adult --sites saved.json --motion walk --seconds 1 --fps 8 --json` |
+| [`sites`](docs/sites.md) | Follow the same skin triangle and weights through a motion | `people sites --example adult --sites <saved.json> --motion walk --seconds 1 --fps 8 --json` |
 | `finger` | Layered fingertip pressure and force | `people finger --depth-mm 1 --speed-m-s 0.02` |
 | `breathe` | Lung volume over a pressure phrase | `people breathe --json` |
 | `pulse` | One-dimensional cabin and belt loads | `people pulse --example adult --delta-v 10 --pulse-ms 120 --history --json` |
@@ -247,7 +247,7 @@ When the fingers close, the skin nearest a fixed point can change from one finge
 
 An ID identifies the normalized request and the source of its height. The nine build controls treat `-0.0` and `0.0` alike and keep distinct nonzero values. For a missing height, the age must be within the reference range of 2 through 5 years **before** rounding. The height calculation then uses the age stored in the normalized request. Supplying the same height explicitly produces a different ID.
 
-`people load` verifies the original row without changing it. If an older spelling of zero has a verified key of its own, the JSON result includes that key in `stored_id` and the current ID in `id`. A later `save` uses the current ID. If an old height depended on age digits that were never stored, the key may be impossible to verify. In that case `load` reports `corrupt_record`. Keep the original database and recover the request from a trusted source before saving it to a new store.
+`load` verifies the original row without changing it. If an older spelling of zero has a verified key of its own, the JSON result includes that key in `stored_id` and the current ID in `id`. A later `save` uses the current ID. If an old height depended on age digits that were never stored, the key may be impossible to verify. In that case `load` reports `corrupt_record`. Keep the original database and recover the request from a trusted source before saving it to a new store.
 
 ## Input files
 
@@ -271,9 +271,9 @@ Pass the original UTF-8 JSON to `--input`, the WebAssembly binding or Rust’s `
 
 Only `sex`, `age_years` and `mass_kg` are always required. `height_m` becomes required above age 5. Accepted ranges are 2 to 110 years, 5 to 350 kg and 0.55 to 2.65 m, although some combinations inside them are still infeasible. `muscularity` runs from 0 to 1. The default is 0.5. If you supply body fat, the adult shape and muscle estimates fade in between 18 and 21. This is an artist control with no effect on a child’s shape. The nine `build` controls (`arms`, `shoulders`, `chest`, `waist`, `hips`, `thigh`, `calf`, `neck`, `torso`) run from -1 to 1. Unknown fields are rejected.
 
-`face` is a whole-number seed. The same inputs and model give the same face. With `0` there is no random variation. For adults the fit uses [surveyed head dimensions](docs/references.md#size-of-the-head-and-face) and their correlations. Smaller features such as the folds of the ears also vary. Most of those spreads are estimates. The adult surveys do not establish children's proportions. Try `people portrait "28y man 178cm 78kg face 7" -o head.glb`.
+`face` is a whole-number seed. The same inputs and model give the same face. With `0` there is no random variation. For adults the fit uses [surveyed head dimensions](docs/references.md#size-of-the-head-and-face) and their correlations. Smaller features such as the folds of the ears also vary. Most of those spreads are estimates. The adult surveys do not establish children's proportions. Try `people portrait "28y man 178cm 78kg face 7" -o seven.glb`.
 
-A custom clip is a list of timed poses for `people animate --example adult --clip bend.json -o bend.glb`:
+A custom clip is a list of timed poses. Save this as `bend.json`:
 
 ```json
 {"keys":[
@@ -282,6 +282,8 @@ A custom clip is a list of timed poses for `people animate --example adult --cli
   {"time_s":1.2,"pose":{"angles_deg":{"left.elbow":10}}}
 ]}
 ```
+
+Then run `people animate --example adult --clip bend.json -o bend.glb`.
 
 Add `"easing":"linear"` for dense keys that should not slow down at each one. Add `holds` to keep a hand on a point: `"holds":[{"goals":[{"side":"left","target_m":[0.2,-0.4,1.1]}],"from_s":0.4,"to_s":1.0,"blend_s":0.3}]`.
 

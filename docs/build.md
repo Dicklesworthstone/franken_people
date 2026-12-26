@@ -57,6 +57,8 @@ Check distinct structures before fitting with `python3 scripts/check_atlas_pairs
 
 For the right patella input to `scripts/check_mri.py`, use `people anatomy --reference --search PATELLA_R -o out/PATELLA_R.obj --json`. This exports the single reference part in metres. The Sculta knee batch contains several parts in millimetres. Check the OBJ against the pinned digest before comparison. See the [measurement limits](../COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md#where-evidence-breaks) for the distinction between a full projection and a slice.
 
+`python3 scripts/check_readme.py target/release/people out/readme` follows the README: it runs every command in it from top to bottom in one empty folder.
+
 ### Which commit made this file?
 
 `people version` prints the commit that the program was built from, whether its sources had changed since, the target, the commits of the two siblings and the digests of the packed assets. `people --version` gives the first twelve digits, with a `+` after changed sources. Every GLB carries the same facts under `asset.extras.program`, and an OBJ has the short form in its header. A build without Git, such as one from an unpacked archive, says `unknown`. No clock goes in, so two builds of one commit in one folder are the same file.
