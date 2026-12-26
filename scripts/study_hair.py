@@ -284,10 +284,7 @@ def study(folder, exports, case, verify):
         dest.mkdir()
 
     def file(label):
-        row = exports[label]
-        path = folder/row["file"]
-        need(matches(path, row["sha256"]), f"changed {label}")
-        return path
+        return checked_export(folder, exports, label)
 
     path = file(key+"-warm")
     turn = inspect(path, path.read_bytes(), dense=True)
@@ -295,7 +292,7 @@ def study(folder, exports, case, verify):
         store(dest/"turn.json", turn)
     else:
         need(read(dest/"turn.json") == turn, "different turn measurements")
-    need(turn["passed"], f"{key} failed a root, taper, step, swing, ear or depth check. See {dest/'turn.json'}")
+    need(turn["passed"], f"{key} failed a root, binding, fold, taper, step, swing, ear or depth check. See {dest/'turn.json'}")
     base = Groom(path)
     control = f"reference-{age}" if style == "crop" else f"coils-{age}-warm"
     nape = base.nape(base if style == "coils" else Groom(file(control)))
@@ -317,6 +314,56 @@ def study(folder, exports, case, verify):
                 main=nape["main_transition"], all_roots=nape["combined_transition"],
                 film_review_s=review, film_multiple_s=multiple,
                 outline_review=[r["angle_deg"] for r in stills["frames"] if r["outline"]["inspect_over_10_mm"]])
+
+
+def collect(jobs, section, failures):
+    """Read every future in submission order, including jobs after the first failure."""
+    results = {}
+    for key, job in jobs.items():
+        try:
+            results[key] = job.result()
+        except Exception as err:
+            label = f"{section}/{key}"
+            failures[label] = str(err) or type(err).__name__
+            print(label, "failed", failures[label], file=sys.stderr, flush=True)
+        else:
+            if section != "cases":
+                print(key, "checked export" if section == "exports" else "controls checked", flush=True)
+    return results
+
+
+def checked_export(folder, exports, label):
+    need(label in exports, f"missing checked export {label}")
+    row = exports[label]
+    path = folder/row["file"]
+    need(matches(path, row["sha256"]), f"changed {label}")
+    return path
+
+
+def control(folder, exports, verify, label, script, *names):
+    paths = [checked_export(folder, exports, name) for name in names]
+    cmd = [sys.executable, "-B", HERE/script, *paths]
+    return receipt(folder, "test-"+label, cmd, verify)
+
+
+def measure(folder, exe, verify, workers, report):
+    failures = {}
+    with ThreadPoolExecutor(workers) as pool:
+        files = {key: pool.submit(export, folder, exe, key, verify) for key in inputs()}
+        exports = collect(files, "exports", failures)
+        report["exports"] = exports
+        jobs = {f"{style}-{age}": pool.submit(study, folder, exports, (style, age), verify)
+                for style, age in CASES}
+        report["cases"] = list(collect(jobs, "cases", failures).values())
+        tests = {"geometry": ["test_hairline.py"], "turn": ["test_hair_turn.py"],
+                 "publication": ["test_hairline.py", "bob-26-warm"],
+                 "damage": ["test_hair_turn.py", "bob-26-warm", "ponytail-26-warm"]}
+        controls = {label: pool.submit(control, folder, exports, verify, label, *spec)
+                    for label, spec in tests.items()}
+        report["controls"] = collect(controls, "controls", failures)
+    if failures:
+        report["failures"] = failures
+        raise ValueError(f"{len(failures)} unsuccessful checks ({', '.join(failures)})")
 
 
 def main():
@@ -351,21 +398,7 @@ def main():
         if args.verify:
             need(prior["exit_status"] == 0 and sources == prior["sources"], "failed report or changed study")
             need(matches(Path(exe), prior["program_sha256"]), "changed people executable")
-        with ThreadPoolExecutor(args.jobs) as pool:
-            files = {key: pool.submit(export, folder, exe, key, args.verify) for key in inputs()}
-            for key, future in files.items():
-                report["exports"][key] = future.result()
-                print(key, "checked export", flush=True)
-            jobs = [pool.submit(study, folder, report["exports"], case, args.verify) for case in CASES]
-            for job in jobs:
-                report["cases"].append(job.result())
-        tests = {"geometry": ["test_hairline.py"], "turn": ["test_hair_turn.py"],
-                 "publication": ["test_hairline.py", folder/"bob-26-warm.glb"],
-                 "damage": ["test_hair_turn.py", folder/"bob-26-warm.glb", folder/"ponytail-26-warm.glb"]}
-        for label, (script, *extra) in tests.items():
-            cmd = [sys.executable, "-B", HERE/script, *extra]
-            report["controls"][label] = receipt(folder, "test-"+label, cmd, args.verify)
-            print(label, "controls checked", flush=True)
+        measure(folder, exe, args.verify, args.jobs, report)
         need(len({c["film"]["renderer"] for c in report["cases"]}) == 1, "mixed renderers")
         need(all(matches(ROOT/k, sha) for k, sha in sources.items()), "study changed during run")
         need(all(matches(folder/r["file"], r["sha256"]) for r in report["exports"].values()), "changed files")
@@ -376,7 +409,7 @@ def main():
         report["exit_status"] = 0
     except Exception as err:
         report["error"] = str(err) or type(err).__name__
-        print("failed", report["error"], file=sys.stderr)
+        print("study failed.", report["error"], file=sys.stderr)
     finally:
         if not args.verify:
             store(target, dict(report, elapsed_s=monotonic()-start))

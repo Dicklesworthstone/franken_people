@@ -1,7 +1,9 @@
 """Area, density and calibrated silhouette controls for the head turn study."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
 from copy import deepcopy
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import sys
@@ -14,7 +16,30 @@ from check_hairline import Groom, band_areas, instant, transition
 from check_hair_outline import _boundary, between_samples, edges, outline, project, spans, trace_outline
 from study_files import read
 from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_timeline,
-                        frame_errors, publication, rgb_blocks)
+                        checked_export, collect, frame_errors, publication, rgb_blocks)
+
+
+class CollectionTests(unittest.TestCase):
+    def test_parallel_failures_preserve_later_results_in_order(self):
+        failures = {}
+        with ThreadPoolExecutor(2) as pool:
+            jobs = {name: pool.submit(json.loads, data) for name, data in (
+                ("first", "1"), ("broken", "{"), ("second", "2"), ("truncated", "["),
+                ("third", "3"))}
+            with redirect_stderr(StringIO()) as log:
+                results = collect(jobs, "cases", failures)
+        self.assertEqual(list(results.items()), [("first", 1), ("second", 2), ("third", 3)])
+        self.assertEqual(list(failures), ["cases/broken", "cases/truncated"])
+        for label, error in failures.items():
+            self.assertIn(f"{label} failed {error}", log.getvalue())
+
+    def test_a_file_alone_cannot_replace_a_failed_export(self):
+        with self.assertRaisesRegex(ValueError, "missing checked export"):
+            checked_export(CLIP.parent, {}, CLIP.name)
+        entry = dict(file=CLIP.name, sha256=sha256(CLIP.read_bytes()).hexdigest())
+        self.assertEqual(checked_export(CLIP.parent, {"turn": entry}, "turn"), CLIP)
+        with self.assertRaisesRegex(ValueError, "changed turn"):
+            checked_export(CLIP.parent, {"turn": dict(entry, sha256="0"*64)}, "turn")
 
 
 class PhotographTests(unittest.TestCase):

@@ -178,6 +178,58 @@ class HairTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "misplaced band"):
             turn.tail_starts(first, 184, joints, 107)
 
+    def test_ribbon_turns_count_faces_within_each_strip(self):
+        # Each pair of triangles lies in a plane. Reverse both widths
+        # on the second strip. The two strips must be independent.
+        a = np.array([[-1., 0., 0.], [1., 0., 0.]])
+        b = a + [0., 2., 0.]
+        good = np.vstack([a, b, a[::-1], b[::-1]])
+        first = np.array([0, 4])
+        before = turn.ribbon_turns(good, first)["rooted"]
+        self.assertEqual((before["segments"], before["opposing_faces"]), (2, 0))
+        self.assertEqual(before["reversed_widths"], 0)
+        self.assertIsNone(before["first_bad_pair"])
+        good[6:] = b
+        bad = turn.ribbon_turns(good, first)["rooted"]
+        self.assertEqual((bad["opposing_faces"], bad["reversed_widths"]), (1, 1))
+        self.assertEqual(bad["first_bad_pair"], dict(strip=1, segment=0))
+
+    def test_shared_motion_depends_on_total_weight_per_joint(self):
+        joints = np.array([[2, 3, 2, 0], [3, 2, 0, 0], [2, 3, 0, 0], [2, 3, 0, 0]], np.uint8)
+        raw = np.array([[40000, 5535, 20000, 0], [5535, 60000, 0, 0],
+                        [60000, 5535, 0, 0], [60000, 5535, 0, 0]], np.uint16)
+        self.assertEqual(turn.paired_binding(joints, raw), dict(rows=2, split_rows=0, first_split_row=None))
+        raw[3, :2] = [60001, 5534]
+        self.assertEqual(turn.paired_binding(joints, raw), dict(rows=2, split_rows=1, first_split_row=1))
+        joints[1, 1] = 255
+        self.assertEqual(turn.paired_binding(joints, raw), dict(rows=2, split_rows=2, first_split_row=0))
+
+    def test_right_angle_across_a_strip_with_matching_face_normals(self):
+        points = np.array([[0., 0., 0.], [2., 0., 0.], [0., 1., 0.], [0., 2., 0.]])
+        info = turn.ribbon_turns(points, np.array([0]))["rooted"]
+        self.assertEqual((info["reversed_widths"], info["opposing_faces"], info["degenerate"]), (1, 0, 0))
+        self.assertEqual(info["first_bad_pair"], dict(strip=0, segment=0))
+
+    def test_ribbon_turns_distinguish_a_fold_from_a_flat_triangle(self):
+        # The two width directions agree. The fourth vertex is on the
+        # wrong side of the diagonal. The band has a collapsed face.
+        points = np.array([[0., 0., 0.], [2., 0., 0.], [0., 1., 0.], [2., 1., 0.]])
+        turn_back = points.copy()
+        turn_back[3] = [1., 0., 0.]
+        edge = points.copy()
+        edge[3] = [1., 0.5, 0.]
+        values = np.vstack([points, turn_back, edge])
+        report = turn.ribbon_turns(values, np.array([0, 4, 8]), np.array([False, True, True]))
+        self.assertEqual(report["rooted"]["opposing_faces"], 0)
+        self.assertEqual((report["tail"]["opposing_faces"], report["tail"]["reversed_widths"]), (1, 0))
+        self.assertEqual((report["band"]["opposing_faces"], report["band"]["degenerate"]), (0, 1))
+        self.assertEqual(report["band"]["first_bad_pair"], dict(strip=2, segment=0))
+        with self.assertRaisesRegex(ValueError, "invalid ribbon rows"):
+            turn.ribbon_turns(values, np.array([0, 4, 7]))
+        values[6, 0] = np.nan
+        with self.assertRaisesRegex(ValueError, "invalid ribbon rows"):
+            turn.ribbon_turns(values, np.array([0, 4, 8]))
+
     def test_taper_with_rounding_and_separate_roots(self):
         # Near one metre each tick is one float32 step. A difference of
         # one tick can be rounding. Three consecutive increases cannot.
@@ -295,6 +347,16 @@ def damage(file):
     data = bytearray(blob)
     view(data, attr["WEIGHTS_0"])[0] = 0
     check("unweighted root", data, "invalid hair weights")
+    data = bytearray(blob)
+    joints = view(data, attr["JOINTS_0"])
+    slot = view(data, attr["WEIGHTS_0"])[0].argmax()
+    head, neck = (next(i for i in m.joints if m.nodes[i]["name"] == name) for name in ("head", "neck03"))
+    joints[0, slot] = neck if joints[0, slot] == head else head
+    check("split binding", data, lambda out: out["rest"]["binding"]["first_split_row"] == 0)
+    data = bytearray(blob)
+    pos = view(data, attr["POSITION"])
+    pos[2:4] = pos[2:4][::-1].copy()
+    check("folded strip", data, lambda out: out["rest"]["turns"]["rooted"]["opposing_faces"] > 0)
     data = bytearray(blob)
     view(data, skin["inverseBindMatrices"])[len(m.joints), 12] += .02
     check("displaced hinge", data, "detached hair link")

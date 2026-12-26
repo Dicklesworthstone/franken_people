@@ -135,15 +135,50 @@ pub(super) struct Support {
 }
 
 impl Support {
+    const START: f64 = 4.;
+    const END: f64 = 45.;
+
     /// The guide follows the weight of the whole lock beyond the tuck.
     /// Give a strand within reach of the rim one fifth of that motion,
     /// then bring it back up to the full swing over the same length.
     /// Positions are fractions of a guide step, which is in rest mm.
-    pub(super) fn motion(&self, positions: &[f64], step: f64, k: usize) -> (f64, f64) {
-        let release = |start: usize| smooth((positions[k] - positions[start]) * step, 4., 45.);
+    fn motion(&self, positions: &[f64], step: f64, k: usize) -> (f64, f64) {
+        let release = |start: usize| {
+            smooth(
+                (positions[k] - positions[start]) * step,
+                Self::START,
+                Self::END,
+            )
+        };
         let guide = release(self.tucked);
         let clear = release(self.sheltered);
         (guide, clear + 0.2 * (guide - clear))
+    }
+
+    /// The guide sets the hinge shared by the lock. The strand can
+    /// double back, bringing two rows much closer than the guide
+    /// spacing. Bound their change in swing by the steepest slope of
+    /// the same smooth release, measured along the fitted strand.
+    pub(super) fn swing(
+        &self,
+        points: &[Point],
+        positions: &[f64],
+        step: f64,
+        scale: f64,
+    ) -> impl Iterator<Item = (f64, f64)> {
+        assert_eq!(points.len(), positions.len());
+        let step_mm = step / scale;
+        let motion = move |k| self.motion(positions, step_mm, k);
+        // Short strands can end while still partly tucked in.
+        let reach = motion(points.len() - 1).0;
+        let slope = 1.5 / ((Self::END - Self::START) * scale);
+        let mut released = 0.;
+        points.iter().enumerate().map(move |(k, &p)| {
+            let (guide, free) = motion(k);
+            let length = dist(points[k.saturating_sub(1)], p);
+            released = free.min(released + slope * length);
+            (guide, reach * released)
+        })
     }
 }
 
@@ -434,6 +469,36 @@ mod tests {
                 sheltered: 3
             }
         );
+    }
+
+    #[test]
+    fn a_wave_releases_slowly_where_the_rows_come_close() {
+        let support = Support {
+            tucked: 0,
+            sheltered: 0,
+        };
+        let rows = [0., 1., 2., 3., 4., 5.];
+        for scale in [0.75, 1., 1.25] {
+            // Ten rest mm of guide travel brings the strand only
+            // half a rest mm back towards the preceding row.
+            let wave = [0., 10., 20., 19.5, 40., 50.].map(|z| [0., 0., scale * z]);
+            let swing: Vec<_> = support.swing(&wave, &rows, 10. * scale, scale).collect();
+            assert_eq!(swing[0], (0., 0.));
+            assert_eq!(swing[5], (1., 1.));
+            assert!(swing[3].0 - swing[2].0 > 0.3);
+            assert!((swing[3].1 - swing[2].1 - 1.5 * 0.5 / 41.).abs() < 1e-12);
+            for (i, &(guide, free)) in swing.iter().enumerate() {
+                assert_eq!(guide, support.motion(&rows, 10., i).0);
+                assert!(free <= guide);
+            }
+            let short: Vec<_> = support
+                .swing(&wave[..4], &rows[..4], 10. * scale, scale)
+                .collect();
+            for (i, &(guide, free)) in short.iter().enumerate() {
+                assert_eq!(guide, swing[i].0);
+                assert_eq!(free, short[3].0 * swing[i].1);
+            }
+        }
     }
 
     #[test]

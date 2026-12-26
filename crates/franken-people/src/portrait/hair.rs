@@ -649,6 +649,75 @@ impl Lay {
     }
 }
 
+/// Keep the edges of a ribbon in order. The outward direction from the
+/// head becomes unreliable when a curl starts by pointing straight out.
+/// Measure the turn both across the chord and on the two triangles that
+/// will span it. Their shared diagonal depends on the width at each end.
+fn follow_edges(
+    run: Point,
+    along: Point,
+    previous: Point,
+    side: Point,
+    widths: [f64; 2],
+) -> Option<Point> {
+    const KEEP: f64 = 0.25;
+    let project = |v, axis| unit(sub(v, mul(axis, dot(v, axis))));
+    let chord = unit(run);
+    let across = project(previous, chord);
+    let [a, b] = widths;
+    let agreement = |next| {
+        let first = unit(cross(previous, sub(run, mul(next, b))));
+        let last = unit(cross(next, sub(run, mul(previous, a))));
+        dot(previous, next)
+            .min(dot(across, project(next, chord)))
+            .min(dot(first, last))
+    };
+    // A ribbon can show either face. Retain its full twist when at
+    // least a quarter of each direction survives the turn.
+    let toward = agreement(side);
+    if toward >= KEEP {
+        return None;
+    }
+    let back = mul(side, -1.);
+    let away = agreement(back);
+    if away >= KEEP {
+        return Some(back);
+    }
+    // At a tight turn, carry the previous edge into the new section.
+    // Bisect the directions that preserve the edge in space and as
+    // viewed along this segment. Both lie in the new section.
+    let guide = unit(add(project(previous, along), project(across, along)));
+    // If the previous edge nearly follows the new tangent, no
+    // direction in this section may keep both triangles facing alike.
+    // Let the row lean back towards the previous edge just far enough
+    // to recover the same margin. Keep the centre and width fixed.
+    let mut trial = if length(guide) < 0.5 {
+        if away > toward { back } else { side }
+    } else {
+        let (near, score) = if dot(side, guide) < 0. {
+            (back, away)
+        } else {
+            (side, toward)
+        };
+        unit(mix(guide, near, score.max(0.) / KEEP))
+    };
+    if agreement(trial) >= KEEP || agreement(previous) < KEEP {
+        return Some(trial);
+    }
+    // Parallel edges are a known good end of the search unless the
+    // previous edge and chord are collinear. Each step halves the arc.
+    let mut held = previous;
+    for _ in 0..6 {
+        let mid = unit(add(held, trial));
+        if agreement(mid) >= KEEP {
+            held = mid;
+        } else {
+            trial = mid;
+        }
+    }
+    Some(held)
+}
+
 impl Ribbons {
     /// `facing` gives the direction that each row turns its flat side to.
     fn push(
@@ -675,6 +744,7 @@ impl Ribbons {
             return;
         }
         let first = self.at.len() as u32;
+        let mut previous = None;
         for (k, &p) in path.iter().enumerate() {
             let s = match positions {
                 Some(u) => u[k] / u[n - 1],
@@ -684,15 +754,27 @@ impl Ribbons {
             let mut out = facing(k, p);
             out = unit(sub(out, mul(along, dot(out, along))));
             if length(out) < 0.5 {
-                out = unit(cross(along, [1., 0., 0.]));
+                let axis = if along[0].abs() < 0.5 {
+                    [1., 0., 0.]
+                } else {
+                    [0., 1., 0.]
+                };
+                out = unit(cross(along, axis));
             }
             let side = unit(cross(along, out));
             let (sin, cos) = (look.twist * smooth(s, 0.2, 0.55)).sin_cos();
-            let (out, side) = (
+            let (mut out, mut side) = (
                 add(mul(out, cos), mul(side, sin)),
                 sub(mul(side, cos), mul(out, sin)),
             );
             let half = 0.5 * look.width * profile.fraction(s, look.taper);
+            if let Some((prior, edge, width)) = previous
+                && let Some(next) = follow_edges(sub(p, prior), along, edge, side, [width, half])
+            {
+                side = next;
+                out = unit(cross(side, along));
+            }
+            previous = Some((p, side, half));
             for sign in [-1., 1.] {
                 self.at.push(add(p, mul(side, sign * half)));
                 // Tilt the edges apart so that a flat ribbon shades like a round lock.
@@ -737,6 +819,36 @@ impl Ribbons {
         });
     }
 
+    /// The first share stays on the head or the strand's original skin.
+    /// All following shares belong to the moving links. Use the same
+    /// four influences across the row, including when two links tie
+    /// for the last slot.
+    fn carry_row(&mut self, first: usize, style: Hair, mut held: Vec<(u8, f64)>) {
+        if held.len() <= 1 {
+            return;
+        }
+        if style == Hair::Bob {
+            // The nape can follow the neck as well as the head. Keep
+            // that split as the lock starts to leave the skin.
+            let fixed = held.remove(0).1;
+            for (&joint, weight) in self.joints[4 * first..].iter().zip(self.weights[first]) {
+                let share = fixed * weight;
+                if share > 0. {
+                    held.push((joint, share));
+                }
+            }
+        }
+        held.sort_by(|a, b| b.1.total_cmp(&a.1));
+        held.resize(4, (0, 0.));
+        let total: f64 = held.iter().map(|h| h.1).sum();
+        for (k, (joint, weight)) in held.into_iter().enumerate() {
+            for i in [first, first + 1] {
+                self.joints[4 * i + k] = joint;
+                self.weights[i][k] = weight / total;
+            }
+        }
+    }
+
     /// Record how the last strand hangs, row by row.
     fn hang(&mut self, rows: usize, row: impl Fn(usize, Point) -> [f64; 2]) {
         let first = self.at.len() - 2 * rows;
@@ -778,6 +890,56 @@ fn bend_front(path: &mut [Point], shell: &Shell, strength: f64, phase: f64) {
         let shift = -1.4 * shell.scale * amount * (phase + TAU * mm / 60.).cos();
         *p = shell.lift(add(*p, mul(across, shift)), 0.5 * shell.scale);
     }
+}
+
+/// Leave room for the neck to turn under the short hairs at the
+/// back of a bob. Ease out the inner layer without cutting a shelf
+/// across it. The outer locks keep their own fall.
+fn ease_nape(shell: &Shell, points: &mut [Point], positions: &[f64], step: f64) {
+    let root = mul(sub(points[0], shell.centre), 1. / shell.scale);
+    let nape = smooth(root[1], 12., 44.) * smooth(-root[2], 68., 100.);
+    if nape == 0. {
+        return;
+    }
+    let mut lifts: Vec<_> = points
+        .iter()
+        .zip(positions)
+        .map(|(&p, &u)| {
+            let mm = u * step / shell.scale;
+            let bow = smooth(mm, 0., 20.) * smooth(mm, 45., 24.);
+            let inner = smooth(shell.gap(p) / shell.scale, 6., 1.);
+            2. * shell.scale * nape * bow * inner
+        })
+        .collect();
+    // A wave can double back. Two rows far apart on the guide then
+    // sit close together. Limit the change in lift in both directions
+    // by the distance actually left between them. The steepest part
+    // of the 2 mm rise over 20 mm has slope 1.5 * 2 / 20.
+    let limit = |i: usize| 0.15 * dist(points[i], points[i + 1]);
+    for i in 1..lifts.len() {
+        lifts[i] = lifts[i].min(lifts[i - 1] + limit(i - 1));
+    }
+    for i in (1..lifts.len()).rev() {
+        lifts[i - 1] = lifts[i - 1].min(lifts[i] + limit(i - 1));
+    }
+    for (p, lift) in points.iter_mut().zip(lifts).skip(1) {
+        *p = add(*p, mul(shell.out(*p), lift));
+    }
+}
+
+/// Part the crop to the left of the midline. Ease the comb back into
+/// the growth from the whorl as it crosses the shorter temple. Otherwise
+/// the whole lock catches the same highlight down to the sideburn.
+fn crop_sweep([x, y, z]: Point, part_noise: f64) -> Point {
+    let across = x - 6. * part_noise;
+    let part = smooth(across, 25., 42.);
+    let front = smooth(y, 9., -63.) * smooth(z, 1713., 1769.);
+    let weight = front * (1. - smooth(across, 3., 48.));
+    [
+        (2. * part - 1.) * 1.29 * weight,
+        0.48 * weight,
+        0.44 * weight,
+    ]
 }
 
 /// Follow the comb through the first step, then turn the longer hairs
@@ -979,14 +1141,13 @@ impl Groomer<'_> {
         // Neighbouring hairs share a direction and gather towards their tips.
         // Sweep over the brow from the shorter temple. Finer strands
         // follow the same turn without all ending on one horizontal line.
-        let sweep_front = smooth(y, 9., -63.) * smooth(z, 1713., 1769.);
-        let part = smooth(r.rest[0] - 6. * lock(4.), 25., 42.);
+        let [side, back, up] = crop_sweep(r.rest, lock(4.));
         let sweep = add(
             self.flow(r),
             [
-                (2. * part - 1.) * 1.29 * sweep_front + 0.39 * lock(0.),
-                0.36 * lock(1.) + 0.48 * sweep_front,
-                0.34 * lock(2.) + 0.44 * sweep_front,
+                side + 0.39 * lock(0.),
+                0.36 * lock(1.) + back,
+                0.34 * lock(2.) + up,
             ],
         );
         // Hairs at the whorl turn around it and stand up, so only a little scalp shows there.
@@ -1218,21 +1379,25 @@ impl Groomer<'_> {
             mut points,
             positions,
         } = wave.refine(&path, &self.shell, step, exposure, lay.twist);
+        ease_nape(&self.shell, &mut points, &positions, step);
         let first = self.out.at.len();
         self.emit(r, &mut points, dice, lay, Some(&positions));
         let hinge = self.shell.centre[2] - HINGE * self.scale;
         let support = self.pinnae.support(&points, self.scale, hinge);
-        let motion = |k| support.motion(&positions, step / self.scale, k);
-        // Every integer position is one of the original controls. Count
-        // each exactly once. Damping a strand by the ear should not move
-        // the shared hinge or stop a whole neighbouring lock from swinging.
-        for (i, u) in positions.iter().enumerate() {
-            if u.fract() == 0. {
-                controls.push((first + 2 * i, motion(i).0));
+        // Only the original controls establish the shared hinge.
+        // Both edges of a row take the strand's own share of swing.
+        for (k, (guide, swing)) in support
+            .swing(&points, &positions, step, self.scale)
+            .enumerate()
+        {
+            let left = first + 2 * k;
+            if positions[k].fract() == 0. {
+                controls.push((left, guide));
+            }
+            for i in [left, left + 1] {
+                self.out.loose[i] = [hinge - self.out.at[i][2], swing];
             }
         }
-        self.out
-            .hang(points.len(), |k, p| [hinge - p[2], motion(k).1]);
     }
 
     /// Chains through the middle of a bob, one for each direction that has enough loose hair.
@@ -1305,13 +1470,17 @@ impl Groomer<'_> {
             *f = next;
             next += c.as_ref().map_or(0, Chain::links);
         }
-        for i in 0..self.out.at.len() {
-            let [drop, free] = self.out.loose[i];
+        for i in (0..self.out.at.len()).step_by(2) {
+            let [left, free] = self.out.loose[i];
             if free <= 0. {
                 continue;
             }
+            // Choose the carriers at the middle. Picking them at the
+            // two edges can put one side on a different swinging link.
+            let drop = 0.5 * (left + self.out.loose[i + 1][0]);
+            let centre = mix(self.out.at[i], self.out.at[i + 1], 0.5);
             let mut held = vec![(head, 1. - free)];
-            for (c, share) in self.carriers(chains, self.out.at[i]) {
+            for (c, share) in self.carriers(chains, centre) {
                 let Some(chain) = &chains[c] else { continue };
                 // A link carries the points at its middle, and shares those near its ends.
                 let along = (drop / chain.step - 0.5).clamp(-1., chain.links() as f64 - 1.);
@@ -1330,17 +1499,7 @@ impl Groomer<'_> {
                     }
                 }
             }
-            held.sort_by(|a, b| b.1.total_cmp(&a.1));
-            // Points above the hinges keep the binding of their root.
-            if held.len() == 1 {
-                continue;
-            }
-            held.resize(4, (0, 0.));
-            let total: f64 = held.iter().map(|h| h.1).sum();
-            for (k, (joint, w)) in held.into_iter().enumerate() {
-                self.out.joints[4 * i + k] = joint;
-                self.out.weights[i][k] = w / total;
-            }
+            self.out.carry_row(i, self.growth.style, held);
         }
     }
 
@@ -1818,6 +1977,92 @@ mod tests {
     const WOMAN: &str = "26y woman 165cm 60kg";
 
     #[test]
+    fn a_loose_row_keeps_the_original_share_of_neck_motion() {
+        let root = [0.25, 0.75, 0., 0.];
+        let mut r = Ribbons {
+            joints: [4, 5, 0, 0].repeat(6),
+            weights: vec![root; 6],
+            ..Ribbons::default()
+        };
+        // Fully held, halfway onto one moving link, and hanging from a band.
+        r.carry_row(0, Hair::Bob, vec![(5, 1.)]);
+        r.carry_row(2, Hair::Bob, vec![(5, 0.5), (8, 0.5)]);
+        r.carry_row(4, Hair::Ponytail, vec![(5, 0.5), (8, 0.5)]);
+        for side in 0..2 {
+            assert_eq!(r.weights[side], root);
+            let i = 2 + side;
+            assert_eq!(&r.joints[4 * i..4 * i + 4], &[8, 5, 4, 0]);
+            assert_eq!(r.weights[i], [0.5, 0.375, 0.125, 0.]);
+            let j = 4 + side;
+            assert_eq!(&r.joints[4 * j..4 * j + 4], &[5, 8, 0, 0]);
+            assert_eq!(r.weights[j], [0.5, 0.5, 0., 0.]);
+        }
+    }
+
+    #[test]
+    fn a_ribbon_keeps_its_width_across_an_unreliable_facing() {
+        let look = Look {
+            width: 0.6,
+            taper: 1.,
+            root: [0.; 3],
+            tip: [1.; 3],
+            twist: 0.,
+        };
+        let mut ribbons = Ribbons::default();
+        // At the second row the face swings to the opposite side.
+        // At the third it points straight down the strand.
+        let path = [[0., 0., 0.], [1., 0., 0.], [2., 0., 0.], [3., 0., 0.]];
+        let facing = [[0., 0., 1.], [0., 0., -1.], [1., 0., 0.], [0., 0., 1.]];
+        ribbons.push(&path, |k, _| facing[k], &look, (&[0; 4], [1., 0., 0., 0.]));
+        assert_eq!(ribbons.at.len(), 8);
+        let (pairs, remainder) = ribbons.at.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        for (i, pair) in pairs.iter().enumerate() {
+            assert_eq!(middle(pair), path[i]);
+            assert_eq!(sub(pair[1], pair[0]), [0., -0.6, 0.]);
+        }
+        assert!(ribbons.normal.iter().all(|n| n[2] > 0.));
+    }
+
+    #[test]
+    fn an_easy_bend_keeps_the_authored_twist() {
+        let run = [0., 0., -2.];
+        let along = [0., 0., -1.];
+        let previous = [1., 0., 0.];
+        let side = unit([1., 1., 0.]);
+        assert_eq!(follow_edges(run, along, previous, side, [0.17, 0.12]), None);
+        assert_eq!(
+            follow_edges(run, along, previous, mul(side, -1.), [0.17, 0.12]),
+            Some(side)
+        );
+        let turn = follow_edges(run, along, previous, [0., 1., 0.], [0.17, 0.12]);
+        assert_eq!(turn, Some(previous));
+    }
+
+    #[test]
+    fn a_tight_curl_can_tilt_a_row_out_of_the_next_section() {
+        // The previous width lies along the new tangent. Restricting
+        // the next width to its normal plane would turn it at least 90°.
+        let along = [0., 0., 1.];
+        let previous = along;
+        let side = [0., 1., 0.];
+        for run in [[1., 0., -1.], [1., 0., 0.], [1., 0., 1.]] {
+            let [a, b] = [0.31, 0.30];
+            let next = follow_edges(run, along, previous, side, [a, b]).unwrap();
+            let left = mul(previous, -a);
+            let right = mul(previous, a);
+            let end_l = sub(run, mul(next, b));
+            let end_r = add(run, mul(next, b));
+            let first = unit(cross(sub(right, left), sub(end_l, left)));
+            let last = unit(cross(sub(right, end_l), sub(end_r, end_l)));
+            assert!(dot(previous, next) >= 0.25);
+            assert!(dot(first, last) >= 0.25);
+            assert!(dot(next, along) < 1.);
+            assert!((dist(end_l, end_r) - 2. * b).abs() < 1e-12);
+        }
+    }
+
+    #[test]
     fn strip_keeps_winding_and_never_draws_between_roots() {
         // Three ribbons with two, one and three segments.
         let quads: Vec<_> = [0, 2, 6, 10, 12, 14]
@@ -1999,6 +2244,75 @@ mod tests {
     fn strands(b: &Body) -> Ribbons {
         let parts = super::super::pack::parts().unwrap();
         grow(b, parts, &Growth::new(b)).unwrap().0
+    }
+
+    #[test]
+    fn the_bob_leaves_room_at_the_nape_without_moving_the_roots() {
+        for scale in [0.5, 1., 1.5] {
+            let shell = Shell {
+                centre: [4., 8., 1700.],
+                scale,
+                radius: vec![50. * scale; TURNS * RINGS],
+            };
+            let point = |back: f64, drop: f64| add(shell.centre, mul([0., back, -drop], scale));
+            let path = |back, drop| [0., 10., 20., 30., 45.].map(|d| point(back, drop + d));
+            let positions = [0., 1., 2., 3., 4.5];
+            let mut inside = path(51., 100.);
+            ease_nape(&shell, &mut inside, &positions, 10. * scale);
+            assert_eq!(inside[0], point(51., 100.));
+            assert_eq!(inside[1], point(52., 110.));
+            assert_eq!(inside[2], point(53., 120.));
+            assert!(inside[3][1] < inside[2][1] && inside[3][1] > inside[1][1]);
+            assert_eq!(inside[4], point(51., 145.));
+            let mut fine = [point(51., 100.), point(51., 105.), point(51., 120.)];
+            ease_nape(&shell, &mut fine, &[0., 0.5, 2.], 10. * scale);
+            assert_eq!(fine[2], inside[2]);
+            // A wave folds back towards itself. The guide advances
+            // 10 mm but its middle rows are less than 1 mm apart.
+            for (a, b) in [(51., 51.6), (51.6, 51.)] {
+                let mut wave = [
+                    point(51., 100.),
+                    point(a, 110.),
+                    point(b, 110.3),
+                    point(51., 130.),
+                    point(51., 145.),
+                ];
+                let old = wave;
+                ease_nape(&shell, &mut wave, &positions, 10. * scale);
+                assert_eq!(wave[0], old[0]);
+                assert_eq!(wave[4], old[4]);
+                for (pair, before) in wave.windows(2).zip(old.windows(2)) {
+                    let [p, q] = [0, 1].map(|i| dist(pair[i], before[i]));
+                    assert!((p - q).abs() <= 0.15 * dist(before[0], before[1]) + 1e-12);
+                }
+            }
+            for mut outside in [path(57., 100.), path(-51., 100.), path(51., 60.)] {
+                let original = outside;
+                ease_nape(&shell, &mut outside, &positions, 10. * scale);
+                assert_eq!(outside, original);
+            }
+        }
+    }
+
+    #[test]
+    fn crop_parts_then_returns_to_the_whorl_flow_at_the_temple() {
+        let at = |x| crop_sweep([x, -66., 1770.], 0.);
+        // Keep the full comb over the opposite brow and the direction
+        // change at the part. Let the shorter side settle by the temple.
+        assert_eq!(at(-36.), [-1.29, 0.48, 0.44]);
+        assert_eq!(at(3.), at(-36.));
+        assert!(at(25.)[0] < 0. && at(42.)[0] > 0.);
+        assert_eq!(at(48.), [0.; 3]);
+        for x in 3..48 {
+            let x = f64::from(x);
+            let now = at(x);
+            let next = at(x + 1.);
+            assert!(now[1] > next[1] && now[2] > next[2]);
+            assert_eq!(now, crop_sweep([x + 6., -66., 1770.], 1.));
+            assert_eq!(now, crop_sweep([x - 6., -66., 1770.], -1.));
+        }
+        assert_eq!(crop_sweep([0., 9., 1770.], 0.), [0.; 3]);
+        assert_eq!(crop_sweep([0., -66., 1713.], 0.), [0.; 3]);
     }
 
     #[test]
@@ -2317,6 +2631,23 @@ mod tests {
             assert!(planted.is_some_and(|h| h < -10.), "{planted:?}");
             let r = strands(&b);
             assert!(r.at.len() > 100_000, "{hair:?}");
+            let (weights, extra_weights) = r.weights.as_chunks::<2>();
+            let (links, extra_links) = r.joints.as_chunks::<8>();
+            assert!(extra_weights.is_empty() && extra_links.is_empty());
+            assert_eq!(weights.len(), links.len());
+            assert_eq!(weights.len() * 2, r.at.len());
+            for (row, joints) in weights.iter().zip(links) {
+                assert_eq!(
+                    row[0], row[1],
+                    "{hair:?} has different weights across a row"
+                );
+                assert_eq!(
+                    &joints[..4],
+                    &joints[4..],
+                    "{hair:?} has different links across a row"
+                );
+            }
+
             // Roots start 0.4 mm under the skin and a ribbon edge reaches half its width
             // beside them, so allow 1 mm.
             let depths = r.at.iter().filter_map(|&p| above(p)).filter(|&h| h < -1.);
@@ -2329,6 +2660,13 @@ mod tests {
             let pinnae = pinna::Pinnae::new(face, &skin);
             for (i, strip) in all.iter().enumerate() {
                 for (k, edges) in strip.windows(4).step_by(2).enumerate() {
+                    let [a, b, c, d] = [edges[0], edges[1], edges[2], edges[3]];
+                    let first = cross(sub(b, a), sub(c, a));
+                    let second = cross(sub(b, c), sub(d, c));
+                    assert!(
+                        dot(first, second) > 0. && dot(sub(b, a), sub(d, c)) > 0.,
+                        "{hair:?} strip {i}, segment {k} turns inside out"
+                    );
                     let path = [middle(edges), middle(&edges[2..])];
                     let radius = 0.5 * dist(edges[0], edges[1]).max(dist(edges[2], edges[3]));
                     assert!(
@@ -2380,6 +2718,8 @@ mod tests {
                 (WOMAN, Hair::Bob),
                 (WOMAN, Hair::Ponytail),
                 (WOMAN, Hair::Coils),
+                ("68y woman 153cm 51kg face 31", Hair::Coils),
+                ("82y man 166cm 74kg face 83", Hair::Coils),
                 (EXAMPLE_ADULT, Hair::Crop),
                 (EXAMPLE_ADULT, Hair::Ponytail),
                 (

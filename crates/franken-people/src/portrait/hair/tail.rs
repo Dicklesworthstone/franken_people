@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    Chain, Dice, Groomer, Lay, Look, Point, TAU, add, bell, cross, dist, lock_centre, lock_dice,
-    mix, mul, smooth, sub, unit,
+    Chain, Dice, Groomer, Lay, Look, Point, TAU, add, bell, cross, dist, dot, lock_centre,
+    lock_dice, mix, mul, smooth, sub, unit,
 };
 
 const STRANDS: usize = 2600;
@@ -126,6 +126,14 @@ impl TailStrand {
         strands
     }
 
+    /// A lock opens as it leaves the band. Let individual strands lead
+    /// or lag its finer bend until the tips begin to fan out. Reuse the
+    /// strand's ripple phase so the band and the cut keep their shape.
+    fn bend_lag(&self, s: f64) -> f64 {
+        let open = smooth(s, 0.22, 0.48) * (1. - smooth(s, 0.48, 0.63));
+        0.8 * open * self.tilt.sin()
+    }
+
     /// Coordinates in the section, in rest mm. Each lock has a slow
     /// sweep and a finer bend. Loose fibres depart from it gradually.
     fn section(&self, s: f64) -> [f64; 2] {
@@ -138,7 +146,7 @@ impl TailStrand {
         let spin = release * (0.41 * (4.2 * s).sin() + 0.39 * self.drift * s) - 1.2 * s;
         let (sin, cos) = spin.sin_cos();
         let sweep = TAU * self.turns * s + self.phase;
-        let bend = TAU * self.bends * s + self.bend;
+        let bend = TAU * self.bends * s + self.bend - self.bend_lag(s);
         let gather = 1.4 * smooth(s, 0., 0.13);
         let wave = TAU * self.waves * s + self.wave;
         let spread = 0.9 * free * self.spread;
@@ -163,6 +171,32 @@ impl TailStrand {
         let side = unit(cross(ahead, cross([1., 0., 0.], ahead)));
         let [x, y] = self.section(s);
         add(mul(side, x), mul(cross(side, ahead), y))
+    }
+}
+
+/// Keep the two edges on their own sides of the strand. The offset points
+/// away from the centre of the lock, so it can turn almost halfway round in
+/// one step when a strand passes close to the axis. Project the preceding
+/// direction into the new section and choose the nearer face of the ribbon.
+fn follow_section(path: &[Point; ROWS], facing: &mut [Point; ROWS]) {
+    let mut previous = [0.; 3];
+    for (k, face) in facing.iter_mut().enumerate() {
+        let along = unit(sub(path[(k + 1).min(ROWS - 1)], path[k.saturating_sub(1)]));
+        let project = |p| unit(sub(p, mul(along, dot(p, along))));
+        let carried = project(previous);
+        let radial = project(*face);
+        let alignment = dot(carried, radial);
+        let near = if alignment < 0. {
+            mul(radial, -1.)
+        } else {
+            radial
+        };
+        // Follow the radius exactly through turns up to 60 degrees. As the
+        // two directions approach a right angle, bisect them to leave room
+        // for the strand's own twist and the bend of the next section.
+        let share = (1. - 2. * alignment.abs()).max(0.);
+        *face = unit(add(near, mul(carried, share)));
+        previous = *face;
     }
 }
 
@@ -199,6 +233,7 @@ impl Groomer<'_> {
                     .shell
                     .lift(add(axis(s), mul(offset, scale)), 2. * scale);
             }
+            follow_section(&path, &mut facing);
             self.emit_facing(bind, &path, &facing, &mut dice, strand.lay, None);
             self.out.hang(ROWS, |k, _| {
                 [k as f64 / (ROWS - 1) as f64 * strand.length * len, 1.]
@@ -254,6 +289,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_strand_passing_through_the_axis_keeps_its_edges() {
+        let path = std::array::from_fn(|i| [0., 0., -(i as f64)]);
+        let mut facing = std::array::from_fn(|i| [10. - i as f64, 0., 0.]);
+        follow_section(&path, &mut facing);
+        assert_eq!(facing, [[1., 0., 0.]; ROWS]);
+    }
+
+    #[test]
+    fn the_edges_of_a_tail_ribbon_stay_in_order_across_each_bend() {
+        for (strand, _) in TailStrand::bundle() {
+            let mut facing = [[0.; 3]; ROWS];
+            let path = std::array::from_fn(|k| {
+                let s = k as f64 / (ROWS - 1) as f64 * strand.length;
+                let offset = strand.offset(s);
+                facing[k] = unit(offset);
+                add(centreline(s), offset)
+            });
+            follow_section(&path, &mut facing);
+            let mut strip = super::super::Ribbons::default();
+            let look = Look {
+                width: strand.lay.width,
+                taper: 0.11,
+                root: [0.; 3],
+                tip: [0.; 3],
+                twist: strand.lay.twist,
+            };
+            strip.push(&path, |k, _| facing[k], &look, (&[0; 4], [1., 0., 0., 0.]));
+            assert_eq!(strip.at.len(), 2 * ROWS);
+            for (segment, pair) in path.windows(2).zip(strip.at.windows(4).step_by(2)) {
+                let along = sub(segment[1], segment[0]);
+                let a = sub(pair[1], pair[0]);
+                let b = sub(pair[3], pair[2]);
+                assert!(dot(a, b) > 0.);
+                assert!(dot(cross(along, a), cross(along, b)) > 0.);
+            }
+        }
+    }
+
+    #[test]
     fn a_wide_section_needs_space_at_both_ends_of_its_link() {
         let axis: Vec<_> = (0..=LINKS).map(|i| [2., 0., -10. * i as f64]).collect();
         let points = [
@@ -299,6 +373,26 @@ mod tests {
             }
             assert!(dist(residual, [0.; 3]) < 1e-12);
         }
+    }
+
+    #[test]
+    fn strands_lead_and_lag_only_in_the_opening_part_of_the_lock() {
+        let mut leads = false;
+        let mut lags = false;
+        for (strand, _) in TailStrand::bundle() {
+            assert!(strand.length > 0.63);
+            for s in [0., 0.22, 0.63, strand.length] {
+                assert_eq!(strand.bend_lag(s), 0.);
+            }
+            let peak = strand.bend_lag(0.48);
+            assert!(peak.abs() <= 0.8);
+            leads |= peak < 0.;
+            lags |= peak > 0.;
+            for s in [0.35, 0.555] {
+                assert!((strand.bend_lag(s) - 0.5 * peak).abs() < 1e-12);
+            }
+        }
+        assert!(leads && lags);
     }
 
     #[test]

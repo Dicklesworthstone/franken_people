@@ -7,8 +7,8 @@ Uses NumPy and SciPy. The usual pass takes every sixth key and every fifth scalp
 vertex, as in the focused Rust test. --dense takes every vertex at every key.
 Depth is a signed projection on the nearest skin vertex normal. The report
 keeps the size of the search window and counts of unobserved points. Both
-passes check taper at bind and test full ribbons against the pinnae.
-The dense pass also tests for crossings at each delivered key.
+passes check taper, weights, folds and pinna crossings at bind. The dense
+pass repeats the fold and crossing checks at each delivered key.
 """
 import argparse
 from hashlib import sha256
@@ -179,6 +179,73 @@ def ribbon_taper(points, first):
                 max_increase_lower_bound_mm=1000 * float(gaps.max(initial=0.)))
 
 
+def paired_binding(joints, raw):
+    """Both ends of a row must follow the same mix of joints."""
+    # Most pairs agree byte for byte. For the rest, sum the integer
+    # shares per joint so slot order and repeated joints do not matter.
+    same = (joints[::2] == joints[1::2]).all(1) & (raw[::2] == raw[1::2]).all(1)
+    check = np.flatnonzero(~same)
+    for start in range(0, len(check), 4096):
+        rows = check[start:start+4096]
+        delta = np.zeros((len(rows), 256), np.int32)
+        index = np.arange(len(rows))[:, None]
+        for side, sign in enumerate([1, -1]):
+            i = 2*rows + side
+            np.add.at(delta, (index, joints[i]), sign * raw[i].astype(np.int32))
+        same[rows] = (delta == 0).all(1)
+    split = np.flatnonzero(~same)
+    return dict(rows=len(same), split_rows=len(split), first_split_row=int(split[0]) if len(split) else None)
+
+
+def ribbon_turns(points, first, tail=None):
+    """Inspect the two wound triangles in each segment, including their diagonal."""
+    rows = np.asarray(points, dtype=np.float64).reshape(-1, 2, 3)
+    starts = first // 2
+    counts = np.diff(np.r_[starts, len(rows)])
+    need(len(first) and starts[0] == 0 and (first % 2 == 0).all() and (counts >= 2).all()
+         and np.isfinite(rows).all(), "invalid ribbon rows")
+    owner = np.repeat(np.arange(len(first)), counts)
+    left = np.flatnonzero(owner[:-1] == owner[1:])
+    strip = owner[left]
+
+    def dot(a, b):
+        return np.einsum("ij,ij->i", a, b)
+
+    # The index order is A B C, C B D. Merely comparing the two width
+    # directions misses folds at sharp bends and on short, wide segments.
+    across = np.empty(len(left), bool)
+    flat = np.empty_like(across)
+    folded = np.empty_like(across)
+    for base in range(0, len(left), 32768):
+        block = slice(base, base + 32768)
+        i = left[block]
+        a, b = rows[i, 0], rows[i, 1]
+        c, d = rows[i+1, 0], rows[i+1, 1]
+        u = np.cross(b-a, c-a)
+        v = np.cross(b-c, d-c)
+        across[block] = dot(b-a, d-c) <= 0
+        flat[block] = (dot(u, u) == 0) | (dot(v, v) == 0)
+        folded[block] = (dot(u, v) <= 0) & ~flat[block]
+
+    def group(which):
+        keep = which[strip]
+        bad = np.flatnonzero(keep & (flat | folded | across))
+        location = None
+        if len(bad):
+            k = bad[0]
+            location = dict(strip=int(strip[k]), segment=int(left[k]-starts[strip[k]]))
+        return dict(strips=int(which.sum()), segments=int(keep.sum()),
+                    reversed_widths=int((keep & across).sum()), degenerate=int((keep & flat).sum()),
+                    opposing_faces=int((keep & folded).sum()), first_bad_pair=location)
+
+    if tail is None:
+        return dict(rooted=group(np.ones(len(first), bool)))
+    need(len(tail) == len(first) and tail.sum() >= 2, "missing tail or band")
+    ring = np.zeros(len(first), bool)
+    ring[np.flatnonzero(tail)[-1]] = True
+    return dict(rooted=group(~tail), tail=group(tail & ~ring), band=group(ring))
+
+
 def strand_profile(points_mm, first, tail, tie_mm=None):
     """Measure bind-space centreline steps within each strip, never between strips."""
     centre = points_mm.reshape(-1, 2, 3).mean(axis=1, dtype=np.float64)
@@ -308,6 +375,8 @@ def inspect(path, blob, dense=False):
     widths = length(points[first] - points[first+1])*1000
     need((widths > 0).all(), "collapsed root")
     profile["taper"] = ribbon_taper(points, first)
+    profile["turns"] = ribbon_turns(points, first, tail)
+    profile["binding"] = paired_binding(joints, raw[:stop])
     take = np.arange(0, stop, 1 if dense else 5)
     swing = (joints[take] >= base).any(1)
     rows = []
@@ -328,6 +397,7 @@ def inspect(path, blob, dense=False):
         row = clearance(hair*1000, face*1000, normals, level*1000)
         row["point"] = int(take[row["point"]])
         if dense:
+            row["turns"] = ribbon_turns(hair, first, tail)
             row["pinnae"] = crossings(hair*1000, quads, first, {k: face[f]*1000 for k, f in ears.items()})
         travel = length(hair[swing] - points[take[swing]])
         rows.append(dict(key=i, time_s=float(m.times[i]), swing_mm=float(travel.max(initial=0)*1000), **row))
@@ -336,6 +406,8 @@ def inspect(path, blob, dense=False):
     passed = roots["passed"] and (minimum is None or furthest > minimum) and not any(r["too_deep"] for r in rows)
     passed &= not any(side["crossing_pairs"] for r in [profile, *rows] for side in r.get("pinnae", {}).values())
     passed &= profile["taper"]["inverted_strips"] == 0
+    passed &= profile["binding"]["split_rows"] == 0
+    passed &= not any(group["first_bad_pair"] for r in [profile, *rows] for group in r.get("turns", {}).values())
     passed &= not any(profile[k]["over_32_mm"] for k in ("rooted", "tail") if k in profile)
     return dict(**provenance, fit=meta["id"], model=meta["model"], portrait=meta["portrait"], style=style,
                 loose_joints=len(links), vertices=stop, width_quartiles_mm=np.percentile(widths, [25, 50, 75]).tolist(),

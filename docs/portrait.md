@@ -188,18 +188,37 @@ python3 -B scripts/test_hair_turn.py
 python3 -B scripts/test_hair_turn.py out/hair-turn/bob.glb out/hair-turn/ponytail.glb
 ```
 
+The following three additional fits exercise tight curls on different heads and the bob where it brushes the neck. Save them alongside the four standard turns.
+
+```sh
+people portrait "68y woman 153cm 51kg face 31" --hair coils --tone warm \
+    --clip scripts/hair-turn.json --fps 30 -o out/hair-turn/coil-31.glb --json
+people portrait "82y man 166cm 74kg face 83" --hair coils --tone warm \
+    --clip scripts/hair-turn.json --fps 30 -o out/hair-turn/coil-83.glb --json
+people portrait "22y man 190cm 92kg face 41" --hair bob --tone warm \
+    --clip scripts/hair-turn.json --fps 30 -o out/hair-turn/bob-41.glb --json
+python3 -B scripts/check_hair_turn.py --dense out/hair-turn/coil-31.glb \
+    out/hair-turn/coil-83.glb out/hair-turn/bob-41.glb >out/hair-turn/seeds.jsonl
+```
+
 The [reader](../scripts/check_hair_turn.py) needs NumPy and SciPy. It separates the scalp strips from the brows and lashes. It follows each joint of the second skin through the node hierarchy and subtracts the head's own motion. Joint numbers in a vertex refer to the skin's list, which can skip many nodes. At least one loose point must move more than 8 mm on the bob and 40 mm on the ponytail. The crop and coils have no loose joints.
 
 The scalp primitive records `extras.groom = "frankenpeople.groom/2"` independently of the body revision. The [tail](../crates/franken-people/src/portrait/hair/tail.rs) has 57 rows of paired edge points per loose strand, carried by six links. The six links follow the suspended curve. Individual locks can wave across it.
 
 A repeatable set of points divides the band into small regions. The nearest point assigns each of the 2,600 loose strands to a lock and selects the wave shared by that lock. Some points fall outside the band. To keep the centres of the locks inside, the builder averages the starting positions of the strands in each region. As the tail opens, each strand moves halfway towards that average in the cross section. The whole section unwinds by 1.2 radians per 225 rest mm, in addition to each lock’s own turn.
 
+Each strand also leads or lags the finer bend of its lock. The change starts at 22% of the nominal length, peaks at 48% and ends at 63%. The largest change of phase is 0.8 radians. The band and free ends keep their original positions. A strand that crosses the axis of a lock follows the nearer face of its ribbon through the turn. This keeps the two edges from exchanging sides when the offset from the axis changes sign.
+
 Each end of a link reserves room for the most distant ribbon edge along that link, limited by the available clearance at rest. This estimates the space occupied by the loose tail. Check the moving vertices as well.
 
 Older files without this field have 20 rows. The reader checks the expected count and separates the closed band from the loose tips. In `rest`, look for the longest step between row centres on each kind of strip and the number of tips within 1 mm of the lowest end. A step over 32 mm fails. A short step can still cut through an ear.
 
 The [crop](../crates/franken-people/src/portrait/hair.rs) keeps its first
-step along the comb. Above 1740 rest mm, strands longer than 14 rest mm
+step along the comb. The sweep remains strongest over the right brow.
+It eases off from 3 to 48 rest mm to the anatomical left of the midline,
+following the same local variation as the part. The left temple then
+follows growth from the whorl, which breaks up the bright patch that
+caught the window light. Above 1740 rest mm, strands longer than 14 rest mm
 can turn away from their neighbours. The turn grows towards the tip.
 Each step keeps its length until the scalp or ear pushes it out. A
 separate sequence supplies the angle so the colour draws stay in order.
@@ -218,11 +237,19 @@ At the front of the ponytail, most short hairs lie up and back with the longer l
 
 Fine temple hairs follow the skull beneath the long locks. Near a pinna the [comb](../crates/franken-people/src/portrait/hair/pinna.rs) checks the space swept by the ribbon's half-width. It can bend a strand, sweep it along the scalp or leave a short wisp at the same root. If the sharpest bend is next to the root, the comb tries a shorter first step and returns to the original path over four rows. It keeps that route only if the bend softens and the strip stays clear. If a pulled hair cannot reach the band, the comb first tries to let it fall down the temple. The lean, bend and reach vary by follicle. Each arc must clear the ear along its full length. If both directions of curvature snag at every tilt, the shorter routes are still available. When a densely sampled wisp lifts into the fold, the comb can give its first segment more travel along the scalp before it rises.
 
-A bob strand follows the head through the last segment within 4 rest mm of the ear. Its guide begins to swing another 4 rest mm along the strand and reaches full strength at 45 rest mm. Farther below the hinge, a tip can swing back towards the ear. The builder estimates that reach as 30% of the drop to the lower end of each segment. Within reach of the rim a loose strand takes one fifth of the guide's motion. It returns to full strength over the same 4 to 45 mm interval beyond that zone. The neighbouring strands keep their shared hinge. Check the result on each fitted export.
+A bob strand follows its skin attachment through the last segment within 4 rest mm of the ear. Its guide begins to swing another 4 rest mm along the strand and reaches full strength at 45 rest mm. Farther below the hinge, a tip can swing back towards the ear. The builder estimates that reach as 30% of the drop to the lower end of each segment. Within reach of the rim a loose strand takes one fifth of the guide's motion. It returns to full strength over the same 4 to 45 mm interval beyond that zone. The neighbouring strands keep their shared hinge. Check the result on each fitted export.
+
+At the back of the bob the neck can turn under short strands that barely swing. The innermost hairs bow out by up to 2 rest mm. The bend starts at zero at the root, reaches its full height from 20 to 24 rest mm along the guide and fades by 45 mm. The bend also fades with the gap above the skin, ending at 6 rest mm. A wave can put two neighbouring rows close together. The change in lift from one row to the next is at most 15% of their distance before lifting, even where the strand doubles back. The motion check still measures the actual exported clearance.
+
+Both ends of each row follow the same moving joints. The builder chooses the links at the middle of the row, keeps the four largest shares and normalizes them together. In a bob the share still on the skin keeps the original mix of neck and head motion. A short strand that ends partway out of the tuck takes only the fraction of swing its tip has reached. This scales the motion along that strand while keeping the shared hinge in place. When a wave doubles back, the swing fraction can rise by at most 1.5 / 41 for each rest millimetre between row centres. This is the maximum slope of the smooth release from 4 to 45 mm. A short turn in the strand can otherwise let one row swing across the next.
+
+A curl can start almost perpendicular to the scalp. A small turn of its centreline can then nearly reverse the direction across the ribbon. The builder checks each pair of rows after applying the twist. It compares the width directions, their projections across the segment and the normals of the two triangles. At a tight bend it carries the previous edge towards the new section. In a tight curl the previous edge can point almost along the new tangent. If a row perpendicular to that tangent would still fold, it tilts back towards the preceding row. The builder checks both triangles after the tilt and keeps the centre and width fixed.
+
+In `rest.turns` the reader reports the scalp, loose tail and band separately. It counts pairs whose width directions turn through at least a right angle, pairs with a zero-area triangle and nondegenerate pairs whose face normals turn through at least a right angle. These counts can overlap. `first_bad_pair` locates the first pair that fails any of these checks by strip number and segment within the strip, both starting at zero. Any such pair fails the check. The dense pass repeats the test at every key and records each result in `rows[].turns`. In `rest.binding` a split row means the two ends have different total weights on a joint. One unit in the packed 16-bit shares is enough to fail. Inspect the moving edges and their highlights in the film as well.
 
 The turn reader checks every row of the delivered scalp ribbons at bind, including the constant-width band. Each stored coordinate represents an interval bounded by the midpoints to the neighbouring float32 values. For each row the reader bounds the distance between the two resulting boxes. A strip fails if a later row must be wider than any earlier row, even when consecutive pairs overlap. In `rest.taper`, `overlapping_steps` counts adjacent widths the file cannot order. A pass means the file is consistent with taper. The Rust test also checks the geometry before packing.
 
-At rest a root must be within 4 mm of a skin vertex and within 1 mm along its normal. Only the swinging tail and the band can start off the scalp. The reader identifies those strips by their weights and segment counts before checking their positions. Their starts must cluster within 12 mm of their mean and within 12 mm of the exported hinge. The [damage checks](../scripts/test_hair_turn.py) break a strip, remove its weights, move a hinge, widen a strand, detach a root, hide a scalp root in the tail, bury a vertex, pass a strip through an ear and freeze the swinging links in copies of the two delivered files.
+At rest a root must be within 4 mm of a skin vertex and within 1 mm along its normal. Only the swinging tail and the band can start off the scalp. The reader identifies those strips by their weights and segment counts before checking their positions. Their starts must cluster within 12 mm of their mean and within 12 mm of the exported hinge. The [damage checks](../scripts/test_hair_turn.py) break a strip, remove its weights, split a row between joints, reverse its edges, move a hinge, widen a strand, detach a root, hide a scalp root in the tail, bury a vertex, pass a strip through an ear and freeze the swinging links in copies of the two delivered files.
 
 The short check samples every sixth key and every fifth scalp vertex. `--dense` visits all 73 keys and every scalp vertex. At each instant the reader counts points at or below the neck station separately and searches 4 mm around the rest. For each point inside that search radius, projection more than 1.5 mm below the nearest skin vertex's tangent plane fails. This measures a local depth estimate. The counts outside the window remain explicit.
 
@@ -234,6 +261,11 @@ Use a new directory, the [studio setup](build.md), Pillow, ffmpeg and ffprobe.
 The first command
 runs the eight cases in pairs, with one capture at a time on the GPU.
 The second reads the files again without launching the renderer.
+
+If a check fails, the first command exits with status 1. In `report.json`,
+`failures` names each failed export, case or control. Completed cases
+remain in study order, even after a failed case. The reader refuses to
+verify a failed report. Keep that directory and use a new one for a retry.
 
 ```sh
 python3 -B scripts/study_hair.py out/hair-study --people "$PEOPLE" --jobs 2
