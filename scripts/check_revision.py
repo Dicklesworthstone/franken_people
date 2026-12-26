@@ -7,6 +7,9 @@ says truly what it was built from, in `people version` and in the files that it 
 It tests the committed state. Cargo lets one build at a time into a target folder, so the builds
 follow each other. The exports of one program run side by side. The GLB reader is the one below and
 shares no code with the program. Everything measured goes to report.json.
+
+The programs also name the commits of two projects beside this one. When somebody commits there while
+this runs, the builds cannot be compared. It then names the project and ends with 2. Run it again.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +32,10 @@ EXPORTS = {
     "surface.obj": ["pose", "--example", "adult", "--preset", "stand"],
     "bones.obj": ["anatomy", "--example", "adult", "--layer", "bone"],
 }
+
+
+# As in crates/fp-cli/build.rs.
+BESIDE = {"franken_threed": ["crates/f3d-core", "crates/f3d-math"], "frankensim": ["crates/fs-biomech"]}
 
 
 class Checks:
@@ -54,9 +61,16 @@ def obj_program(data):
     return lines[0].removeprefix("# built from ") if len(lines) == 1 else lines
 
 
+def neighbours(clone):
+    """What the crates that come from the folders beside this one were built from."""
+    return {name: dict(revision=git((clone / name).resolve(), "rev-parse", "HEAD"),
+                       changed=bool(git((clone / name).resolve(), "--no-optional-locks", "status", "--porcelain", "--", *paths)))
+            for name, paths in BESIDE.items()}
+
+
 class Builder:
     def __init__(self, out, target):
-        self.out, self.target, self.builds = out, target, []
+        self.out, self.target, self.builds, self.near = out, target, [], neighbours(out / "clone")
         self.env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_INCREMENTAL="0", CARGO_TERM_COLOR="never")
         for name in [k for k in self.env if k.startswith("GIT_")]:
             del self.env[name]
@@ -71,6 +85,11 @@ class Builder:
             code = subprocess.run(["cargo", *args], cwd=here, env=self.env, stdin=subprocess.DEVNULL,
                                   stdout=text, stderr=subprocess.STDOUT).returncode
         self.builds.append(dict(name=name, command=["cargo", *args], exit=code, seconds=round(perf_counter() - start, 1)))
+        now = neighbours(self.out / "clone")
+        for project in now:
+            if now[project] != self.near[project]:
+                print(f"{project} moved from {self.near[project]} to {now[project]} while {name} was built. Run this again.")
+                raise SystemExit(2)
         if code:
             raise SystemExit(f"FAIL {name} does not build, see {log}")
 
@@ -109,10 +128,9 @@ def main():
     args = ask.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True)
-    builder, checks, results = Builder(out, (args.target_dir or out / "target").resolve()), Checks(), {}
     sha = git(ROOT, "rev-parse", "HEAD")
     here = checkout(out / "clone", sha)
-    near = {n: git((out / "clone" / n).resolve(), "rev-parse", "HEAD") for n in ("franken_threed", "frankensim")}
+    builder, checks, results = Builder(out, (args.target_dir or out / "target").resolve()), Checks(), {}
     assets = {name: sha256((here / f"assets/{file}.fpsolid").read_bytes()).hexdigest()
               for name, file in (("body", "body"), ("portrait", "portrait"), ("anatomy", "anatomy"))}
 
@@ -121,7 +139,7 @@ def main():
         v = r["version"]
         checks.same(f"{name}: commit", v["revision"], revision)
         checks.same(f"{name}: changed", v["changed"], changed)
-        checks.same(f"{name}: siblings", {n: s["revision"] for n, s in v["beside"].items()}, near)
+        checks.same(f"{name}: siblings", v["beside"], builder.near)
         checks.same(f"{name}: digests of the assets", r["assets"], assets)
         checks.same(f"{name}: --version", r["short"], f"people {v['version']} {mark}")
         for file, stamp in r["stamps"].items():
@@ -162,7 +180,7 @@ def main():
     checks.same("wasm", text, results["clean"]["version"] | {"target": "wasm32-unknown-unknown"})
 
     bad = [r["check"] for r in checks.rows if not r["ok"]]
-    report = dict(commit=sha, siblings=near, assets=assets, checks=checks.rows, builds=builder.builds, results=results,
+    report = dict(commit=sha, siblings=builder.near, assets=assets, checks=checks.rows, builds=builder.builds, results=results,
                   failed=bad, exit=int(bool(bad)))
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     print(f"{len(checks.rows) - len(bad)} of {len(checks.rows)} checks passed. {out}/report.json")
