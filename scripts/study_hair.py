@@ -95,7 +95,7 @@ def export(folder, exe, key, verify):
                 style=style, tone=tone, file=output.name)
 
 
-def photograph(folder, glb, sha, film, verify, surfaces):
+def photograph(folder, glb, groom, film, verify):
     label = "turn" if film else "stills"
     scale, samples = (1.28, 48) if film else (1.12, 64)
     angles = [116] if film else ANGLES
@@ -108,14 +108,14 @@ def photograph(folder, glb, sha, film, verify, surfaces):
     # Only the shared graphics adapter is serialized.
     with GPU:
         log = receipt(folder, "shoot-"+label, args, verify)
-    return capture_data(dest, sha, film, log, surfaces)
+    return capture_data(dest, groom, film, log)
 
 
-def capture_data(dest, sha, film, log, surfaces):
+def capture_data(dest, groom, film, log):
     scale, samples = (1.28, 48) if film else (1.12, 64)
     meta = read(dest/"capture.json")
     need(not meta["warnings"] and meta["viewport"] == dict(width=WIDTH, height=HEIGHT)
-         and meta["hashes"]["/person"] == sha, "wrong head or viewport")
+         and meta["hashes"]["/person"] == groom.sha, "wrong head or viewport")
     frames = meta["shots"]
     need(len(frames) == (24 if film else len(ANGLES)), "incomplete capture")
     result = dict(receipt=log, capture=digest(dest/"capture.json"),
@@ -129,6 +129,8 @@ def capture_data(dest, sha, film, log, surfaces):
         film_path = dest/"film.mp4"
         need(film_path.stat().st_size > 0, "empty film")
         result["video_sha256"] = digest(film_path)
+    else:
+        surfaces, pose = groom.at_time(0.)
     for i, row in enumerate(frames):
         data = row["result"]
         name = f"{i:05}.png" if film else f"{i:03}-head.png"
@@ -152,11 +154,12 @@ def capture_data(dest, sha, film, log, surfaces):
              and owner["initialized"] and owner["wasmCalls"] > 0 and not data["errors"]
              and not data["executed"]["missing"] and {"scattering", "shadows"}.issubset(active),
              "incomplete renderer")
+        if film:
+            surfaces, pose = groom.at_time(t)
         frame = dict(file=name, sha256=row["sha256"], time_s=t, angle_deg=angle, features=active,
-                     camera=cam, samples=samples, bounce=16)
-        if not film:
-            frame["outline"] = outline(surfaces, cam, WIDTH, HEIGHT)
-            need(frame["outline"]["hair_vertices_outside"] == 0, "cropped hair outline")
+                     camera=cam, samples=samples, bounce=16, pose=pose,
+                     outline=outline(surfaces, cam, WIDTH, HEIGHT))
+        need(frame["outline"]["hair_vertices_outside"] == 0, f"cropped hair outline at {name}")
         result["frames"].append(frame)
     return result
 
@@ -191,13 +194,16 @@ def study(folder, exports, case, verify):
     else:
         need(read(dest/"geometry.json") == geometry, "changed geometry")
     print(key, "checked roots, motion, pinnae, colour and density", flush=True)
-    stills = photograph(dest, path, base.sha, False, verify, base.at_start())
+    stills = photograph(dest, path, base, False, verify)
     print(key, "checked five views", flush=True)
-    film = photograph(dest, path, base.sha, True, verify, None)
+    film = photograph(dest, path, base, True, verify)
     need(stills["renderer"] == film["renderer"] and stills["lights"] == film["lights"], "changed renderer")
-    print(key, "checked 24 film frames", flush=True)
+    review = [r["time_s"] for r in film["frames"] if r["outline"]["inspect_over_10_mm"]]
+    multiple = [r["time_s"] for r in film["frames"] if r["outline"]["multiple_over_10_mm"]]
+    print(key, "checked 24 film frames,", len(review), "over 10 mm,", len(multiple), "across strips", flush=True)
     return dict(key=key, geometry=digest(dest/"geometry.json"), stills=stills, film=film,
                 main=nape["main_transition"], all_roots=nape["combined_transition"],
+                film_review_s=review, film_multiple_s=multiple,
                 outline_review=[r["angle_deg"] for r in stills["frames"] if r["outline"]["inspect_over_10_mm"]])
 
 
@@ -221,10 +227,11 @@ def main():
         exe = str(args.people.resolve(strict=True))
         folder.mkdir(parents=True)
     sources = {str(p.relative_to(ROOT)): digest(p) for p in INPUTS}
-    report = dict(schema="frankenpeople.hair-study/1", program=exe, sources=sources, exports={}, cases=[],
+    report = dict(schema="frankenpeople.hair-study/2", program=exe, sources=sources, exports={}, cases=[],
                   controls={}, photographic_acceptance=False, exit_status=1,
                   nape_frame="glTF mm about the head bind, |X| <= 30, Z < -15, Y up",
-                  outline="Outer contour only. Review spans over 10 mm within half a pixel of the chord.",
+                  outline="Sampled exterior only. Review spans over 10 mm within half a pixel of the chord. "
+                          "Several strips can belong to different locks. Inspect the photograph for gaps.",
                   density="15 mm full rising transition. Check the measured bands for additional peaks.")
     if not args.verify:
         report.update(command=sys.argv, program_sha256=digest(Path(exe)))

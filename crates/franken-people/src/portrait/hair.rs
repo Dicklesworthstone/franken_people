@@ -41,6 +41,8 @@ const BOB: f64 = 122.;
 /// Directions around the head in which a bob swings by itself.
 const SECTORS: usize = 12;
 const NAPE_FLOOR_MM: f64 = 1585.;
+/// At the neck, spread the transition of the dense short cut farther up the scalp.
+const CROP_FADE_EXTRA_MM: f64 = 8.;
 
 /// Lower edge of the scalp hair, as azimuth from the front in degrees and height.
 const HAIRLINE: [(f64, f64); 17] = [
@@ -186,12 +188,18 @@ impl Growth {
     /// Share of full root density at a point of the rest head, 0 to 1.
     pub(super) fn cover(&self, p: Point) -> f64 {
         let nape = smooth(around(p), 106., 136.);
-        smooth(self.inside(p), -1. - 4. * nape, 8. + 9. * nape)
+        let rise = if self.style == Hair::Crop {
+            9. + CROP_FADE_EXTRA_MM
+        } else {
+            9.
+        };
+        smooth(self.inside(p), -1. - 4. * nape, 8. + rise * nape)
     }
 
     /// The same for hair cut short, which thins out over a wider band.
     fn faded(&self, p: Point) -> f64 {
-        smooth(self.inside(p), -5., 17.)
+        let nape = smooth(around(p), 106., 136.);
+        smooth(self.inside(p), -5., 17. + CROP_FADE_EXTRA_MM * nape)
     }
 
     /// Fine roots per rest square millimetre. At the nape, fill the
@@ -709,6 +717,37 @@ struct Groomer<'a> {
     out: Ribbons,
 }
 
+/// Follow the comb through the first step, then turn the longer hairs
+/// on the crown away from one another. Rotate the direction of each
+/// original step, keeping its length before lifting it off the scalp.
+fn turn_crop(path: &mut [Point], shell: &Shell, z: f64, long: f64, dice: &Dice) {
+    let strength = smooth(z, 1740., 1792.) * smooth(long, 14., 27.);
+    if strength == 0. {
+        return;
+    }
+    // Leave the stream used for the colour of this strand untouched.
+    let mut curl = Dice::new(dice.0 ^ 0xC401);
+    let amount = 0.29 * strength * curl.between(0.75, 1.25);
+    let phase = TAU * curl.next();
+    let rate = 1.83 * curl.between(0.88, 1.12);
+    let turn = if curl.next() < 0.5 { -rate } else { rate };
+    let top = smooth(z, 1694., 1782.);
+    let mut prior = path[1];
+    for i in 2..path.len() {
+        let s = i as f64 / (path.len() - 1) as f64;
+        let step = sub(path[i], prior);
+        prior = path[i];
+        let axis = unit(step);
+        let side = unit(cross(shell.out(prior), axis));
+        let up = unit(cross(axis, side));
+        let (sin, cos) = (phase + turn * (i - 1) as f64).sin_cos();
+        let offset = add(mul(side, sin), mul(up, cos));
+        let direction = unit(add(axis, mul(offset, amount * smooth(s, 0.25, 0.85))));
+        let point = add(path[i - 1], mul(direction, length(step)));
+        path[i] = shell.lift(point, (0.5 + 2.4 * s * top) * shell.scale);
+    }
+}
+
 impl Groomer<'_> {
     /// Roots spread over the skin with a density per rest square millimetre.
     fn roots(
@@ -908,6 +947,7 @@ impl Groomer<'_> {
             p = self.shell.lift(p, (0.5 + 2.4 * s * top) * self.scale);
             path.push(p);
         }
+        turn_crop(&mut path, &self.shell, z, long, dice);
         self.emit(r, &mut path, dice, Lay::flat(0.3 + 0.06 * top, 0.5), None);
     }
 
@@ -1774,6 +1814,59 @@ mod tests {
     fn strands(b: &Body) -> Ribbons {
         let parts = super::super::pack::parts().unwrap();
         grow(b, parts, &Growth::new(b)).unwrap().0
+    }
+
+    #[test]
+    fn crop_turns_preserve_the_part_and_scale_with_the_head() {
+        let make = |scale: f64, z: f64, long: f64, seed| {
+            let shell = Shell::new([0.; 3], scale, &[]);
+            let start = std::array::from_fn::<_, 5, _>(|i| mul([8. * i as f64, 0., 100.], scale));
+            let mut points = start;
+            turn_crop(&mut points, &shell, z, long, &Dice::new(seed));
+            assert_eq!(points[..2], start[..2]);
+            for pair in points.windows(2) {
+                assert!((length(sub(pair[1], pair[0])) - 8. * scale).abs() < 1e-10);
+            }
+            (start, points)
+        };
+        for (z, long) in [(1730., 32.), (1795., 12.)] {
+            let (a, b) = make(1., z, long, 4);
+            assert_eq!(a, b);
+        }
+        let (a, b) = make(1., 1795., 32., 4);
+        assert_ne!(b[4], a[4]);
+        assert_ne!(b[4], make(1., 1795., 32., 5).1[4]);
+        for scale in [0.65, 1., 1.35] {
+            let (_, sized) = make(scale, 1795., 32., 4);
+            for (p, q) in b.into_iter().zip(sized) {
+                assert!(length(sub(mul(p, scale), q)) < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn the_crop_fades_longer_at_the_neck_and_keeps_the_same_fine_roots() {
+        let crop = Growth::new(&body(WOMAN, Hair::Crop, Tone::Warm));
+        let bob = Growth::new(&body(WOMAN, Hair::Bob, Tone::Warm));
+        let mut thinner = 0;
+        for z in 1585..=1650 {
+            let p = [0., 76., f64::from(z)];
+            let d = crop.inside(p);
+            assert_eq!(crop.fringe_density(p), bob.fringe_density(p));
+            assert_eq!(crop.faded(p), smooth(d, -5., 25.));
+            assert_eq!(crop.cover(p), crop.faded(p));
+            assert!(crop.cover(p) <= bob.cover(p));
+            if d > 17. && d < 25. {
+                assert!(crop.cover(p) < 1. && bob.cover(p) == 1.);
+                thinner += 1;
+            }
+        }
+        assert!(thinner > 0);
+        for z in 1740..=1780 {
+            let p = [0., -76., f64::from(z)];
+            assert_eq!(crop.cover(p), bob.cover(p));
+            assert_eq!(crop.faded(p), smooth(crop.inside(p), -5., 17.));
+        }
     }
 
     #[test]

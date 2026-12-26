@@ -21,7 +21,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from check_hair_ears import crossings, ear_indices
-from check_motion_surface import Export, rotation
+from check_motion_surface import Export, interpolate, rotation
 
 
 # The terminal strips on a neutral portrait are the separate brow and
@@ -89,12 +89,17 @@ def palette(model, skin, head):
     return bind, links
 
 
-def frame(body, links, ids, key):
+def frame(body, links, ids, key, fraction=0.):
+    """Apply each local hair rotation at the same instant as its parent."""
+    need(0 <= fraction < 1, "invalid hair key fraction")
     world = dict(enumerate(body))
     for node, parent, offset, turns in links:
         local = np.eye(4)
         local[:3, 3] = offset
-        local[:3, :3] = rotation(turns[key])
+        turn = turns[key]
+        if fraction:
+            turn = interpolate(turn, turns[key+1], fraction, "rotation")
+        local[:3, :3] = rotation(turn)
         world[node] = world[parent] @ local
     return np.stack([world[n] for n in ids])
 

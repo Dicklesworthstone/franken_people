@@ -194,7 +194,13 @@ Each end of a link reserves room for the most distant ribbon edge along that lin
 
 Older files without this field have 20 rows. The reader checks the expected count and separates the closed band from the loose tips. In `rest`, look for the longest step between row centres on each kind of strip and the number of tips within 1 mm of the lowest end. A step over 32 mm fails. A short step can still cut through an ear.
 
-The [bob](../crates/franken-people/src/portrait/hair/bob.rs) starts with guides for all the strands. The builder samples each segment seven times and records the outer depths in 2 mm cells along the three body axes and two horizontal diagonals. This finds exposed sections on both sides of a lock, including the underside beside the jaw. A sample within 0.8 mm of either surface contributes once, even if several directions expose it. These distances are in rest millimetres. Below the ear, the ends turn together by lock. Each strand ends at a slightly different height along the jaw. The builder adds up to three rows per segment, following the lock's bend and each strand's finer wave. The waves reach full amplitude at 12 rest mm from the root along the guide. The crown softens the shared wave by 14%. The finer curl fades by a further 36% there. Neighbouring strands share the slow bend. The finer curl winds against each ribbon’s own roll. The fine edges of a lower layer can show a little before the guide emerges. More than 32 rest mm below the head centre, the builder adds a midpoint to a preceding step longer than 10 rest mm if at least three samples on the next segment or five on the one after it reach the surface. This leaves the crown alone. Check the resulting outlines separately. Taper, twist and swing use distance along the original guide. The motion links receive one pair of edge points per original station.
+The [crop](../crates/franken-people/src/portrait/hair.rs) keeps its first
+step along the comb. Above 1740 rest mm, strands longer than 14 rest mm
+can turn away from their neighbours. The turn grows towards the tip.
+Each step keeps its length until the scalp or ear pushes it out. A
+separate sequence supplies the angle so the colour draws stay in order.
+
+The [bob](../crates/franken-people/src/portrait/hair/bob.rs) starts with guides for all the strands. The builder samples each segment seven times and records the outer depths in 2 mm cells along the three body axes and two horizontal diagonals. This finds exposed sections on both sides of a lock, including the underside beside the jaw. A sample within 0.8 mm of either surface contributes once, even if several directions expose it. These distances are in rest millimetres. Below the ear, the ends turn together by lock. Each strand ends at a slightly different height along the jaw. The builder adds up to three rows per segment, following the lock's bend and each strand's finer wave. The waves reach full amplitude at 12 rest mm from the root along the guide. The crown softens the shared wave by 14%. The finer curl fades by a further 36% there. Neighbouring strands share the slow bend. The finer curl winds against each ribbon’s own roll. Its pitch varies from 13.8 to 16.2 rest mm along the guide. This limits how far the tightest curls turn between rows. The fine edges of a lower layer can show a little before the guide emerges. More than 32 rest mm below the head centre, the builder adds a midpoint to a preceding step longer than 10 rest mm if at least three samples on the next segment or five on the one after it reach the surface. This leaves the crown alone. Check the resulting outlines separately. Taper, twist and swing use distance along the original guide. The motion links receive one pair of edge points per original station.
 
 A broad ribbon represents several hairs. The main strands of the bob and the hair pulled into the tie start at half their nominal width. At distance fraction `s` along the guide, the fraction of the root-to-tip change is `0.2 s² + 0.8 s⁴`. This keeps the hairline fine and preserves more width farther down the lock. The loose tail still starts at its full width and uses `s²`. Both narrow continuously to 11% of nominal width. Neither pigment nor added rows change the taper. The comb normally reserves half the full nominal width on each side of the centreline. That space can overlap the ear at a fixed follicle, ruling out every route. In that case the comb uses the widest part of the emitted ribbon, at its root, for the whole path. Both checks add the same margin of 0.05 rest mm on either side.
 
@@ -242,9 +248,14 @@ divide the number of roots by the skin area clipped to the same band. Omit
 the loose tail and band. The five-station strips at the end of the coils
 identify the fine fringe by root position, even on a short crop.
 
-At the nape the long roots start 5 rest mm below the local hairline and
-reach full density 17 mm above it. The fine roots fill the difference
-between that rise and one from 12 mm below the line to 7 mm above.
+At the nape the main roots start 5 rest mm below the local hairline.
+They reach full density 17 mm above it on the bob, ponytail and coils.
+On the denser crop, the rise continues to 25 mm. Strand width, length
+and the shadow on the scalp follow the wider fade. The extra 8 mm
+tapers away towards the temples. All four styles keep the same fine
+roots. Their density comes from the difference between a rise from
+12 mm below the line to 7 mm above and the standard rise from 5 mm
+below to 17 mm above.
 Both rises use a smooth cubic. The difference is scaled by the lowest
 main density, 0.17 strips per rest square millimetre. Where the
 hairline dips, the fine roots also fade out over the last 6 rest mm
@@ -260,14 +271,28 @@ fit has a null span.
 Open the five head views in `stills` and the 24-frame film in `turn`.
 Each `capture.json` records the camera, lights and active passes.
 The [outline check](../scripts/check_hair_outline.py) projects the ribbons,
-face and ears through the recorded still camera. It marks outer spans
-longer than 10 mm whose intermediate row or column samples lie within
-half a pixel of the chord. Length uses the closest depth along the span.
-Use the endpoint pixels and strip IDs in `report.json` to distinguish
-a single strand from a line formed by several strands. A shallow curve
-can also look straight at this resolution. This check cannot see the
-edges of clumps inside the silhouette. A completed run leaves taper,
-clump shape and photographic acceptance open for review.
+face and ears through each recorded camera. For every film frame the
+reader locates the exposure between the timestamps stored in the GLB.
+It interpolates the head and the local rotations of the moving locks
+before skinning both meshes. See `pose.left_key`, `pose.left_s` and
+`pose.fraction` on the frame.
+
+In `report.json`, the four sides of each outline have a `longest` span
+and a `longest_multiple` span. The latter requires at least two different
+strip IDs. A long single hair can otherwise hide a shorter line formed
+by several hairs. A missing span is recorded as `null`. Follow the
+endpoints in pixels and the strip IDs back to the image and the mesh.
+
+Both searches mark spans over 10 mm whose intermediate row or column
+samples stay within half a pixel of the chord. Length uses the closest
+sampled depth along the span. In each case, `outline_review` lists the
+still angles to inspect and `film_review_s` lists the film times in
+seconds. The subset in `film_multiple_s` crosses strips.
+
+Strips can belong to different locks. A gap or bend can fall between
+samples and the outer silhouette cannot show the edges inside it.
+Check the photographs and the film before judging a clump. A completed
+run leaves taper, clump shape and photographic acceptance open for review.
 
 ### Watch the eye turn and close
 

@@ -12,6 +12,17 @@ from scipy.optimize import least_squares
 from check_hair_turn import Export, frame, length, need, palette, pose, scalp, tail_starts
 
 
+def instant(times, seconds):
+    """Locate the camera time on the actual glTF clock, including its rounded f32 keys."""
+    times = np.asarray(times, dtype=float)
+    need(len(times) and np.isfinite(times).all() and (np.diff(times) > 0).all(), "invalid turn clock")
+    need(times[0] <= seconds <= times[-1], "frame outside the turn")
+    left = int(np.searchsorted(times, seconds, side="right")) - 1
+    if times[left] == seconds:
+        return left, 0.
+    return left, float((seconds-times[left]) / (times[left+1]-times[left]))
+
+
 class Groom:
     """One of the plain head turns accepted by check_hair_turn."""
 
@@ -95,9 +106,15 @@ class Groom:
 
     def at_start(self):
         """Return skin and scalp surfaces in the first exported key for the static camera checks."""
+        return self.at_time(0.)[0]
+
+    def at_time(self, seconds):
+        """Skin the head and scalp at one exposure, retaining the interpolation interval."""
         m = self.model
         need(not m.targets and m.times[0] == 0, "expected a plain turn from rest")
-        world = frame(m.transforms(0, 0.), self.links, self.skin["joints"], 0)
+        left, fraction = instant(m.times, seconds)
+        body = m.transforms(left, fraction)
+        world = frame(body, self.links, self.skin["joints"], left, fraction)
         matrices = world @ self.bind
         face = pose(m.vertices, m.indices, m.weights, matrices[:len(m.joints)])
         hair = pose(self.data["POSITION"][:self.stop], self.data["JOINTS_0"][:self.stop],
@@ -107,7 +124,8 @@ class Groom:
         need(scalp_faces.max() < self.stop, "ribbon crosses into brows")
         # Each pair of successive stations supplies a quad, two triangles.
         strips = np.repeat(np.arange(len(self.first)), 2 * (self.stations - 1))
-        return (face, m.faces), (hair, scalp_faces), strips
+        surfaces = (face, m.faces), (hair, scalp_faces), strips
+        return surfaces, dict(left_key=left, left_s=float(m.times[left]), fraction=fraction)
 
 
 def clip(poly, axis, value, sign):

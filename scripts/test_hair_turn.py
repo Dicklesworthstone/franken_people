@@ -40,6 +40,23 @@ class HairTest(unittest.TestCase):
         np.testing.assert_allclose(turn.pose(normals, j, w, pose, normals=True),
                                    [[-1, 0, 0], [0, 1, 0]], atol=1e-15)
 
+    def test_interpolate_hair_locally_before_composing_the_chain(self):
+        # Halfway through two quarter turns the second link points up.
+        # Its base follows a circular arc about the first joint.
+        body = np.eye(4)[None]
+        body[0, :3, 3] = [30., 40., 5.]
+        half = np.sqrt(.5)
+        q = np.array([[0., 0., 0., 1.], [0., 0., half, half]])
+        flipped = q.copy()
+        flipped[1] *= -1
+        links = [(4, 0, [1, 0, 0], q), (5, 4, [2, 0, 0], flipped)]
+        at = turn.frame(body, links, [0, 5, 4], 0, .5)
+        tip = at[1] @ [1, 0, 0, 1]
+        np.testing.assert_allclose(tip, [31+2*half, 41+2*half, 5, 1])
+        for fraction in (-.01, 1., np.nan):
+            with self.assertRaisesRegex(ValueError, "fraction"):
+                turn.frame(body, links, [0, 5, 4], 0, fraction)
+
     def test_separate_the_face_strips_and_refuse_a_broken_seam(self):
         sizes = [4, 5, *([6]*turn.LASHES)]
         quads = []

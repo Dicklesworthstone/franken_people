@@ -96,6 +96,12 @@ impl BobWave {
         }
     }
 
+    // The outer steps have at most four subdivisions. Limit the
+    // spread in pitch so the tightest curls turn less between rows.
+    fn ripple_mm(&self) -> f64 {
+        15. + 1.2 * (self.phase + self.detail).sin()
+    }
+
     fn divisions(&self, exposed: u8) -> usize {
         match exposed {
             7 => 4,
@@ -135,7 +141,7 @@ impl BobWave {
             }
         };
         let count = 1 + (0..last).map(steps).sum::<usize>();
-        let ripple_mm = 15. + 1.8 * (self.phase + self.detail).sin();
+        let ripple_mm = self.ripple_mm();
         // Carry the lock's slow wave through every strand. Wind the
         // finer curl against the strand's own roll, so adjacent hairs
         // need not all turn in the same direction.
@@ -233,6 +239,16 @@ mod tests {
         assert_eq!(a[3][..2], b[3][..2]);
         assert!((a[3][2] - b[3][2] - 2. * 21. * 0.19).abs() < 1e-10);
         assert!(a.windows(2).all(|s| s[0][2] > s[1][2]));
+    }
+
+    #[test]
+    fn fine_pitch_varies_within_a_lock_and_stays_in_range() {
+        let mut wave = BobWave::new(0.5, false, &mut Dice::new(3), &mut Dice::new(7));
+        wave.phase = TAU / 4.;
+        for (detail, mm) in [(0., 16.2), (TAU / 4., 15.), (TAU / 2., 13.8)] {
+            wave.detail = detail;
+            assert!((wave.ripple_mm() - mm).abs() < 1e-12);
+        }
     }
 
     #[test]
