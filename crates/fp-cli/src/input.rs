@@ -200,6 +200,10 @@ impl Posture {
         for edit in &self.edits {
             p.edit(edit)?;
         }
+        // An expression given here replaces the tone of the resting face.
+        if !self.express.is_empty() {
+            p.relax_face();
+        }
         for action in &self.express {
             p.express(action)?;
         }
