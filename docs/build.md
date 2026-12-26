@@ -250,6 +250,17 @@ node scripts/studio.mjs out/check/walk.glb --photo 256 --film 24 --shutter 180 -
 
 With `--photo` the person and the camera move while the shutter is open, 180 degrees or half a frame by default, so fast hands and feet blur as they do on film. The lamps keep their distance from the person. With 96 frames per picture faint copies of the person remained in the shadow on the wall. 256 is a good start for a whole body. The same command gives the same frames, and `capture.json` records the time and digest of each with the ffmpeg command. The run fails if the video does not hold every frame. Without `--photo`, `--film` records the live renderer.
 
+While the camera moves closer, whatever both views show stays in the picture.
+
+### The same take after every change
+
+```bash
+python3 scripts/take.py target/release/people out/takes/new --beside out/takes/old
+python3 scripts/test_take.py out/takes/new
+```
+
+[`take.py`](../scripts/take.py) films the same ten seconds with any version of the program: a woman turns her head to the camera, moves her weight, walks three steps, and shows her face and a hand. It takes about two minutes. `beside.mp4` shows the earlier take on the left. The run fails when a part is missing, a frame is dropped or repeated, shadows, room light or skin scattering did not run, a foot slides, or the same program gives other pictures than before. The script only finds such faults. Whether the person looks right is for you to see. The report also names what the program cannot do yet. [`test_take.py`](../scripts/test_take.py) plants these faults in the report and pictures of a take.
+
 ## WebAssembly
 
 ```bash
