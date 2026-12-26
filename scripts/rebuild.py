@@ -5,6 +5,7 @@ from hmac import compare_digest
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -33,6 +34,62 @@ def sha(blob):
     return sha256(blob).hexdigest()
 
 
+def read_receipt(path):
+    raw = path.read_bytes()
+    try:
+        result = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError(f'invalid receipt {path}: {exc}') from exc
+    if not isinstance(result, dict) or not isinstance(result.get('jobs'), dict):
+        raise ValueError(f'invalid job inventory in {path}')
+    for job, files in result['jobs'].items():
+        if (not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]*', job) or not isinstance(files, dict)
+                or not isinstance(files.get('parts'), dict)
+                or not all(isinstance(files.get(k), str) for k in ('source', 'obj'))):
+            raise ValueError(f'invalid job {job!r} in {path}')
+    return raw, result
+
+
+def compare_outputs(folder, stem, outputs):
+    """Reject corrupt builds immediately and inventory differences from the reference."""
+    name = stem + '.json'
+    raw, result = read_receipt(folder / name)
+    reference, expected = read_receipt(ROOT / 'assets' / name)
+    jobs, targets = result['jobs'], expected['jobs']
+    changes, part_counts = [], {}
+
+    for job in sorted(jobs.keys() | targets.keys()):
+        actual, wanted = jobs.get(job, {}), targets.get(job, {})
+        for ext, field in (('sculta', 'source'), ('obj', 'obj')):
+            filename = job + '.' + ext
+            found = actual.get(field)
+            if job in jobs and sha((folder / filename).read_bytes()) != found:
+                raise ValueError('source or assembly mismatch: ' + filename)
+            before = wanted.get(field)
+            if found != before:
+                changes.append(dict(file=filename, expected=before, actual=found))
+        if job in jobs and job in targets and actual['parts'] != wanted['parts']:
+            old, new = wanted['parts'], actual['parts']
+            part_counts[job] = {
+                key: dict(expected=old.get(key), actual=new.get(key))
+                for key in sorted(old.keys() | new.keys()) if old.get(key) != new.get(key)
+            }
+
+    binary = stem + '.fpsolid'
+    packed = (folder / binary).read_bytes()
+    outputs[name], outputs[binary] = sha(raw), sha(packed)
+    if outputs[binary] != result.get('sha256'):
+        raise ValueError('receipt and packed geometry disagree for ' + binary)
+    for filename, data, original in ((name, raw, reference),
+                                     (binary, packed, (ROOT / 'assets' / binary).read_bytes())):
+        if data != original:
+            change = dict(file='assets/' + filename, expected=sha(original), actual=outputs[filename])
+            if filename == name and part_counts:
+                change['part_counts'] = part_counts
+            changes.append(change)
+    return changes
+
+
 def clean_build(dst,exe,events,receipt):
     dst.mkdir(parents=True,exist_ok=False)
     src=dst/'recipes'
@@ -51,22 +108,15 @@ def clean_build(dst,exe,events,receipt):
         if event.returncode:
             raise RuntimeError(f"{driver} failed, see {dst}/{stem}.log\n"
                                +event.stderr.decode(errors='replace')[-900:])
-        result=json.loads((dst/stem/(stem+'.json')).read_text())
-        expected=json.loads((ROOT/'assets'/(stem+'.json')).read_bytes())
-        for job,files in result['jobs'].items():
-            for ext,k in (('sculta','source'),('obj','obj')):
-                if sha((dst/stem/(job+'.'+ext)).read_bytes())!=files[k]:
-                    raise ValueError('source or assembly mismatch: '+job)
-                if expected['jobs'].get(job,{}).get(k)!=files[k]:
-                    raise ValueError(f'{driver} {job}.{ext} differs from assets/{stem}.json')
-        for ext in ('json','fpsolid'):
-            name=stem+'.'+ext
-            raw=(dst/stem/name).read_bytes()
-            receipt['outputs'][name]=sha(raw)
-            if ext=='fpsolid' and sha(raw)!=result['sha256']:
-                raise ValueError('receipt and packed geometry disagree for '+name)
-            if raw!=(ROOT/'assets'/name).read_bytes():
-                raise ValueError('checked-in output differs: assets/'+name)
+        changes = compare_outputs(dst/stem, stem, receipt['outputs'])
+        if changes:
+            events[stem]['differences'] = changes
+    mismatches = [
+        f"{TARGETS[stem]} {row['file']}" for stem, event in events.items()
+        for row in event.get('differences', ())
+    ]
+    if mismatches:
+        raise ValueError('checked-in output differs: ' + ', '.join(mismatches))
     write_new(dst/'verification.json',json.dumps(receipt,indent=2,sort_keys=True).encode())
 
 

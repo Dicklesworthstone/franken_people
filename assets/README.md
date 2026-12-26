@@ -28,7 +28,9 @@ cmp assets/anatomy.fpsolid out/inside/anatomy.fpsolid
 python3 scripts/check_sections.py out/skin
 ```
 
-[Replay](../scripts/rebuild.py) copies only the listed recipes into two fresh directories. It verifies each submitted program and returned OBJ against its receipt, then checks every receipt and binary byte for byte against the repository. Retain both runs and their verification files.
+[Replay](../scripts/rebuild.py) copies only the listed recipes into two fresh directories. It verifies each submitted program and returned OBJ against its receipt, then checks every receipt and binary byte for byte against the repository. Retain both runs and `summary.json`, including failures.
+
+If the builder fails or a generated file disagrees with its own receipt, that pass stops. When valid outputs differ from the repository, the other builders still run. Check `passes.first.jobs.anatomy.differences` in the summary, or the corresponding pass and builder. Each entry names the file and gives the expected and actual SHA-256. A missing job has a null digest on the missing side. A changed receipt can also list `part_counts` in vertex, face and component order. A builder can exit successfully while the pass fails comparison. Any difference fails the pass and prevents it from writing `verification.json`.
 
 1. [Engine](../tools/sculpt/engine.py) submits section, sweep, transform and Boolean operations in millimetres with `eval --strict --no-fs --json --scene`. Reject missing or extra parts, external inputs, approximate Booleans, open boundaries, non-manifold edges or vertices, degenerate faces, inconsistent winding and nonpositive volume.
 2. [Body](../tools/build_basis.py) assembles the limb, hand, foot, trunk and head sections by matching open loops. Only the stitching bands are relaxed. The [joint stations](../tools/sculpt/skeleton.py) define both the articulated hierarchy and the influence fields. Every face belongs to the closed surface, every vertex has an authoring region, and each weight row sums to 65,535 before conversion to floating point.
