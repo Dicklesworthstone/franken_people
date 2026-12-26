@@ -431,9 +431,19 @@ impl Clip {
                 "wait" => Some(Alive::new(1, true)),
                 _ => None,
             },
-            look: matches!(name, "stand" | "wait").then(|| Look::new(1)),
-            note: matches!(name, "stand" | "wait")
-                .then(|| format!("{} {}", crate::stand::NOTE, crate::look::NOTE)),
+            // Nobody stares without a blink, whatever they do. The chin holds a violin, so a
+            // violinist's eyes wander too little for the head to follow.
+            look: Some(match name {
+                "violin" => Look {
+                    wander: 0.3,
+                    ..Look::new(1)
+                },
+                _ => Look::new(1),
+            }),
+            note: Some(match name {
+                "stand" | "wait" => format!("{} {}", crate::stand::NOTE, crate::look::NOTE),
+                _ => crate::look::NOTE.into(),
+            }),
             ..Self::default()
         };
         result.validate()?;
@@ -960,6 +970,32 @@ mod tests {
             p.angles_deg.remove("right.hip");
             p.edit("turnout=30").unwrap();
             assert!(c.validate().is_err());
+        }
+    }
+
+    /// Nobody stares without blinking, whatever they do. Every named motion shuts both eyes fully
+    /// at least once in 2.5 s and moves them, the walk included. The face study keys its own.
+    #[test]
+    fn every_motion_blinks_and_moves_its_eyes() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        for &name in CLIPS.iter().filter(|&&n| n != "face") {
+            let (clip, _) = Clip::named(&b, name, 2.5, 30, None).unwrap();
+            assert!(clip.look.is_some(), "{name}");
+            let poses: Vec<Pose> = (0..=250)
+                .map(|i| clip.pose_at(&b, f64::from(i) * 0.01).unwrap())
+                .collect();
+            for side in ["left", "right"] {
+                let key = format!("{side}.lid_close");
+                let most = poses
+                    .iter()
+                    .map(|p| p.expression.get(&key).copied().unwrap_or(0.))
+                    .fold(0., f64::max);
+                assert!(most > 0.999, "{name} {side}: lids close to {most}");
+            }
+            let eyes: Vec<f64> = poses.iter().map(|p| p.angle("eyes")).collect();
+            let range = eyes.iter().fold(f64::MIN, |a, &v| a.max(v))
+                - eyes.iter().fold(f64::MAX, |a, &v| a.min(v));
+            assert!(range > 0.2, "{name}: eyes move {range} degrees");
         }
     }
 

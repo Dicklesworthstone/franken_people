@@ -581,6 +581,13 @@ impl Clip {
                 result => break result?,
             }
         };
+        // Walkers look around and blink too. The eyes turn relative to where the keys aim them,
+        // so the place they look at travels along.
+        let clip = Clip {
+            look: Some(crate::Look::new(1)),
+            note: Some(crate::look::NOTE.into()),
+            ..clip
+        };
         Ok((
             clip.generated("walk", Some((body, fps)))?,
             Gait {
