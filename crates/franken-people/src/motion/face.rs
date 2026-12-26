@@ -119,7 +119,9 @@ pub(super) fn keys(duration_s: f64) -> Result<Vec<Key>> {
         }
     }
     times.sort_by(f64::total_cmp);
-    let stand = Pose::preset("stand")?;
+    // Each action is seen from a face at rest, without the tone of the stand pose.
+    let mut stand = Pose::preset("stand")?;
+    stand.relax_face();
     times
         .into_iter()
         .map(|time_s| {

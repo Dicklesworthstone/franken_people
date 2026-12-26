@@ -18,6 +18,21 @@ pub enum Support {
 /// A deep breath of a tall adult. The shape of the trunk was only compared with quiet ones.
 const MAX_BREATH_L: f64 = 3.;
 
+/// Tone of an awake face at rest, on both sides where an action has sides. We chose it by eye on
+/// photographs of a man and a woman in portrait light. With every action at zero the eyes stare,
+/// white below the iris, and the corners of the mouth sulk. The lids here cover the top of the iris
+/// and meet its lower edge, the corners lift a little and the lips part a little: calm and awake,
+/// not yet a smile. More lid makes the woman look tired, and the inner brow raised looks sad. We
+/// found no published value.
+pub(crate) const RESTING_FACE: [(&str, f64); 6] = [
+    ("corner_pull", 0.2),
+    ("cheek_raise", 0.12),
+    ("lid_tighten", 0.12),
+    ("lid_close", 0.07),
+    ("lips_part", 0.1),
+    ("brow_raise_outer", 0.12),
+];
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Control {
     pub name: String,
@@ -205,6 +220,22 @@ impl Pose {
     /// Set a facial action on both sides with `lid_close=1`, or on one with `left.lid_close=1`.
     pub fn express(&mut self, assignment: &str) -> Result<()> {
         expression::edit(&mut self.expression, assignment)
+    }
+
+    /// Take away the tone of a resting face that the presets give, so that the actions set next
+    /// start from a face at rest. An action set to another strength stays.
+    pub fn relax_face(&mut self) {
+        for (action, strength) in RESTING_FACE {
+            for key in [
+                format!("left.{action}"),
+                format!("right.{action}"),
+                action.to_owned(),
+            ] {
+                if self.expression.get(&key) == Some(&strength) {
+                    self.expression.remove(&key);
+                }
+            }
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -429,6 +460,13 @@ impl Pose {
                 ));
             }
         }
+        // An awake face holds a little tone. Without it everyone looked sulky. The two poses for
+        // rigging keep a face at rest.
+        if !matches!(name, "a-pose" | "t-pose") {
+            for (action, strength) in RESTING_FACE {
+                p.express(&format!("{action}={strength}"))?;
+            }
+        }
         p.validate()?;
         Ok(p)
     }
@@ -489,5 +527,30 @@ mod tests {
         p.edit("shoulder=160").unwrap();
         p.edit("abduct=110").unwrap();
         assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn an_awake_face_holds_a_little_tone_until_it_is_given_an_expression() {
+        for key in POSES.iter().filter(|&&k| !matches!(k, "a-pose" | "t-pose")) {
+            let p = Pose::preset(key).unwrap();
+            // Five actions on both sides, and the lips once.
+            assert_eq!(p.expression.len(), 11, "{key}");
+            assert_eq!(p.expression["left.corner_pull"], 0.2, "{key}");
+            assert_eq!(p.expression["right.lid_close"], 0.07, "{key}");
+            assert_eq!(p.expression["lips_part"], 0.1, "{key}");
+        }
+        for key in ["a-pose", "t-pose"] {
+            assert!(Pose::preset(key).unwrap().expression.is_empty(), "{key}");
+        }
+        // Only the tone goes. An action already set to another strength stays.
+        let mut p = Pose::preset("stand").unwrap();
+        p.express("left.cheek_raise=0.6").unwrap();
+        p.relax_face();
+        p.express("lid_close=1").unwrap();
+        let set: Vec<_> = p.expression.keys().map(String::as_str).collect();
+        assert_eq!(
+            set,
+            ["left.cheek_raise", "left.lid_close", "right.lid_close"]
+        );
     }
 }
