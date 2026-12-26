@@ -34,6 +34,19 @@ pub(crate) struct Buffer {
     bin: Vec<u8>,
 }
 
+/// glTF reserves the all-ones triangle index for primitive restart. A draw with
+/// 65535 vertices still fits, as its last index is 65534. Use the same width for
+/// its sparse shape rows, even when only a few low-numbered points happen to move.
+pub(crate) fn element_bytes(indices: &[u32], vertices: usize) -> (u32, Vec<u8>) {
+    debug_assert!(indices.iter().all(|&i| (i as usize) < vertices));
+    if u16::try_from(vertices).is_ok() {
+        let short = indices.iter().flat_map(|&i| (i as u16).to_le_bytes());
+        (5123, short.collect())
+    } else {
+        (5125, indices.iter().flat_map(|i| i.to_le_bytes()).collect())
+    }
+}
+
 fn pad(bytes: &mut Vec<u8>, byte: u8) {
     while !bytes.len().is_multiple_of(4) {
         bytes.push(byte);

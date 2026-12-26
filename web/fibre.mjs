@@ -46,14 +46,23 @@ export function bundle(geometry) {
   return Math.max(1, Math.PI / 4 * wide.sort((x, y) => x - y)[wide.length >> 1] / HAIR.width);
 }
 
+// GLTFLoader expands each scalp strip into triangles. The repeated ends between
+// ribbons neither connect two hairs nor contribute a direction to the light.
+export function eachHairTriangle(index, visit) {
+  for (let t = 0; t < index.count; t += 3) {
+    const i = index.getX(t), j = index.getX(t + 1), k = index.getX(t + 2);
+    if (i !== j && j !== k && k !== i) visit(i, j, k);
+  }
+}
+
 /** How far the hairs of a ribbon stray from its direction, as a share of a right angle. Short hairs of brow and lash cross more. */
 export function strays(geometry) {
   const p = geometry.attributes.position, index = geometry.index, steps = p.count >> 1, long = new Float32Array(steps), next = new Uint8Array(steps);
   const a = new T.Vector3(), b = new T.Vector3(), out = new Float32Array(3 * p.count);
-  for (let t = 0; t < index.count; t += 3) {
-    const v = [index.getX(t), index.getX(t + 1), index.getX(t + 2)], low = Math.min(...v) >> 1, high = Math.max(...v) >> 1;
+  eachHairTriangle(index, (u, v, w) => {
+    const low = Math.min(u, v, w) >> 1, high = Math.max(u, v, w) >> 1;
     if (high === low + 1) next[low] = 1;
-  }
+  });
   for (let j = 0, from = 0, sum = 0; j < steps; j++) {
     if (next[j]) { sum += a.fromBufferAttribute(p, 2 * j).distanceTo(b.fromBufferAttribute(p, 2 * j + 2)); continue; }
     long.fill(sum, from, j + 1);
@@ -74,15 +83,15 @@ export function tangents(geometry) {
   const p = geometry.attributes.position, index = geometry.index, n = p.count, out = new Float32Array(3 * n);
   const a = new T.Vector3(), b = new T.Vector3();
   // Every triangle joins steps k and k+1. Points 2j and 2j+1 are the two sides of step j.
-  for (let t = 0; t < index.count; t += 3) {
-    const v = [index.getX(t), index.getX(t + 1), index.getX(t + 2)], low = Math.min(...v) >> 1, high = Math.max(...v) >> 1;
-    if (low === high) continue;
+  eachHairTriangle(index, (u, v, w) => {
+    const low = Math.min(u, v, w) >> 1, high = Math.max(u, v, w) >> 1;
+    if (low === high) return;
     a.fromBufferAttribute(p, 2 * low);
     b.fromBufferAttribute(p, 2 * high).sub(a);
-    if (b.lengthSq() < 1e-16) continue;
+    if (b.lengthSq() < 1e-16) return;
     b.normalize();
     for (const i of [2 * low, 2 * low + 1, 2 * high, 2 * high + 1]) for (let k = 0; k < 3; k++) out[3 * i + k] += b.getComponent(k);
-  }
+  });
   for (let i = 0; i < n; i++) {
     a.fromArray(out, 3 * i);
     if (a.lengthSq() < 1e-12) a.set(0, 1, 0);

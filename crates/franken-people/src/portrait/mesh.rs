@@ -9,7 +9,7 @@ use super::{
 use crate::{
     Body, Point,
     basis::Region,
-    gltf::{Buffer, y_up},
+    gltf::{Buffer, element_bytes, y_up},
     math::{add, cross, dot, length, mul, normals, sub, unit},
 };
 use serde_json::{Value, json};
@@ -221,7 +221,7 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
         let end = offset + s.triangles;
         let mut slots = vec![u32::MAX; sources.len()];
         let mut used = Vec::new();
-        let mut indices = Vec::with_capacity(s.triangles * 12);
+        let mut indices = Vec::with_capacity(s.triangles * 3);
         for (_, face) in part.faces[offset..end]
             .iter()
             .zip(&faces[offset..end])
@@ -234,7 +234,7 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
                     *slot = used.len() as u32;
                     used.push(i as usize);
                 }
-                indices.extend(slot.to_le_bytes());
+                indices.push(*slot);
             }
         }
         if used.is_empty() {
@@ -244,11 +244,12 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
         let joints: Vec<_> = from()
             .flat_map(|i| part.joints[i * 4..i * 4 + 4].iter().copied())
             .collect();
+        // The portrait pack already stores weights in exact shares of 65535.
         let mut attr = json!({
             "POSITION":data.floats(from().map(|i|y_up(mul(mapped[i],0.001))),"VEC3",true,true),
             "NORMAL":data.floats(from().map(|i|y_up(ns[i])),"VEC3",true,false),
             "JOINTS_0":data.write(&joints,"VEC4",5121,used.len(),Some(34962)),
-            "WEIGHTS_0":data.floats(from().map(|i|part.weights[i]),"VEC4",true,false),
+            "WEIGHTS_0":data.shares(from().map(|i|part.weights[i])),
         });
         if !matches!(kind, Surface::Caruncle | Surface::Tear) {
             attr["COLOR_0"] = json!(data.floats(from().map(colour), "VEC3", true, false));
@@ -263,7 +264,8 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
                 attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
             }
         }
-        let idx = data.write(&indices, "SCALAR", 5125, indices.len() / 4, Some(34963));
+        let (component, bytes) = element_bytes(&indices, used.len());
+        let idx = data.write(&bytes, "SCALAR", component, indices.len(), Some(34963));
         let primitive = json!({
             "attributes": attr, "indices": idx, "material": kind.material(),
             "extras": {"part": s.name}

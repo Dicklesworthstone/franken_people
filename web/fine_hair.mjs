@@ -3,6 +3,7 @@
 // and what lies behind shows through it, so that it hides as much as before. The view shows the version whose narrowest
 // hair is about a pixel wide. A photograph sums many pictures and needs none of this.
 import * as T from 'three/webgpu';
+import { eachHairTriangle } from './fibre.mjs';
 
 /** Narrowest hair of each version in metres. The first keeps the true widths. */
 export const WIDTHS = [0, 2e-4, 3e-4, 4.5e-4, 7e-4, 1.1e-3, 1.7e-3];
@@ -16,10 +17,7 @@ const GROUPS = 48;
  * So each triangle gets a twin that faces the other way, and only fronts are drawn. */
 export function bothSides({geometry, material}) {
   const {index} = geometry, all = [];
-  for (let t = 0; t < index.count; t += 3) {
-    const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    all.push(i, j, k, i, k, j);
-  }
+  eachHairTriangle(index, (i, j, k) => all.push(i, j, k, i, k, j));
   geometry.setIndex(all);
   material.side = T.FrontSide;
 }
@@ -27,11 +25,10 @@ export function bothSides({geometry, material}) {
 /** First and last step of each strand. Points 2j and 2j+1 are the two sides of step j, and triangles join steps j and j+1. */
 export function strands(index, points) {
   const steps = points >> 1, next = new Uint8Array(steps), out = [];
-  for (let t = 0; t < index.count; t += 3) {
-    const v = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    const low = Math.min(...v) >> 1;
-    if (Math.max(...v) >> 1 === low + 1) next[low] = 1;
-  }
+  eachHairTriangle(index, (i, j, k) => {
+    const low = Math.min(i, j, k) >> 1;
+    if (Math.max(i, j, k) >> 1 === low + 1) next[low] = 1;
+  });
   for (let j = 0, from = 0; j < steps; j++) if (!next[j]) {
     if (j > from) out.push([from, j]);
     from = j + 1;
@@ -143,7 +140,10 @@ export function fineHair(root) {
       const {keep} = parts[group[n]];
       for (let i = 2 * from; i < 2 * to + 2; i++) { member[i] = group[n]; place[i] = keep.length; keep.push(i); }
     });
-    for (let t = 0; t < g.index.count; t++) { const i = g.index.getX(t); if (member[i] < 0) rest.push(i); else parts[member[i]].index.push(place[i]); }
+    eachHairTriangle(g.index, (i, j, k) => {
+      if (member[i] < 0) rest.push(i, j, k);
+      else parts[member[i]].index.push(place[i], place[j], place[k]);
+    });
     g.setIndex(rest);
     node.visible = rest.length > 0;
     const turn = new T.Matrix3().getNormalMatrix(move), back = move.clone().invert();

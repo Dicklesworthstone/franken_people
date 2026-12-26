@@ -116,6 +116,18 @@ async function boot() {
     // Bounds are measured once in the bind pose. A body that walks away from them would vanish.
     if (node.isSkinnedMesh) node.frustumCulled=false;
     const material=node.material;
+    // Round the fitted shares to floats before Three normalizes the influence
+    // of each joint. Skinning and camera bounds then use the same numbers as
+    // the float portrait. The hair has always used its own packed weights.
+    if(node.isSkinnedMesh && model.asset?.generator==='FrankenPeople' &&
+       model.asset.extras?.portrait && material?.name!=='Hair'){
+      const w=node.geometry.attributes.skinWeight;
+      if(w.normalized && w.array instanceof Uint16Array){
+        const values=Float32Array.from(w.array,x=>x/65535);
+        node.geometry.setAttribute('skinWeight',new T.BufferAttribute(values,w.itemSize));
+        node.normalizeSkinWeights();
+      }
+    }
     if(corneaKey && material?.name==='Corneal film and sclera'){
       // Only the diffuse term is black. The authored surface, normals,
       // IOR, roughness, clearcoat and all occluders stay in the scene.

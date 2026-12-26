@@ -66,7 +66,11 @@ def read(path, *, poles_only=False):
         if name != 'face':
             uv = accessor(prim['attributes']['TEXCOORD_0'], 5126, 'VEC2', '<ff')
             poles[name[-1]] = pupil(points, uv)
-        indices = (i for i, in accessor(prim['indices'], 5125, 'SCALAR', '<I'))
+        component = doc['accessors'][prim['indices']]['componentType']
+        if component not in (5123, 5125):
+            raise ValueError('expected unsigned short or unsigned int face indices')
+        fmt = '<H' if component == 5123 else '<I'
+        indices = (i for i, in accessor(prim['indices'], component, 'SCALAR', fmt))
         meshes[name] = (points,list(zip(indices, indices, indices, strict=True)))
     person = doc["asset"]["extras"]["id"]
     if not person or set(poles) != {"L", "R"}:

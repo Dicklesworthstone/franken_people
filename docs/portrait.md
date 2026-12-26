@@ -169,6 +169,10 @@ The [seven-fit study](surface-study.md#joint-studies) samples five jaw angles pe
 
 ### Follow the hair through a head turn
 
+When a facial action moves the brows and lashes, the separate scalp uses a glTF triangle strip. Each end of the gap between two hairs repeats once. Skip triangles with repeated indices when tracing a strand or estimating its direction for the light. Keep the parity of the strip when decoding the next triangle. The mixed mesh in a neutral study and the separate brow and lash mesh still use indexed triangles.
+
+Read each index type from the accessor. A draw with up to 65,535 points can use unsigned shorts for its triangle indices and sparse shape rows. Add the draw offset only after widening the indices. The detailed head stores its original joint weights as normalized unsigned shorts. The rest of the body can carry floating-point weights in the same file.
+
 The [turn](../scripts/hair-turn.json) looks 60° to one side, holds, and turns through 120° to the other. Use a fresh directory and the same clip for all four styles.
 
 ```sh
@@ -476,6 +480,8 @@ people pose --example man --detail person --express lip_seal=1 --set jaw=5 -o hu
 ```
 
 In a pose or clip file they stand under `"expression"`, as in `{"angles_deg":{"jaw":5},"expression":{"left.lid_close":1}}`. A clip blends them like joint angles. Strengths run from 0 to 1. Only the detailed head shows them, so use `portrait` or `--detail person`.
+
+An awake face holds a little tone. With every action at zero the eyes stared, white below the iris, and the corners of the mouth sulked. Every preset but `a-pose` and `t-pose` gives the face `corner_pull` 0.2, `cheek_raise` 0.12, `lid_tighten` 0.12, `lid_close` 0.07 and `brow_raise_outer` 0.12 on both sides, and `lips_part` 0.1. So do the motions, which start from the presets. The lids then cover the top of the iris and meet its lower edge, and the lips part a little. Blinks still close the lids fully. We chose the strengths by eye on photographs of a man and a woman in portrait light: more lid made the woman look tired, and raising the inner brow looked sad. We found no published value. Any `--express` replaces the tone, and the face motion starts without it.
 
 `people portrait --example woman --motion face -o face.glb` plays a blink, a smile, a frown, a second blink and the lip shapes of "ah", "oo" and "ee". It takes 8 seconds and rests after that if you ask for more. The blinks and the start of the smile have [measured times](references.md#timing-of-the-face).
 

@@ -1757,6 +1757,28 @@ fn whole(joints: &mut [u8], w: [f64; 4]) -> [f64; 4] {
     n.map(|x| x / 65535.)
 }
 
+/// One triangle strip for the separate scalp. Repeat both ends at a break so all four
+/// triangles across the gap have zero area. An even number of points per ribbon, plus
+/// two repeats, keeps the winding of the next root. The original quads are unchanged.
+fn scalp_strip(quads: &[u32]) -> Vec<u32> {
+    let (steps, end) = quads.as_chunks::<6>();
+    debug_assert!(end.is_empty());
+    let mut strip = Vec::with_capacity(2 * steps.len());
+    for &[a, b, c, d, e, f] in steps {
+        debug_assert_eq!([b, c, d, e, f], [a + 1, a + 2, a + 2, a + 1, a + 3]);
+        if let Some(&last) = strip.last() {
+            if last != b {
+                debug_assert_eq!(last + 1, a);
+                strip.extend([last, a, a, b]);
+            }
+        } else {
+            strip.extend([a, b]);
+        }
+        strip.extend([c, f]);
+    }
+    strip
+}
+
 fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
     let (links, tail) = r.joints.as_chunks_mut::<4>();
     debug_assert!(tail.is_empty());
@@ -1764,7 +1786,14 @@ fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
     for (joints, weights) in links.iter_mut().zip(&mut r.weights) {
         *weights = whole(joints, *weights);
     }
-    let faces: Vec<u8> = r.faces.iter().flat_map(|i| i.to_le_bytes()).collect();
+    // Mixed primitives keep the indexed brow and lash quads used by the attachment checks.
+    let scalp = r.strands.is_empty();
+    let order = if scalp {
+        scalp_strip(&r.faces)
+    } else {
+        r.faces
+    };
+    let faces: Vec<u8> = order.iter().flat_map(|i| i.to_le_bytes()).collect();
     let attributes = json!({
         "POSITION":data.floats(r.at.iter().map(|&p| y_up(mul(p, 0.001))),"VEC3",true,true),
         "NORMAL":data.floats(r.normal.iter().map(|&n| y_up(n)),"VEC3",true,false),
@@ -1772,8 +1801,12 @@ fn write(mut r: Ribbons, material: usize, data: &mut Buffer) -> Value {
         "JOINTS_0":data.write(&r.joints,"VEC4",5121,r.at.len(),Some(34962)),
         "WEIGHTS_0":data.shares(r.weights),
     });
-    let indices = data.write(&faces, "SCALAR", 5125, r.faces.len(), Some(34963));
-    json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair","brows":r.brows}})
+    let indices = data.write(&faces, "SCALAR", 5125, order.len(), Some(34963));
+    let mut draw = json!({"attributes":attributes,"indices":indices,"material":material,"extras":{"part":"hair","brows":r.brows}});
+    if scalp {
+        draw["mode"] = json!(5);
+    }
+    draw
 }
 
 #[cfg(test)]
@@ -1783,6 +1816,25 @@ mod tests {
     use std::collections::HashSet;
 
     const WOMAN: &str = "26y woman 165cm 60kg";
+
+    #[test]
+    fn strip_keeps_winding_and_never_draws_between_roots() {
+        // Three ribbons with two, one and three segments.
+        let quads: Vec<_> = [0, 2, 6, 10, 12, 14]
+            .into_iter()
+            .flat_map(|a| [a, a + 1, a + 2, a + 2, a + 1, a + 3])
+            .collect();
+        let strip = scalp_strip(&quads);
+        assert_eq!(strip.len(), 18 + 4);
+        let mut faces = Vec::new();
+        for (i, tri) in strip.windows(3).enumerate() {
+            let [a, b, c] = [tri[0], tri[1], tri[2]];
+            if a != b && a != c && b != c {
+                faces.extend(if i % 2 == 0 { [a, b, c] } else { [b, a, c] });
+            }
+        }
+        assert_eq!(faces, quads);
+    }
 
     #[test]
     fn account_for_the_rising_hairline_on_both_sides_of_each_ear() {

@@ -58,7 +58,35 @@ async function field(crowd) {
   geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(points),3));
   geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(points.length).map((_,i)=>+(i%3===2)),3));
   geometry.setIndex(index);
-  const mesh=paint('Hair',geometry,hair),pick=fineHair(model);
+  const mesh=paint('Hair',geometry,hair);
+  // Expand the repeated ends of a glTF strip between each pair of hairs.
+  // A bridge must never join their directions or send a corner into the other draw.
+  const {tangents,strays}=await import('/fibre.mjs');
+  const other=model.clone(),copy=other.getObjectByName('Hair'),bridged=[];
+  for(let i=0;i<index.length;i+=6){
+    const k=index[i];
+    if(i && k!==index[i-6]+2)bridged.push(k-2,k-1,k-1, k,k-1,k-1, k-1,k,k, k+1,k,k);
+    bridged.push(...index.slice(i,i+6));
+  }
+  copy.geometry=geometry.clone().setIndex(bridged);
+  const equal=(a,b)=>a.length===b.length && a.every((v,i)=>v===b[i]);
+  for(const field of [tangents,strays])
+    if(!equal(field(geometry),field(copy.geometry)))throw Error('Light crossed between two hairs');
+  const {bothSides}=await import('/fine_hair.mjs');
+  const twin=g=>{
+    const test={geometry:g.clone(),material:mesh.material.clone()};
+    bothSides(test);
+    return test.geometry.index.array;
+  };
+  const paired=twin(geometry);
+  if(paired.length!==2*index.length||!equal(paired,twin(copy.geometry)))
+    throw Error('Drew a bridge as a strand on the back of the head');
+  const pick=fineHair(model);
+  if(!fineHair(other))throw Error('Lost the fine hair between strips');
+  for(const name of ['Hair',...WIDTHS.map((_,k)=>'Hair fine '+k)]){
+    const indices=root=>root.getObjectByName(name).geometry.index.array;
+    if(!equal(indices(model),indices(other)))throw Error('A bridge changed '+name);
+  }
   const left=mesh.geometry.index.count,versions=WIDTHS.map((_,k)=>model.getObjectByName(`Hair fine ${k}`));
   mesh.visible=false;
   // The planted fault: the same wide hairs, but opaque.

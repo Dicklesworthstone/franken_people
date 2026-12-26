@@ -32,6 +32,20 @@ def need(condition,message):
         raise Fault(message)
 
 
+def triangles(primitive,indices):
+    """Recover oriented triangles, skipping the repeated ends between scalp ribbons."""
+    mode=primitive.get("mode",4)
+    i=indices.ravel().astype(np.int64)
+    if mode==4:
+        return i.reshape(-1,3)
+    need(mode==5 and primitive.get("extras",{}).get("part")=="hair" and len(i)>=3,
+         "unexpected portrait primitive")
+    faces=np.column_stack((i[:-2],i[1:-1],i[2:]))
+    faces[1::2,:2]=faces[1::2,1::-1].copy()
+    a,b,c=faces.T
+    return faces[(a!=b)&(a!=c)&(b!=c)]
+
+
 def read(path):
     data=path.read_bytes()
     magic,version,total,length,kind=struct.unpack_from("<4s4I",data)
@@ -55,13 +69,16 @@ def read(path):
             where=cells(few["indices"],few["indices"]["componentType"],few["count"],1)[:,0]
             out=out.copy()
             out[where]=cells(few["values"],a["componentType"],few["count"],width)
+        if a.get("normalized"):
+            need(a["componentType"] in (5121,5123),"unexpected normalized attribute")
+            out=out.astype(np.float32)/float(np.iinfo(out.dtype).max)
         return out
     meshes={}
     for mesh in doc["meshes"]:
         primitive,=mesh["primitives"]
         meshes[mesh.get("name") or "body"]={
             **{k:table(i) for k,i in primitive["attributes"].items()},
-            "faces":table(primitive["indices"]).reshape(-1,3).astype(np.int64),
+            "faces":triangles(primitive,table(primitive["indices"])),
             "targets":{name:np.hstack([table(t["POSITION"]),table(t["NORMAL"])]) for name,t in zip(
                 (mesh.get("extras") or {}).get("targetNames") or map(str,range(256)),primitive.get("targets",[]))},
             "material":doc["materials"][primitive["material"]]["name"],
@@ -211,7 +228,7 @@ def faults(meshes,plain,adult):
 
 
 def inspect(exe,folder,who,pose,face):
-    """Export one person twice and check the pair. Returns the line to print."""
+    """Compare a posed person and a plain surface. Also check the relaxed control for each preset."""
     paths=[folder/f"{who}-{pose}-{detail}.glb" for detail in ("person","surface")]
     acts=[a for f in face for a in ("--express",f)]
     runs=[subprocess.Popen([exe,"pose","--example",who,"--preset",pose,"--detail",out.stem.split("-")[-1],"-o",out,
@@ -220,12 +237,29 @@ def inspect(exe,folder,who,pose,face):
     for run in runs:
         _,problem=run.communicate()
         need(run.returncode==0,f"{who}: export failed: {problem.strip()}")
-    (extras,meshes,digest),(other,plain,_)=map(read,paths)
-    need(extras["id"]==other["id"],"appearance changed the person")
+    other,plain,_=read(paths[1])
     plain,=plain.values()
-    adult=who!="boy"
+    args=(other["id"],plain,who!="boy")
+    result=validate(paths[0],*args,active=True)
+    if not face:
+        # These four presets now include resting tone. Explicit zero removes it.
+        relaxed=folder/f"{who}-{pose}-relaxed.glb"
+        run=subprocess.run([exe,"pose","--example",who,"--preset",pose,"--detail","person",
+                            "--express","pucker=0","-o",relaxed],stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE,text=True,timeout=300)
+        need(run.returncode==0,f"{who}: relaxed export failed: {run.stderr.strip()}")
+        result["relaxed"]=validate(relaxed,*args,active=False)
+    return {"person":who,"pose":pose,**result}
+
+
+def validate(path,identity,plain,adult,*,active):
+    extras,meshes,digest=read(path)
+    need(extras["id"]==identity,"appearance changed the person")
     result=check(meshes,plain,adult)
-    need(bool(result["shared_moves"])==bool(face),"expression and moving joins do not go together")
+    need(bool(result["shared_moves"])==active,f"{path.name}: expression and moving joins do not go together")
+    if not active:
+        need(not any(m["targets"] for k,m in meshes.items() if k!="body"),
+             f"{path.name}: a relaxed portrait still has facial shapes")
     refused=0
     for name,bad in faults(meshes,plain,adult):
         try:
@@ -233,8 +267,8 @@ def inspect(exe,folder,who,pose,face):
         except Fault:
             refused+=1
         else:
-            raise Fault(f"{who}: accepted {name}")
-    return {"person":who,"pose":pose,**result,"faults_refused":refused,"sha256":digest}
+            raise Fault(f"{path.name}: accepted {name}")
+    return {**result,"faults_refused":refused,"sha256":digest}
 
 
 def main():

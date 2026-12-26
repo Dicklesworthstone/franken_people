@@ -19,7 +19,7 @@ impl Buffer {
             if d == [0.; 3] {
                 continue;
             }
-            indices.extend_from_slice(&(i as u32).to_le_bytes());
+            indices.push(i as u32);
             for (k, t) in y_up(d).into_iter().enumerate() {
                 let t = t as f32;
                 values.extend_from_slice(&t.to_le_bytes());
@@ -28,7 +28,7 @@ impl Buffer {
             }
         }
         // Zero belongs in the bounds only when at least one row is implicit.
-        if indices.len() / 4 < count {
+        if indices.len() < count {
             low = low.map(|x| x.min(0.));
             high = high.map(|x| x.max(0.));
         }
@@ -36,13 +36,14 @@ impl Buffer {
         // the target slot aligned with its weights. glTF requires a positive
         // sparse count, so store one exact zero instead of two empty views.
         if indices.is_empty() {
-            indices.extend_from_slice(&0_u32.to_le_bytes());
+            indices.push(0);
             values.extend_from_slice(&[0; 12]);
         }
-        let ids = self.blob(&indices);
+        let (component, bytes) = super::element_bytes(&indices, count);
+        let ids = self.blob(&bytes);
         let data = self.blob(&values);
         let mut accessor = json!({"componentType":5126,"count":count,"type":"VEC3",
-          "sparse":{"count":indices.len()/4,"indices":{"bufferView":ids,"componentType":5125},
+          "sparse":{"count":indices.len(),"indices":{"bufferView":ids,"componentType":component},
           "values":{"bufferView":data}}});
         if bounds {
             accessor["min"] = json!(low);
@@ -149,6 +150,30 @@ mod tests {
             assert_eq!(data.accessors[i]["min"], json!(low));
             assert_eq!(data.accessors[i]["max"], json!(high));
         }
+    }
+
+    #[test]
+    fn index_width_keeps_the_last_vertex_and_aligns_the_following_values() {
+        let (kind, narrow) = super::super::element_bytes(&[0, 258, 65534], 65535);
+        assert_eq!(kind, 5123);
+        assert_eq!(narrow, [0, 0, 2, 1, 254, 255]);
+        for corner in [65535, 65536] {
+            let (kind, wide) = super::super::element_bytes(&[0, corner, 1], corner as usize + 1);
+            assert_eq!(kind, 5125);
+            assert_eq!(wide.len(), 12);
+            assert_eq!(wide[4..8], corner.to_le_bytes());
+        }
+        let mut data = Buffer::default();
+        let mut shifts = vec![[0.; 3]; 65535];
+        shifts[65534][0] = 1.;
+        let i = data.sparse_delta(shifts.into_iter(), 65535, true);
+        let rows = &data.accessors[i]["sparse"];
+        assert_eq!(rows["indices"]["componentType"], 5123);
+        assert_eq!(rows["count"], 1);
+        assert_eq!(data.views[0]["byteLength"], 2);
+        assert_eq!(data.views[1]["byteOffset"], 4);
+        assert_eq!(data.bin[..4], [254, 255, 0, 0]);
+        assert_eq!(data.bin[4..8], 1_f32.to_le_bytes());
     }
 
     #[test]

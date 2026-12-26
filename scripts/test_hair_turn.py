@@ -9,9 +9,21 @@ import numpy as np
 
 import check_hair_turn as turn
 from check_hair_ears import pierce
+from check_person import Fault, triangles
 
 
 class HairTest(unittest.TestCase):
+    def test_packed_scalp_retains_each_quad_and_skips_both_ends_of_a_break(self):
+        original = np.array([[0, 1, 2], [2, 1, 3], [2, 3, 4], [4, 3, 5], [6, 7, 8], [8, 7, 9]])
+        strip = np.array([0, 1, 2, 3, 4, 5, 5, 6, 6, 7, 8, 9], dtype="<u4")
+        draw = {"mode": 5, "extras": {"part": "hair"}}
+        np.testing.assert_array_equal(triangles(draw, strip), original)
+        np.testing.assert_array_equal(triangles({}, original.astype("<u2")), original)
+        with self.assertRaises(Fault):
+            triangles({"mode": 5}, strip)
+        with self.assertRaises(Fault):
+            triangles({"mode": 6, "extras": draw["extras"]}, strip)
+
     def test_note_stays_with_a_retarget_and_changed_destination_is_refused(self):
         report = dict(fit_id="target", basis_sha256="basis", model="body", fps=30, duration_s=2.4,
                       samples=73, source=dict(fit_id="origin"), retargeted=True)

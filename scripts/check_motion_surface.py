@@ -113,7 +113,7 @@ class Export:
             values = self.read(index)
             accessor = doc["accessors"][index]
             if key.startswith("WEIGHTS_") and accessor.get("normalized"):
-                # Hair uses glTF unsigned normalized skin weights. Retain
+                # Hair and the portrait use glTF unsigned normalized skin weights. Retain
                 # access to the raw integers via read() for topology checks.
                 if accessor["componentType"] not in (5121, 5123):
                     raise ValueError(f"expected unsigned normalized weights in accessor {index}")
@@ -136,7 +136,8 @@ class Export:
                 target = np.zeros_like(self.vertices)
                 target[offset:offset+count] = self.read(entry["POSITION"])
                 self.targets.append(target)
-            indices.append(self.read(draw["indices"])+offset)
+            # A compact local index can refer to a point beyond 65535 after concatenation.
+            indices.append(self.read(draw["indices"]).astype(np.int64)+offset)
             offset += count
         self.default = np.concatenate([weights for _,weights in self.strengths])
         self.faces = np.concatenate(indices).reshape(-1,3)
@@ -190,8 +191,10 @@ class Export:
         if "sparse" in a:
             assert "bufferView" not in a and item=="<f4" and width==3
             s = a["sparse"]
-            assert s["indices"]["componentType"]==5125
-            rows = read(s["indices"],"<u4",s["count"])
+            kind = s["indices"]["componentType"]
+            if kind not in (5123,5125):
+                raise ValueError(f"unexpected sparse index type {kind}")
+            rows = read(s["indices"],"<u2" if kind==5123 else "<u4",s["count"])
             assert len(rows)>0 and np.all(rows[1:]>rows[:-1])
             assert rows[-1]<a["count"]
             raw = np.zeros((a["count"],width),dtype=item)
