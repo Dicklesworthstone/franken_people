@@ -47,6 +47,8 @@ The script makes both motions for four adults from 48 to 110 kg and measures the
 
 How fast the sway changes, measured by four frequencies, lies within the middle 95% of the trials. In the exported files, the trunk grows by 98.9 to 100.3% of the air of each breath, and the soles move by at most 0.0001 mm. Where the clip starts again, the skin changes speed by at most 1.3 times as much as between typical frames. `wait` puts between 0 and 12% of the weight on the freer foot at the furthest point, and the centre of pressure stays at least 38 mm inside the feet in `stand`. The script has to refuse a frozen stand, one with twice the sway and a clip that lost its last tenth, and does.
 
+It also films `wait` for each adult in the studio, 30 s at 20 frames per second, and saves it as `NAME-beside-frozen.mp4` in three panels: the film, its first frame held still, and the difference of the two brightened four times. Breath and sway show as a thin outline in the third panel, and a shift of weight as a second body beside the first. The run fails when node, the studio or ffmpeg cannot make it.
+
 The same script measures the records of the people again. `DATA` holds `BDSinfo.txt` and the `.hea` and `.dat` files of the 141 trials:
 
 ```bash
