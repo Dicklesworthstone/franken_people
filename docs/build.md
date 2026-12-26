@@ -259,7 +259,7 @@ python3 scripts/take.py target/release/people out/takes/new --beside out/takes/o
 python3 scripts/test_take.py out/takes/new
 ```
 
-[`take.py`](../scripts/take.py) films the same ten seconds with any version of the program: a woman turns her head to the camera, moves her weight, walks three steps, and shows her face and a hand. It takes about two minutes. `beside.mp4` shows the earlier take on the left. The run fails when a part is missing, a frame is dropped or repeated, shadows, room light or skin scattering did not run, a foot slides, or the same program gives other pictures than before. The script only finds such faults. Whether the person looks right is for you to see. The report also names what the program cannot do yet. [`test_take.py`](../scripts/test_take.py) plants these faults in the report and pictures of a take.
+[`take.py`](../scripts/take.py) films the same ten seconds with any version of the program: a woman turns her head to the camera, moves her weight, walks three steps, and shows her face and a hand. Each picture sums 64 frames as a still does, which took 13 minutes on a busy M-series Mac. `--photo 0` films with the live renderer in about two minutes, but with stripes in the hair and blotches in the shadows, so judge only motion by it. `beside.mp4` shows the earlier take on the left. The run fails when a part is missing, a frame is dropped or repeated, shadows, room light or skin scattering did not run, a foot slides, or the same program gives other pictures than before. The script only finds such faults. Whether the person looks right is for you to see. The report also names what the program cannot do yet. [`test_take.py`](../scripts/test_take.py) plants these faults in the report and pictures of a take.
 
 ## WebAssembly
 

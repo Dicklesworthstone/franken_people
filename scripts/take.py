@@ -1,11 +1,15 @@
 """Film the same ten seconds of one person with any program, and set them beside an earlier take.
 
-python3 scripts/take.py PROGRAM OUT [--beside EARLIER_OUT] [--who "26y woman 165cm 60kg"] [--fps 24]
+python3 scripts/take.py PROGRAM OUT [--beside EARLIER_OUT] [--who "26y woman 165cm 60kg"] [--fps 24] [--photo 64]
 
 A woman turns her head and meets the camera, moves her weight, walks three steps, and shows her face
 and a hand. It is a rehearsal: it shows what looks wrong and grants nothing. OUT must be new. It
 receives the clips, every frame, take.mp4 and report.json. With an earlier take it also gets
 beside.mp4, the earlier one on the left.
+
+Each picture sums --photo frames, as a still does, so hair, shadows and reflected light come out as
+they do in a photograph. --photo 0 films in real time instead: about ten times faster, with stripes
+in the hair and blotches in the shadows, so judge only motion by it.
 
 The run fails when
 
@@ -31,6 +35,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = (720, 1080)
+PHOTO = 64
 DRIFT_M, SLIP = .002, .1
 # Seconds of the five parts, in order.
 PARTS = {"turn": 2.5, "weight": 2.5, "walk": 2., "portrait": 1.5, "hand": 1.5}
@@ -119,11 +124,12 @@ def moments(out):
     return round(weight * 24) / 24, round(blink * 24) / 24
 
 
-def film(out, name, glb, shots, fps):
+def film(out, name, glb, shots, fps, photo):
     """Render one part. The frames land in OUT/NAME."""
     started = time.time()
     p = subprocess.run(["node", "scripts/studio.mjs", str(out / glb), "--capture", str(out / name), "--film", str(fps),
-                        "--shots", shots, "--width", str(SIZE[0]), "--height", str(SIZE[1]), "--light", "window"],
+                        "--shots", shots, "--width", str(SIZE[0]), "--height", str(SIZE[1]), "--light", "window",
+                        *(["--photo", str(photo)] if photo else [])],
                        cwd=ROOT, capture_output=True, text=True, check=False)
     record = out / name / "capture.json"
     if not record.exists():
@@ -201,7 +207,7 @@ def revision(folder):
 
 
 def same_input(a, b):
-    keys = ("program_sha256", "who", "fps", "size", "renderer")
+    keys = ("program_sha256", "who", "fps", "size", "photo", "renderer")
     return all(a.get(k) == b.get(k) for k in keys)
 
 
@@ -225,7 +231,10 @@ def main():
     parser.add_argument("--beside", type=Path)
     parser.add_argument("--who", default="26y woman 165cm 60kg")
     parser.add_argument("--fps", type=int, default=24)
+    parser.add_argument("--photo", type=int, default=PHOTO, help="frames summed into each picture, 0 for real time")
     args = parser.parse_args()
+    if args.photo < 0:
+        parser.error("--photo takes 0 or more frames")
     started, out, fps = time.time(), args.out.resolve(), args.fps
     program = args.program.resolve(strict=True)
     earlier = args.beside and json.loads((args.beside / "report.json").read_text(encoding="utf8"))
@@ -242,7 +251,7 @@ def main():
     }
     # The five share one graphics card.
     with ThreadPoolExecutor(3) as pool:
-        jobs = {name: pool.submit(film, out, name, glb, shots, fps) for name, (glb, shots) in plan.items()}
+        jobs = {name: pool.submit(film, out, name, glb, shots, fps, args.photo) for name, (glb, shots) in plan.items()}
         parts = {name: job.result() for name, job in jobs.items()}
     version, _ = ask(program, "version")
     renderer = {}
@@ -253,8 +262,10 @@ def main():
             renderer = {"browser": renderer["version"], "files": {k: v for k, v in renderer["hashes"].items() if k != "/person"}}
             break
     report = {
-        "replay": ["python3", "scripts/take.py", str(args.program), str(args.out), *(["--beside", str(args.beside)] if args.beside else [])],
+        "replay": ["python3", "scripts/take.py", str(args.program), str(args.out), *(["--beside", str(args.beside)] if args.beside else []),
+                   "--who", args.who, "--fps", str(fps), "--photo", str(args.photo)],
         "version": version, "program_sha256": sha256(program.read_bytes()).hexdigest(), "who": args.who, "fps": fps, "size": SIZE,
+        "photo": args.photo,
         "limits": {"drift_m": DRIFT_M, "slip_share_of_speed": SLIP}, "missing": missing, "clips": made, "parts": parts,
         "renderer": renderer, "video_frames": join(out, fps),
         "scripts": revision(ROOT), "franken_threed": revision(os.environ.get("FRANKEN_THREED") or ROOT.parent / "franken_threed"),
