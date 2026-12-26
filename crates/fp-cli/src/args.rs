@@ -247,10 +247,11 @@ pub(crate) enum Action {
         #[arg(long, value_delimiter = ',', value_name = "NAME")]
         action: Vec<String>,
         /// Joint angles in degrees with the signs of the pose controls. The strongest by default.
-        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        // A list such as -30,-25 is no number as a whole, so allow_negative_numbers would refuse it.
+        #[arg(long, value_delimiter = ',', allow_hyphen_values = true)]
         angle: Vec<f64>,
         /// Degrees per second. Negative while the muscle is stretched.
-        #[arg(long, value_delimiter = ',', default_values_t = [0.], allow_negative_numbers = true)]
+        #[arg(long, value_delimiter = ',', default_values_t = [0.], allow_hyphen_values = true)]
         speed: Vec<f64>,
     },
     /// Work out the ground force and joint moments that a motion needs.
@@ -587,6 +588,7 @@ mod tests {
             "people probe --example man --point -0.1,-0.3,1.2",
             "people measure --example man --section -0.1,0,1.2 --normal -1,0,0",
             "people animate --example man --motion squat --left -0.2,-0.36,1.05 --right -0.2,-0.36,1.05",
+            "people strength --example man --action ankle_plantarflexion --angle -30,-25,0 --speed -60,0,120",
         ] {
             if let Err(e) = read(line) {
                 panic!("{line}: {e}");
