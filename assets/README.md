@@ -11,6 +11,8 @@ python3 scripts/check_sections.py out/replay/first/body
 
 The build reads the pinned commit with `git archive` and leaves the checkout alone. The default source is `../sculta`. Subsequent runs reuse the compiler under `out/sculta-builds` if the revision, source tree, host and binary digest agree. Use `--compiler-cache DIR` to share it between output directories. On a managed host this step uses RCH and requires a completed remote build.
 
+A managed build keeps one verified Cargo registry per `Cargo.lock` digest in that compiler cache. Cargo unpacks the dependencies again if the registry path moves. Reuse the same cache when retrying a build. A retry checks the archives, index entries and Cargo configuration before it starts. Build attempts keep separate sources, targets and logs. The registry lock lets one attempt at a time use the same RCH working directory.
+
 `out/replay/summary.json` records the compiler receipt and both passes, including failed jobs. Pass `--sculta PATH` or set `SCULTA` to use an existing program with its adjacent `sculta-build.json`. To compare another commit, use `--sculta-source ../sculta --sculta-revision HEAD --allow-unpinned` with a new destination. A comparison cannot qualify the pin.
 
 To run a single builder by hand, use the executable from the summary.
