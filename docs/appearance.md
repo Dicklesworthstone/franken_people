@@ -53,7 +53,7 @@ The study supplies a pose file for each export. It holds the thumb at the origin
 | Left hand | 85° | 5° | 17° | −52° | 0.92 |
 | Foot | 44° | 48° | 21° | 0° | 1.05 |
 
-Both softbox and daylight use 512 × 512 pixels, a 3.5 mm aperture radius, no stage, no reflected pass and a budget of 32 samples. The studio apportions samples to the emitters with a minimum per source. The actual counts are 11 + 8 + 10 + 8 for softbox and 18 + 14 for daylight. The checker verifies each lamp, sky, exposure, requested and executed features, inputs and image bytes. It reconstructs the posed triangles from the GLB, intersects the centre ray to check focus, and checks camera position, framing target and lamp aim to 1 µm.
+Both softbox and daylight use 512 × 512 pixels, a 3.5 mm aperture radius, no stage, no reflected pass and a budget of 32 samples. The studio apportions samples to the emitters with a minimum per source. The actual counts are 11 + 8 + 9 + 8 for softbox and 18 + 14 for daylight. The checker verifies each lamp, sky, exposure, requested and executed features, inputs and image bytes. It reconstructs the posed triangles from the GLB, intersects the centre ray to check focus, and checks camera position, framing target and lamp aim to 1 µm.
 
 [Cycles](../scripts/appearance_pathtrace.py) imports the same file for both lamps and uses the recorded optics, panel geometry, sky colours and aperture at 96 samples per pixel, one bounce, seed 23 and no denoising. Its light units, AgX transform and material interpretation differ from the studio. The readback checks camera axes, focal length, aperture and panel energies to one part in a million or 10⁻⁶ absolute per direction component. Sampling noise can dominate the finest bands.
 

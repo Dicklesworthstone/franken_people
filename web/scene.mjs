@@ -172,8 +172,10 @@ export function rig(setup,scale,turn=0) {
     portrait:{exposure:2.6,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
       panel(0xeef4ff,1.32,[1.17,.34,.82],[.72,.78]),panel(0xfff3e5,2.7,[.7,.65,-1.18],[.29,.61])],
       sky:sky(.98,0xd9e7ff,0xc6aa93)},
+    // The hair light hangs high behind. At the height of the head its reflection lay on the far cheek and
+    // jaw as a white patch, because skin mirrors a lamp behind it like wet stone.
     softbox:{exposure:2.4,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
-      panel(0xe9efff,3.7,[.62,.62,-.95],[.18,.6])],sky:sky(.95,0xd6e5ff,0xd5b99e)},
+      panel(0xf6f5fa,2.6,[.5,1.3,-.9],[.4,.25])],sky:sky(.95,0xd6e5ff,0xd5b99e)},
     rim:{exposure:2.7,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
       panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6e5ff,0xd5b99e)},
     overcast:{exposure:2.6,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
