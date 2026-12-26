@@ -231,10 +231,11 @@ def main():
     parser.add_argument("--beside", type=Path)
     parser.add_argument("--who", default="26y woman 165cm 60kg")
     parser.add_argument("--fps", type=int, default=24)
-    parser.add_argument("--photo", type=int, default=PHOTO, help="frames summed into each picture, 0 for real time")
+    parser.add_argument("--photo", type=int, default=PHOTO,
+                        help="frames summed into each picture, 16 to 16384 as scripts/studio.mjs takes, 0 for real time")
     args = parser.parse_args()
-    if args.photo < 0:
-        parser.error("--photo takes 0 or more frames")
+    if args.photo != 0 and not 16 <= args.photo <= 16384:
+        parser.error("--photo takes 0, or 16 to 16384 frames as scripts/studio.mjs does")
     started, out, fps = time.time(), args.out.resolve(), args.fps
     program = args.program.resolve(strict=True)
     earlier = args.beside and json.loads((args.beside / "report.json").read_text(encoding="utf8"))
