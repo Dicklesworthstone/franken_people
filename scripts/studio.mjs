@@ -16,7 +16,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   linear:{type:'boolean'},'cornea-key':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
+  staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : !args.length || opt.capture && args.length!==1 || opt.pair!==undefined)) {
@@ -26,6 +26,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('Hand, thumb and fingertip views accept .L or .R, for example thumb.R:0:0:0.45. The default is left.');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
+  console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
@@ -50,6 +51,8 @@ if(opt['cornea-key'] && (!opt.linear || opt.clay || opt.bounce!=='0' ||
   !opt.shots?.split(',').every(s=>s.split(':')[0]==='iris')))
   throw Error('--cornea-key needs --linear, --bounce 0 and iris shots on the original materials');
 if(opt.bounce!==undefined && !(opt.photo && Number.isInteger(+opt.bounce) && +opt.bounce>=0 && +opt.bounce<=16384))throw Error('--bounce takes 0 to 16384 frames and needs --photo');
+if(opt.camera!==undefined && !(opt.photo && !opt.clay && !opt['cornea-key'] && (opt.camera==='auto' || +opt.camera>=25 && +opt.camera<=409600)))
+  throw Error('--camera takes auto or a sensitivity from 25 to 409600. It needs --photo and the original materials');
 if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Error('--turn takes degrees and needs --photo');
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
 if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
@@ -69,7 +72,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs','fibre.mjs'];
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs'];
 for (const name of ['scene.mjs', ...pages]) {
   routes.set('/'+name,path.join(repo,'web',name));
 }
@@ -136,7 +139,7 @@ function encode({fps,count},folder){
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   (opt['cornea-key']?'&cornea-key':'')+
   (opt.clay?'&clay':'')+
-  '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0):'')+(opt.pair?'&pair='+opt.pair:'')
+  '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0)+(opt.camera?'&camera='+(opt.camera==='auto'?0:+opt.camera):''):'')+(opt.pair?'&pair='+opt.pair:'')
   +(opt.capture&&opt.shots?'&view='+encodeURIComponent(opt.shots.split(/[,:]/,1)[0]):'')
   +(editing||opt.capture?'':'&live='+encodeURIComponent(args.map(a=>path.basename(a).replace(/\.\w+$/,'')).join('/')));
 if (!opt.capture)console.log(url);

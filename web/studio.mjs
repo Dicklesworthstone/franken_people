@@ -3,6 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
+import { SENSITIVITY } from '/camera.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -214,7 +215,8 @@ async function boot() {
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
-    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,bounce:q('bounce',0),reach:whole?3*height+path.length():undefined};
+    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,bounce:q('bounce',0),
+      iso:options.has('camera')?q('camera',0)||SENSITIVITY[setup]:undefined,reach:whole?3*height+path.length():undefined};
     if(corneaKey){
       if(corneas!==2 || clay || still.bounce)throw Error('The key diagnostic needs both corneas and no bounce');
       still.lamps=still.lamps.slice(0,1);
@@ -336,7 +338,8 @@ async function boot() {
     const lens=.0035,aim=photo?bounds.center.clone().add(travel(time)):undefined;
     const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:sharp,
       pose:open?s=>focusing(keys,time+s*open):undefined,
-      aim,radius:bounds.radius*1.05}):undefined;
+      // Each picture of a film has noise of its own, and always the same.
+      aim,radius:bounds.radius*1.05,seed:Math.round(time*1e5)}):undefined;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
@@ -351,7 +354,7 @@ async function boot() {
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
         lensRadiusM:lens,reachM:bounds.radius,aim:aim.toArray(),stage:whole,
-        diagnostic:corneaKey?'cornea-key':undefined}:undefined,
+        camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can

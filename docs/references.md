@@ -281,3 +281,16 @@ The [light on a strand](../web/fibre.mjs) follows published models. No measureme
 - [Walter and others 2007](https://www.graphics.cornell.edu/~bjw/microfacetbsdf.pdf) give the share of a rough surface that stays in view at a slant.
 
 A drawn ribbon stands for a bundle of about three hairs. Light has to cross all of them, and hairs side by side shade each other. Three numbers were judged by eye on two people in three lights: hairs stray by 8° from their ribbon, those of brows and lashes by 22°, and 60 % of the colour of the hair comes back after many turns inside the bundle. `node scripts/check_exposure.mjs` adds up the light of one strand on the GPU and finds the streak on photographs of a mat of black hair that runs either way.
+
+## Lens and sensor
+
+[`--camera`](build.md#photographs) finishes a photograph with these numbers.
+
+| What | Value | Source |
+|---|---|---|
+| Light that lens and body scatter over the picture | 1.5% | Lenses measured under 1% to over 10%, up to 1.5% counts as very good, [Veiling glare in photographic systems](https://ui.adsabs.harvard.edu/abs/1982OptEn..21..343K/abstract) (abstract) |
+| Its form: steep near a bright spot, even far from it | 25% within 1% of the height, 35% within 5%, 40% everywhere | The form follows [Talvala and others](https://graphics.stanford.edu/papers/glare_removal/). The shares and widths are a choice |
+| Light that fills the sensor | 78 / ISO lux seconds, with white paper half a stop below | ISO 12232. The standard is not free, so the half stop is quoted from [Imatest](https://imatest.com/docs/sensitivity_EI) and the 78 from a [forum post](https://www.dpreview.com/forums/post/65206898) |
+| Light that the sensor counts | 58% | 51 to 64% in full-frame Sony cameras since 2015, [Astropix](https://astropix.com/html/cameras/sony_cameras_for_astrophotography.html) |
+| Noise of the readout | 1.2 electrons for a pixel of 6 µm | 1.0 to 1.3 in the same cameras |
+| Detail at half contrast | 50 line pairs per mm | A choice, for a good lens and sensor together |

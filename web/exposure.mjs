@@ -5,6 +5,7 @@ import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { createComb, createStrands } from '/fibre.mjs';
 import { choose, cone, createTracer, within } from '/bounce.mjs';
+import { createCamera, settings } from '/camera.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
 const HEADROOM = 256;
@@ -121,6 +122,7 @@ export async function createExposure(renderer, canvas) {
   spot.shadow.mapSize.set(2048, 2048);
   spot.shadow.bias = BIAS;
   const spreadLight = createSkin(device), addThrough = createThrough(device), comb = createComb(device, HEADROOM);
+  const record = createCamera(device);
   // All light in `sum`. The rest is for skin: light without its own colour, that colour, where it is and where it faces.
   // `glow` and `gloss` are the parts of the first two that came by way of another surface.
   let frame, image, sum, shine, colour, place, facing, glow, gloss, groups, coats, strands;
@@ -190,10 +192,11 @@ export async function createExposure(renderer, canvas) {
    * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
    * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the focus.
    * Light spreads inside the materials in `skins`, which takes a second set of frames.
+   * With `iso` the picture is finished as a camera of that sensitivity does. `seed` picks its noise.
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    pose, exposure = 1, skins = [], bounce = 0, search = SEARCH}) {
+    pose, exposure = 1, skins = [], bounce = 0, search = SEARCH, iso, seed = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
     const background = scene.background, black = new T.Color(0);
@@ -509,18 +512,22 @@ export async function createExposure(renderer, canvas) {
     scene.background = background;
     camera.clearViewOffset();
     camera.updateMatrixWorld();
-    run(show, sum, 1);
+    const taken = iso ? settings({height, fov: camera.fov, aperture: lens, iso}) : null;
+    // The light that was measured stays in `sum`. The other sums are free by now.
+    if (taken) record({light: sum, spare: [colour, glow, gloss], width, height, fov: camera.fov, exposure, seed, camera: taken});
+    run(show, taken ? colour : sum, 1);
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();
-    return {frames, reflected, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
+    return {frames, reflected, camera: taken, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
-  /** The light in the last photograph before the tone curve: red, green, blue and a zero for each pixel. */
-  async function read() {
+  /** The light in the last photograph before lens, sensor and tone curve: red, green, blue and a zero for each pixel.
+   * With `recorded` it is what the camera made of it, for a photograph that was taken with `iso`. */
+  async function read(recorded = false) {
     const copy = device.createBuffer({size: sum.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
     const encoder = device.createCommandEncoder();
-    encoder.copyBufferToBuffer(sum, 0, copy, 0, sum.size);
+    encoder.copyBufferToBuffer(recorded ? colour : sum, 0, copy, 0, sum.size);
     device.queue.submit([encoder.finish()]);
     await copy.mapAsync(GPUMapMode.READ);
     const light = new Float32Array(copy.getMappedRange().slice(0));
