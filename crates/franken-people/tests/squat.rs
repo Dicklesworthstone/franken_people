@@ -36,6 +36,8 @@ fn timed_keys_include_every_endpoint_and_refuse_bad_time_grids() {
     let mut clip = Clip::preset("squat", 2.5).unwrap();
     clip.keys[1].time_s = 0.327;
     clip.keys[2].time_s = 1.13;
+    // Glances and blinks come on top of the authored keys. This checks the keys alone.
+    clip.look = None;
     for balance in [false, true] {
         clip.balance = balance;
         for fps in [1, 13] {
