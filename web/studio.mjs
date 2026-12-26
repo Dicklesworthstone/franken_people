@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
 import { SENSITIVITY } from '/camera.mjs';
+import { fineHair } from '/fine_hair.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -61,8 +62,12 @@ function executed(renderer,scene,preset,staging,taken,gpuMs) {
       ran:timed&&scatters&&enhanced!==false&&!!renderer.info.f3d.visualPreset?.skinScattering
         &&(!taken||taken.spread.length>0)}
   };
+  // What can be seen through is drawn in a pass of its own, after the rest and with the shadow maps of the rest. This record
+  // is that of the last pass alone, and so is its number of draws. The maps know the casters of the whole picture.
+  const maps=d.shadowStats?.csm3;
+  const shadow=d.shadowStats?{...d.shadowStats,casters:d.shadowStats.casters||(maps?maps.dynamicCasterCount+maps.staticCasterCount:0)}:null;
   return {draws:d.drawCalls,skinnedMeshes:skinned,deformedMeshes:d.deformedMeshCount,enhanced,
-    shadowBytes:d.shadowBytes,shadow:d.shadowStats??null,environmentBytes:d.environmentBytes,
+    shadowBytes:d.shadowBytes,shadow,environmentBytes:d.environmentBytes,
     exposure:renderer.toneMappingExposure,gpuMs,features,
     missing:Object.keys(features).filter(k=>features[k].requested&&!features[k].ran)};
 }
@@ -139,6 +144,9 @@ async function boot() {
     skinMaterials.add(material.name);
     skins.add(material);
   });
+  // A photograph sums many pictures and shows thin hair as it is. A single picture needs it a pixel wide.
+  const brows=photo||clay||options.has('true-hair')?null:fineHair(model.scene);
+  let thinHair=null;
   const surfaceDraws=splitInspection(model);
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
@@ -340,6 +348,7 @@ async function boot() {
       pose:open?s=>focusing(keys,time+s*open):undefined,
       // Each picture of a film has noise of its own, and always the same.
       aim,radius:bounds.radius*1.05,seed:Math.round(time*1e5)}):undefined;
+    thinHair=brows?.(camera,canvas.height)??null;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
       await renderer.waitForGPU();
@@ -355,6 +364,8 @@ async function boot() {
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
         lensRadiusM:lens,reachM:bounds.radius,aim:aim.toArray(),stage:whole,
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
+      // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
+      fineHair:thinHair,
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can
@@ -494,6 +505,7 @@ async function boot() {
       then=now;
       const rendered={...seen,time};
       place([rendered],time);
+      thinHair=brows?.(camera,canvas.height)??null;
       await renderer.renderAsync(scene,camera);
       if(errors.length)throw Error(errors.join('\n'));
       shown=rendered;

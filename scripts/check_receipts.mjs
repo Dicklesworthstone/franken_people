@@ -78,7 +78,7 @@ try {
   const dry=await draw(still.href,{'scene.mjs':["skinScattering:photo?'through':undefined",'skinScattering:false']});
   const hard=await draw(still.href,{'studio.mjs':['skins:[...skins]','skins:[]']});
   for(const [name,r] of Object.entries({whole,plain,unlit,dark,photo,dry,hard}))
-    console.log(JSON.stringify({name,missing:r.missing,features:r.features,draws:r.draws,deformed:r.deformedMeshes,gpuMs:r.gpuMs}));
+    console.log(JSON.stringify({name,refusal:r.refusal,missing:r.missing,features:r.features,draws:r.draws,deformed:r.deformedMeshes,gpuMs:r.gpuMs}));
   assert.deepEqual(whole.missing,[]);
   assert.ok(Object.values(whole.features).every(f=>f.requested&&f.ran));
   assert.ok(whole.gpuMs>0&&whole.shadow.casters>0);

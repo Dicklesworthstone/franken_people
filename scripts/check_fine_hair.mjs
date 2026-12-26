@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+/** Compare brows and lashes of the live view with the same hairs averaged over 64 places of the pixel grid, on the GPU:
+ * how dark they are and how much they flicker. Widened hairs that nothing shows through must fail.
+ * node scripts/check_fine_hair.mjs
+ * Install playwright-core under out/vis. Use CHROMIUM_PATH for a different browser.
+ */
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const {chromium}=createRequire(path.join(root,'out/vis/package.json'))('playwright-core');
+const stub=path.join(await mkdtemp(path.join(tmpdir(),'fp-hair-')),'stub.obj');
+await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1 2 3\n');
+const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
+
+/** Runs in the page. `crowd` hairs of 0.07 mm on a flat piece of skin, and one long hair that is no brow. */
+async function field(crowd) {
+  const T=await import('three/webgpu'),{createStudio}=await import('/scene.mjs'),{fineHair,WIDTHS}=await import('/fine_hair.mjs');
+  const errors=[],size=256,canvas=document.body.appendChild(document.createElement('canvas'));
+  const {renderer}=await createStudio(canvas,new URLSearchParams('preset=parity&staging=none'),e=>errors.push(e));
+  renderer.toneMapping=T.NoToneMapping;
+  renderer.setSize(size,size,false);
+  const skin=[.6,.4,.3],hair=[.05,.03,.02],scene=new T.Scene(),model=new T.Group();
+  scene.background=new T.Color(0);
+  scene.add(model);
+  const paint=(name,geometry,colour)=>{
+    const n=geometry.attributes.position.count;
+    geometry.setAttribute('color',new T.BufferAttribute(new Float32Array(3*n).map((_,i)=>colour[i%3]),3));
+    const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
+    mesh.material.name=name;
+    mesh.name=name;
+    model.add(mesh);
+    return mesh;
+  };
+  paint('Epidermis',new T.PlaneGeometry(3,3,600,600),skin);
+  for(const x of [-.03,.03])paint('Corneal film and sclera',new T.SphereGeometry(.001,8,6).translate(x,0,-.02),skin);
+  // A fixed sequence of random numbers, so that every run draws the same hairs.
+  let seed=7;
+  const random=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const points=[],index=[];
+  const strand=(x,y,angle,length,width,steps=6)=>{
+    const from=points.length/3,c=Math.cos(angle),s=Math.sin(angle);
+    for(let j=0;j<=steps;j++)for(const side of [-1,1])
+      points.push(x+(j/steps-.5)*length*c-side*width/2*s,y+(j/steps-.5)*length*s+side*width/2*c,.0005);
+    for(let j=0;j<steps;j++){const k=from+2*j;index.push(k,k+1,k+2,k+1,k+3,k+2);}
+  };
+  for(let i=0;i<crowd;i++)strand((random()-.5)*.02,(random()-.5)*.02,random()*Math.PI,.008,7e-5);
+  const short=index.length;
+  strand(.02,0,0,.05,7e-5);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(points),3));
+  geometry.setAttribute('normal',new T.BufferAttribute(new Float32Array(points.length).map((_,i)=>+(i%3===2)),3));
+  geometry.setIndex(index);
+  const mesh=paint('Hair',geometry,hair),pick=fineHair(model);
+  const left=mesh.geometry.index.count,versions=WIDTHS.map((_,k)=>model.getObjectByName(`Hair fine ${k}`));
+  mesh.visible=false;
+  // The planted fault: the same wide hairs, but opaque.
+  versions.push(...versions.map(v=>v.parent.add(new T.Mesh(v.geometry,mesh.material)).children.at(-1)));
+  versions.forEach(v=>{v.frustumCulled=false;});
+  const target=new T.RenderTarget(size,size,{type:T.HalfFloatType,samples:4,colorSpace:T.LinearSRGBColorSpace});
+  const camera=new T.PerspectiveCamera(26,1,.05,30);
+  async function draw(x,y) {
+    camera.position.x=x;camera.position.y=y;
+    camera.updateMatrixWorld();
+    renderer.setRenderTarget(target);
+    await renderer.renderAsync(scene,camera);
+    const data=await renderer.readRenderTargetPixelsAsync(target,0,0,size,size);
+    // How much darker than bare skin each pixel is, from 0 to 1 for a pixel full of hair.
+    return Float64Array.from({length:size*size},(_,i)=>(skin[1]-T.DataUtils.fromHalfFloat(data[4*i+1]))/(skin[1]-hair[1]));
+  }
+  const rows=[];
+  for(const [away,pixel] of [[.5,2.56e-4],[2,1.03e-3],[8,4.1e-3],[.3,5e-5]]) {
+    camera.position.z=away;
+    camera.fov=2*Math.atan(pixel*size/2/away)*180/Math.PI;
+    camera.updateProjectionMatrix();
+    const chosen=pick(camera,size);
+    versions.forEach(v=>{v.visible=false;});
+    // Bare skin differs from its colour by the rounding of the picture. Over many pixels that adds up.
+    const bare=await draw(0,0);
+    const over=async k=>{
+      versions.forEach((v,n)=>{v.visible=n===k;});
+      const sum=new Float64Array(size*size),square=new Float64Array(size*size);
+      for(let i=0;i<64;i++){
+        const d=await draw((i%8/8)*pixel,((i>>3)/8)*pixel);
+        d.forEach((v,j)=>{v-=bare[j];sum[j]+=v/64;square[j]+=v*v/64;});
+      }
+      let dark=0,spread=0,strong=0;
+      sum.forEach((v,j)=>{dark+=v;spread+=Math.max(0,square[j]-v*v);strong+=v*v;});
+      return {dark:dark*pixel*pixel*1e6,flicker:Math.sqrt(spread/strong)};
+    };
+    const truth=await over(0),live=chosen.version?await over(chosen.version):truth;
+    const planted=chosen.version?await over(WIDTHS.length+chosen.version):null;
+    rows.push({away,pixelMm:pixel*1e3,widthMm:chosen.width*1e3,version:chosen.version,truth,live,planted});
+  }
+  if(errors.length)throw Error(errors.join('\n'));
+  return {crowd,rows,left,short,total:index.length,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
+}
+
+let browser;
+try {
+  const [url]=await once(server.stdout,'data').then(([d])=>String(d).trim().split('\n'));
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
+  const open=async crowd=>{
+    const page=await browser.newPage();
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
+    return page.evaluate(field,crowd);
+  };
+  const runs=await Promise.all([open(6),open(400)]);
+  const results=[],record=(what,value,least,most)=>results.push({what,value,least,most,ok:value>=least&&value<=most});
+  for(const {crowd,rows,left,short,total,strands} of runs) {
+    record(`${crowd} hairs: brow hairs found`,strands,crowd,crowd);
+    record(`${crowd} hairs: the long hair stays`,left,total-short,total-short);
+    // The skin that hair hides, in mm2, does not depend on the distance. From .5 m the 64 pictures look every .016 mm. From
+    // 8 m it is every .26 mm, which hairs of .07 mm slip through. So the first row is the truth for all of them.
+    const area=rows[0].truth.dark;
+    if(crowd<10)record(`${crowd} hairs: skin hidden at .5 m over the area drawn`,area/(crowd*.07*8),.98,1.02);
+    for(const {away,truth,live,planted,version} of rows) {
+      const at=`${crowd} hairs at ${away} m`;
+      if(away===.3){record(at+' keep their true width',version,0,0);continue;}
+      // A few lone hairs may differ by 2 percent, a crowd by 5, because its hairs overlap by chance.
+      const far=crowd>10?.05:.02;
+      record(at+': darkness over the truth',live.dark/area,1-far,1+far);
+      record(at+': darkness of opaque wide hairs, a planted fault',planted.dark/area,1+2*far,Infinity);
+      record(at+': flicker over that of true hairs',live.flicker/truth.flicker,0,.5);
+    }
+  }
+  const ok=results.every(r=>r.ok);
+  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,runs},null,2));
+  assert(ok,'Brows and lashes of the live view differ from the true hairs');
+} finally {
+  await browser?.close();
+  server.kill();
+}

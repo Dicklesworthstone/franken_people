@@ -14,7 +14,7 @@ const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
   linear:{type:'boolean'},'cornea-key':{type:'boolean'},
-  'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},
+  'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
@@ -28,6 +28,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
+  console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
   console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
@@ -53,6 +54,7 @@ if(opt['cornea-key'] && (!opt.linear || opt.clay || opt.bounce!=='0' ||
 if(opt.bounce!==undefined && !(opt.photo && Number.isInteger(+opt.bounce) && +opt.bounce>=0 && +opt.bounce<=16384))throw Error('--bounce takes 0 to 16384 frames and needs --photo');
 if(opt.camera!==undefined && !(opt.photo && !opt.clay && !opt['cornea-key'] && (opt.camera==='auto' || +opt.camera>=25 && +opt.camera<=409600)))
   throw Error('--camera takes auto or a sensitivity from 25 to 409600. It needs --photo and the original materials');
+if(opt['true-hair'] && (opt.photo || opt.clay || editing))throw Error('--true-hair is for live pictures. A photograph always draws hair at its true width');
 if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Error('--turn takes degrees and needs --photo');
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
 if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
@@ -72,7 +74,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs'];
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','fine_hair.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs'];
 for (const name of ['scene.mjs', ...pages]) {
   routes.set('/'+name,path.join(repo,'web',name));
 }
@@ -138,6 +140,7 @@ function encode({fps,count},folder){
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   (opt['cornea-key']?'&cornea-key':'')+
+  (opt['true-hair']?'&true-hair':'')+
   (opt.clay?'&clay':'')+
   '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0)+(opt.camera?'&camera='+(opt.camera==='auto'?0:+opt.camera):''):'')+(opt.pair?'&pair='+opt.pair:'')
   +(opt.capture&&opt.shots?'&view='+encodeURIComponent(opt.shots.split(/[,:]/,1)[0]):'')
