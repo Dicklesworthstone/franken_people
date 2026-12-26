@@ -430,19 +430,33 @@ impl Pose {
                 p.set("right.elbow", 24.)?;
             }
             "squat" => {
-                // The thigh is 70 degrees from vertical. Any deeper, a trunk that leans far
+                // The thigh is 70 degrees from vertical, and the shank leans as far as the
+                // ankle bends, so the foot stays flat. Any deeper, a trunk that leans far
                 // enough to balance sinks into the thighs, as nothing here compresses yet.
-                both("hip", 88.);
+                both("hip", 96.);
                 both("knee", 96.);
                 both("ankle", 26.);
-                // Hands in front of the chest. The skin of the armpit crosses past 60 degrees.
-                both("abduct", 6.);
-                both("shoulder", 55.);
-                both("elbow", 110.);
-                both("pronate", 40.);
-                p.set("pelvis", 18.)?;
-                p.set("spine", 14.)?;
-                p.set("neck", -24.)?;
+                // Empty-handed, people reach forward for balance, with straight arms, the palms
+                // down and the fingers loose. Hands drawn up to the chest with nothing to hold
+                // read as claws. The skin of the armpit stays clear of itself here.
+                both("abduct", 8.);
+                both("shoulder", 110.);
+                both("elbow", 8.);
+                both("pronate", 78.);
+                for (finger, curl) in [
+                    ("index", 14.),
+                    ("middle", 18.),
+                    ("ring", 22.),
+                    ("little", 26.),
+                ] {
+                    both(finger, curl);
+                }
+                both("thumb", 14.);
+                both("thumb_lift", 8.);
+                // The trunk leans from the hip with a straight back, the head in line.
+                p.set("pelvis", 26.)?;
+                p.set("spine", 4.)?;
+                p.set("neck", -8.)?;
             }
             "plie" => {
                 p.support = Support::Turnout;

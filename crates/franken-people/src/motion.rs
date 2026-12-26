@@ -963,6 +963,34 @@ mod tests {
         }
     }
 
+    /// Empty-handed, the bottom of the squat reaches forward for balance at about shoulder
+    /// height, rather than drawing the hands up to the chest.
+    #[test]
+    fn the_squat_reaches_forward_with_straight_arms() {
+        for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
+            let b = Body::fit(&parse(desc).unwrap()).unwrap();
+            let scale = b.report().height_m / 1.8;
+            let frame = b.pose(&Pose::preset("squat").unwrap()).unwrap();
+            for side in ["left", "right"] {
+                let at = |joint: &str| {
+                    frame
+                        .landmark(&b, &format!("{side}.{joint}"))
+                        .unwrap()
+                        .head_m
+                };
+                let (shoulder, wrist) = (at("shoulder"), at("wrist"));
+                // Anterior is -Y.
+                let ahead = shoulder[1] - wrist[1];
+                let below = shoulder[2] - wrist[2];
+                assert!(ahead > 0.4 * scale, "{desc} {side}: {ahead}");
+                assert!(
+                    (-0.05..0.2).contains(&(below / scale)),
+                    "{desc} {side}: {below}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn hands_stay_on_a_rail_through_a_squat() {
         for desc in [EXAMPLE_ADULT, "26y woman 165cm 60kg", EXAMPLE_CHILD] {
