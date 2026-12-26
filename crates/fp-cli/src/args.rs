@@ -446,7 +446,8 @@ pub(crate) struct Timeline {
     /// Another number gives stand and wait another sway, breath, change of legs and gaze.
     #[arg(long, value_name = "NUMBER")]
     pub seed: Option<u64>,
-    /// Let the eyes look around. The face study keeps its two timed blinks.
+    /// Another sequence of glances and blinks. Named motions look around anyway, and a clip file
+    /// starts to. The face study keeps its two timed blinks.
     #[arg(long, value_name = "NUMBER")]
     pub look: Option<u64>,
     /// A hand target here holds that hand still for the whole motion.

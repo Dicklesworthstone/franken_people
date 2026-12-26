@@ -1,13 +1,13 @@
 # Looking and blinking
 
-Eyes jump from place to place and hold still in between. `--motion stand` and `--motion wait` show that, and `--look` adds it to any other motion:
+Eyes jump from place to place and hold still in between. Every named motion does that and blinks, and `--look` picks another sequence. The violinist's eyes wander a third as far, so the head that holds the violin stays still. The expression study keys its own blinks:
 
 ```bash
 people portrait --example woman --motion wait -o waiting-face.glb
 people animate --example man --motion walk --look 3 -o walk.glb
 ```
 
-The same number gives the same glances and blinks. With `--motion face --look 11`, the eyes look around and the two timed blinks of the expression study play without extra blinks. `--seed` sets it for `stand` and `wait`. In your own clip, add `"look": {"seed": 3}`:
+The same number gives the same glances and blinks. With `--motion face --look 11`, the eyes look around and the two timed blinks of the expression study play without extra blinks. `--seed` sets it for `stand` and `wait`. Your own clip stares unless it says otherwise, so add `"look": {"seed": 3}`:
 
 | Field of `look` | Meaning |
 |---|---|

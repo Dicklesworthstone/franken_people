@@ -974,11 +974,15 @@ mod tests {
     }
 
     /// Nobody stares without blinking, whatever they do. Every named motion shuts both eyes fully
-    /// at least once in 2.5 s and moves them, the walk included. The face study keys its own.
+    /// at least once in 2.5 s and moves them, the walk included. The face study keys its own
+    /// blinks, and the look tests cover standing and waiting, which need longer clips.
     #[test]
     fn every_motion_blinks_and_moves_its_eyes() {
         let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
-        for &name in CLIPS.iter().filter(|&&n| n != "face") {
+        for &name in CLIPS
+            .iter()
+            .filter(|&&n| !matches!(n, "face" | "stand" | "wait"))
+        {
             let (clip, _) = Clip::named(&b, name, 2.5, 30, None).unwrap();
             assert!(clip.look.is_some(), "{name}");
             let poses: Vec<Pose> = (0..=250)
