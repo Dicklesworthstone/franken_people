@@ -93,7 +93,7 @@ At 24 Hz the squat bottoms at 1.25 s and ends at 2.5 s. The largest sampled shif
 
 ### Comparison with the two reference views
 
-The [reference notes](references.md#photo-and-video-comparison) identify the files, credits and manual labels. In front view, the barbell lifter separates her knees and supports a bar with a wide grip. The models keep their original knee spacing and bring their wrists in. They carry no external load. In profile, both models finish their descent higher than the parallel frame of the adult kettlebell lift. The following differences use the left-side projection. Path entries divide by the projected shank length at the start so neither a camera scale nor the subject's stature is needed.
+The [reference notes](references.md#photo-and-video-comparison) identify the files, credits and manual labels. In front view, the barbell lifter separates her knees and supports a bar with a wide grip. The models keep their original knee spacing and reach forward with straight arms. They carry no external load. In profile, both models finish their descent higher than the parallel frame of the adult kettlebell lift. The following differences use the left-side projection. Path entries divide by the projected shank length at the start so neither a camera scale nor the subject's stature is needed.
 
 | Quantity | Video parallel | Adult | Preschool |
 | --- | ---: | ---: | ---: |
