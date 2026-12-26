@@ -227,7 +227,7 @@ When the fingers close, the skin nearest a fixed point can change from one finge
 | `robot-docs` | Workflows for agents | `people robot-docs` |
 | `schema` | JSON Schema for `request`, `pose` or `clip` | `people schema clip` |
 | `doctor` | Check the embedded body data and fit two examples | `people doctor --json` |
-| `version` | Version and wire format | `people version` |
+| `version` | Version, commit it was built from, digests of the assets | `people version` |
 
 | Exit code | Meaning |
 |---:|---|

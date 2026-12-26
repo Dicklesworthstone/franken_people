@@ -9,8 +9,9 @@ impl Body {
         let mut out = String::with_capacity(2_500_000);
         writeln!(
             out,
-            "# FrankenPeople {}\n# metres, +X anatomical left, -Y anterior, +Z up\no surface",
-            self.person.id
+            "# FrankenPeople {}\n# built from {}\n# metres, +X anatomical left, -Y anterior, +Z up\no surface",
+            self.person.id,
+            crate::program().source.short()
         )
         .expect("writing a String");
         for [x, y, z] in v {

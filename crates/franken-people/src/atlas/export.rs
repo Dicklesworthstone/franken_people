@@ -331,7 +331,8 @@ impl Atlas<'_> {
     ) -> Result<String> {
         self.check_selection(parts)?;
         let mut out = format!(
-            "# {CREDIT}\n# {LICENSE}\n# {SOURCE}\n# metres, +X anatomical left, +Y posterior, +Z up. Sculta 2, micrometre encoding.\n"
+            "# {CREDIT}\n# {LICENSE}\n# {SOURCE}\n# built from {}\n# metres, +X anatomical left, +Y posterior, +Z up. Sculta 2, micrometre encoding.\n",
+            crate::program().source.short()
         );
         let reg = fitted.map(|(b, _)| Registration::new(b));
         if let Some(reg) = &reg {

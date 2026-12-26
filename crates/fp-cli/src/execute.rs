@@ -85,7 +85,8 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
     Ok(match command {
         Action::Version => (
             "version",
-            json!({"version":guide::VERSION,"schema":guide::WIRE}),
+            json!({"version":guide::VERSION,"schema":guide::WIRE,"program":program(),"assets":{
+                "body":BASIS_SHA256,"portrait":portrait::PORTRAIT_SHA256,"anatomy":atlas::ATLAS_SHA256}}),
         ),
         Action::Capabilities => ("capabilities", guide::capabilities()),
         Action::Guide => ("robot-docs", guide::guide()),

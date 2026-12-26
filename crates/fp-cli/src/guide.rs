@@ -6,6 +6,11 @@ use serde_json::{Value, json};
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const WIRE: &str = "frankenpeople.cli/1";
 
+/// Commit of the program in a few characters.
+pub(crate) fn revision() -> String {
+    program().source.short()
+}
+
 pub(crate) fn capabilities() -> Value {
     let args = Cli::command();
     let commands = args

@@ -130,6 +130,7 @@ impl Buffer {
         doc["buffers"] = json!([{"byteLength":self.bin.len()}]);
         doc["bufferViews"] = Value::Array(self.views);
         doc["accessors"] = Value::Array(self.accessors);
+        doc["asset"]["extras"]["program"] = json!(crate::program());
         let mut data = serde_json::to_vec(&doc).map_err(Error::json)?;
         pad(&mut data, b' ');
         pad(&mut self.bin, 0);

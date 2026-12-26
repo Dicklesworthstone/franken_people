@@ -265,6 +265,12 @@ impl Model {
     }
 }
 
+/// Runs when the module loads.
+#[wasm_bindgen(start)]
+fn start() {
+    franken_people::built_from(env!("FP_PROGRAM")).expect("the build script writes this text");
+}
+
 #[wasm_bindgen]
 pub fn capabilities() -> String {
     json!({"schema":"frankenpeople.wasm/1","controls":franken_people::controls(),
@@ -272,13 +278,24 @@ pub fn capabilities() -> String {
         "animation":["animate","animate_portrait","animate_sites"],"sites":"frankenpeople.sites/1",
         "limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES},
         "reference_pose":"fitted_bind","section":{"plane":["origin_m","normal"],"units":"m"},
-        "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"]})
+        "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"],
+        "program":franken_people::program()})
     .to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_module_says_what_it_was_built_from() {
+        start();
+        let said: serde_json::Value = serde_json::from_str(&capabilities()).unwrap();
+        let built: serde_json::Value = serde_json::from_str(env!("FP_PROGRAM")).unwrap();
+        assert_eq!(said["program"], built);
+        assert!(built["revision"].is_string() && built["beside"]["franken_threed"].is_object());
+    }
+
     #[test]
     fn horizontal_cuts_match_the_bind_measurement() {
         let model = Model(load(franken_people::EXAMPLE_ADULT).unwrap());

@@ -57,6 +57,12 @@ Check distinct structures before fitting with `python3 scripts/check_atlas_pairs
 
 For the right patella input to `scripts/check_mri.py`, use `people anatomy --reference --search PATELLA_R -o out/PATELLA_R.obj --json`. This exports the single reference part in metres. The Sculta knee batch contains several parts in millimetres. Check the OBJ against the pinned digest before comparison. See the [measurement limits](../COMPREHENSIVE_PLAN_FOR_THE_DESIGN_OF_FRANKENPEOPLE.md#where-evidence-breaks) for the distinction between a full projection and a slice.
 
+### Which commit made this file?
+
+`people version` prints the commit that the program was built from, whether its sources had changed since, the target, the commits of the two siblings and the digests of the packed assets. `people --version` gives the first twelve digits, with a `+` after changed sources. Every GLB carries the same facts under `asset.extras.program`, and an OBJ has the short form in its header. A build without Git, such as one from an unpacked archive, says `unknown`. No clock goes in, so two builds of one commit in one folder are the same file.
+
+`python3 scripts/check_revision.py out/revision` builds a clean checkout twice, an edited one, an archive and the browser module, and compares what each says.
+
 ### Check a commit
 
 `python3 scripts/check_commit.py` tests a commit instead of your working tree. It makes its own checkout in `target/check-commit` with links to the siblings, so an uncommitted file can neither hide nor cause a failure.
@@ -67,7 +73,7 @@ For the right patella input to `scripts/check_mri.py`, use `people anatomy --ref
 | `check_commit.py REF --full` | Also the slow tests, Wasm, the release acceptance run and [two source builds of all three models](../assets/README.md) with the pinned Sculta compiler |
 | `check_commit.py --install-hook` | Runs the first set before every `git push` and stops the push if a part fails |
 
-Parts run side by side. Each prints one line with its time, and a failed one names what broke. Full logs, the commit, sibling revisions and all exit codes go to `summary.json`. A missing tool or a part that runs past `--limit` seconds counts as a failure. Each commit keeps its own build folder. A dirty copy stops the run. Managed hosts run Cargo tests on the worker and require a remote completion receipt. The full run keeps its Sculta results in `replay/summary.json` beside the logs.
+At the end it says so if the `people` on this machine is older than the commit. Parts run side by side. Each prints one line with its time, and a failed one names what broke. Full logs, the commit, sibling revisions and all exit codes go to `summary.json`. A missing tool or a part that runs past `--limit` seconds counts as a failure. Each commit keeps its own build folder. A dirty copy stops the run. Managed hosts run Cargo tests on the worker and require a remote completion receipt. The full run keeps its Sculta results in `replay/summary.json` beside the logs.
 
 ## FrankenSim solver bridge
 

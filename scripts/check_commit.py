@@ -24,6 +24,8 @@ from time import gmtime, perf_counter, strftime
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATES = ["fp-core", "franken-people", "fp-cli", "fp-wasm"]
+# What goes into the program, as in crates/fp-cli/build.rs.
+SOURCES = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "assets", *(f"crates/{c}" for c in CRATES)]
 # These take most of the time. The fast set leaves them out.
 SLOW = {"knees", "playback", "exchange", "fit", "squat"}
 COMPILE = """
@@ -56,6 +58,41 @@ def revision(folder):
         return "missing"
 
 
+def installed(sha):
+    """One line if the `people` on this machine was not built from the commit."""
+    program = shutil.which("people")
+    if not program:
+        return "No `people` is installed."
+    try:
+        said = subprocess.run([program, "version", "--json"], capture_output=True, text=True, timeout=30)
+        data = json.loads(said.stdout)["data"]
+        built = data["program"]["revision"] if "program" in data else ""
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return f"{program} is no FrankenPeople, or it cannot run."
+    if not built:
+        return f"The installed {program} is older than this check. It does not know its commit."
+    if built == "unknown":
+        return f"The installed {program} was built without Git, so its age is unknown."
+    edits = " with local edits" if data["program"]["changed"] else ""
+    try:
+        behind = int(git(ROOT, "rev-list", "--count", f"{built}..{sha}", "--", *SOURCES))
+    except subprocess.CalledProcessError:
+        return f"The installed {program} is from {built[:12]}{edits}, which is not in this repository."
+    if behind:
+        return f"The installed {program} is {behind} commits behind, at {built[:12]}{edits}."
+    return f"The installed {program} is from {built[:12]}{edits}." if edits else ""
+
+
+def link_siblings(work):
+    """The main checkout has the siblings, also when this script runs from a linked worktree."""
+    main = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
+    for beside in (ROOT.parent, main.parent):
+        for name in ("franken_threed", "frankensim", "sculta"):
+            folder, link = beside / name, work / name
+            if folder.is_dir() and not os.path.lexists(link):
+                link.symlink_to(folder.resolve())
+
+
 def checkout(work, sha):
     """Reuse a clean copy of this commit. Never overwrite an existing checkout."""
     work = work / "trees" / sha
@@ -67,13 +104,7 @@ def checkout(work, sha):
     left = git(here, "status", "--porcelain")
     if git(here, "rev-parse", "HEAD") != sha or left:
         raise SystemExit(f"The checkout in {here} is not clean:\n{left}")
-    # The main checkout has the siblings, also when this script runs from a linked worktree.
-    main = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
-    for beside in (ROOT.parent, main.parent):
-        for name in ("franken_threed", "frankensim", "sculta"):
-            folder, link = beside / name, work / name
-            if folder.is_dir() and not os.path.lexists(link):
-                link.symlink_to(folder.resolve())
+    link_siblings(work)
     return here
 
 
@@ -297,6 +328,9 @@ def main():
     if not args.full:
         print(f"LEFT OUT: the acceptance run, Sculta replay, Wasm and the slow tests. Add --full to run them.\n"
               f"Acceptance: {acceptance(logs.parent, sha)}")
+    note = installed(sha)
+    if note:
+        print(note)
     return 1 if bad else 0
 
 

@@ -129,7 +129,8 @@ fn run(machine: bool) -> Result<()> {
                 ErrorKind::DisplayHelp => emit("help", json!({"text":description}), machine, false),
                 ErrorKind::DisplayVersion => emit(
                     "version",
-                    json!({"text":description,"version":guide::VERSION}),
+                    json!({"text":format!("{} {}", description.trim_end(), guide::revision()),
+                        "version":guide::VERSION}),
                     machine,
                     false,
                 ),
@@ -166,6 +167,7 @@ fn run(machine: bool) -> Result<()> {
     emit(verb, data, machine, cli.dry_run)
 }
 fn main() -> ExitCode {
+    franken_people::built_from(env!("FP_PROGRAM")).expect("the build script writes this text");
     let machine = std::env::args_os().skip(1).any(|x| {
         let s = x.to_string_lossy();
         matches!(
