@@ -207,6 +207,11 @@ impl Kind {
     fn mouth(self) -> bool {
         self as usize >= Self::LipUp as usize
     }
+
+    /// Each side has a shape of its own.
+    fn paired(self) -> bool {
+        PAIRED.iter().any(|p| p.0 == self)
+    }
 }
 
 /// What the lips do by themselves when the jaw opens. No pose can set it.
@@ -311,6 +316,9 @@ pub(crate) enum Knot {
     Only,
     Half,
     Full,
+    /// What both sides of a paired action of the lips do together beyond their own shapes. It is
+    /// on as far as both are.
+    Both,
 }
 
 /// `side` is 0 for the left and 1 for the right.
@@ -370,15 +378,23 @@ impl Channel {
         };
         match self.knot {
             Knot::Half => format!("{name}.half"),
+            Knot::Both => format!("{}.both", PAIRED[self.slot / 2].1),
             _ => name.into(),
         }
     }
 
     /// How far this shape is on for the given strengths.
     pub(crate) fn weight(self, s: &Strengths) -> f64 {
+        if self.knot == Knot::Both {
+            let only = |slot| Channel {
+                slot,
+                knot: Knot::Only,
+            };
+            return shared(only(self.slot), s) * shared(only(self.slot + 1), s);
+        }
         let s = shared(self, s);
         match self.knot {
-            Knot::Only => s,
+            Knot::Only | Knot::Both => s,
             Knot::Half => 1. - (2. * s - 1.).abs(),
             Knot::Full => (2. * s - 1.).max(0.),
         }
@@ -491,6 +507,8 @@ pub(crate) fn channels() -> impl Iterator<Item = Channel> {
         // miss their middle.
         let knots: &[Knot] = match kind_of(slot) {
             Kind::Close | Kind::Pucker | Kind::Seal | Kind::Jaw => &[Knot::Half, Knot::Full],
+            // The left side also carries what the lips do when both sides act.
+            kind if kind.mouth() && kind.paired() && slot % 2 == 0 => &[Knot::Only, Knot::Both],
             _ => &[Knot::Only],
         };
         knots.iter().map(move |&knot| Channel { slot, knot })
@@ -502,13 +520,15 @@ pub(crate) fn channels() -> impl Iterator<Item = Channel> {
 pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -> Option<Point> {
     let side = channel.side();
     if channel.kind().mouth() {
-        let side = if side == 0. {
+        let crossed = channel.knot == Knot::Both;
+        let side = if side == 0. || crossed {
             1f64.copysign(p[0])
         } else {
             side
         };
         let far = p[0] * side < -mouth::ACROSS;
-        let to = (!far).then(|| mouth::moved(base, channel.kind(), side, channel.at(), p, jaw));
+        let to =
+            (!far).then(|| mouth::moved(base, channel.kind(), side, channel.at(), p, jaw, crossed));
         return to.filter(|q| *q != p);
     }
     // Work on the left half. The authored face is not quite symmetric, so the lids are told
@@ -647,6 +667,26 @@ mod tests {
             assert!(action.name.starts_with(side), "{} {side}", action.name);
         }
         assert_eq!(kind_of(JAW), Kind::Jaw);
+    }
+
+    /// What the lips do when both sides act is on as far as both sides are.
+    #[test]
+    fn both_sides_together_go_by_both_strengths() {
+        for s in [0., 0.3, 1.] {
+            let w = weights(&[("left.corner_pull", s), ("right.corner_pull", 0.5)], 0.);
+            assert!((w["corner_pull.both"] - 0.5 * s).abs() < 1e-12);
+        }
+        assert_eq!(
+            weights(&[("left.lip_stretch", 1.)], 0.)["lip_stretch.both"],
+            0.
+        );
+        let names = weights(&[], 0.);
+        let both: Vec<_> = names.keys().filter(|n| n.ends_with(".both")).collect();
+        assert_eq!(both.len(), 6, "{both:?}");
+        assert!(
+            both.iter()
+                .all(|n| !n.contains("brow") && !n.contains("lid"))
+        );
     }
 
     /// Two shapes in a row stand for the same strength as one.

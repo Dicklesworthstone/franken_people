@@ -516,7 +516,8 @@ fn premolar_lining([x, y, z]: Point, behind: f64) -> f64 {
         * smooth(z, 1634., 1628.)
 }
 
-/// Where a point of the skin, the lips or the wall of the mouth goes.
+/// Where a point of the skin, the lips or the wall of the mouth goes. `crossed` asks instead for
+/// what both sides of a paired action do together beyond their own shapes.
 pub(super) fn moved(
     base: &Base,
     kind: Kind,
@@ -524,6 +525,7 @@ pub(super) fn moved(
     strength: f64,
     at: Point,
     (jaw, fit): (f64, &Fit),
+    crossed: bool,
 ) -> Point {
     const H: f64 = 0.7;
     let [x, y, z] = at;
@@ -591,6 +593,35 @@ pub(super) fn moved(
     let to = to(z);
     let roll = strength * relief(kind, x, here);
     let mut deep = roll + deeper(&base.lips, x, here, area, behind);
+    if crossed {
+        // The shapes of the two sides add. Each keeps the volume of a lip by itself, but where
+        // both reach, their strains multiply: one side draws the middle out while the other
+        // lowers it. A full smile on both sides lost a few percent of the upper lip that neither
+        // side loses alone. This shape gives the lip back that depth. The other side stops where
+        // its own shape stops.
+        let other = |r: f64, z: f64| {
+            if r > ACROSS {
+                return [0.; 2];
+            }
+            let [out, up] = plane(kind, -side, strength, [-r, z], low);
+            [-out, up]
+        };
+        let both = |r: f64, z: f64| {
+            let (a, b) = (go(r, z), other(r, z));
+            [a[0] + b[0], a[1] + b[1]]
+        };
+        let after = |go: &dyn Fn(f64, f64) -> [f64; 2]| {
+            let slope = |a: [f64; 2], b: [f64; 2]| [0, 1].map(|i| (a[i] - b[i]) / (2. * H));
+            let across = slope(go(r + H, edge), go(r - H, edge));
+            let along = slope(go(r, edge + H), go(r, edge - H));
+            let area = (1. + across[0]) * (1. + along[1]) - across[1] * along[0];
+            let [out, up] = go(r, edge);
+            let to = [x + reach * out * side, edge + reach * up];
+            deeper(&base.lips, x, here, area * fit.swell([x, edge], to), behind)
+        };
+        let more = after(&both) - after(&go) - after(&other);
+        return [x, y + reach * more, z];
+    }
     // Cheeks and chin bulge where they are pushed together.
     if kind == Kind::CornerUp || kind == Kind::Stretch {
         let sinks = 5. * (1. - close_to_lip(here)) * give(slopes(z).1);

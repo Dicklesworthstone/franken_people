@@ -589,7 +589,7 @@ An awake face holds a little tone. With every action at zero the eyes stared, wh
 
 Skin slides over the face, brows and lashes ride along, and lids travel over the eye. Two actions that need the same skin share it. A shut eye takes the lid back from `lid_raise`, for example, and `pucker` leaves little of `lip_stretch`. `lip_seal` holds the lips together while the jaw opens by up to 6°. An open jaw also changes the shape of the lips by itself.
 
-The GLB holds each action that it uses as a morph target. Lids, pucker, seal and jaw have a second target, `.half`, for the middle of the way. The skin that moves is drawn as `face_moving_left` and `face_moving_right`, because a viewer keeps every target for every point of a mesh. FrankenThreeD takes 16.8 million numbers per mesh and drops its shadows beyond that. All 34 actions together stay below.
+The GLB holds each action that it uses as a morph target. Lids, pucker, seal and jaw have a second target, `.half`, for the middle of the way. The six actions of the lips that have two sides, such as `corner_pull`, have one more, such as `corner_pull.both`. Each side keeps the volume of a lip by itself, but the two shapes add and their stretches multiply where both reach, so a full smile on both sides lost a few percent of the upper lip. `.both` puts that depth back, as far as both sides are on. The skin that moves is drawn as `face_moving_left` and `face_moving_right`, because a viewer keeps every target for every point of a mesh. FrankenThreeD takes 16.8 million numbers per mesh and drops its shadows beyond that. All 34 actions together stay below.
 
 ```bash
 python3 scripts/check_face.py target/release/people out/face-man --example man
