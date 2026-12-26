@@ -164,6 +164,12 @@ def main():
     assert not (root/"both.glb").exists()
     invoke("pose", ADULT, "--set", "left.knee=-1", "-o", "bad.glb", exit_code=3, code="joint_limit")
     assert not (root / "bad.glb").exists()
+    knee = invoke("strength", "24y man 178cm 75kg", "--action", "knee_extension", "--angle", "60", "--speed", "0,120")
+    still, moving = (t["torque_nm"] for t in knee["torques"])
+    assert 100 < moving < still < 300 and not knee["not_tested"]
+    elderly = invoke("strength", "80y woman 160cm 60kg")
+    assert {t["action"] for t in elderly["torques"]} == {"shoulder_any_direction"} and len(elderly["not_tested"]) == 16
+    invoke("strength", "80y woman 160cm 60kg", "--action", "knee_extension", exit_code=3, code="outside_model")
     for profile in ["adult", "child", "woman", "boy"]:
         x = ["--example", profile]
         fit = invoke("inspect", *x)

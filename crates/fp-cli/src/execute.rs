@@ -291,6 +291,15 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             "muscles",
             mechanics::muscles(subject, posture, sweep.as_deref())?,
         ),
+        Action::Strength {
+            subject,
+            action,
+            angle,
+            speed,
+        } => (
+            "strength",
+            mechanics::strengths(subject, action, angle, speed)?,
+        ),
         Action::Loads(l) => ("loads", mechanics::loads(cx, l)?),
         Action::Breathe { phrase } => {
             let segments: Vec<BreathSegment> = match phrase {

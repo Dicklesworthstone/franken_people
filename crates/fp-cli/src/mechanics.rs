@@ -310,6 +310,50 @@ pub(crate) fn muscles(subject: &Subject, posture: &Posture, sweep: Option<&str>)
     )
 }
 
+pub(crate) fn strengths(
+    subject: &Subject,
+    actions: &[String],
+    angles: &[f64],
+    speeds: &[f64],
+) -> Result<Value> {
+    use strength::{Action, strongest, torque};
+    let person = subject.request()?.resolve()?;
+    let named: Vec<_> = actions
+        .iter()
+        .map(|a| Action::named(a))
+        .collect::<Result<_>>()?;
+    let all = if named.is_empty() {
+        Action::ALL.to_vec()
+    } else {
+        named.clone()
+    };
+    let (mut torques, mut refused) = (Vec::new(), Vec::new());
+    for action in all {
+        let rows: Result<Vec<_>> = speeds
+            .iter()
+            .flat_map(|&speed| {
+                if angles.is_empty() {
+                    vec![strongest(&person, action, speed)]
+                } else {
+                    let at = |&angle: &f64| torque(&person, action, angle, speed);
+                    angles.iter().map(at).collect()
+                }
+            })
+            .collect();
+        match rows {
+            Ok(rows) => torques.extend(rows),
+            // Whoever asks for one action gets its refusal as the answer.
+            Err(e) if e.code != "outside_model" || !named.is_empty() => return Err(e),
+            Err(e) => refused.push(json!({"action":action,"reason":e.message,"hint":e.hint})),
+        }
+    }
+    Ok(
+        json!({"id":person.id,"units":{"torque":"N m","angle":"deg","speed":"deg/s"},
+        "torques":torques,"not_tested":refused,"sources":strength::SOURCES,
+        "qualification":"Averages of small groups of healthy people at full effort, scaled to this person's size. No measurement of this person and no assurance that a load is safe. The pull of stretched tissue is not included. No usable data was found for bending the trunk forward, sideways or round, for the neck, for turning the hip, or for single directions of an adult's shoulder."}),
+    )
+}
+
 pub(crate) fn loads(cx: &Cx, l: &Loads) -> Result<Value> {
     let input = l.subject.document()?;
     let body = input.body()?;

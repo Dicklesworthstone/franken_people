@@ -68,3 +68,4 @@ pub mod atlas;
 pub mod biomechanics;
 pub mod muscle;
 pub mod pulse;
+pub mod strength;

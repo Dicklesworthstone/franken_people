@@ -154,6 +154,11 @@ The rim is taken 15 mm above the middle of the eye. That follows from an orbit [
 | Corners of the mouth rise in an unasked smile | 0.60 s, and 0.17 s between the two sides | 57 adults, [Schmidt and others, 2009](https://pmc.ncbi.nlm.nih.gov/articles/PMC2843933), table 1 |
 
 The smile study does not say which side was slower. We chose the left. In the same blink study a closing lid reached 243 mm/s on average. The [face check](portrait.md#move-the-face) lets no point of the skin move faster than that during the motion.
+
+## Joint strength
+
+The [strength page](strength.md) lists the tests behind `people strength`, their ages, angles and speeds, how each is scaled, and how far two other studies agree.
+
 ## Leg muscles
 
 The [muscle page](muscles.md) lists the dissection, MRI and fibre studies behind `people muscles`, how each number is scaled, and where the result leaves the published range. The report repeats the source beside every number.

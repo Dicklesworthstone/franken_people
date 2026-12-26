@@ -236,6 +236,23 @@ pub(crate) enum Action {
         #[arg(long, value_name = "JOINT=FROM:TO:STEP")]
         sweep: Option<String>,
     },
+    /// Report the greatest joint torques that people of this age, sex and size reached in tests.
+    #[command(
+        after_help = "people strength --example man --json\npeople strength '70y woman 160cm 62kg' --action knee_extension --angle 30,60,90 --speed 0,60 --json"
+    )]
+    Strength {
+        #[command(flatten)]
+        subject: Subject,
+        /// Report these actions, e.g. knee_extension. All of them by default.
+        #[arg(long, value_delimiter = ',', value_name = "NAME")]
+        action: Vec<String>,
+        /// Joint angles in degrees with the signs of the pose controls. The strongest by default.
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        angle: Vec<f64>,
+        /// Degrees per second. Negative while the muscle is stretched.
+        #[arg(long, value_delimiter = ',', default_values_t = [0.], allow_negative_numbers = true)]
+        speed: Vec<f64>,
+    },
     /// Work out the ground force and joint moments that a motion needs.
     #[command(
         visible_alias = "forces",
