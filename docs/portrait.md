@@ -343,6 +343,14 @@ rank of the three-parameter fit.
 
 Open the five head views in `stills` and the 24-frame film in `turn`.
 Each `capture.json` records the camera, lights and active passes.
+A few hair tips can move the centre of the light volume even with the
+same portrait preset. Compare `lights`, `height_m` and `photograph` in
+the two study reports before attributing pixel differences to a haircut.
+In particular, `photograph.aim` is the target in glTF metres and
+`reachM` is the radius of the scene bounds in metres. The studio uses
+`height_m` for the camera clipping planes. Each fit must keep those
+settings throughout its five views and its turn. Sample counts and
+focus distance (`camera.sharp`, in metres) stay on individual frames.
 The reader decodes every PNG even when the renderer reports success.
 It rejects blank, transparent or incorrectly sized images and a sequence
 that repeats exactly the same pixels throughout. Two adjacent frames may

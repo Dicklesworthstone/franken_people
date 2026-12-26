@@ -13,7 +13,7 @@ from hashlib import sha256
 from hmac import compare_digest
 from io import BytesIO
 import json
-from math import atan2, degrees
+from math import atan2, degrees, isfinite
 from pathlib import Path
 import subprocess
 import sys
@@ -219,6 +219,41 @@ def check_film(path):
     need(len(set(hashes)) > 1, "all decoded film frames have the same pixels")
 
 
+def portrait_lighting(frames):
+    """Compare the actual lamp placement as well as the portrait preset."""
+    def finite(x):
+        return type(x) in (float, int) and isfinite(x)
+
+    setup = None
+    for row in frames:
+        data = row["result"]
+        photo = data["photograph"]
+        aim = photo.get("aim")
+        need(isinstance(aim, list) and len(aim) == 3 and all(map(finite, aim)), "invalid lamp target")
+        need(data["lights"] and photo.get("sky") and photo.get("stage") is False
+             and photo.get("camera") is None and "diagnostic" not in photo, "wrong portrait setup")
+        # The studio sizes the light volume and the camera clipping planes
+        # from the head and its hair. Changing a few tips can move the lamps.
+        positive = (data.get("height"), photo.get("reachM"), photo.get("lensRadiusM"),
+                    photo.get("exposure"), data["optical"].get("sharp"))
+        need(all(finite(x) and x > 0 for x in positive), "invalid portrait exposure")
+        # Sample count belongs to the individual frames. Sharp focus may
+        # also move as the head turns. The other settings stay fixed.
+        current = dict(lights=data["lights"], height_m=data["height"],
+                       photograph={k: v for k, v in photo.items() if k != "count"})
+        if setup is None:
+            setup = current
+        need(current == setup, f"changed portrait lighting at {row['file']}")
+    need(setup is not None, "no portrait exposures")
+    return setup
+
+
+def check_studio(stills, film):
+    need(stills["renderer"] == film["renderer"], "changed renderer")
+    need(all(stills[k] == film[k] for k in ("lights", "height_m", "photograph")),
+         "portrait lighting differs between stills and film")
+
+
 def capture_data(dest, groom, film, log):
     scale, samples = (1.28, 48) if film else (1.12, 64)
     meta = read(dest/"capture.json")
@@ -231,7 +266,7 @@ def capture_data(dest, groom, film, log):
     originals = check_photographs((name, (dest/name).read_bytes(), row["sha256"])
                                   for name, row in zip(names, frames, strict=True))
     result = dict(receipt=log, capture=digest(dest/"capture.json"),
-                  renderer=renderer_sha256(meta["hashes"]), frames=[], lights=frames[0]["result"]["lights"])
+                  renderer=renderer_sha256(meta["hashes"]), frames=[], **portrait_lighting(frames))
     if film:
         time = meta["film"]
         key = dict(view="head", azimuth=116, elevation=0, time=0, scale=scale, roll=0, fov=17)
@@ -259,7 +294,7 @@ def capture_data(dest, groom, film, log):
             need(row["shot"] == dict(view="head", azimuth=angle, elevation=0, time=0,
                                      scale=scale, roll=0, fov=17), "wrong static view")
         need(data["view"] == "head" and abs(data["time"]-t) < 1e-6 and data["setup"] == "portrait"
-             and data["preset"] == "studio" and not data["clay"] and data["lights"] == result["lights"]
+             and data["preset"] == "studio" and not data["clay"]
              and photo["count"] == samples and photo["bounce"] == 16, "changed light or sampling")
         active = sorted(k for k, v in data["executed"]["features"].items() if v["ran"])
         need(owner["implementationOwner"] == "rust-wasm-f3d-runtime" and owner["enabled"]
@@ -306,7 +341,7 @@ def study(folder, exports, case, verify):
     stills = photograph(dest, path, base, False, verify)
     print(key, "checked five views", flush=True)
     film = photograph(dest, path, base, True, verify)
-    need(stills["renderer"] == film["renderer"] and stills["lights"] == film["lights"], "changed renderer")
+    check_studio(stills, film)
     review = [r["time_s"] for r in film["frames"] if r["outline"]["inspect_over_10_mm"]]
     multiple = [r["time_s"] for r in film["frames"] if r["outline"]["multiple_over_10_mm"]]
     visible = [r["time_s"] for r in film["frames"] if r["outline"]["visible_multiple_over_10_mm"]]

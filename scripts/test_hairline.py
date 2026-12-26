@@ -16,8 +16,8 @@ from check_hairline import Groom, band_areas, instant, transition
 from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samples, edges,
                                 outline, project, spans, trace_outline)
 from study_files import read
-from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_timeline,
-                        checked_export, collect, frame_errors, publication, rgb_blocks)
+from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_studio, check_timeline,
+                        checked_export, collect, frame_errors, portrait_lighting, publication, rgb_blocks)
 
 
 class CollectionTests(unittest.TestCase):
@@ -41,6 +41,61 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(checked_export(CLIP.parent, {"turn": entry}, "turn"), CLIP)
         with self.assertRaisesRegex(ValueError, "changed turn"):
             checked_export(CLIP.parent, {"turn": dict(entry, sha256="0"*64)}, "turn")
+
+
+class PortraitLightingTests(unittest.TestCase):
+    @staticmethod
+    def shot(name, samples, sharp):
+        photo = dict(aim=[0., 1.5, -.02], reachM=.25, sky=dict(lux=.98), exposure=2.6,
+                     lensRadiusM=.0035, stage=False, camera=None, count=samples, bounce=16)
+        return dict(file=name, result=dict(lights=[dict(lux=4.45)], height=.32,
+                                          optical=dict(sharp=sharp), photograph=photo))
+
+    def test_focus_and_sample_counts_are_separate_from_lighting(self):
+        first = self.shot("front", 64, 1.4)
+        stills = portrait_lighting([first, self.shot("back", 64, 1.42)])
+        film = portrait_lighting([self.shot("turn", 48, 1.39)])
+        self.assertEqual(stills["height_m"], .32)
+        self.assertEqual(stills["photograph"]["aim"], [0., 1.5, -.02])
+        self.assertEqual(stills["photograph"]["reachM"], .25)
+        self.assertNotIn("count", stills["photograph"])
+        self.assertEqual(first["result"]["photograph"]["count"], 64)
+        check_studio(dict(stills, renderer="a"), dict(film, renderer="a"))
+
+    def test_same_lamps_can_move_when_the_hair_changes(self):
+        first = self.shot("front", 64, 1.4)
+        stills = dict(portrait_lighting([first]), renderer="a")
+        for field, value in (("aim", [0., 1.5, -.01996]), ("reachM", .25002),
+                             ("exposure", 2.7), ("lensRadiusM", .004), ("sky", dict(lux=1.))):
+            with self.subTest(field=field):
+                other = deepcopy(first)
+                other["file"] = "back"
+                other["result"]["photograph"][field] = value
+                with self.assertRaisesRegex(ValueError, "lighting at back"):
+                    portrait_lighting([first, other])
+                other["result"]["photograph"]["count"] = 48
+                film = dict(portrait_lighting([other]), renderer="a")
+                with self.assertRaisesRegex(ValueError, "between stills and film"):
+                    check_studio(stills, film)
+        for field, value in (("height", .321), ("lights", [dict(lux=4.46)])):
+            with self.subTest(field=field):
+                other = self.shot("side", 64, 1.4)
+                other["result"][field] = value
+                with self.assertRaisesRegex(ValueError, "lighting at side"):
+                    portrait_lighting([first, other])
+
+    def test_invalid_settings_fail_even_when_repeated(self):
+        for field, value in (("aim", [0., 1.]), ("aim", [False, 1., 2.]),
+                             ("aim", [0., 1., float("nan")]), ("reachM", float("inf")),
+                             ("lensRadiusM", -1.), ("exposure", 0.), ("stage", True),
+                             ("camera", dict(iso=800)), ("diagnostic", "cornea-key")):
+            with self.subTest(field=field):
+                broken = self.shot("a", 64, 1.4)
+                broken["result"]["photograph"][field] = value
+                with self.assertRaises(ValueError):
+                    portrait_lighting([broken, deepcopy(broken)])
+        with self.assertRaisesRegex(ValueError, "invalid portrait exposure"):
+            portrait_lighting([self.shot("unfocused", 64, 0.)])
 
 
 class PhotographTests(unittest.TestCase):
