@@ -65,34 +65,51 @@ function surfaceRange(source,first,end) {
   return geometry;
 }
 
-/** The animated four-weight inspection surface can exceed the renderer's per-mesh
- * component limit before it reaches the scene byte limit. In that case submit the
- * same triangles as two draws. Keep the GLB, joint palette and animation track intact. */
+/** Many shape corrections on a body can exceed the renderer's component limit for one mesh. It would then move the
+ * whole scene to a path that keeps no light in the skin, or refuse it. Submit the same triangles as several draws
+ * instead. Keep the GLB, joint palette and animation tracks intact. */
 export function splitInspection(model) {
-  if(model.asset?.generator!=='FrankenPeople'||model.asset.extras?.weights!=='rigid_four_normalized')return;
-  const meshes=[];
-  model.scene.traverse(node=>{if(node.isSkinnedMesh)meshes.push(node);});
-  if(meshes.length!==1)return;
-  const [mesh]=meshes,source=mesh.geometry;
-  const inspect=node=>inspectThreeDeformation(node,{three:T,sourceAttributeCallbacks:false});
-  try{inspect(mesh);return;}
-  catch(error){if(error.code!=='THREE_DEFORMATION_LIMIT')throw error;}
-  if(!source.index || source.index.count%3 || source.groups.length || source.drawRange.start ||
-      source.drawRange.count!==Infinity)throw Error('Expected one complete indexed fitted surface');
-  const triangles=source.index.count/3,mid=Math.floor(triangles/2);
-  const tail=mesh.clone(false);
-  tail.name=mesh.name+'_part2';
-  // The mixer writes the original named track in place, including on backward seeks.
-  tail.morphTargetInfluences=mesh.morphTargetInfluences;
-  mesh.geometry=surfaceRange(source,0,mid);
-  tail.geometry=surfaceRange(source,mid,triangles);
-  const draws=[mesh,tail].map(node=>{
-    const {components,vertexCount}=inspect(node);
-    return {firstTriangle:node.geometry.userData.surface.firstTriangle,
-      triangles:node.geometry.index.count/3,vertices:vertexCount,components};
-  });
-  mesh.parent.add(tail);
-  return draws;
+  if(model.asset?.generator!=='FrankenPeople')return;
+  const meshes=[],draws=[];
+  // `fineHair` draws brows and lashes itself and leaves a mesh without triangles behind.
+  model.scene.traverse(node=>{if(node.isSkinnedMesh&&node.geometry.index?.count!==0)meshes.push(node);});
+  /** What the renderer counts in a mesh, or its refusal if that is too much for one draw. */
+  const inspect=node=>{
+    try{return inspectThreeDeformation(node,{three:T,sourceAttributeCallbacks:false});}
+    catch(error){if(error.code!=='THREE_DEFORMATION_LIMIT')throw error;return {refusal:error};}
+  };
+  for(const mesh of meshes){
+    if(!inspect(mesh).refusal)continue;
+    const source=mesh.geometry;
+    if(!source.index || source.index.count%3 || source.groups.length || source.drawRange.start ||
+        source.drawRange.count!==Infinity)throw Error('Expected one complete indexed fitted surface');
+    const parts=[];
+    const cut=(first,end)=>{
+      const node=mesh.clone(false);
+      node.geometry=surfaceRange(source,first,end);
+      const counted=inspect(node);
+      if(!counted.refusal){
+        parts.push(node);
+        draws.push({mesh:mesh.name,firstTriangle:first,triangles:end-first,vertices:counted.vertexCount,
+          components:counted.components});
+        return;
+      }
+      // Another limit than that of size, which no split can meet.
+      if(end-first<2)throw counted.refusal;
+      const middle=Math.floor((first+end)/2);
+      cut(first,middle);
+      cut(middle,end);
+    };
+    cut(0,source.index.count/3);
+    mesh.geometry=parts[0].geometry;
+    for(const [i,part] of parts.entries())if(i){
+      part.name=mesh.name+'_part'+(i+1);
+      // The mixer writes the original named track in place, including on backward seeks.
+      part.morphTargetInfluences=mesh.morphTargetInfluences;
+      mesh.parent.add(part);
+    }
+  }
+  return draws.length?draws:undefined;
 }
 
 /** For each picture on the second coordinates of a mesh the renderer keeps a copy of them. The skin of a whole person

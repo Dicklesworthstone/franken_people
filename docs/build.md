@@ -178,9 +178,9 @@ Brows and lashes are thinner than a pixel from about 30 cm on. A single picture 
 
 `executed` also holds the shadow casters, the exposure and the GPU time of the last frame in milliseconds. Photographs have no GPU time. `node scripts/check_receipts.mjs PERSON.glb` tests this record with planted faults.
 
-The animated four-weight inspection surface has 14 position and normal corrections.
-When the whole mesh exceeds FrankenThreeD's component limit, the studio submits
-two consecutive ranges of triangles with the same joints and shape track.
+A body in motion carries shape corrections. With more than about 14 of them it exceeds
+FrankenThreeD's component limit for one mesh. The studio then submits consecutive ranges
+of its triangles as separate draws with the same joints and shape track.
 The file stays intact. For each range, add `surfaceDraws[].firstTriangle` in the
 capture to the local face number to recover the original zero-based face.
 The corner order and barycentric coordinates stay the same. Check that both

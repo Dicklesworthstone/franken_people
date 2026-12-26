@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/** Run on the four_weights.glb from study_sites.py. Compare the studio's two draws
- * with a separate, unmodified load of the same animation in the pinned browser. */
+/** Run on the four_weights.glb from study_sites.py, or on a walking or squatting whole person. Compare the draws that
+ * the studio makes of a surface that is too large for one with a separate, unmodified load of the same animation. */
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
 const input=process.argv[2];
-if(!input)throw Error('node scripts/check_surface.mjs PATH/TO/four_weights.glb');
+if(!input)throw Error('node scripts/check_surface.mjs PATH/TO/four_weights.glb or PERSON_WALK.glb');
 const sha256=createHash('sha256').update(await readFile(input)).digest('hex');
 const {chromium}=createRequire(new URL('../out/vis/package.json',import.meta.url))('playwright-core');
 const server=spawn(process.execPath,[fileURLToPath(new URL('studio.mjs',import.meta.url)),input],
@@ -35,6 +35,7 @@ try{
     const T=await import('three/webgpu');
     const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
     const {splitInspection}=await import('/scene.mjs');
+    const {inspectThreeDeformation}=await import('/ingest/three_deformation_binding.mjs');
     const response=await fetch('/person',{signal:AbortSignal.timeout(90000)});
     check(response.ok,'surface read failed');
     const bytes=await response.arrayBuffer();
@@ -47,9 +48,12 @@ try{
       m.scene.traverse(o=>{if(o.isSkinnedMesh)draws.push(o);});
       return draws;
     };
-    const [source]=meshes(original),full=source.geometry;
-    const layout=splitInspection(model),draws=meshes(model);
-    check(layout?.length===2 && draws.length===2,'expected the large four-weight fixture');
+    const layout=splitInspection(model),name=layout?.[0].mesh;
+    check(layout?.length>1 && layout.every(d=>d.mesh===name),'expected one surface too large for one draw');
+    // The largest surface is cut and every other mesh stays as it was.
+    const source=meshes(original).find(m=>m.name===name),full=source.geometry;
+    const draws=meshes(model).filter(m=>m.name===name||m.name.startsWith(name+'_part'));
+    check(draws.length===layout.length && meshes(model).length===meshes(original).length+layout.length-1,'lost a draw');
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     check(same(layout,window.study.first.surfaceDraws),'studio loaded another layout');
     const streams=g=>[...Object.values(g.attributes),...Object.values(g.morphAttributes).flat()];
@@ -82,6 +86,8 @@ try{
     check(times.length>1,'static control');
     const seeks=times.flatMap((t,i)=>i?[(times[i-1]+t)/2,t]:[t]);
     seeks.push(times[0]);
+    // The clips of whole people are long. Look at about twelve poses over the whole clip, and at the first again.
+    if(meshes(original).length>1)seeks.splice(0,seeks.length-1,...seeks.filter((_,i)=>i%Math.ceil(seeks.length/12)===0));
     const players=[original,model].map(m=>{
       const mixer=new T.AnimationMixer(m.scene);
       const action=mixer.clipAction(m.animations[0]).setLoop(T.LoopOnce,1).play();
@@ -105,8 +111,8 @@ try{
     }
     const {executed,errors}=await window.study.shot({view:'hand.L',time:1,azimuth:30,elevation:6,scale:.9,fov:18});
     check(!errors.length&&!executed.missing.length && executed.enhanced &&
-      executed.deformedMeshes===2 && executed.shadowBytes>0 &&
-      executed.shadow?.casters===2 && executed.features.shadows.ran,'incomplete shadowed hand');
+      executed.deformedMeshes===executed.skinnedMeshes && executed.deformedMeshes>=draws.length && executed.shadowBytes>0 &&
+      executed.shadow?.casters>=draws.length && executed.features.shadows.ran,'incomplete shadowed hand');
     // Damage only the independent load, after checking every posed copy.
     const refused=[];
     function reject(expected) {
@@ -124,7 +130,13 @@ try{
     full.morphAttributes.normal.pop();
     reject(/matching targets/);
     full.morphAttributes.position.pop();
-    check(!splitInspection(original) && meshes(original).length===1 &&
+    const large=()=>{
+      try{inspectThreeDeformation(source,{three:T,sourceAttributeCallbacks:false});return false;}
+      catch(error){return error.code==='THREE_DEFORMATION_LIMIT';}
+    };
+    while(large())for(const list of Object.values(full.morphAttributes))list.pop();
+    const count=meshes(original).length;
+    check(!splitInspection(original) && meshes(original).length===count &&
       source.geometry===full,'changed a surface that fits in one draw');
     return {layout,indices,components,shared:seen.filter(n=>n===2).length,keys:times.length,
       seeks:seeks.length,positions,executed,refused};
