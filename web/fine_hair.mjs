@@ -8,6 +8,8 @@ import * as T from 'three/webgpu';
 export const WIDTHS = [0, 2e-4, 3e-4, 4.5e-4, 7e-4, 1.1e-3, 1.7e-3];
 /** Hairs up to this length whose root lies this close to the middle of an eye are lashes or belong to a brow. */
 const SHORT = .02, NEAR = .05;
+/** Hairs of a moving face are split into this many groups. The hairs of one group move nearly alike. */
+const GROUPS = 48;
 
 /** First and last step of each strand. Points 2j and 2j+1 are the two sides of step j, and triangles join steps j and j+1. */
 export function strands(index, points) {
@@ -32,11 +34,52 @@ function carrier({skeleton, geometry: {attributes: {skinIndex, skinWeight}}}, po
   return found.size === 1 && skeleton.bones[only] ? only : -1;
 }
 
+/** A group for each of `count` hairs, from the `size` numbers that say how each one moves. */
+function alike(moves, size, count) {
+  const far = (i, centre) => { let sum = 0; for (let n = 0; n < size; n++) sum += (moves[i * size + n] - centre[n]) ** 2; return sum; };
+  const least = new Float64Array(count).fill(Infinity), group = new Uint8Array(count), centres = [];
+  // Each new group starts at the hair that fits the groups so far least.
+  for (let i = 0; centres.length < GROUPS && least[i] > 0; i = least.indexOf(least.reduce((m, v) => Math.max(m, v), 0))) {
+    const centre = moves.slice(i * size, (i + 1) * size);
+    for (let n = 0; n < count; n++) { const d = far(n, centre); if (d < least[n]) { least[n] = d; group[n] = centres.length; } }
+    centres.push(centre);
+  }
+  for (let round = 0; round < 8; round++) {
+    const total = new Float64Array(centres.length);
+    centres.forEach(c => c.fill(0));
+    for (let i = 0; i < count; i++) { total[group[i]]++; for (let n = 0; n < size; n++) centres[group[i]][n] += moves[i * size + n]; }
+    centres.forEach((c, k) => { for (let n = 0; n < size; n++) c[n] /= total[k] || 1; });
+    for (let i = 0; i < count; i++) {
+      let best = Infinity;
+      centres.forEach((c, k) => { if (!total[k]) return; const d = far(i, c); if (d < best) { best = d; group[i] = k; } });
+    }
+  }
+  return group;
+}
+
+/** What a shape adds to the identity when these points follow it with one matrix: a least squares fit, which is held back
+ * across directions in which the group is thinner than about a hundredth of a millimetre. */
+function follow(points, at, shape) {
+  const middle = new T.Vector3(), p = new T.Vector3(), reach = .005;
+  for (const i of points) middle.add(p.fromBufferAttribute(at, i));
+  middle.divideScalar(points.length);
+  const square = new Float64Array(16), mixed = new Float64Array(16);
+  for (const i of points) {
+    p.fromBufferAttribute(at, i).sub(middle);
+    const h = [p.x, p.y, p.z, reach], d = [shape.getX(i), shape.getY(i), shape.getZ(i)];
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { square[4 * c + r] += h[r] * h[c]; if (r < 3) mixed[4 * c + r] += d[r] * h[c]; }
+  }
+  for (const n of [0, 5, 10]) square[n] += 1e-10 * points.length;
+  const local = new T.Matrix4().set(1, 0, 0, -middle.x, 0, 1, 0, -middle.y, 0, 0, 1, -middle.z, 0, 0, 0, reach);
+  return new T.Matrix4().fromArray(mixed).multiply(new T.Matrix4().fromArray(square).invert()).multiply(local);
+}
+
 /** Split brows and lashes off the hair of `root`. Gives a function that shows the version for a camera and a picture height
  * in pixels, or nothing when there is no such hair. Call it before the scene is first drawn.
  *
  * The renderer spreads light in skin only while no moving skin or hair in the scene can be seen through. A mesh that hangs
- * on one bone does not count. So hairs that follow several bones or change shape stay as they are. */
+ * on one bone does not count. So hairs that change shape with a face are split into groups that move alike, and each group
+ * follows the face with one matrix. Hairs that follow several bones stay as they are. */
 export function fineHair(root) {
   const hair = [], eyes = [];
   root.updateMatrixWorld(true);
@@ -51,66 +94,88 @@ export function fineHair(root) {
   });
   if (!hair.length || !eyes.length) return null;
   const inside = p => eyes.some(e => e.distanceTo(p) < NEAR);
-  const versions = WIDTHS.map(() => []), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+  const versions = WIDTHS.map(() => []), moving = [], a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
   let count = 0, middle;
   for (const node of hair) {
     const g = node.geometry, {position: at, normal, color: paint} = g.attributes, used = new Uint8Array(at.count);
-    if (g.morphAttributes.position?.length) continue;
-    let fine = 0;
+    const shapes = (g.morphAttributes.position ?? []).map((shape, slot) => ({shape, slot}))
+      .filter(({shape}) => shape.array.some(v => v !== 0));
+    if (shapes.length && !g.morphTargetsRelative) continue;
+    const fine = [];
     for (const [from, to] of strands(g.index, at.count)) {
       if (!inside(a.fromBufferAttribute(at, 2 * from))) continue;
       let long = 0;
       for (let j = from; j < to && long <= SHORT; j++) long += a.fromBufferAttribute(at, 2 * j).distanceTo(b.fromBufferAttribute(at, 2 * j + 2));
       if (long > SHORT) continue;
-      fine++;
+      fine.push([from, to]);
       used.fill(1, 2 * from, 2 * to + 2);
     }
-    const keep = [], place = new Map();
-    used.forEach((u, i) => { if (u) { place.set(i, keep.length); keep.push(i); } });
-    const bone = fine && node.isSkinnedMesh ? carrier(node, keep) : 0;
-    if (!fine || bone < 0) continue;
-    count += fine;
+    const all = [];
+    used.forEach((u, i) => { if (u) all.push(i); });
+    const bone = fine.length && node.isSkinnedMesh ? carrier(node, all) : 0;
+    if (!fine.length || bone < 0) continue;
+    count += fine.length;
     const [parent, move] = node.isSkinnedMesh ?
       [node.skeleton.bones[bone], node.skeleton.boneInverses[bone].clone().multiply(node.bindMatrix)] : [node.parent, node.matrix.clone()];
-    const turn = new T.Matrix3().getNormalMatrix(move), split = [[], []];
-    for (let t = 0; t < g.index.count; t++) { const i = g.index.getX(t); split[used[i]].push(used[i] ? place.get(i) : i); }
-    g.setIndex(split[0]);
-    node.visible = split[0].length > 0;
+    // Root and tip of a hair under each shape say how it moves. Where it is counts a little too.
+    const size = 6 * shapes.length + 3, moves = new Float64Array(size * fine.length);
+    if (shapes.length) fine.forEach(([from, to], n) => {
+      shapes.forEach(({shape}, k) => [from, to].forEach((j, end) => a.fromBufferAttribute(shape, 2 * j).toArray(moves, n * size + 6 * k + 3 * end)));
+      a.fromBufferAttribute(at, 2 * from).multiplyScalar(.05).toArray(moves, n * size + size - 3);
+    });
+    const group = shapes.length ? alike(moves, size, fine.length) : new Uint8Array(fine.length);
+    const member = new Int16Array(at.count).fill(-1), parts = Array.from({length: Math.max(...group) + 1}, () => ({keep: [], index: []}));
+    const place = new Uint32Array(at.count), rest = [];
+    fine.forEach(([from, to], n) => {
+      const {keep} = parts[group[n]];
+      for (let i = 2 * from; i < 2 * to + 2; i++) { member[i] = group[n]; place[i] = keep.length; keep.push(i); }
+    });
+    for (let t = 0; t < g.index.count; t++) { const i = g.index.getX(t); if (member[i] < 0) rest.push(i); else parts[member[i]].index.push(place[i]); }
+    g.setIndex(rest);
+    node.visible = rest.length > 0;
+    const turn = new T.Matrix3().getNormalMatrix(move), back = move.clone().invert();
     const [own] = [node.material].flat(), thin = own.clone();
     thin.transparent = true;
     thin.depthWrite = false;
     middle ??= {parent, at: eyes.reduce((sum, e) => sum.add(e), new T.Vector3()).divideScalar(eyes.length).applyMatrix4(move)};
-    WIDTHS.forEach((least, k) => {
-      const position = new Float32Array(3 * keep.length), facing = position.slice(), colour = new Float32Array(4 * keep.length);
-      for (let i = 0; i < keep.length; i += 2) {
-        a.fromBufferAttribute(at, keep[i]).applyMatrix4(move);
-        b.fromBufferAttribute(at, keep[i + 1]).applyMatrix4(move);
-        const width = a.distanceTo(b), drawn = Math.max(width, least);
-        // A tip runs out to a point. It keeps the direction of the step before it and gets fainter instead.
-        if (width > 1e-6) c.copy(b).sub(a).divideScalar(width);
-        if (drawn > width) {
-          a.add(b).multiplyScalar(.5).addScaledVector(c, -drawn / 2);
-          b.copy(a).addScaledVector(c, drawn);
+    for (const {keep, index} of parts) if (keep.length) {
+      const meshes = WIDTHS.map((least, k) => {
+        const position = new Float32Array(3 * keep.length), facing = position.slice(), colour = new Float32Array(4 * keep.length);
+        for (let i = 0; i < keep.length; i += 2) {
+          a.fromBufferAttribute(at, keep[i]).applyMatrix4(move);
+          b.fromBufferAttribute(at, keep[i + 1]).applyMatrix4(move);
+          const width = a.distanceTo(b), drawn = Math.max(width, least);
+          // A tip runs out to a point. It keeps the direction of the step before it and gets fainter instead.
+          if (width > 1e-6) c.copy(b).sub(a).divideScalar(width);
+          if (drawn > width) {
+            a.add(b).multiplyScalar(.5).addScaledVector(c, -drawn / 2);
+            b.copy(a).addScaledVector(c, drawn);
+          }
+          a.toArray(position, 3 * i);
+          b.toArray(position, 3 * i + 3);
+          for (const e of [i, i + 1]) colour.set([...paint ? [paint.getX(keep[e]), paint.getY(keep[e]), paint.getZ(keep[e])] : [1, 1, 1], drawn > 0 ? width / drawn : 1], 4 * e);
         }
-        a.toArray(position, 3 * i);
-        b.toArray(position, 3 * i + 3);
-        for (const e of [i, i + 1]) colour.set([...paint ? [paint.getX(keep[e]), paint.getY(keep[e]), paint.getZ(keep[e])] : [1, 1, 1], drawn > 0 ? width / drawn : 1], 4 * e);
-      }
-      keep.forEach((i, e) => a.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(facing, 3 * e));
-      const small = new T.BufferGeometry();
-      small.setAttribute('position', new T.BufferAttribute(position, 3));
-      small.setAttribute('normal', new T.BufferAttribute(facing, 3));
-      small.setAttribute('color', new T.BufferAttribute(colour, 4));
-      small.setIndex(split[1]);
-      const mesh = new T.Mesh(small, k ? thin : own);
-      mesh.name = `${node.name} fine ${k}`;
-      mesh.frustumCulled = mesh.visible = false;
-      parent.add(mesh);
-      versions[k].push(mesh);
-    });
+        keep.forEach((i, e) => a.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(facing, 3 * e));
+        const small = new T.BufferGeometry();
+        small.setAttribute('position', new T.BufferAttribute(position, 3));
+        small.setAttribute('normal', new T.BufferAttribute(facing, 3));
+        small.setAttribute('color', new T.BufferAttribute(colour, 4));
+        small.setIndex(index);
+        const mesh = new T.Mesh(small, k ? thin : own);
+        mesh.name = `${node.name} fine ${k}`;
+        mesh.frustumCulled = mesh.visible = false;
+        parent.add(mesh);
+        versions[k].push(mesh);
+        return mesh;
+      });
+      if (!shapes.length) continue;
+      meshes.forEach(mesh => { mesh.matrixAutoUpdate = false; });
+      moving.push({node, meshes, move, back, steps: shapes.map(({shape, slot}) => ({slot, step: follow(keep, at, shape)}))});
+    }
   }
   if (!count) return null;
   let shown = -1;
+  const sum = new T.Matrix4();
   /** How wide a pixel is at the eyes decides. */
   return function pick(camera, pixels) {
     middle.parent.updateWorldMatrix(true, false);
@@ -123,6 +188,16 @@ export function fineHair(root) {
     if (pixel < 6e-5) k = 0;
     if (k !== shown) versions.forEach((list, n) => list.forEach(mesh => { mesh.visible = n === k; }));
     shown = k;
+    for (const {node, meshes, move, back, steps} of moving) {
+      sum.identity();
+      for (const {slot, step} of steps) {
+        const weight = node.morphTargetInfluences?.[slot] ?? 0;
+        if (weight) step.elements.forEach((v, n) => { sum.elements[n] += weight * v; });
+      }
+      const mesh = meshes[k];
+      mesh.matrix.copy(move).multiply(sum).multiply(back);
+      mesh.matrixWorldNeedsUpdate = true;
+    }
     return {version: k, pixel, width: WIDTHS[k], strands: count};
   };
 }

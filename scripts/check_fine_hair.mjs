@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Compare brows and lashes of the live view with the same hairs averaged over 64 places of the pixel grid, on the GPU:
- * how dark they are and how much they flicker. Widened hairs that nothing shows through must fail.
+ * how dark they are and how much they flicker. Widened hairs that nothing shows through must fail. Hairs that a face moves
+ * have to be where its shapes put them.
  * node scripts/check_fine_hair.mjs
  * Install playwright-core under out/vis. Use CHROMIUM_PATH for a different browser.
  */
@@ -102,17 +103,79 @@ async function field(crowd) {
   return {crowd,rows,left,short,total:index.length,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
 }
 
+/** Runs in the page. Hairs of two lids that turn against each other, and how far the drawn hairs lie from them in mm. */
+async function lids() {
+  const T=await import('three/webgpu'),{fineHair}=await import('/fine_hair.mjs');
+  const model=new T.Group(),head=new T.Group(),paint=(name,geometry)=>{
+    const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial());
+    mesh.material.name=name;
+    head.add(mesh);
+    return mesh;
+  };
+  // The head is turned and off the middle, as in a walk.
+  head.position.set(.3,1.6,.1);
+  head.rotation.set(.2,.5,-.1);
+  model.add(head);
+  for(const x of [-.03,.03])paint('Corneal film and sclera',new T.SphereGeometry(.001,8,6).translate(x,0,-.02));
+  const points=[],index=[],shapes=[[],[]];
+  for(let i=0;i<300;i++) {
+    const lid=i%2?1:-1,x=(i%30-15)*.001,y=lid*(.004+(i%7)*3e-4),from=points.length/3;
+    for(let j=0;j<=6;j++)for(const side of [-1,1]) {
+      const p=[x+side*3.5e-5,y+lid*j*5e-4,j*8e-4];
+      points.push(...p);
+      // Each lid turns by about half a radian around a line behind it. The second shape lifts both.
+      shapes[0].push(0,-lid*.5*(p[2]+.012),lid*.5*p[1]);
+      shapes[1].push(0,.004,p[0]*.1);
+    }
+    for(let j=0;j<6;j++){const k=from+2*j;index.push(k,k+1,k+2,k+1,k+3,k+2);}
+  }
+  const geometry=new T.BufferGeometry(),three=v=>new T.BufferAttribute(new Float32Array(v),3);
+  geometry.setAttribute('position',three(points));
+  geometry.setAttribute('normal',three(points.map((_,i)=>+(i%3===2))));
+  geometry.morphAttributes.position=shapes.map(three);
+  geometry.morphTargetsRelative=true;
+  geometry.setIndex(index);
+  const mesh=paint('Hair',geometry);
+  mesh.updateMorphTargets();
+  mesh.name='lashes';
+  const camera=new T.PerspectiveCamera(30,1,.01,10);
+  camera.position.set(.3,1.6,.2);
+  const pick=fineHair(model),rows=[],p=new T.Vector3();
+  const miss=weights=>{
+    model.updateMatrixWorld(true);
+    let worst=0;
+    const drawn=[];
+    head.traverse(n=>{if(n.isMesh&&n.visible&&n.name==='lashes fine 0')for(let i=0;i<n.geometry.attributes.position.count;i++)drawn.push(p.fromBufferAttribute(n.geometry.attributes.position,i).applyMatrix4(n.matrixWorld).toArray());});
+    for(let i=0;i<points.length;i+=3) {
+      p.fromArray(points,i);
+      shapes.forEach((shape,k)=>{p.x+=weights[k]*shape[i];p.y+=weights[k]*shape[i+1];p.z+=weights[k]*shape[i+2];});
+      p.applyMatrix4(head.matrixWorld);
+      worst=Math.max(worst,Math.min(...drawn.map(([x,y,z])=>Math.hypot(x-p.x,y-p.y,z-p.z))));
+    }
+    return worst*1e3;
+  };
+  for(const weights of [[0,0],[1,0],[.4,1]]) {
+    // The planted fault: hairs that are not told of the new weights.
+    const stale=miss(weights);
+    weights.forEach((w,k)=>{mesh.morphTargetInfluences[k]=w;});
+    // So close that the version with the true widths is shown.
+    const {version,strands}=pick(camera,4096);
+    rows.push({weights,version,strands,missMm:miss(weights),staleMm:stale});
+  }
+  return {rows,left:mesh.visible};
+}
+
 let browser;
 try {
   const [url]=await once(server.stdout,'data').then(([d])=>String(d).trim().split('\n'));
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
-  const open=async crowd=>{
+  const open=async (crowd,work=field)=>{
     const page=await browser.newPage();
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
-    return page.evaluate(field,crowd);
+    return page.evaluate(work,crowd);
   };
-  const runs=await Promise.all([open(6),open(400)]);
+  const [moved,...runs]=await Promise.all([open(undefined,lids),open(6),open(400)]);
   const results=[],record=(what,value,least,most)=>results.push({what,value,least,most,ok:value>=least&&value<=most});
   for(const {crowd,rows,left,short,total,strands} of runs) {
     record(`${crowd} hairs: brow hairs found`,strands,crowd,crowd);
@@ -131,8 +194,16 @@ try {
       record(at+': flicker over that of true hairs',live.flicker/truth.flicker,0,.5);
     }
   }
+  record('hairs of a moving face: all found',moved.rows[0].strands,300,300);
+  record('hairs of a moving face: none left behind',+moved.left,0,0);
+  for(const {weights,version,missMm,staleMm} of moved.rows) {
+    const at=`hairs of a moving face at ${weights.join(' and ')}`;
+    record(at+': true widths up close',version,0,0);
+    record(at+': mm from where its shapes put them',missMm,0,.02);
+    if(weights.some(w=>w))record(at+': mm if they did not follow, a planted fault',staleMm,1,Infinity);
+  }
   const ok=results.every(r=>r.ok);
-  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,runs},null,2));
+  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,moved,runs},null,2));
   assert(ok,'Brows and lashes of the live view differ from the true hairs');
 } finally {
   await browser?.close();
