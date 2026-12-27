@@ -450,7 +450,12 @@ async function boot() {
       const pause=()=>{playing=false;toggle.textContent='Play';};
       // Taking hold of the moving handle changes no value, so it sends no input.
       slider.onpointerdown=pause;
-      slider.oninput=()=>{time=slider.valueAsNumber;pause();};
+      slider.oninput=()=>{
+        // A range input can round the last glTF key when it writes a decimal. Compare at the key's precision.
+        const seconds=slider.valueAsNumber;
+        time=Math.fround(seconds)===clip.duration?clip.duration:seconds;
+        pause();
+      };
       clock=document.createElement('output');
       bar.append(slider,clock);
     }
