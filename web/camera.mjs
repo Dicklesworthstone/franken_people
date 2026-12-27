@@ -24,7 +24,7 @@ const SITES = [.25, .5, .25], ARRIVES = [.5, 1, .6];
 /** Noise of the readout in electrons, for each sensor pixel of so many micrometres. */
 const READ = 1.2, PIXEL_UM = 6;
 /** Sensitivity that a photographer would set in each light. Lamps and sun give plenty, a window indoors does not. */
-export const SENSITIVITY = {daylight: 100, softbox: 100, portrait: 100, rim: 100, overcast: 200, window: 800};
+export const SENSITIVITY = {daylight: 100, softbox: 100, portrait: 100, headshot: 100, rim: 100, overcast: 200, window: 800};
 
 /** Weights of a blur with this sigma in pixels, from the middle outwards. A pixel is already the mean over its square, so
  * a blur narrower than that only moves a little light to the next pixel. */

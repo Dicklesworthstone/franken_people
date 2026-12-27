@@ -257,7 +257,7 @@ A whole body stands on a studio floor that curves up into a wall all round. The 
 node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --capture out/stills --shots body:20,face:15,hand:15
 ```
 
-Expect about 8 seconds for 512 frames of 640 by 900 pixels on an Apple M5 Ultra. Take 4096 for a close view of an eye, where fewer frames leave the sky as a ring of dots in the pupil. `--photo` works with `--light daylight`, `window`, `softbox`, `portrait`, `rim` or `overcast` and needs the studio preset. `--turn 180` walks the lamps around to light a back.
+Expect about 8 seconds for 512 frames of 640 by 900 pixels on an Apple M5 Ultra. Take 4096 for a close view of an eye, where fewer frames leave the sky as a ring of dots in the pupil. `--photo` works with `--light daylight`, `window`, `softbox`, `portrait`, `headshot`, `rim` or `overcast` and needs the studio preset. `headshot` is a tall softbox 30 degrees to one side of the face and 40 above, a low fill and a rim strip, before a dark backdrop. The tone curve steepens the tones about middle grey by a power of 1.2, keeps their hue and ends in the Khronos PBR Neutral shoulder, so skin keeps its colour. The live view uses the same shoulder. `--turn 180` walks the lamps around to light a back.
 
 To compare two haircuts on the same head, use [`--match-head`](portrait.md#compare-two-haircuts-on-one-head) with the first portrait capture. Use head stills at time zero or a head film recorded with `--shutter 0`. It keeps the near and far clipping planes, light target, light radius and focus distance fixed even when the hair tips move.
 

@@ -79,7 +79,7 @@ opt.light??=editing?'window':opt.capture||opt.photo?'daylight':undefined;
 if(!['studio','cinematic','parity'].includes(opt.preset))throw Error('Unknown visual preset');
 if(!['full','none','ground','shadows'].includes(opt.staging))throw Error('Unknown staging');
 if(!['on','off'].includes(opt.stage))throw Error('Unknown stage');
-if(opt.light!==undefined&&!['daylight','window','rim','overcast','softbox','portrait'].includes(opt.light))throw Error('Unknown light');
+if(opt.light!==undefined&&!['daylight','window','rim','overcast','softbox','portrait','headshot'].includes(opt.light))throw Error('Unknown light');
 const forms=['adult','woman','short','tall','muscular'];
 if(opt.pair!==undefined && (opt.pair.split(',').length!==2 || !opt.pair.split(',').every(name=>forms.includes(name))))
   throw Error('Expected two comma-separated forms from '+forms.join(', ')+'.');

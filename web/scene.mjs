@@ -25,7 +25,11 @@ export async function createStudio(canvas,options,onError) {
     ...(photo?{outputType:T.HalfFloatType}:{})});
   await renderer.init();
   // As bright as a photograph from the same place. See `rig`.
-  if (!photo && preset === 'studio') renderer.toneMappingExposure = 2.4;
+  if (!photo && preset === 'studio') {
+    renderer.toneMappingExposure = 2.4;
+    // The tone curve of the photographs. See CONTRAST in exposure.mjs.
+    renderer.toneMapping = T.NeutralToneMapping;
+  }
   const device=renderer._device;
   if (!device || !renderer.info.f3d) throw Error('FrankenThreeD WebGPU unavailable.');
   device.addEventListener('uncapturederror', event => onError(event.error.message));
@@ -195,7 +199,13 @@ export function rig(setup,scale,turn=0) {
       panel(0xf6f5fa,2.6,[.5,1.3,-.9],[.4,.25])],sky:sky(.95,0xd6e5ff,0xd5b99e)},
     rim:{exposure:2.7,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
       panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6e5ff,0xd5b99e)},
-    overcast:{exposure:2.6,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)}
+    overcast:{exposure:2.6,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)},
+    // A studio head shot: a tall softbox 1.3 m away, 30 degrees to one side of the face and 40 above, a broad low
+    // fill from the other side and a narrow strip behind, before a dark backdrop. Fill and rim give about an eighth
+    // and a seventh of the key, so the shadow side holds its shape.
+    headshot:{exposure:2.6,lamps:[panel(0xf3f7ff,4.45,[-.495,.884,.854],[.625,1.05]),
+      panel(0xf3f7ff,.58,[1.611,.432,-.263],[1.8,1.2]),panel(0xf8fbff,.62,[.889,.584,-.854],[.15,.7])],
+      sky:sky(.36,0xc9ccd2,0x9c9a97)}
   }[setup];
 }
 
@@ -235,7 +245,9 @@ export function illuminate(scene,setup,level,surrounded) {
       [0xfff6eb,.93,-.23,level+.55,.82,true],[0xe3f3ff,.75,.93,level+.14,.52,true],
       [0xffebd7,.21,.27,level-.48,.56,true],[0xe3edff,1.86,.38,level+.59,-.62,true]],
     rim:[[0xd3dfff,.85,2,1.5,5],[0xffdfb5,4,-3,4,-2],[0xfff0eb,.64,-3,2,3]],
-    overcast:[[0xfff8f3,1.42,2,2,4],[0xd6e2ff,1.22,-3,2.5,3]]
+    overcast:[[0xfff8f3,1.42,2,2,4],[0xd6e2ff,1.22,-3,2.5,3]],
+    // The photograph's lamps from their centres, as bright as the portrait's are for their own.
+    headshot:[[0xf3f7ff,1.81,-.495,.884,.854],[0xf3f7ff,.33,1.611,.432,-.263],[0xf8fbff,.34,.889,.584,-.854]]
   }[setup];
   for (const args of lights) light(...args);
   return lights;
