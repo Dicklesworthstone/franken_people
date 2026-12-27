@@ -43,6 +43,31 @@ class SlidingEnds(unittest.TestCase):
         earlier = Fraction(19, 4)
         self.assertIsNone(_endpoints([piece(0, 0, earlier), piece(1, earlier, 11, 1, 1)], Fraction(1)))
 
+    def test_exact_diagonal_whose_end_is_never_a_bisection_midpoint(self):
+        # The changes at 5 and 15 force slope -1 and intercept zero.
+        # The two end pieces meet that line at 5/3 and 18.
+        pieces = [piece(0, 0, 5, Fraction(-1, 4), Fraction(-9, 2)),
+                  piece(1, 5, 15, Fraction(-9, 2), Fraction(-31, 2)),
+                  piece(2, 15, 20, Fraction(-31, 2), Fraction(-59, 3))]
+        x, y, _, square = _endpoints(pieces, Fraction(1), budget=1)
+        self.assertEqual((x, y), (Fraction(5, 3), 18))
+        self.assertEqual(square, 2*(y-x)**2)
+
+    def test_excluded_end_is_not_a_second_strip(self):
+        # The shallow end would fit alone, but even the shortest
+        # positive interval of the steep edge breaks one of the bounds.
+        pieces = [piece(0, 0, 12, -24, 0), piece(1, 12, 24, HALF, HALF)]
+        self.assertIsNone(_endpoints(pieces, Fraction(1)))
+
+    def test_uncertain_pair_does_not_hide_a_later_example(self):
+        first = [piece(0, 0, 11), piece(1, 11, 12, far=2)]
+        with self.assertRaisesRegex(ValueError, "inconclusive"):
+            search(first, {0, 1}, 1/1024, 0, 1, 0, budget=1)
+        other = [piece(1, 20, 29), piece(0, 29, 36)]
+        result = search(first+other, {0, 1}, 1/1024, 0, 1, 0, budget=1)
+        self.assertGreaterEqual(result["start_px"][0], 20)
+        self.assertEqual(result["strip_ids"], [0, 1])
+
     def test_nearest_limit_can_be_between_every_sample(self):
         # The larger inverse depth is on just one side of a narrow inner piece.
         end = Fraction(51, 10)

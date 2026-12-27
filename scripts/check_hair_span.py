@@ -27,6 +27,7 @@ from study_hair import ANGLES, CASES, HEIGHT, WIDTH
 SIDES = {"top": (0, 1), "bottom": (0, -1), "left": (1, 1), "right": (1, -1)}
 HALF = Fraction(1, 2)
 LIMIT_MM = 10
+MAX_BOXES = 4096
 
 
 class _Chord(NamedTuple):
@@ -78,7 +79,55 @@ def _through(corners, u, h):
             yield a.x + t*(b.x-a.x), a.y + t*(b.y-a.y)
 
 
-def _endpoints(pieces, scale, *, budget=4096):
+def _isolated_ends(first, last, knots):
+    """Yield exact endpoints for isolated lines, None for continuous families.
+
+    For y = m*x + b the intercept at a point (u, h) is h - m*u.
+    The band at a break allows a range one pixel wide. Each end piece
+    allows the interval between the intercepts of its endpoints. Try
+    both orders. Each lower bound must be no larger than each upper
+    bound. The resulting linear constraints on m include both limits.
+    """
+    def ends(piece):
+        a, b, edge = piece
+        pair = ((a, edge.height(a)), (b, edge.height(b)))
+        return pair, pair[::-1]
+
+    for (a, b), (c, d) in product(ends(first), ends(last)):
+        lower = [a, c] + [(u, h-HALF) for u, h in knots]
+        upper = [b, d] + [(u, h+HALF) for u, h in knots]
+        lo, hi = Fraction(-1), Fraction(1)
+        for (x, p), (y, q) in product(lower, upper):
+            # p - m*x <= q - m*y
+            if x < y:
+                hi = min(hi, (q-p)/(y-x))
+            elif x > y:
+                lo = max(lo, (q-p)/(y-x))
+            elif p > q:
+                break
+            if lo > hi:
+                break
+        else:
+            left, right = first[2], last[2]
+            if lo != hi or lo in (left.slope, right.slope):
+                yield None
+                continue
+            bottom = max(h-lo*u for u, h in lower)
+            top = min(h-lo*u for u, h in upper)
+            if bottom != top:
+                yield None
+                continue
+            x = (bottom-left.intercept)/(left.slope-lo)
+            y = (bottom-right.intercept)/(right.slope-lo)
+            if first[0] <= x < first[1] and last[0] < y <= last[1]:
+                yield x, y
+
+
+class _Inconclusive(ValueError):
+    """The endpoint search stopped with unexamined boxes."""
+
+
+def _endpoints(pieces, scale, *, budget=MAX_BOXES):
     """Search endpoints on the first and last pieces, retaining every internal break.
 
     With x and y sliding along the end pieces, the test at a fixed internal
@@ -117,11 +166,18 @@ def _endpoints(pieces, scale, *, budget=4096):
             return x, y, 1 / inverse, square / inverse**2
         return None
 
+    def blocked(values, corners):
+        # Valid endpoints always give positive weight to a valid corner.
+        return all(test > 0 or test == 0 and (line.x == b or line.y == c)
+                   for test, line in zip(values, corners, strict=True))
+
     # Visit siblings before subdividing again. A limiting equality in
     # one corner must not consume the whole budget ahead of another.
     pending = deque([(a, b, c, d)])
+    check_lines = True
     while pending:
-        need(budget > 0, "inconclusive endpoint search, subdivision budget exhausted")
+        if budget <= 0:
+            raise _Inconclusive("inconclusive endpoint search, subdivision budget exhausted")
         budget -= 1
         lo, hi, p, q = pending.popleft()
         corners = [chord(x, y) for x, y in product((lo, hi), (p, q))]
@@ -131,13 +187,13 @@ def _endpoints(pieces, scale, *, budget=4096):
         # Squared length is convex, hence bounded above by its corner maximum.
         if max(line.square(scale) for line in corners) <= LIMIT_MM**2 * lower**2:
             continue
-        if any(all(sign*line.rise > line.width for line in corners) for sign in (-1, 1)):
+        if any(blocked((sign*line.rise-line.width for line in corners), corners) for sign in (-1, 1)):
             continue
         x, y = (lo+hi)/2, (p+q)/2
         if match := example(chord(x, y)):
             return match
         for u, h in knots:
-            if any(all(sign*line.error(u, h) > line.width*HALF for line in corners) for sign in (-1, 1)):
+            if any(blocked((sign*line.error(u, h)-line.width*HALF for line in corners), corners) for sign in (-1, 1)):
                 break
         else:
             for line in corners:
@@ -147,6 +203,18 @@ def _endpoints(pieces, scale, *, budget=4096):
                 for left, right in _through(corners, *forced):
                     if match := example(chord(left, right)):
                         return match
+            if check_lines:
+                # Isolated solutions may have coordinates no bisection
+                # can reach. Check them once, before the first split.
+                check_lines = False
+                family = False
+                for ends in _isolated_ends(pieces[0], pieces[-1], knots):
+                    if ends is None:
+                        family = True
+                    elif match := example(chord(*ends)):
+                        return match
+                if not family:
+                    return None
             if hi-lo >= q-p:
                 pending.extend(((x, hi, p, q), (lo, x, p, q)))
             else:
@@ -176,9 +244,10 @@ def _describe(pieces, match, axis, sign, base):
                 strip_ids=sorted({e["strip"] for e in edges}))
 
 
-def search(profile, selected, step, axis, sign, base):
+def search(profile, selected, step, axis, sign, base, *, budget=MAX_BOXES):
     """Return one example. A shorter piece of one hair can extend onto a neighbour."""
     scale = Fraction(float(step))*1000
+    unresolved = False
     for run in _runs(profile, selected):
         if len({e.strip for _, _, e in run}) < 2:
             continue
@@ -192,8 +261,14 @@ def search(profile, selected, step, axis, sign, base):
                 pieces = run[i:j+1]
                 if all(e.strip == first.strip for _, _, e in pieces):
                     break
-                if match := _endpoints(pieces, scale):
+                try:
+                    match = _endpoints(pieces, scale, budget=budget)
+                except _Inconclusive:
+                    unresolved = True
+                    continue
+                if match:
                     return _describe(pieces, match, axis, sign, base)
+    need(not unresolved, "inconclusive endpoint search, subdivision budget exhausted")
     return None
 
 

@@ -490,6 +490,40 @@ silhouette at sampled endpoints. Two strips may belong to different locks.
 Inspect the pictures for interior edges and the shape of each clump.
 Photographic acceptance remains a separate review.
 
+### Check a line that begins between pixels
+
+Use [check_hair_span.py](../scripts/check_hair_span.py) to follow particular
+scalp strips in a complete hair study. For example, these strands meet
+near the lower edge of the bob in the 135° still. Strip numbers refer
+to this export and can change when a haircut changes.
+
+```bash
+python3 -B scripts/check_hair_span.py out/hair bob-26 stills 2 right 11928 12520 12523
+python3 -B scripts/check_hair_span.py out/hair bob-26 turn 12 left 8875 9273 9274
+```
+
+The frame index starts at zero in each sequence. Choose `top` or `bottom`
+to scan along columns, `left` or `right` to scan along rows. Give at least
+two distinct strip IDs. The reader checks the recorded head, pose, camera
+and photograph. It keeps the face, ears and every other strand in the
+visibility test. Only the selected strips may supply the line. Establish
+their membership in a lock separately.
+
+The endpoints can slide along the projected edges. Each end must contribute
+some width. At every break, both sides must stay within half a pixel of
+the chord. The scan direction must be the longer axis of the chord or
+tie for longest. The length uses the nearest depth over the entire line,
+including both sides of each break. This can differ from a length that
+uses only the pixel centres.
+
+`span` gives one example over 10 mm, with the exact endpoint coordinates
+along the scan axis in `exact_scan_px`. Another pair of endpoints can give
+a longer example. A successful search with `span: null` rules out a match
+only for that selection, side and view. If the reader reaches its limit of
+4,096 search regions for one pair of edges, it tries the remaining pairs.
+If any pair remains undecided and no example is found, it reports an
+inconclusive search and exits with an error. The original study stays intact.
+
 ### Compare two haircuts on one head
 
 A stray tip can change the light target and how finely the shadows are
