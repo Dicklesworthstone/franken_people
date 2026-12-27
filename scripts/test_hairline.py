@@ -1,7 +1,7 @@
 """Area, density and calibrated silhouette controls for the head turn study."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
-from copy import deepcopy
+from copy import copy, deepcopy
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -13,12 +13,48 @@ import numpy as np
 from PIL import Image
 
 from check_hairline import (Groom, band_areas, changed_strips, check_hair_attributes,
-                            instant, transition)
+                            check_tint, instant, skin_tint, transition)
 from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samples, edges,
                                 outline, project, spans, trace_outline)
 from study_files import read
 from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_studio, check_timeline,
                         checked_export, collect, frame_errors, portrait_lighting, publication, rgb_blocks)
+
+
+class SkinTintTests(unittest.TestCase):
+    def setUp(self):
+        # The first three points belong to the face. A texture cut doubles
+        # the first point, which also belongs to the left ear.
+        self.points = np.array([[1, 0, 0], [-1, 0, 0], [1, 0, 0],
+                                [2, 0, 0], [1, 0, 0], [-1, 0, 0], [-2, 0, 0]])
+        self.rgb = np.full((len(self.points), 3), 0.5)
+
+    def check(self):
+        check_tint(self.points, self.rgb[:3], self.rgb[3:5], self.rgb[5:])
+
+    def test_only_copies_of_the_same_point_need_the_same_colour(self):
+        self.rgb[[0, 2, 4], 1] = 0.4
+        self.rgb[[3, 6], 0] = [0.6, 0.7]
+        self.check()
+
+    def test_texture_cut_and_each_ear_keep_the_same_tint(self):
+        for i in (0, 1, 2, 4, 5):
+            self.rgb[i, 2] = np.nextafter(0.5, 1.)
+            with self.assertRaisesRegex(ValueError, "different skin tint"):
+                self.check()
+            self.rgb[i, 2] = 0.5
+
+    def test_both_ears_must_share_points_with_the_face(self):
+        for i, name in ((4, "pinna_L"), (5, "pinna_R")):
+            self.points[i, 1] = 1
+            with self.assertRaisesRegex(ValueError, name):
+                self.check()
+            self.points[i, 1] = 0
+
+    def test_nonfinite_tint_is_invalid_even_off_the_seam(self):
+        self.rgb[6, 0] = np.nan
+        with self.assertRaisesRegex(ValueError, "invalid skin tint"):
+            self.check()
 
 
 class PigmentTests(unittest.TestCase):
@@ -685,11 +721,44 @@ class OutlineTests(unittest.TestCase):
         self.assertIn('"span_mm"', json.dumps(row, allow_nan=False))
 
 
+def check_ear_tint(path, groom):
+    """Damage one copy of a real scalp point in each ear's colour buffer."""
+    model = groom.model
+    draws = {m["name"]: m["primitives"][0]["attributes"] for m in model.doc["meshes"]}
+    fields = model.doc["accessors"]
+    face = fields[draws["face"]["POSITION"]]["count"]
+    _, first, ids = np.unique(model.vertices, axis=0, return_index=True, return_inverse=True)
+    same = first[ids.ravel()]
+    start = face
+    for name in ("pinna_L", "pinna_R"):
+        rgb = fields[draws[name]["COLOR_0"]]
+        end = start + rgb["count"]
+        shared = np.flatnonzero(same[start:end] < face)
+        i = int(shared[len(shared)//2])
+        view = model.doc["bufferViews"][rgb["bufferView"]]
+        offset = model.start + view.get("byteOffset", 0) + rgb.get("byteOffset", 0)
+        data = bytearray(model.blob)
+        data[offset + 12*i] ^= 1  # One bit of the red float, little endian.
+        broken = copy(model)
+        broken.blob = data
+        try:
+            skin_tint(broken)
+        except ValueError as err:
+            if "different skin tint at a shared point" not in str(err):
+                raise
+        else:
+            raise AssertionError(f"accepted split tint on {name}")
+        print(json.dumps(dict(file=path.name, sha256=groom.sha, damage=name+" tint",
+                              vertex=i, face_vertex=int(same[start+i]), rejected=True)), flush=True)
+        start = end
+
+
 def check_receipts(path):
     """Change one field at a time in the receipt for a real 26-year-old bob."""
     groom = Groom(path)
     original = read(path.with_suffix(".log"))
     publication(original, path, groom, 26)
+    check_ear_tint(path, groom)
     for detail, field, value, reason in (
         ("artifact", "published", False, "wrong portrait"),
         ("artifact", "sha256", "0"*64, "wrong portrait"),

@@ -281,10 +281,12 @@ Age can change the hairline. To isolate pigment it also changes the tone
 at **fixed age** on each fit. At least one scalp strip must change RGB.
 The reader checks the native vertex formats and requires opaque hair in
 both exports. Every strip must keep its points, normals, widths, indices,
-weights and motion.
+weights and motion. The head and ears have separate draws. At each join
+and texture cut, all copies of a skin point must have identical RGB
+within that export. Each ear must share points with the face.
 Two further exports put coils on the man to identify his fine fringe.
 The report includes all 18 publication receipts and the results of
-[damaging the receipts](../scripts/test_hairline.py) in memory.
+[damaging the receipts and ear colours](../scripts/test_hairline.py) in memory.
 
 The reader also compares each decoded movie frame with its source PNG.
 It averages red, green and blue separately in 8 × 8 pixel squares and

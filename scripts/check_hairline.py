@@ -50,12 +50,43 @@ def changed_strips(first, stop, base, other):
     return int(altered.sum())
 
 
+def check_tint(points, face, left, right):
+    """The ears draw copies of the scalp edge. Atlas cuts also repeat points."""
+    colour = np.concatenate((face, left, right))
+    need(colour.shape == points.shape and np.isfinite(colour).all(), "invalid skin tint")
+    _, first, inverse = np.unique(points, axis=0, return_index=True, return_inverse=True)
+    same = first[inverse.ravel()]
+    need(np.array_equal(colour, colour[same]), "different skin tint at a shared point")
+    start = len(face)
+    for name, ear in (("pinna_L", left), ("pinna_R", right)):
+        need((same[start:start+len(ear)] < len(face)).any(), f"no face join at {name}")
+        start += len(ear)
+
+
+def skin_tint(model):
+    """Read RGB in the same order as Export's three skin sections."""
+    def read(name):
+        mesh, = (m for m in model.doc["meshes"] if m["name"] == name)
+        draw, = mesh["primitives"]
+        attr = draw["attributes"]
+        fields = model.doc["accessors"]
+        need("COLOR_0" in attr, f"missing {name} tint")
+        field = fields[attr["COLOR_0"]]
+        need(field["componentType"] == 5126 and field["type"] == "VEC3"
+             and not field.get("normalized") and field["count"] == fields[attr["POSITION"]]["count"],
+             f"invalid {name} tint")
+        return model.read(attr["COLOR_0"])
+
+    check_tint(model.vertices, read("face"), read("pinna_L"), read("pinna_R"))
+
+
 class Groom:
     """One of the plain head turns accepted by check_hair_turn."""
 
     def __init__(self, path):
         model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
         doc = model.doc
+        skin_tint(model)
         self.model = model
         self.meta = doc["asset"]["extras"]
         self.sha = sha256(model.blob).hexdigest()
