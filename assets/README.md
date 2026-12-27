@@ -37,9 +37,9 @@ If the builder fails or a generated file disagrees with its own receipt, that pa
 3. [Catalog](../tools/build_atlas.py) preserves named solids. Each part has a primary joint and can specify a second attachment with endpoint locations. It stores its own deflated block, so looking up a femur inflates only that solid. Organs that fill the space the skeleton encloses, the [lungs, airway and diaphragm](../tools/sculpt/viscera.py), are added after it and drawn against its stored points. The receipt describes the available layers. Anatomy remains incomplete.
 4. [Portrait](../tools/build_portrait.py) uses a finer sampling of the common head, joins the ears to the skin, builds the mouth lining and nasal recesses, and assigns the anterior crowns to their respective jaws. The [portrait checks](../docs/portrait.md) distinguish closed components from a continuous skin surface.
 
-## Diagnosing a difference in the T11 vertebra
+## Diagnosing platform differences in the original solids
 
-Two builds of the pinned compiler produced different meshes from the same T11 recipe. To check the rotations alone, export `SCULTA` as above and run this in a directory with no `out/rotation-probe`. Each unit box puts an edge at x = 1, y = 0 before rotation. The maximum y of A and minimum x of B expose the sine and cosine respectively. The probe emitted identical OBJ files on both hosts. The scene bounds retain more precision.
+If the anatomy recipes agree but their meshes differ, check how the compiler evaluates rotations. Set `SCULTA` as above and run this in a directory with no `out/rotation-probe`. Read the scene bounds in full precision. Both builds wrote identical OBJ bytes for this probe.
 
 ```bash
 (
@@ -51,6 +51,9 @@ Two builds of the pinned compiler produced different meshes from the same T11 re
 units("mm")
 A=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,22.032395)
 B=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,122.638889)
+C=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,29.32600520399708)
+D=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,27)
+E=cyl(1,1,segs=12,axis=z) | move(0.8660254037844388,0.5,0) | rot(0,0,60)
 SCENE
     python3 - <<'PY'
 import json
@@ -61,20 +64,31 @@ with open("out/rotation-probe/scene.json", "rb") as source:
 if not scene["ok"] or scene["boolean_approximate"]:
     raise SystemExit("Sculta failed the strict check")
 parts = scene["parts"]
-for name, bound, axis in [("A", "bbox_max", 1), ("B", "bbox_min", 0)]:
+for name, bound, axis in [
+    ("A", "bbox_max", 1), ("B", "bbox_min", 0), ("C", "bbox_max", 1),
+    ("D", "bbox_max", 1), ("E", "bbox_min", 1),
+]:
     value = parts[name][bound][axis]
     print(name, struct.pack(">d", value).hex())
 PY
 )
 ```
 
-| Pinned build | A, maximum y (binary64) | B, minimum x (binary64) |
-|---|---|---|
-| macOS arm64 | `3fd802247565f13a` | `bfe1424b22a200fa` |
-| Linux x86_64 | `3fd802247565f139` | `bfe1424b22a200f9` |
+These are the binary64 bounds in millimetres from two builds of the pin.
 
-Each pair differs by one unit in the last place. In a diagnostic Linux build, changing just the sine of the first angle to the observed macOS value changed which Boolean path ran at the T11 union. The partial mesh went from 4,664 vertices to 9,049 and matched the macOS OBJ byte for byte. The probe identifies a source of variation. Keep comparing every original output against its receipt and the checked-in bytes.
+| Probe | What the bound measures | macOS arm64 | Linux x86_64 |
+|---|---|---|---|
+| A | Sine at 22.032395° in T11 | `3fd802247565f13a` | `3fd802247565f139` |
+| B | Cosine at 122.638889° in T11 | `bfe1424b22a200fa` | `bfe1424b22a200f9` |
+| C | Sine at a bend of the C1 sweep | `3fdf5886b7cd30cc` | `3fdf5886b7cd30cb` |
+| D | Sine of a hand rotation | `3fdd0e2e2b44de00` | `3fdd0e2e2b44de00` |
+| E | Residual height of a cylinder vertex | `3ca0000000000001` | `3ca4000000000001` |
 
+Each box has a corner at x = 1, y = 0 before rotation. D checks how you measure a rotation. On the Mac, a separate sine call gave `3fdd0e2e2b44de01`. The paired sine and cosine call agreed with the box. E checks the angle the cylinder computes as `2π × 7 / 12`. Converting 210 degrees to radians rounds differently. Moving that ring point close to the origin and turning it downwards exposes the small difference in the lower y bound.
+
+In a diagnostic Linux build, substituting the macOS sine for A changed the Boolean path at the T11 union. The partial mesh went from 4,664 vertices to 9,049 and matched the macOS OBJ byte for byte. With matching rotations and primitives except for sweep bends, the C1 mesh had the same vertices and triangles but 14 face lines were in a different order.
+
+The same experiment with the macOS paired results for rotations, spheres, cylinders, tori and sweep bends reproduced all 51 recorded OBJ files, all three receipts and all three packs on Linux. The unmodified Linux compiler still differed on nine meshes. Keep the original build, source, OBJ, receipt and pack comparisons in place. A diagnostic replay cannot qualify a build.
 ## Binary layout
 
 Rust checks the full digest of each pack before decoding. Coordinates are signed micrometres. Multibyte values are little-endian.
