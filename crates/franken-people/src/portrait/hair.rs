@@ -316,10 +316,27 @@ impl Growth {
         }
     }
 
+    /// A high root at the temple can be only a few millimetres from
+    /// bare skin. Fade the tint across that distance independently of
+    /// how many strands grow there and how thick each one is.
+    fn root_shadow(&self, p: Point) -> f64 {
+        let cover = self.cover(p);
+        if cover == 0. || !matches!(self.style, Hair::Crop | Hair::Ponytail) {
+            return cover;
+        }
+        let az = around(p);
+        let temple = smooth(az, 28., 44.) * smooth(az, 99., 74.);
+        if temple == 0. {
+            return cover;
+        }
+        let (margin, _) = self.sloping_edge(p, self.inside(p).max(0.));
+        cover * mix_1(1., smooth(margin, 0., 11.), temple)
+    }
+
     /// Hair and its shadow tint the skin between the strands.
     pub(super) fn tint(&self, skin: Point, p: Point) -> Point {
         let under = mix(mul(skin, 0.42), self.colour, 0.6);
-        mix(skin, under, 0.9 * self.cover(p))
+        mix(skin, under, 0.9 * self.root_shadow(p))
     }
 
     /// Colour of one drawn strand of a width in millimetres. Greying turns whole hairs. A strand
@@ -2480,6 +2497,44 @@ mod tests {
         }
         assert!(heights.iter().any(|&y| y > 90.));
         assert!(heights.iter().any(|&y| y < 90.));
+    }
+
+    #[test]
+    fn skin_shows_through_the_first_roots_at_both_temples() {
+        let skin = [0.55, 0.32, 0.24];
+        for style in [
+            Hair::Crop,
+            Hair::Ponytail,
+            Hair::Bob,
+            Hair::Coils,
+            Hair::None,
+        ] {
+            let g = Growth::new(&body("34y man 178cm 78kg", style, Tone::Warm));
+            for side in [-1., 1.] {
+                for angle in [0_f64, 57., 114., 180.] {
+                    let a = angle.to_radians();
+                    let point = |h| {
+                        [
+                            side * 76. * a.sin(),
+                            CENTRE[1] - 76. * a.cos(),
+                            g.margin_height(angle) + h,
+                        ]
+                    };
+                    let under = mix(mul(skin, 0.42), g.colour, 0.6);
+                    let full = |p| mix(skin, under, 0.9 * g.cover(p));
+                    let p = point(14.);
+                    let shade = g.tint(skin, p);
+                    if angle == 57. && matches!(style, Hair::Crop | Hair::Ponytail) {
+                        let change = dist(skin, shade);
+                        assert!(change > 0. && change < dist(skin, full(p)));
+                        assert_eq!(g.tint(skin, point(-9.)), skin);
+                        assert_eq!(g.tint(skin, point(60.)), full(point(60.)));
+                    } else {
+                        assert_eq!(shade, full(p));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

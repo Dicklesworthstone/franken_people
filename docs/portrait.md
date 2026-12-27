@@ -358,6 +358,11 @@ two short arcs of the scalp. The sideburn keeps half of the original
 vertical rise and the area just behind the ear keeps a quarter.
 The adjustment ends before the centre of the nape.
 
+On the crop and ponytail, the tint beneath the temple hairs fades
+over the first 11 rest mm measured across the sloping hairline. It
+follows the full root density again farther in. This changes only
+the colour of the skin visible between the hairs.
+
 All four styles keep the same fine roots. Their density comes from the difference between a rise from
 12 mm below the line to 7 mm above and the standard rise from 5 mm
 below to 17 mm above.
