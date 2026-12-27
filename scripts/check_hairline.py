@@ -124,11 +124,19 @@ class Groom:
         error = float(np.max(np.abs(self.width - other.width)))
         need(error == 0., f"width changed by {error} mm")
         altered = changed_strips(self.first, self.stop, self.data, other.data)
-        need(np.array_equal(self.bind, other.bind) and self.skin["joints"] == other.skin["joints"]
-             and np.array_equal(self.model.times, other.model.times)
-             and self.model.channels.keys() == other.model.channels.keys()
-             and all(np.array_equal(v, other.model.channels[k]) for k, v in self.model.channels.items()),
-             "different rig or motion")
+        # A channel supplies only its own property. For example, the
+        # head turn uses the exported joint's translation at every key.
+        a, b = self.model, other.model
+        joints = self.skin["joints"]
+        need(len(a.doc.get("animations", [])) == len(b.doc.get("animations", [])) == 1,
+             "expected a single turn in each export")
+        need(joints == other.skin["joints"] and np.array_equal(self.bind, other.bind)
+             and all(a.nodes[i] == b.nodes[i] for i in joints), "different joint frame or hierarchy")
+        need(np.array_equal(a.indices, b.indices) and np.array_equal(a.weights, b.weights),
+             "different head binding")
+        need(np.array_equal(a.times, b.times) and a.channels.keys() == b.channels.keys()
+             and all(np.array_equal(v, b.channels[k]) for k, v in a.channels.items()),
+             "different motion")
         return dict(stations=len(self.width), strips=len(self.first), changed_strips=altered,
                     max_width_error_mm=error, comparison_sha256=other.sha)
 

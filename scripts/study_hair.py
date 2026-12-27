@@ -393,7 +393,7 @@ def measure(folder, exe, verify, workers, report):
                 for style, age in CASES}
         report["cases"] = list(collect(jobs, "cases", failures).values())
         tests = {"geometry": ["test_hairline.py"], "turn": ["test_hair_turn.py"],
-                 "publication": ["test_hairline.py", "bob-26-warm"],
+                 "publication": ["test_hairline.py", "bob-26-warm", "bob-26-deep"],
                  "damage": ["test_hair_turn.py", "bob-26-warm", "ponytail-26-warm"]}
         controls = {label: pool.submit(control, folder, exports, verify, label, *spec)
                     for label, spec in tests.items()}

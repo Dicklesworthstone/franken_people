@@ -753,12 +753,58 @@ def check_ear_tint(path, groom):
         start = end
 
 
-def check_receipts(path):
-    """Change one field at a time in the receipt for a real 26-year-old bob."""
+def check_tone_motion(base, path):
+    """Keep the actual colours of the second bob and damage one part of its rig."""
+    pair = Groom(path)
+    base.pigment(pair)
+    model, head = pair.model, pair.head
+
+    def reject(name, changed, reason):
+        damaged = copy(pair)
+        damaged.model = changed
+        try:
+            base.pigment(damaged)
+        except ValueError as err:
+            if reason not in str(err):
+                raise
+        else:
+            raise AssertionError(f"accepted a change to {name}")
+        print(json.dumps(dict(file=path.name, sha256=pair.sha, damage=name, rejected=True)), flush=True)
+
+    shifted = copy(model)
+    shifted.nodes = deepcopy(model.nodes)
+    shifted.nodes[head]["translation"][0] += .001
+    reject("head offset", shifted, "different joint frame")
+
+    detached = copy(model)
+    detached.nodes = deepcopy(model.nodes)
+    neck = model.parents[head]
+    detached.nodes[neck]["children"].remove(head)
+    detached.nodes[model.parents[neck]]["children"].append(head)
+    reject("head parent", detached, "different joint frame")
+
+    rebound = copy(model)
+    rebound.indices = model.indices.copy()
+    vertex = np.flatnonzero(model.indices[:, 0] == head)[0]
+    rebound.indices[vertex, 0] = neck
+    reject("head binding", rebound, "different head binding")
+
+    split = copy(model)
+    first, = deepcopy(model.doc["animations"])
+    second = dict(first, channels=[first["channels"].pop()])
+    split.doc = dict(model.doc, animations=[first, second])
+    reject("split turn", split, "expected a single turn")
+    base.pigment(pair)
+
+
+def check_receipts(path, comparison=None):
+    """Damage copies of the published bob and its receipt."""
     groom = Groom(path)
     original = read(path.with_suffix(".log"))
     publication(original, path, groom, 26)
     check_ear_tint(path, groom)
+    if comparison is not None:
+        check_tone_motion(groom, comparison)
     for detail, field, value, reason in (
         ("artifact", "published", False, "wrong portrait"),
         ("artifact", "sha256", "0"*64, "wrong portrait"),
@@ -780,7 +826,7 @@ def check_receipts(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1].endswith(".glb"):
-        check_receipts(Path(sys.argv[1]))
+    if len(sys.argv) in (2, 3) and all(name.endswith(".glb") for name in sys.argv[1:]):
+        check_receipts(*map(Path, sys.argv[1:]))
     else:
         unittest.main()
