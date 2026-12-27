@@ -1,12 +1,9 @@
-// Brows and lashes in the live view. A hair narrower than a pixel is either drawn as a whole dot or missed, and in motion
-// the dots crawl. So the live view keeps several versions of these hairs. In each, no hair is narrower than a given width,
-// and what lies behind shows through it, so that it hides as much as before. The view shows the version whose narrowest
-// hair is about a pixel wide. A photograph sums many pictures and needs none of this.
+// Brows and lashes in the live view. A hair narrower than a pixel can wink in and out of sight as the camera moves.
+// Keep one mesh with true widths for close study and one with wider, translucent hairs for the moving camera.
+// A photograph sums many pictures and needs neither adjustment.
 import * as T from 'three/webgpu';
 import { eachHairTriangle } from './fibre.mjs';
 
-/** Narrowest hair of each version in metres. The first keeps the true widths. */
-export const WIDTHS = [0, 2e-4, 3e-4, 4.5e-4, 7e-4, 1.1e-3, 1.7e-3];
 /** Hairs up to this length whose root lies this close to the middle of an eye are lashes or belong to a brow. */
 const SHORT = .02, NEAR = .05;
 /** Hairs of a moving face are split into this many groups. The hairs of one group move nearly alike. */
@@ -84,6 +81,37 @@ function follow(points, at, shape) {
   return new T.Matrix4().fromArray(mixed).multiply(new T.Matrix4().fromArray(square).invert()).multiply(local);
 }
 
+/** Widen a step about its centre. A pixel subtends a different width at each depth, even along one hair.
+ * Use five quarter-pixel intervals for the four staggered samples of the live view. A row of parallel hairs
+ * then covers the same number of samples as it moves past them. Alpha pays back the extra width. */
+function widen(mesh, steps) {
+  const {position, color} = mesh.geometry.attributes;
+  const frame = new T.Matrix4(), row = new T.Vector4(), last = new T.Vector4(0, 0, 0, 0);
+  let widest = 0;
+  return (camera, pitch) => {
+    mesh.updateWorldMatrix(true, false);
+    const m = frame.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld).elements;
+    // The depth row alone determines the width. Panning sideways needs no new upload.
+    row.set(m[2], m[6], m[10], m[14]).multiplyScalar(-1.25 * pitch);
+    if (last.equals(row)) return widest;
+    last.copy(row);
+    widest = 0;
+    for (let i = 0, j = 0; i < position.count; i += 2, j += 7) {
+      const x = steps[j], y = steps[j + 1], z = steps[j + 2], width = steps[j + 3];
+      const least = row.x * x + row.y * y + row.z * z + row.w;
+      widest = Math.max(widest, least);
+      const drawn = Math.max(width, least), alpha = drawn > 0 ? width / drawn : 1;
+      const dx = steps[j + 4] * drawn / 2, dy = steps[j + 5] * drawn / 2, dz = steps[j + 6] * drawn / 2;
+      position.setXYZ(i, x - dx, y - dy, z - dz);
+      position.setXYZ(i + 1, x + dx, y + dy, z + dz);
+      color.setW(i, alpha);
+      color.setW(i + 1, alpha);
+    }
+    position.needsUpdate = color.needsUpdate = true;
+    return widest;
+  };
+}
+
 /** Split brows and lashes off the hair of `root`. Gives a function that shows the version for a camera and a picture height
  * in pixels, or nothing when there is no such hair. Call it before the scene is first drawn.
  *
@@ -104,7 +132,7 @@ export function fineHair(root) {
   });
   if (!hair.length || !eyes.length) return null;
   const inside = p => eyes.some(e => e.distanceTo(p) < NEAR);
-  const versions = WIDTHS.map(() => []), moving = [], a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+  const versions = [[], []], resize = [], moving = [], a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
   let count = 0, middle;
   for (const node of hair) {
     const g = node.geometry, {position: at, normal, color: paint} = g.attributes, used = new Uint8Array(at.count);
@@ -152,37 +180,39 @@ export function fineHair(root) {
     thin.depthWrite = false;
     middle ??= {parent, at: eyes.reduce((sum, e) => sum.add(e), new T.Vector3()).divideScalar(eyes.length).applyMatrix4(move)};
     for (const {keep, index} of parts) if (keep.length) {
-      const meshes = WIDTHS.map((least, k) => {
-        const position = new Float32Array(3 * keep.length), facing = position.slice(), colour = new Float32Array(4 * keep.length);
-        for (let i = 0; i < keep.length; i += 2) {
-          a.fromBufferAttribute(at, keep[i]).applyMatrix4(move);
-          b.fromBufferAttribute(at, keep[i + 1]).applyMatrix4(move);
-          const width = a.distanceTo(b), drawn = Math.max(width, least);
-          // A tip runs out to a point. It keeps the direction of the step before it and gets fainter instead.
-          if (width > 1e-6) c.copy(b).sub(a).divideScalar(width);
-          if (drawn > width) {
-            a.add(b).multiplyScalar(.5).addScaledVector(c, -drawn / 2);
-            b.copy(a).addScaledVector(c, drawn);
-          }
-          a.toArray(position, 3 * i);
-          b.toArray(position, 3 * i + 3);
-          for (const e of [i, i + 1]) colour.set([...paint ? [paint.getX(keep[e]), paint.getY(keep[e]), paint.getZ(keep[e])] : [1, 1, 1], drawn > 0 ? width / drawn : 1], 4 * e);
-        }
-        keep.forEach((i, e) => a.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(facing, 3 * e));
-        const small = new T.BufferGeometry();
-        small.setAttribute('position', new T.BufferAttribute(position, 3));
-        small.setAttribute('normal', new T.BufferAttribute(facing, 3));
-        small.setAttribute('color', new T.BufferAttribute(colour, 4));
-        small.setIndex(index);
-        const mesh = new T.Mesh(small, k ? thin : own);
+      const position = new Float32Array(3 * keep.length), facing = position.slice(), colour = new Float32Array(4 * keep.length);
+      // Centre, true width and direction of each pair of vertices. Rebuild from these after every camera move.
+      const steps = new Float64Array(7 * keep.length / 2);
+      for (let i = 0, j = 0; i < keep.length; i += 2, j += 7) {
+        a.fromBufferAttribute(at, keep[i]).applyMatrix4(move).toArray(position, 3 * i);
+        b.fromBufferAttribute(at, keep[i + 1]).applyMatrix4(move).toArray(position, 3 * i + 3);
+        const width = a.distanceTo(b);
+        // A tip can run out to a point. Keep the direction of the step before it and let its alpha vanish.
+        if (width > 1e-6) c.copy(b).sub(a).divideScalar(width);
+        a.add(b).multiplyScalar(.5).toArray(steps, j);
+        steps[j + 3] = width;
+        c.toArray(steps, j + 4);
+      }
+      keep.forEach((i, e) => {
+        a.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(facing, 3 * e);
+        colour.set(paint ? [paint.getX(i), paint.getY(i), paint.getZ(i), 1] : [1, 1, 1, 1], 4 * e);
+      });
+      const small = new T.BufferGeometry();
+      small.setAttribute('position', new T.BufferAttribute(position, 3));
+      small.setAttribute('normal', new T.BufferAttribute(facing, 3));
+      small.setAttribute('color', new T.BufferAttribute(colour, 4));
+      small.setIndex(index);
+      const meshes = [new T.Mesh(small, own), new T.Mesh(small.clone(), thin)];
+      meshes.forEach((mesh, k) => {
         mesh.name = `${node.name} fine ${k}`;
         mesh.frustumCulled = mesh.visible = false;
         parent.add(mesh);
         versions[k].push(mesh);
-        return mesh;
       });
+      resize.push(widen(meshes[1], steps));
       if (!shapes.length) continue;
-      meshes.forEach(mesh => { mesh.matrixAutoUpdate = false; });
+      // The studio measures bounds before the first draw. Include the parent's pose even for hidden copies.
+      meshes.forEach(mesh => { mesh.matrixAutoUpdate = false; mesh.matrixWorldNeedsUpdate = true; });
       moving.push({node, meshes, move, back, steps: shapes.map(({shape, slot}) => ({slot, step: follow(keep, at, shape)}))});
     }
   }
@@ -194,11 +224,9 @@ export function fineHair(root) {
     middle.parent.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     const deep = -a.copy(middle.at).applyMatrix4(middle.parent.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
-    const pixel = 2 * Math.max(deep, camera.near) * Math.tan(camera.fov * Math.PI / 360) / pixels;
-    let k = WIDTHS.findIndex((w, n) => n > 0 && w >= pixel);
-    if (k < 0) k = WIDTHS.length - 1;
-    // Closer than this every hair is wider than a pixel by itself.
-    if (pixel < 6e-5) k = 0;
+    const pitch = 2 / (pixels * camera.projectionMatrix.elements[5]);
+    const pixel = Math.max(deep, camera.near) * pitch;
+    const k = pixel < 6e-5 ? 0 : 1;
     if (k !== shown) versions.forEach((list, n) => list.forEach(mesh => { mesh.visible = n === k; }));
     shown = k;
     for (const {node, meshes, move, back, steps} of moving) {
@@ -211,6 +239,8 @@ export function fineHair(root) {
       mesh.matrix.copy(move).multiply(sum).multiply(back);
       mesh.matrixWorldNeedsUpdate = true;
     }
-    return {version: k, pixel, width: WIDTHS[k], strands: count};
+    let width = 0;
+    if (k) for (const update of resize) width = Math.max(width, update(camera, pitch));
+    return {version: k, pixel, width, strands: count};
   };
 }
