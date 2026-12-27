@@ -85,10 +85,11 @@ async function boot() {
   const viewing=options.has('live'),photo=q('photo',0);
   const interactive=viewing&&!photo;
   const {renderer,device,preset}=await createStudio(canvas,options,message=>errors.push(message));
+  const liveSampling=!photo&&preset!=='parity'&&(viewing||options.has('live-sampling'));
   function fitCanvas(){
     // Sample thin ribbons and the wet lid margins before the first turn. An
     // unbounded device pixel ratio would exhaust the attachments on a 5K screen.
-    const density=interactive&&preset!=='parity'?
+    const density=liveSampling?
       Math.max(1,Math.min(2,Math.sqrt(3600000/(innerWidth*innerHeight)))):1;
     renderer.setSize(Math.round(innerWidth*density),Math.round(innerHeight*density),false);
   }
@@ -380,6 +381,8 @@ async function boot() {
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
       fineHair:thinHair,
+      // The browser can shrink the canvas to the viewport when saving the picture.
+      sampling:{mode:liveSampling?'live':'output',width:canvas.width,height:canvas.height,settle:photo?0:settle},
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
         // Column-major, in exported Y-up space. A still exposure can

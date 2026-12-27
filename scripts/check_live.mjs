@@ -36,6 +36,9 @@ try{
     if(error)throw Error(error);
   };
   const a=await now();await wait();const b=await now();
+  const opening=await page.evaluate(()=>window.study.first.sampling);
+  check('the first shot reports the live canvas',opening.mode==='live'&&opening.settle===3
+    &&opening.width===1800&&opening.height===1800&&a.pixels.join('x')==='1800x1800');
   check('the motion runs',a.playing&&b.time!==a.time);
   check('new pictures are drawn',b.frames>a.frames);
   await page.getByRole('button',{name:'Pause'}).click();
@@ -96,6 +99,11 @@ try{
   await Promise.all([page.waitForNavigation(),button('Photograph').click()]);
   await ready(true);
   const photo=await page.evaluate(()=>window.study.first);
+  const canvases=await page.locator('canvas').evaluateAll(all=>all.map(c=>[c.width,c.height]));
+  check('the exposure includes the extra column and two rows',photo.sampling.mode==='output'&&photo.sampling.settle===0
+    &&photo.sampling.width===541&&photo.sampling.height===634
+    &&canvases[0].join('x')==='541x634');
+  check('the finished photograph is the size of the window',canvases[1]?.join('x')==='540x632');
   check('photograph uses the displayed frame and light',photo.view===angle&&photo.time===before.time&&photo.setup==='window');
   check('photograph ran all requested passes',photo.taken.frames.length>0&&photo.taken.reflected.frames>0&&!photo.executed.missing.length);
   const [download]=await Promise.all([page.waitForEvent('download'),button('Save PNG').click()]);
@@ -121,6 +129,31 @@ try{
   await page.goto(start.href);
   await ready();
   check('reduced motion starts paused',!(await now()).playing);
+
+  // Reuse this server for two scripted shots. Only the canvas density may change.
+  const still=new URL(start);
+  still.searchParams.delete('live');
+  still.searchParams.set('view',angle);
+  still.searchParams.set('light','window');
+  const capture=async()=>{
+    await page.goto(still.href);
+    await page.waitForFunction(()=>window.study?.first||window.studyError,null,{timeout:60000});
+    return page.evaluate(()=>{
+      if(window.studyError)throw Error(window.studyError);
+      const {sampling,optical,lights}=window.study.first;
+      const {width,height}=document.querySelector('canvas');
+      return {sampling,optical,lights,width,height};
+    });
+  };
+  const normal=await capture();
+  still.searchParams.set('live-sampling','');
+  const dense=await capture();
+  check('ordinary captures draw at the output size',normal.sampling.mode==='output'&&normal.sampling.settle===3
+    &&normal.width===540&&normal.height===632&&normal.sampling.width===normal.width&&normal.sampling.height===normal.height);
+  check('live sampling matches the resized viewer',dense.sampling.mode==='live'&&dense.sampling.settle===3
+    &&dense.width===1080&&dense.height===1264&&dense.sampling.width===dense.width&&dense.sampling.height===dense.height);
+  check('sampling keeps the same camera and lights',JSON.stringify([normal.optical,normal.lights])
+    ===JSON.stringify([dense.optical,dense.lights]));
 }finally{
   await browser?.close();
   server.kill();

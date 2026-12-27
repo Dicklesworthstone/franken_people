@@ -182,6 +182,17 @@ In the studio preset, choose **Photograph** to hold the displayed pose and sum t
 
 Shots use `view:azimuth:elevation:seconds:scale`. Views such as `face`, `hand`, `fingertip`, `thumb`, `foot` and `toes` are framed for a whole body. For a `people portrait` export, use `head` for the live framing, `portrait` for a tighter crop, or a detail such as `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
 
+For a still or film at the live viewer’s sampling density, add `--live-sampling` to a capture. For example, use this with a head exported by `people portrait`.
+
+```sh
+node scripts/studio.mjs out/head.glb --capture out/turn --light window --live-sampling \
+  --width 640 --height 608 --shots head:0:0:0,head:90:0:2 --film 24
+```
+
+The browser fits a 1280 × 1216 canvas into each 640 × 608 PNG. Thin strands get more samples before the picture shrinks. Like the live viewer, the command doubles each dimension up to about 3.6 million canvas pixels, then reduces the factor toward one. Larger windows stay at their requested size. This costs more GPU time. The option works with the studio and cinematic presets. Parity captures always draw at the output dimensions.
+
+Check `viewport` in `capture.json` for the saved PNG size and each shot’s `result.sampling` for the canvas width, height and mode. By default captures use `output`. The option selects `live`. Both draw three times at the requested pose before taking the picture (`settle`). Playback draws once per animation frame. A photograph reports zero settling draws. Its working canvas includes one spare column and two extra rows. The finished exposure and the PNG use the requested dimensions. Use the same camera and light when comparing views.
+
 A thin brow hair or lash can disappear between pixels and flash back when the camera moves. The [live view](../web/fine_hair.mjs) computes a pixel’s width at each step along a hair. It widens a narrow ribbon to 1.25 pixels at that depth and multiplies its opacity by the ratio of true width to drawn width. That keeps its coverage steady as it crosses the four staggered samples in a pixel. The camera measures the head at the true widths before drawing the first frame.
 
 In `capture.json`, `fineHair.pixel` is the width of a pixel at the eyes and `fineHair.width` is the largest minimum width applied anywhere on those hairs. Both are in metres. Version 0 draws the original widths up close and reports zero for the minimum. Version 1 updates the widths as the camera and head move. Use `--true-hair` for a live comparison at the original widths. Photographs always use them.
