@@ -416,7 +416,8 @@ def review_frame(frame):
         row = dict(start=line["start_px"], end=line["end_px"], mm=line["span_mm"], sampled_mm=sample["span_mm"])
         if visible:
             profile = visible["between_samples"]["profile"]
-            row.update(strips=len({p["strip"] for p in profile["pieces"]}), depth_step=profile["max_depth_step_mm"])
+            row.update(strips=len({p["strip"] for p in profile["pieces"]}), depth_step=profile["max_depth_step_mm"],
+                       pieces=profile["pieces"], extra_strips=profile["extra_strips"])
             if (line["start_px"], line["end_px"]) != (sample["start_px"], sample["end_px"]):
                 row["sample"] = dict(start=sample["start_px"], end=sample["end_px"])
         sides[side] = row

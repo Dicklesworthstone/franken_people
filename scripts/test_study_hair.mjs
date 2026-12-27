@@ -35,7 +35,7 @@ for (const {key, stills, film} of report.cases) {
             const endpoints = line => [line.start_px, line.end_px];
             const points = endpoints(visible || sample);
             const raw = endpoints(sample);
-            sides[name] = {points, mm:(visible || sample).span_mm, visible:!!visible,
+            sides[name] = {points, mm:(visible || sample).span_mm, visible:!!visible, profile:visible?.between_samples.profile,
                 other: JSON.stringify(points) !== JSON.stringify(raw) ? raw : null};
         }
         views.push({src, sides, digest:row.sha256});
@@ -67,6 +67,72 @@ try {
             };
             let views = 0, lines = 0, alternatives = 0, jumps = 0;
             let link;
+            let profiles = 0, edges = 0, between = 0, edgeLink;
+            async function inspect(line, side, href) {
+                const hidden = () => el('trace').hidden && el('target').hasAttribute('hidden');
+                if (!line.visible) {
+                    ok(hidden(), 'profile on sampled line');
+                    return;
+                }
+                profiles++;
+                const {pieces, extra_strips:extra} = line.profile;
+                const axis = ['top','bottom'].includes(side) ? 0 : 1;
+                const [a,b] = line.points;
+                const step = pieces.map((p,i) => i ? Math.abs(p.depth_m[0]-pieces[i-1].depth_m[1]) : 0);
+                const largest = step.indexOf(Math.max(...step));
+                const inv = pieces.flatMap(p => p.depth_m.map(z => 1/z));
+                const lo = Math.min(...inv), hi = Math.max(...inv);
+                const screenY = z => hi === lo ? 50 : 94 - 88*(1/z-lo)/(hi-lo);
+                const screenX = n => 1000*(n-a[axis])/(b[axis]-a[axis]);
+                ok(!el('trace').hidden && !el('target').hasAttribute('hidden'), 'missing profile');
+                ok(el('between').hidden === !extra.length, 'wrong between-sample option');
+                await el('crop').decode();
+                ok(el('crop').currentSrc === el('image').currentSrc, 'wrong inset source');
+                const selected = i => ok(el('shot').hash === href+'/edge/'+(i+1), 'wrong edge link');
+                selected(largest);
+                if (extra.length) {
+                    el('between').click();
+                    let i = pieces.findIndex((p,j) => j > largest && extra.includes(p.strip));
+                    if (i < 0) i = pieces.findIndex(p => extra.includes(p.strip));
+                    selected(i);
+                    between++;
+                    el('step').click();
+                    selected(largest);
+                }
+                for (let i=largest; i>0; i--) el('back').click();
+                for (const [i,p] of pieces.entries()) {
+                    if (i) el('forth').click();
+                    selected(i);
+                    const text = el('entry').textContent;
+                    const [u,v] = p.depth_m;
+                    const z = 2000*u*v/(u+v);
+                    ok(text.startsWith('Strip '+p.strip+'\nDepth '+z.toFixed(2)+' mm'), 'wrong strip or depth');
+                    if (i) ok(text.includes('Step '+(step[i]*1000).toFixed(2)+' mm'), 'wrong step');
+                    ok(text.includes('Only between samples') === extra.includes(p.strip), 'wrong sampling');
+                    const center = (p.from_px+p.to_px)/2, t = (center-a[axis])/(b[axis]-a[axis]);
+                    const offset = (p.offset_px[0]+p.offset_px[1])/2;
+                    const cross = a[1-axis]*(1-t)+b[1-axis]*t+offset;
+                    const [x,y] = axis ? [cross,center] : [center,cross];
+                    const chart = el('chosen');
+                    for (const [s,w,h] of [[0,p.from_px,u], [chart.getTotalLength(),p.to_px,v]]) {
+                        const q = chart.getPointAtLength(s);
+                        ok(Math.hypot(q.x-screenX(w),q.y-screenY(h))<.001, 'wrong depth graph');
+                    }
+                    const marker = el('target'), crop = el('crop').getBoundingClientRect();
+                    const box = el('inset').getBoundingClientRect();
+                    ok(Math.hypot(marker.cx.baseVal.value-x,marker.cy.baseVal.value-y)<.001, 'wrong projected edge');
+                    // A translated bounding rectangle can round the two ends differently. Check the
+                    // pixel dimensions in layout space and the centre in viewport coordinates.
+                    const photo = el('crop'), transform = new DOMMatrixReadOnly(getComputedStyle(photo).transform);
+                    ok(photo.offsetWidth === 4*640 && photo.offsetHeight === 4*608 && transform.is2D &&
+                       transform.a === 1 && transform.d === 1 && !transform.b && !transform.c, 'wrong magnification');
+                    ok(Math.hypot(crop.left+4*x-box.left-box.width/2,crop.top+4*y-box.top-box.height/2)<.05,
+                       'wrong inset centre');
+                    ok(el('back').disabled === (i===0) && el('forth').disabled === (i===pieces.length-1), 'step bounds');
+                    edges++;
+                }
+                edgeLink = el('shot').hash;
+            }
             for (const [i,fit] of cases.entries()) {
                 el('fits').children[i].click();
                 ok(el('movie').getAttribute('href') === fit.movie, 'wrong film');
@@ -102,18 +168,20 @@ try {
                         const line = frame.sides[side];
                         ok(button.lastChild.textContent === line.mm.toFixed(2) + ' mm', 'wrong length');
                         check(line.points);
+                        await inspect(line, side, '#'+fit.key+'/'+n+'/'+side);
                         if (line.visible) peak = Math.max(peak, line.mm);
                         ok(el('switch').hidden === !line.other, 'wrong sampled line option');
                         if (line.other) {
                             el('sample').click();
                             check(line.other);
+                            ok(el('trace').hidden && el('target').hasAttribute('hidden'), 'profile on alternate');
                             link = '#' + fit.key + '/' + n + '/' + side + '/sample';
                             ok(el('shot').hash === link, 'wrong link');
                             el('sample').click();
                             alternatives++;
                         }
                         el('mark').click();
-                        ok(getComputedStyle(svg).display === 'none', 'marker still shown');
+                        ok(getComputedStyle(svg).display === 'none' && el('trace').hidden, 'marker still shown');
                         lines++;
                     }
                     views++;
@@ -130,9 +198,15 @@ try {
                     jumps++;
                 }
             }
-            return {views, lines, alternatives, jumps, link};
+            return {views, lines, alternatives, jumps, link, profiles, edges, between, edgeLink};
         }, cases);
         assert.equal(result.views, 232);
+        if (result.edgeLink) {
+            await page.goto(url + result.edgeLink);
+            await page.reload();
+            assert.equal(await page.locator('#shot').evaluate(e => e.hash), result.edgeLink);
+            assert(await page.locator('#trace').isVisible());
+        }
         if (result.link) {
             await page.goto(url + result.link);
             await page.reload();

@@ -213,7 +213,9 @@ class PortraitLightingTests(unittest.TestCase):
 class ReviewTests(unittest.TestCase):
     def test_keep_a_shorter_visible_warning_and_a_sampled_only_side(self):
         sample = dict(start_px=[20., 1.], end_px=[41., 1.], span_mm=20.)
-        profile = dict(pieces=[dict(strip=s) for s in (2, 6, 2)], max_depth_step_mm=7.)
+        pieces = [dict(strip=s, from_px=a, to_px=b, depth_m=[d, d], offset_px=[0., 0.])
+                  for s, a, b, d in ((2, 28., 33.1, 1.), (6, 33.1, 33.2, 1.007), (2, 33.2, 41., 1.))]
+        profile = dict(pieces=pieces, extra_strips=[6], max_depth_step_mm=7.)
         visible = dict(start_px=[28., 1.], end_px=[41., 1.], span_mm=12., between_samples=dict(profile=profile))
         sides = dict(top=dict(longest=sample, visible_multiple=visible),
                      left=dict(longest=sample, visible_multiple=None))
@@ -221,7 +223,7 @@ class ReviewTests(unittest.TestCase):
                      camera={}, sha256="0"*64, outline=dict(sides=sides, inspect_over_10_mm=["top", "left"]))
         lines = review_frame(frame)["sides"]
         self.assertEqual(lines["top"], dict(start=[28., 1.], end=[41., 1.], mm=12., sampled_mm=20.,
-                                             strips=2, depth_step=7.,
+                                             strips=2, depth_step=7., pieces=pieces, extra_strips=[6],
                                              sample=dict(start=[20., 1.], end=[41., 1.])))
         self.assertEqual(lines["left"], dict(start=[20., 1.], end=[41., 1.], mm=20., sampled_mm=20.))
         frame["outline"]["inspect_over_10_mm"] = []

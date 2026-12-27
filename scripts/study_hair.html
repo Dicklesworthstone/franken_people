@@ -36,9 +36,33 @@ main{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(320px,1fr);grid-t
 #fits img{display:block;width:100%;aspect-ratio:1.36;object-fit:cover;object-position:50% 17%;border-radius:3px;background:#1e2329}
 figure{grid-column:1;grid-row:1/3;min-width:0}
 #stage{position:relative;overflow:hidden;border-radius:9px;background:#1e2329;color:white;aspect-ratio:640/608}
-#image,svg{position:absolute;width:100%;height:100%;inset:0}
+#image,#stage svg{position:absolute;width:100%;height:100%;inset:0}
 #stage p{position:absolute;left:16px;top:14px;background:#10181dce;color:white;padding:4px 8px;border-radius:4px}
-svg{pointer-events:none;stroke:#ffbb6d;stroke-width:2;fill:#ffbb6d;filter:drop-shadow(0 0 1.5px black)}
+#stage svg{pointer-events:none;stroke:#ffbb6d;stroke-width:2;fill:#ffbb6d;filter:drop-shadow(0 0 1.5px black)}
+#portion{stroke:#5cffe0;stroke-width:3;stroke-linecap:round}
+#target{fill:none;stroke:#5cffe0;stroke-width:1.5;vector-effect:non-scaling-stroke}
+#readout{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;margin:10px 0}
+#inset{width:104px;height:104px;background:#1e2329;border-radius:5px;position:relative;overflow:hidden}
+#crop{position:absolute;top:50%;left:50%;width:2560px;height:2432px;image-rendering:pixelated}
+#inset::after{content:"";position:absolute;inset:43px;border:2px solid #5cffe0;border-radius:50%;box-shadow:0 0 0 1px #10181d88}
+#trace{margin:13px 0;padding:12px 0 0;border-top:1px solid var(--line)}
+#trace h2{font-size:.91rem}
+#trace button{min-height:34px;font-size:.8rem;padding:4px 8px}
+#trace .row{gap:6px}
+#trace .row button{flex:auto}
+#trace .split{gap:6px;flex-wrap:wrap}
+#depth{display:block;width:100%;height:86px;cursor:crosshair;touch-action:pan-y;
+    background:#e4ebe7;border-radius:5px;overflow:visible}
+#depth path{vector-effect:non-scaling-stroke;fill:none;stroke-linecap:round}
+#curves{stroke:var(--teal);stroke-width:2}
+#steps{stroke:#879e9a;stroke-width:1;stroke-dasharray:2 3}
+#chosen{stroke:#a34100;stroke-width:4}
+#depth rect{fill:#ebba805e}
+#cursor{stroke:#a34100;stroke-width:1;opacity:.65}
+#trace .scale{color:var(--soft);font-size:.76rem;margin:4px 0}
+#entry{font-size:.84rem;line-height:1.55;white-space:pre-line}
+#entry::first-line{font-weight:650}
+#trace button[aria-label]{min-width:42px;min-height:40px;font-size:1rem}
 [hidden]{display:none!important}
 .bar{gap:4px;margin-top:12px;flex-wrap:wrap}
 .bar button{flex:auto;padding-inline:5px}
@@ -94,7 +118,7 @@ summary{cursor:pointer;font-weight:600;color:var(--ink)}
 <div id="stage">
 <img id="image" alt="">
 <svg viewBox="0 0 640 608" aria-hidden="true" hidden>
-<line/><circle r="3"/><circle r="3"/>
+<line/><circle r="3"/><circle r="3"/><path id="portion" fill="none"/><circle id="target" r="7"/>
 </svg>
 <p id="fault" role="alert" hidden>Source photograph unavailable</p>
 </div>
@@ -115,6 +139,22 @@ summary{cursor:pointer;font-weight:600;color:var(--ink)}
 <div id="sides" aria-label="Measured sides"></div>
 <div id="switch" class="row" hidden><label><input id="sample" type="checkbox">Show the sampled line</label></div>
 <p id="detail" class="note"></p>
+<section id="trace" aria-label="Depth along the selected line" hidden>
+<div class="split"><h2>Depth along the line</h2><span id="direction" class="note"></span></div>
+<p class="scale" id="near"></p>
+<svg id="depth" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Projected hair edges in order, nearer the camera at the top">
+<rect y="0" height="100"/><path id="cursor"/><path id="steps"/><path id="curves"/><path id="chosen"/>
+</svg>
+<p class="scale" id="far"></p>
+<div class="split">
+<button id="back" aria-label="Previous edge">←</button>
+<output id="piece"></output>
+<button id="forth" aria-label="Next edge">→</button>
+</div>
+<div id="readout"><div id="inset"><img id="crop" alt="Selected edge at four times the PNG size"></div>
+<p id="entry" aria-live="polite"></p></div>
+<div class="row"><button id="step">Largest step</button><button id="between">Between samples</button></div>
+</section>
 <button id="peak" hidden></button>
 <div id="nape">
 <h2>Nape density</h2>
@@ -127,6 +167,11 @@ summary{cursor:pointer;font-weight:600;color:var(--ink)}
 <p>Each side lists the longest visible span that crosses strips and stays within half a pixel of the line.
 A sampled span can be longer. It can include a single strip, a break, or skin between samples.
 The strips can belong to different locks. Check the photograph with the line off.</p>
+<p>Select a visible line to see its depth. Tap the graph or use the arrows. The selected edge is orange on
+the graph and mint on the photograph. The inset shows the original pixels at 4×, centred on this edge.
+Depth is measured at the midpoint along the camera axis. Step is the change in depth at the start of
+this edge. The caption links to the selection. A strip
+can contribute several edges. <b>Between samples</b> visits strips missed at every pixel centre.</p>
 </details>
 </section>
 </main>
@@ -165,7 +210,71 @@ const angles = labels.map((label,i) => button('views',label,() => {
 function pressed(nodes,index) {
     nodes.forEach((b,i) => b.setAttribute('aria-pressed',String(i === index)));
 }
-function outline(sides) {
+// One piece follows one projected edge. A strip can reappear after another strip passes in front.
+function trace(row, edge) {
+    el('trace').hidden = !row;
+    if (!row) return;
+    const pieces = row.pieces, last = pieces.length-1;
+    el('crop').src = el('image').src;
+    const axis = side === 'top' || side === 'bottom' ? 0 : 1;
+    const start = row.start[axis], span = row.end[axis]-start;
+    const x = u => 1000*(u-start)/span;
+    const depths = pieces.flatMap(p => p.depth_m);
+    const near = Math.min(...depths), far = Math.max(...depths);
+    // Reciprocal depth is affine along each projected edge. Never join two edges across a jump.
+    const y = z => near === far ? 50 : 6 + 88*(1/near-1/z)/(1/near-1/far);
+    const steps = pieces.map((p,i) => i ? 1000*Math.abs(p.depth_m[0]-pieces[i-1].depth_m[1]) : 0);
+    const peak = steps.indexOf(Math.max(...steps));
+    const extra = pieces.flatMap((p,i) => row.extra_strips.includes(p.strip) ? [i] : []);
+    const paths = pieces.map(p => 'M'+x(p.from_px)+' '+y(p.depth_m[0])+'L'+x(p.to_px)+' '+y(p.depth_m[1]));
+    el('curves').setAttribute('d', paths.join(''));
+    el('steps').setAttribute('d', pieces.slice(1).map((p,i) =>
+        'M'+x(p.from_px)+' '+y(pieces[i].depth_m[1])+'V'+y(p.depth_m[0])).join(''));
+    el('direction').textContent = axis ? 'Top to bottom' : 'Left to right';
+    el('near').textContent = 'Near · ' + mm(1000*near);
+    el('far').textContent = 'Far · ' + mm(1000*far);
+    el('between').hidden = !extra.length;
+    let selected;
+    function choose(index) {
+        selected = index;
+        const p = pieces[index];
+        const band = el('depth').firstElementChild;
+        band.setAttribute('x', x(p.from_px));
+        band.setAttribute('width', x(p.to_px)-x(p.from_px));
+        el('chosen').setAttribute('d', paths[index]);
+        el('cursor').setAttribute('d', 'M'+x((p.from_px+p.to_px)/2)+' 0V100');
+        el('shot').href = '#' + fits[person].key + '/' + view + '/' + side + '/edge/' + (index+1);
+        // Reconstruct both endpoints from their signed offsets from the measured line.
+        const points = [p.from_px, p.to_px].map((u,i) => {
+            const v = row.start[1-axis] + (u-start)/span*(row.end[1-axis]-row.start[1-axis]) + p.offset_px[i];
+            return axis ? [v,u] : [u,v];
+        });
+        el('portion').setAttribute('d', 'M'+points[0]+'L'+points[1]);
+        const [cx,cy] = points[0].map((a,j) => (a+points[1][j])/2);
+        el('target').setAttribute('cx',cx);
+        el('target').setAttribute('cy',cy);
+        el('crop').style.transform = 'translate('+(-4*cx)+'px,'+(-4*cy)+'px)';
+        el('piece').value = 'Edge ' + (index+1) + ' / ' + pieces.length;
+        const depth = 2/(1/p.depth_m[0]+1/p.depth_m[1]);
+        el('entry').textContent = 'Strip ' + p.strip + '\nDepth ' + mm(1000*depth) +
+            (index ? '\nStep ' + mm(steps[index]) : '\nStart of line') +
+            (extra.includes(index) ? '\nOnly between samples' : '');
+        el('back').disabled = index === 0;
+        el('forth').disabled = index === last;
+    }
+    el('depth').onclick = e => {
+        const rect = el('depth').getBoundingClientRect();
+        const at = start + (e.clientX-rect.left)/rect.width*span;
+        const i = pieces.findIndex(p => at < p.to_px);
+        choose(i < 0 ? last : i);
+    };
+    el('back').onclick = () => choose(selected-1);
+    el('forth').onclick = () => choose(selected+1);
+    el('step').onclick = () => choose(peak);
+    el('between').onclick = extra.length ? () => choose(extra.find(i => i > selected) ?? extra[0]) : null;
+    choose(Number.isInteger(edge) && edge >= 0 && edge <= last ? edge : peak);
+}
+function outline(sides, edge) {
     const list = Object.entries(sides).sort((a,b) => b[1].mm - a[1].mm);
     el('sides').replaceChildren();
     el('switch').hidden = true;
@@ -173,6 +282,7 @@ function outline(sides) {
     svg.toggleAttribute('hidden',!list.length || !el('mark').checked || !el('fault').hidden);
     el('shot').href = '#' + fits[person].key + '/' + view;
     if (!list.length) {
+        trace(null);
         el('detail').textContent = 'No sampled exterior span exceeds 10 mm in this view.';
         return;
     }
@@ -196,7 +306,11 @@ function outline(sides) {
     if (!row.sample) el('sample').checked = false;
     const sampled = row.sample && el('sample').checked;
     const chord = sampled ? row.sample : row;
+    const inspect = row.pieces && !sampled && !svg.hasAttribute('hidden');
+    el('portion').toggleAttribute('hidden',!inspect);
+    el('target').toggleAttribute('hidden',!inspect);
     if (el('mark').checked) el('shot').href += '/' + side + (sampled ? '/sample' : '');
+    trace(inspect ? row : null, edge);
     const [line,a,b] = svg.children;
     for (const [i,d] of ['x','y'].entries()) {
         line.setAttribute(d+'1',chord.start[i]);
@@ -208,7 +322,7 @@ function outline(sides) {
         ? 'Longest sampled span ' + mm(row.sampled_mm) + '. Largest depth step along the visible span ' + mm(row.depth_step) + '.'
         : 'No uninterrupted span over 10 mm was found across visible strips on this side.';
 }
-function show() {
+function show(edge) {
     const fit = fits[person], frame = fit.views[view];
     const turn = view >= 5;
     const path = fit.key + (turn ? '/turn/' : '/stills/') + frame.file;
@@ -245,7 +359,7 @@ function show() {
         .map(([name,line]) => ({j, name, mm:line.mm}))).sort((a,b) => b.mm - a.mm)[0];
     el('peak').hidden = !peak;
     if (peak) {
-        el('peak').textContent = 'Jump to longest visible span · ' + mm(peak.mm);
+        el('peak').textContent = 'Longest visible span · ' + mm(peak.mm);
         el('peak').onclick = () => {
             side = peak.name;
             view = peak.j;
@@ -254,11 +368,12 @@ function show() {
             show();
         };
     }
-    outline(frame.sides);
+    outline(frame.sides, edge);
     document.body.dataset.view = path;
 }
 el('image').onerror = () => {
     el('fault').hidden = false;
+    trace(null);
     svg.setAttribute('hidden','');
 };
 el('prev').onclick = () => { view = view === 5 ? 28 : view-1; show(); };
@@ -271,7 +386,7 @@ el('sample').onchange = () => {
 el('mark').onchange = () => outline(fits[person].views[view].sides);
 el('count').textContent = fits.length + (fits.length === 1 ? ' head turn' : ' head turns');
 function openView() {
-    const [key,index,edge,mode] = location.hash.slice(1).split('/');
+    const [key,index,edge,mode,part] = location.hash.slice(1).split('/');
     el('sample').checked = mode === 'sample';
     const i = fits.findIndex(row => row.key === key);
     if (i >= 0 && /^\d+$/.test(index) && Number(index) < fits[i].views.length) {
@@ -284,7 +399,7 @@ function openView() {
         side = '';
         el('mark').checked = false;
     }
-    show();
+    show(mode === 'edge' && /^\d+$/.test(part) ? Number(part)-1 : undefined);
 }
 window.addEventListener('hashchange',openView);
 openView();
