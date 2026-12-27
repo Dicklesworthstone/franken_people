@@ -288,6 +288,20 @@ different lines, switch between them on the same image. Keep the page
 and the report with their image folders. Verification also checks the
 page against the measurements.
 
+A marked visible span also shows **Depth along the line**. Read the top
+and bottom outlines from left to right, and the side outlines from top
+to bottom. The graph plots reciprocal depth with its limits labelled in
+camera-axis millimetres. Tap the graph or use the arrows to inspect a
+single projected triangle edge. The mint ring and the 4× inset follow
+its midpoint on the original PNG. The caption links to that edge.
+
+**Largest step** selects the edge after the biggest jump in depth.
+**Between samples** visits edges of strips that reach the outline only
+between pixel centres. One strip can appear several times, and a
+straight-looking span may cross different locks at different depths.
+The measurements come from projected geometry before lens blur and
+shading. The inset lets you check what the photograph actually shows.
+
 To check the controls and the alignment of the endpoints in Chrome,
 use the studio’s Playwright installation. The [offline test](../scripts/test_study_hair.mjs)
 reads the original report, checks the hashes of the page and media,
