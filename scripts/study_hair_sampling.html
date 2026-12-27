@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hair at screen size · FrankenPeople</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172b2b;--teal:#00665b;--rust:#97420e;--muted:#536260;--line:#d4dad5;
+  background:#f7f7f2;color:var(--ink);font:16px/1.44 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0 auto;padding:0 clamp(10px,3vw,32px) 28px;max-width:1232px}
+header,.row,.heads,.pair,.tools,.strip,footer{display:flex;gap:10px;align-items:center}
+header,.row,footer{justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding:15px 0;font-weight:650}
+header span{display:flex;align-items:center;gap:9px}
+header svg{width:30px;height:24px;stroke:var(--teal);stroke-width:1.7;stroke-linecap:round;fill:none}
+h1,h2{margin:0;font-family:Georgia,serif;font-weight:400;letter-spacing:-.035em;line-height:1.1}
+h1{font-size:clamp(2.1rem,5vw,3.05rem)}
+h2{font-size:1.85rem}
+a{color:var(--teal);text-underline-offset:3px}
+a,button,select,summary{font-size:.86rem;font-weight:610}
+button,select{padding:7px 11px;min-height:38px;border:1px solid var(--line);background:white;color:inherit;border-radius:6px}
+button,select,summary,input{cursor:pointer}
+button:hover,select:hover{border-color:var(--teal)}
+[aria-pressed=true],#play{background:var(--teal);border-color:var(--teal);color:white}
+:focus-visible{outline:3px solid #b85c0a;outline-offset:3px}
+.heading{padding:20px 0 16px}
+.heads{gap:6px;flex-wrap:wrap}
+.heads button{display:grid;grid-template-columns:41px 1fr;align-items:center;text-align:left;padding:4px 9px 4px 4px;gap:0 7px}
+.heads img{width:41px;border-radius:3px;grid-row:1/3}
+.heads small{font-weight:400;font-size:.75rem}
+.controls{border-top:1px solid var(--line);padding:12px 0}
+label,footer,#info,figcaption,p,output{font-size:.85rem;color:var(--muted)}
+label{display:flex;gap:7px;align-items:center}
+.pair{align-items:stretch;gap:12px}
+figure,.box{margin:0;min-width:0;background:white;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+figure{flex:1}
+figure .row{padding:10px 13px;font-size:.94rem}
+figure strong:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--teal);margin-right:7px}
+figure+figure strong:before{background:var(--rust)}
+.picture{overflow:hidden;background:#e7e9e5;aspect-ratio:640/608}
+.picture img{display:block;width:100%;height:auto}
+figure figcaption.row,figure figcaption a{font-size:.78rem}
+.tools{margin:11px 0}
+#play{min-width:76px}
+input{accent-color:var(--teal);flex:1;min-width:40px;height:28px;width:100%;margin:0}
+output{width:110px;text-align:right}
+.strip{gap:3px;margin-bottom:14px}
+.strip button{flex:1;min-width:0;font-size:.81rem;padding:6px 3px}
+#alert{font-weight:600;color:var(--rust);margin:8px 0}
+section{border-top:1px solid var(--line);padding:18px 0 6px}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin:14px 0}
+.box{padding:15px}
+.legend{display:flex;gap:20px;font-size:.8rem;margin:8px 0 0}
+.teal{color:var(--teal)}.rust{color:var(--rust)}
+#chart{width:100%;height:132px;display:block;cursor:crosshair}
+#chart path{stroke-width:2.2;vector-effect:non-scaling-stroke;fill:none}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:.86rem}
+th,td{padding:7px 4px;border-bottom:1px solid #e4e9e4}
+th:first-child{text-align:left}
+tbody th{font-weight:450}
+details{border-top:1px solid var(--line);padding-top:12px}
+p{max-width:83ch;margin:8px 0}
+footer{margin-top:20px;border-top:1px solid var(--line);padding-top:15px}
+@media(max-width:760px){
+  .grid{grid-template-columns:1fr}
+  .heads{width:100%}.heads button{flex:1}
+  .pair{gap:6px}
+  figure .row{padding:7px 8px;gap:3px 6px;font-size:.83rem}
+  .tools{gap:5px;flex-wrap:wrap}output{width:100%;text-align:center}
+  .tools button{padding-inline:9px}
+}
+@media(max-width:550px){
+  .heads{gap:3px}.heads button{display:flex;flex-direction:column;min-width:0;padding:5px 1px;font-size:.77rem}
+  .heads img{width:100%;max-width:54px;margin-bottom:3px}
+  .heads small{font-size:.68rem}
+  .controls{gap:5px}.controls label span{display:none}
+  figure .row a,figure figcaption.row{font-size:.72rem}
+  #play{min-width:57px}.box{padding:10px}
+  table{font-size:.78rem}.strip button{font-size:.73rem}
+}
+</style>
+</head>
+<body>
+<header><span><svg viewBox="0 0 32 24" aria-hidden="true">
+<path d="M1 22Q5 5 19 2M6 22Q10 6 25 4M11 22Q16 8 29 8M17 22Q21 13 31 13"/></svg>
+FrankenPeople</span><a href="#method">How to read this</a></header>
+<div class="row heading"><h1>Hair at screen size</h1><nav class="heads" aria-label="Hairstyle"></nav></div>
+<div class="row controls">
+<label><span>Compare</span><select id="pair" aria-label="Compare">
+<option value="density">Output and live size</option>
+<option value="reference">Live and reference</option>
+<option value="mask">Scalp on and off</option></select></label>
+<button id="follow" aria-pressed="false">Follow hair</button>
+</div>
+<div id="alert" role="alert" hidden></div>
+<div class="pair">
+<figure><div class="row"><strong></strong><a target="_blank" rel="noopener">PNG ↗</a></div>
+<div class="picture"></div><figcaption class="row"><span></span><a>Film ↗</a></figcaption></figure>
+<figure><div class="row"><strong></strong><a target="_blank" rel="noopener">PNG ↗</a></div>
+<div class="picture"></div><figcaption class="row"><span></span><a>Film ↗</a></figcaption></figure>
+</div>
+<div class="tools">
+<button id="play" aria-pressed="false">Play</button>
+<button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button>
+<input type="range" id="frame" min="1" max="96" aria-label="Frame" step="1" value="1">
+<output for="frame"></output>
+</div>
+<div class="strip" aria-label="Go to section"></div>
+<section>
+<div class="row"><h2 id="part"></h2><label>Area<select id="area">
+<option value="scalp">Scalp</option><option value="core">Inside</option>
+<option value="edge">Edge</option><option value="outside">Outside</option></select></label></div>
+<div class="grid">
+<div class="box">
+<div class="row"><label>Plot<select id="metric">
+<option value="change">Frame change</option><option value="error">Error vs 3×</option>
+<option value="excess">Excess change</option></select></label><small id="max"></small></div>
+<svg id="chart" viewBox="0 0 600 132" preserveAspectRatio="none" role="img" aria-label="Luma by frame"></svg>
+<div class="legend"><strong class="teal"></strong><strong class="rust"></strong></div>
+</div>
+<div class="box"><table aria-label="Section means"><thead><tr><th>Mean per frame</th>
+<th class="teal">Output</th><th class="rust">Live</th></tr></thead><tbody></tbody></table></div>
+</div>
+<p id="caution"></p><p id="info"></p>
+</section>
+<details id="method"><summary>Camera, measurements and files</summary>
+<p>These synthetic head turns use the FrankenThreeD studio and window light. The lighting includes shadows,
+the environment and skin scattering. Each picture uses three draws. The GPU times belong to the last draw only. A paused interactive window can keep refining a frame after the clip stops.</p>
+<p>Play steps through the original PNG pairs at up to 24 frames per second. It waits for both files.
+The arrows step a frame, Space plays or pauses, and each Film link opens the encoded MP4. Bookmark any frame.</p>
+<p>The plot and table always compare output and live sampling at 640 × 608. The reference draws at three
+times that width and height. We round display luma to 8-bit levels before averaging each square of nine samples.
+The scalp mask includes pixels where hiding those strands changes a channel by at least 16 in five or more
+samples. This includes some shadows. Inside excludes a two-pixel border. Edge is outside the mask with
+at least one sample differing by four or more. Outside covers everything else.</p>
+<p>All three numbers are mean absolute differences. Error compares with the reference. Change compares
+the same pixels in adjacent frames. Excess subtracts the reference change before measuring. A section’s
+first frame has no preceding frame in that section. Follow hair changes the display only.</p>
+<p id="camera"></p><p id="links"></p>
+</details>
+<footer><span>FrankenPeople · Live hair study</span><a href="report.json">Study report ↗</a></footer>
+<script type="application/json" id="data">__STUDY__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('data').textContent),heads=Object.keys(data.cases);
+const titles={crop:'Crop',bob:'Bob',coils:'Coils',ponytail:'Ponytail'};
+const modes={output:'Output',live:'Live size',reference:'3× reference',without:'Scalp off'};
+const pairs={density:['output','live'],reference:['live','reference'],mask:['reference','without']};
+const parts={turn:'Turn',near:'Close hold',pullback:'Pullback',far:'Far hold'};
+const labels={change:'Frame change',error:'Error vs 3×',excess:'Excess change'};
+const pictures=[...document.querySelectorAll('figure')],legend=document.querySelectorAll('.legend strong');
+const clamp=n=>Math.max(0,Math.min(95,n)),fmt=x=>Number.isFinite(x)?x.toFixed(2):'—';
+const frame=n=>String(n).padStart(5,'0')+'.png';
+const current=()=>data.cases[head],file=(key,k,name)=>[key,k,name].join('/');
+const input=$('frame'),pair=$('pair'),area=$('area'),metric=$('metric');
+let head,at=0,desired=0,generation=0,playing=false,follow=false,loaded=false,cached=null;
+function bookmark(){
+  history.replaceState(null,'','#'+[head,at+1,pair.value,area.value,metric.value,+follow].join('/'));
+}
+function reset(){
+  const [key,n,p,a,m,z]=location.hash.slice(1).split('/');
+  head=heads.includes(key)?key:heads[0];
+  pair.value=Object.hasOwn(pairs,p)?p:'density';
+  area.value=['scalp','core','edge','outside'].includes(a)?a:'scalp';
+  metric.value=Object.hasOwn(labels,m)?m:'change';
+  follow=z==='1';
+  seek(/^\d{1,2}$/.test(n)?clamp(+n-1):65);
+}
+function figures(){
+  const subject=current(),item=subject.frames[at],part=item.part;
+  const [low,high]=data.parts[part],summary=subject.summary[part];
+  const moving=part==='turn'||part==='pullback';
+  $('part').textContent=parts[part]+' · '+(low+1)+'–'+high;
+  $('caution').textContent=moving?'The head or camera is moving. Use either hold to judge flicker.':
+    'The camera and pose are fixed. Compare the frame change in the two sampling modes.';
+  const [style,age]=head.split('-');
+  const count=n=>n.toLocaleString('en-US');
+  $('info').textContent=titles[style]+', age '+age+' · '+count(subject.hair.scalp)+' scalp strands · '+
+    count(subject.hair.brows)+' brow hairs · '+subject.hair.lashes+' lashes';
+  document.querySelectorAll('.heads button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.head===head));
+  document.querySelectorAll('.strip button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.part===part));
+  $('follow').setAttribute('aria-pressed',follow);
+  const id=[head,area.value,metric.value,part].join('/');
+  if(cached!==id){
+    const body=document.querySelector('tbody');
+    body.replaceChildren();
+    for(const k of [...Object.keys(labels),'gpu']){
+      const tr=body.insertRow(),th=document.createElement('th');th.scope='row';
+      th.textContent=labels[k]||'Median GPU, ms';tr.append(th);
+      for(const mode of ['output','live']){
+        const val=summary[mode];
+        tr.insertCell().textContent=fmt(k==='gpu'?val.median_gpu_ms:val[area.value][k].mae);
+      }
+    }
+    const chart=$('chart');chart.replaceChildren();
+    function svg(name,attrs){
+      const child=document.createElementNS('http://www.w3.org/2000/svg',name);
+      for(const [key,value]of Object.entries(attrs))child.setAttribute(key,value);
+      chart.append(child);
+    }
+    const series=subject.frames.map(v=>v.values[area.value][metric.value]);
+    const max=Math.max(1,Math.ceil(Math.max(...series.flat())));
+    $('max').textContent='0–'+max+' levels';
+    for(const [k,[a,b]]of Object.entries(data.parts)){
+      svg('rect',{x:600*a/96,width:600*(b-a)/96,height:132,fill:k===part?'#ecf2ef':'#f8f8f6'});
+    }
+    ['#00665b','#b05115'].forEach((color,i)=>{
+      let path='',start=true;
+      series.forEach((row,n)=>{
+        if(row[i]===null){start=true;return}
+        path+=(start?'M':'L')+((n+.5)*600/96)+' '+(126-119*row[i]/max);
+        start=false;
+      });
+      svg('path',{d:path,stroke:color});
+    });
+    svg('line',{id:'cursor',stroke:'#152729','stroke-width':2,y1:0,y2:132});
+    cached=id;
+  }
+  for(const k of ['x1','x2'])$('cursor').setAttribute(k,(at+.5)*600/96);
+  legend.forEach((el,i)=>el.textContent=(i?'Live  ':'Output  ')+fmt(item.values[area.value][metric.value][i]));
+  const xyz=v=>v.map(n=>n.toFixed(3)).join(', ');
+  $('camera').textContent='Camera in metres ('+xyz(item.camera.position)+'), looking at ('+
+    xyz(item.camera.focus)+'). Vertical field '+item.camera.fov+'°. '+subject.adapter+' · Three.js r'+subject.revision+'.';
+  const links=$('links');links.replaceChildren();
+  for(const k of [...pairs[pair.value],'measurements']){
+    const a=document.createElement('a');
+    a.href=k==='measurements'?head+'/measurements.json':file(head,k,'capture.json');
+    a.textContent=(modes[k]||'Measurements')+' ↗';links.append(a,'  ');
+  }
+  input.value=at+1;
+  const value=(at+1)+' / 96 · '+(at/data.fps).toFixed(2)+' s';
+  document.querySelector('output').textContent=value;
+  input.setAttribute('aria-valuetext',parts[part]+', frame '+(at+1)+' of 96');
+}
+function transform(){
+  const item=current().frames[at];
+  const scale=Math.min(8,Math.max(1.5,item.distance/current().frames[0].distance*1.65));
+  const shift=x=>100*Math.max((1-scale)/2,Math.min((scale-1)/2,(.5-x)*scale));
+  for(const image of document.querySelectorAll('.picture img')){
+    image.style.transform=follow?'translate('+item.focus.map(x=>shift(x)+'%').join(',')+') scale('+scale+')':'';
+  }
+}
+function pause(){
+  playing=false;
+  $('play').textContent='Play';
+  $('play').setAttribute('aria-pressed','false');
+}
+async function display(n,token){
+  const key=head,lanes=pairs[pair.value],selected=current();
+  const images=lanes.map(k=>{
+    const image=new Image();
+    image.alt=titles[key.split('-')[0]]+', '+modes[k]+', frame '+(n+1);
+    image.src=file(key,k,frame(n));
+    return image;
+  });
+  try{
+    await Promise.all(images.map(image=>image.decode()));
+    if(generation!==token)return;
+    images.forEach((image,i)=>{
+      const card=pictures[i],mode=lanes[i],take=selected.takes[mode];
+      card.querySelector('.picture').replaceChildren(image);
+      card.querySelector('strong').textContent=modes[mode];
+      card.querySelector('a').href=image.src;
+      card.querySelector('span').textContent=take.width+' × '+take.height+' · '+take.settle+' draws';
+      card.querySelector('figcaption a').href=file(key,mode,'film.mp4');
+    });
+    at=n;loaded=true;
+    $('alert').hidden=true;
+    figures();transform();
+    if(!playing)bookmark();
+  }catch(error){
+    if(generation!==token)return;
+    pause();loaded=false;
+    for(const panel of pictures){
+      panel.querySelector('.picture').replaceChildren();
+      for(const link of panel.querySelectorAll('a'))link.removeAttribute('href');
+    }
+    $('alert').hidden=false;
+    $('alert').textContent='Could not display '+key+' frame '+(n+1)+'. '+error.message;
+  }
+}
+function seek(n){
+  pause();desired=clamp(n);
+  return display(desired,++generation);
+}
+async function play(){
+  if(playing){seek(at);return}
+  const token=++generation;
+  playing=true;$('play').textContent='Pause';$('play').setAttribute('aria-pressed','true');
+  let frameIndex=loaded&&at<95?at+1:0;
+  while(playing&&token===generation){
+    const start=performance.now();
+    desired=frameIndex;
+    await display(frameIndex,token);
+    if(!playing||token!==generation)return;
+    if(frameIndex===95){pause();bookmark();return}
+    frameIndex++;
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,1000/data.fps-(performance.now()-start))));
+  }
+}
+for(const key of heads){
+  const [style,age]=key.split('-'),button=document.createElement('button');
+  const image=new Image();image.src=file(key,'live',frame(0));image.alt='';
+  const small=document.createElement('small');small.textContent='Age '+age;
+  button.dataset.head=key;button.append(image,titles[style],small);
+  button.onclick=()=>{head=key;seek(desired)};
+  document.querySelector('.heads').append(button);
+}
+for(const [part,[low,high]] of Object.entries(data.parts)){
+  const button=document.createElement('button');
+  button.dataset.part=part;button.textContent=parts[part];
+  button.onclick=()=>seek(part==='turn'?0:Math.floor((low+high-1)/2));
+  document.querySelector('.strip').append(button);
+}
+input.oninput=()=>seek(+input.value-1);
+$('prev').onclick=()=>seek(desired-1);
+$('next').onclick=()=>seek(desired+1);
+$('play').onclick=play;
+pair.onchange=()=>seek(desired);
+$('follow').onclick=()=>{follow=!follow;seek(desired)};
+area.onchange=metric.onchange=()=>seek(desired);
+$('chart').onclick=e=>{
+  const bounds=e.currentTarget.getBoundingClientRect();
+  seek(Math.floor(96*(e.clientX-bounds.left)/bounds.width));
+};
+document.querySelector('a[href="#method"]').onclick=e=>{
+  e.preventDefault();$('method').open=true;$('method').scrollIntoView();
+};
+addEventListener('keydown',e=>{
+  if(e.target.closest('input,select,button,summary,a')||e.altKey||e.metaKey||e.ctrlKey)return;
+  if(e.key===' ')play();
+  else if(e.key==='ArrowRight')seek(desired+1);
+  else if(e.key==='ArrowLeft')seek(desired-1);
+  else return;
+  e.preventDefault();
+});
+addEventListener('hashchange',reset);
+reset();
+</script>
+</body>
+</html>

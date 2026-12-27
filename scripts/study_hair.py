@@ -187,27 +187,27 @@ def match_film(path, originals):
     return frame_errors(originals, decoded, read(CLIP)["keys"])
 
 
-def check_timeline(info):
+def check_timeline(info, *, count=24, fps=10, size=(WIDTH, HEIGHT)):
     """Verify presentation times on the encoded stream's integer time base."""
     streams, frames = info["streams"], info["frames"]
     need(len(streams) == 1 and streams[0]["codec_type"] == "video", "expected one video stream")
     stream = streams[0]
     tick = Fraction(stream["time_base"])
-    need(tick > 0 and len(frames) == 24 and stream["duration_ts"] * tick == Fraction(24, 10),
+    need(tick > 0 and len(frames) == count and stream["duration_ts"] * tick == Fraction(count, fps),
          "wrong film length")
     for i, frame in enumerate(frames):
-        need((frame["width"], frame["height"]) == (WIDTH, HEIGHT), f"wrong film dimensions at {i}")
-        need(frame["best_effort_timestamp"] * tick == Fraction(i, 10), f"wrong film time at {i}")
+        need((frame["width"], frame["height"]) == size, f"wrong film dimensions at {i}")
+        need(frame["best_effort_timestamp"] * tick == Fraction(i, fps), f"wrong film time at {i}")
 
 
-def check_film(path):
+def check_film(path, *, count=24, fps=10, size=(WIDTH, HEIGHT)):
     """Decode independently of the studio's count of encoded packets."""
     fields = "frame=best_effort_timestamp,width,height:stream=time_base,duration_ts,codec_type"
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", fields, "-of", "json", str(path)],
                            capture_output=True, check=True, timeout=90)
     need(not probe.stderr, f"film decode error in {path}")
     try:
-        check_timeline(json.loads(probe.stdout))
+        check_timeline(json.loads(probe.stdout), count=count, fps=fps, size=size)
     except (json.JSONDecodeError, KeyError, TypeError, ZeroDivisionError) as err:
         raise ValueError(f"invalid video metadata in {path}") from err
     lines = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-threads", "1",
@@ -215,7 +215,7 @@ def check_film(path):
                                      "-f", "framehash", "-hash", "sha256", "-"], timeout=90)
     hashes = [line.rsplit(b",", 1)[-1].strip() for line in lines.splitlines()
               if line and not line.startswith(b"#")]
-    need(len(hashes) == 24 and all(len(h) == 64 for h in hashes), "incomplete decoded film")
+    need(len(hashes) == count and all(len(h) == 64 for h in hashes), "incomplete decoded film")
     need(len(set(hashes)) > 1, "all decoded film frames have the same pixels")
 
 

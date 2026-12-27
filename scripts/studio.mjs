@@ -13,7 +13,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
-  linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},
+  linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
@@ -29,6 +29,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
   console.log('--live-sampling draws a capture at the live viewer’s canvas size, then saves it at the requested width and height.');
+  console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
   console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
@@ -57,6 +58,8 @@ if(opt.camera!==undefined && !(opt.photo && !opt.clay && !opt['cornea-key'] && (
   throw Error('--camera takes auto or a sensitivity from 25 to 409600. It needs --photo and the original materials');
 if(opt['live-sampling'] && (!opt.capture || opt.photo || opt.preset==='parity'))
   throw Error('--live-sampling needs --capture with the studio or cinematic preset and no --photo');
+if(opt['hide-scalp-hair'] && (!opt.capture || opt.photo || opt.clay || opt['true-hair'] || editing))
+  throw Error('--hide-scalp-hair needs --capture on a live head with the original materials and separate fine hair');
 if(opt['true-hair'] && (opt.photo || opt.clay || editing))throw Error('--true-hair is for live pictures. A photograph always draws hair at its true width');
 if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Error('--turn takes degrees and needs --photo');
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
@@ -144,6 +147,7 @@ function encode({fps,count},folder){
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   (opt['cornea-key']?'&cornea-key':'')+
   (opt['live-sampling']?'&live-sampling':'')+
+  (opt['hide-scalp-hair']?'&hide-scalp-hair':'')+
   (opt['true-hair']?'&true-hair':'')+
   (opt.clay?'&clay':'')+
   '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0)+(opt.camera?'&camera='+(opt.camera==='auto'?0:+opt.camera):''):'')+(opt.pair?'&pair='+opt.pair:'')

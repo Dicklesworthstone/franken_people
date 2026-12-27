@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
 import { SENSITIVITY } from '/camera.mjs';
-import { bothSides, fineHair } from '/fine_hair.mjs';
+import { bothSides, fineHair, strands } from '/fine_hair.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -175,6 +175,21 @@ async function boot() {
   }
   const box=new T.Box3().setFromObject(model.scene,true);
   const height=box.max.y-box.min.y;
+  // Paired capture for the hair study. Set the bounds with every strand in place.
+  let hiddenScalpStrands;
+  if(options.has('hide-scalp-hair')){
+    const scalp=[];
+    model.scene.traverse(node=>{
+      if(node.isSkinnedMesh&&node.visible&&node.material?.name==='Hair'&&node.geometry.index?.count)scalp.push(node);
+    });
+    const [mesh]=scalp,g=mesh?.geometry;
+    if(viewing||!brows||height>=.6||scalp.length!==1||g.userData.part!=='hair'||
+       g.userData.groom!=='frankenpeople.groom/2'||g.morphAttributes.position?.length)
+      throw Error('Expected one fitted head with a separate scalp for --hide-scalp-hair');
+    hiddenScalpStrands=strands(g.index,g.attributes.position.count).length;
+    if(!hiddenScalpStrands)throw Error('No scalp strands to hide');
+    mesh.visible=false;
+  }
   const setup=options.get('light')||(interactive&&height<.6?'portrait':'daylight');
   if(setup==='portrait')scene.background.set(0x16181b);
   const focus=box.getCenter(new T.Vector3());
@@ -380,7 +395,7 @@ async function boot() {
         lensRadiusM:lens,reachM:bounds.radius,aim:aim.toArray(),stage:whole,
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
-      fineHair:thinHair,
+      fineHair:thinHair,hiddenScalpStrands,
       // The browser can shrink the canvas to the viewport when saving the picture.
       sampling:{mode:liveSampling?'live':'output',width:canvas.width,height:canvas.height,settle:photo?0:settle},
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,

@@ -193,6 +193,19 @@ The browser fits a 1280 × 1216 canvas into each 640 × 608 PNG. Thin strands ge
 
 Check `viewport` in `capture.json` for the saved PNG size and each shot’s `result.sampling` for the canvas width, height and mode. By default captures use `output`. The option selects `live`. Both draw three times at the requested pose before taking the picture (`settle`). Playback draws once per animation frame. A photograph reports zero settling draws. Its working canvas includes one spare column and two extra rows. The finished exposure and the PNG use the requested dimensions. Use the same camera and light when comparing views.
 
+To compare output and live sampling across four haircuts, use a fresh folder on a machine with the studio prerequisites, GPU timing, FFmpeg and the Python packages for the hair study. This records 16 films and 1,536 PNGs. Allow several GB for the originals.
+
+```sh
+python3 -B scripts/test_hair_sampling.py
+python3 -B scripts/study_hair_sampling.py out/sampling --people target/release/people --jobs 2
+python3 -B scripts/study_hair_sampling.py out/sampling --verify
+node scripts/test_hair_sampling.mjs out/sampling out/sampling-review
+```
+
+Open `out/sampling/index.html` to compare synchronized frames, inspect individual PNGs and watch the encoded films. The fixed holds show how much the image changes when the head and camera stop. The plot uses the mean absolute change in 8-bit luma over pixels shared by both frames. The turn and pullback also include motion. A paused interactive window may keep accumulating samples long after the three draws used for each capture.
+
+The study draws a second pair at 1920 × 1824 to estimate a reference and locate the scalp in the picture. `--hide-scalp-hair` removes the scalp strands after framing a fitted head. The skin tint, brows and lashes stay in place. This diagnostic needs a live capture with the original materials and the usual brow and lash treatment. `hiddenScalpStrands` records the number removed. The resulting mask includes some shadows. See `report.json` for the inputs and thresholds, and each subject’s `measurements.json` for the camera, lights, GPU times and per-frame results. The check fails on missing data or changed inputs. It does not grade appearance.
+
 The [exporter](../crates/franken-people/src/portrait/hair.rs) writes scalp strands first, then the recorded number of five-step brow hairs and finally six-step lashes. A moving face has its own brow and lash mesh. The live view reads this order so short hairs at the temple keep their scalp widths. It uses length and distance from the eyes only on meshes without that record.
 
 A thin brow hair or lash can disappear between pixels and flash back when the camera moves. The [live view](../web/fine_hair.mjs) computes a pixel’s width at each step along a hair. It widens a narrow ribbon to 1.25 pixels at that depth and multiplies its opacity by the ratio of true width to drawn width. That keeps its coverage steady as it crosses the four staggered samples in a pixel. The camera measures the head at the true widths before drawing the first frame.
