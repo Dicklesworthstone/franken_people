@@ -13,7 +13,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},'match-head':{type:'string'},
-  linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
+  'record-gain':{type:'boolean'},linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
@@ -29,6 +29,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
   console.log('--match-head FIRST/capture.json with --capture NEW_DIR repeats the first head photographs at time zero. Keep the original portrait PNGs beside the JSON.');
+  console.log('--record-gain reads the global automatic exposure after each live studio capture. Use --capture without --photo or --forward.');
   console.log('--live-sampling draws a capture at the live viewer’s canvas size, then saves it at the requested width and height.');
   console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
   console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
@@ -63,6 +64,8 @@ if(opt['cornea-key'] && (!opt.linear || opt.clay || opt.bounce!=='0' ||
 if(opt.bounce!==undefined && !(opt.photo && Number.isInteger(+opt.bounce) && +opt.bounce>=0 && +opt.bounce<=16384))throw Error('--bounce takes 0 to 16384 frames and needs --photo');
 if(opt.camera!==undefined && !(opt.photo && !opt.clay && !opt['cornea-key'] && (opt.camera==='auto' || +opt.camera>=25 && +opt.camera<=409600)))
   throw Error('--camera takes auto or a sensitivity from 25 to 409600. It needs --photo and the original materials');
+if(opt['record-gain']&&(!opt.capture||opt.photo!==undefined||opt.forward||opt.preset!=='studio'))
+  throw Error('--record-gain needs --capture with the studio preset and no --photo or --forward');
 if(opt['live-sampling'] && (!opt.capture || opt.photo || opt.preset==='parity'))
   throw Error('--live-sampling needs --capture with the studio or cinematic preset and no --photo');
 if(opt['hide-scalp-hair'] && (!opt.capture || opt.photo || opt.clay || opt['true-hair'] || editing))
@@ -171,6 +174,8 @@ else {
     await mkdir(output,{recursive:false});
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
     const page=await browser.newPage({viewport,deviceScaleFactor:1});
+    const meter=opt['record-gain']?await import('./record_gain.mjs'):null;
+    if(meter)await page.addInitScript(meter.watchMeter,new URL(url).origin);
     const warnings=[];
     page.on('pageerror',err=>{warnings.push(err.message);console.error(err.message);});
     page.on('response',r=>{if (r.status()>=400)console.error(r.status(),new URL(r.url()).pathname);});
@@ -225,7 +230,9 @@ else {
         await writeFile(path.join(output,linear.file),raw,{flag:'wx'});
       }
       if(film)delete shot.keys;
-      shots.push({file,sha256:sha(bytes),shot,result,linear});
+      // Read after the PNG, before the camera or pose can change for the next frame.
+      const exposureMeter=meter?meter.meterReading(result,await page.evaluate(()=>window.readStudioMeter())):undefined;
+      shots.push({file,sha256:sha(bytes),shot,result,linear,exposureMeter});
       if(!film||shots.length%24===1)console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
       if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }

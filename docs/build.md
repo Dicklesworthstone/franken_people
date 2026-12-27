@@ -193,6 +193,17 @@ The browser fits a 1280 × 1216 canvas into each 640 × 608 PNG. Thin strands ge
 
 Check `viewport` in `capture.json` for the saved PNG size and each shot’s `result.sampling` for the canvas width, height and mode. By default captures use `output`. The option selects `live`. Both draw three times at the requested pose before taking the picture (`settle`). Playback draws once per animation frame. A photograph reports zero settling draws. Its working canvas includes one spare column and two extra rows. The finished exposure and the PNG use the requested dimensions. Use the same camera and light when comparing views.
 
+To compare brightness between two live views, record the studio’s automatic exposure after each PNG. Use a new directory for each take.
+
+```sh
+node scripts/studio.mjs out/head.glb --capture out/meter --record-gain --light window \
+  --width 620 --height 775 --shots face,orbit --live-sampling
+```
+
+In `capture.json`, each `shots[].exposureMeter` gives the adapted `gain` and the `globalMultiplier` applied to `result.executed.exposure` (gain limited to 1/16 through 16). The histogram gives more weight to the centre. `histogramWeight` is the weight of nonblack samples, `averageLuma` is the trimmed geometric mean of linear luminance and `ev100` is log₂(8 × averageLuma). Keep view order and settling draws the same. The meter adapts over successive draws. When `localExposure` is requested, the renderer can also adjust different parts of the image separately. The global multiplier alone cannot reproduce the displayed colour.
+
+Use `--record-gain` with a studio capture or film, without `--photo` or `--forward`. It reads the 16-byte FrankenThreeD buffer labelled `f3d-auto-exposure-state` in the capture page. The read adds a GPU wait after saving each frame. If the buffer is absent, ambiguous or unreadable, or the histogram is empty, the command fails. Without this option the capture skips the observer and the extra read. Run `node scripts/test_record_gain.mjs` for the local checks.
+
 To compare output and live sampling across four haircuts, use a fresh folder on a machine with the studio prerequisites, GPU timing, FFmpeg and the Python packages for the hair study. This records 16 films and 1,536 PNGs. Allow several GB for the originals.
 
 ```sh
