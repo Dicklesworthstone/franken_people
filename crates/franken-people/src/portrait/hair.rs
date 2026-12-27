@@ -901,6 +901,31 @@ fn bend_pulled(path: &mut [Point], shell: &Shell, strength: f64, phase: f64) {
     }
 }
 
+/// The high wisps can dip back towards the comb along the crown.
+/// Use distance along the unaltered strand, including its curves.
+/// Leave both the first bend and the approach to the band alone.
+fn settle_flyaway(path: &mut [Point], shell: &Shell, phase: f64, dice: &Dice) {
+    let Some(mut last) = path.first().copied() else {
+        return;
+    };
+    let run = path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() / shell.scale;
+    let pitch = 32. * Dice::new(dice.0 ^ 0xAF61).between(0.85, 1.15);
+    let mut mm = 0.;
+    for p in path {
+        mm += dist(last, *p) / shell.scale;
+        last = *p;
+        let up = (p[2] - shell.centre[2]) / shell.scale;
+        let fade = smooth(up, 28., 68.) * smooth(mm, 24., 40.) * smooth(run - mm, 24., 40.);
+        if fade == 0. {
+            continue;
+        }
+        let excess = (shell.gap(*p) / shell.scale - 3.).clamp(0., 2.4);
+        let wave = 0.5 + 0.5 * (phase + TAU * mm / pitch).cos();
+        let dip = shell.scale * fade * excess * (0.08 + 0.7 * wave);
+        *p = sub(*p, mul(shell.out(*p), dip));
+    }
+}
+
 /// Leave room for the neck to turn under the short hairs at the
 /// back of a bob. Ease out the inner layer without cutting a shelf
 /// across it. The outer locks keep their own fall.
@@ -1593,6 +1618,9 @@ impl Groomer<'_> {
             self.growth.pulled_bend(r.rest),
             phase,
         );
+        if flyaway {
+            settle_flyaway(&mut path, &self.shell, phase, dice);
+        }
         let width = if flyaway {
             0.26
         } else {
@@ -2197,6 +2225,44 @@ mod tests {
         for scale in [0.65, 1., 1.35] {
             for (p, q) in first.into_iter().zip(turn(scale, 1., 0.)) {
                 assert!(length(sub(mul(p, scale), q)) < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn only_high_wisps_dip_towards_the_crown() {
+        let adjust = |scale: f64, gap: f64, crown: bool, seed| {
+            let mut shell = Shell::new([0.; 3], scale, &[]);
+            shell.radius.fill(100. * scale);
+            let mut path = [-0.62_f64, -0.47, -0.41, 0., 0.33, 0.45, 0.59].map(|a| {
+                let mut ray = [a.sin(), 0., a.cos()];
+                if !crown {
+                    ray.swap(1, 2);
+                }
+                mul(ray, (100. + gap) * scale)
+            });
+            let before = path;
+            settle_flyaway(&mut path, &shell, 0., &Dice::new(seed));
+            assert_eq!(path[..3], before[..3]);
+            assert_eq!(path[5..], before[5..]);
+            if !crown || gap < 3. {
+                assert_eq!(path, before);
+            } else {
+                let after = shell.gap(path[3]) / scale;
+                assert!(after >= 3. && after < gap);
+                assert!(gap - after <= 2.4 * 0.78);
+                assert_eq!(path[3][..2], before[3][..2]);
+            }
+            path
+        };
+        let first = adjust(1., 6., true, 5);
+        assert_ne!(first, adjust(1., 6., true, 6));
+        for scale in [0.65, 1., 1.35] {
+            adjust(scale, 2., true, 5);
+            adjust(scale, 6., false, 5);
+            adjust(scale, 3.2, true, 5);
+            for (p, q) in first.into_iter().zip(adjust(scale, 6., true, 5)) {
+                assert!(dist(mul(p, scale), q) < 1e-10);
             }
         }
     }
