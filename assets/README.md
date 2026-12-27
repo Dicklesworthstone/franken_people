@@ -37,6 +37,44 @@ If the builder fails or a generated file disagrees with its own receipt, that pa
 3. [Catalog](../tools/build_atlas.py) preserves named solids. Each part has a primary joint and can specify a second attachment with endpoint locations. It stores its own deflated block, so looking up a femur inflates only that solid. Organs that fill the space the skeleton encloses, the [lungs, airway and diaphragm](../tools/sculpt/viscera.py), are added after it and drawn against its stored points. The receipt describes the available layers. Anatomy remains incomplete.
 4. [Portrait](../tools/build_portrait.py) uses a finer sampling of the common head, joins the ears to the skin, builds the mouth lining and nasal recesses, and assigns the anterior crowns to their respective jaws. The [portrait checks](../docs/portrait.md) distinguish closed components from a continuous skin surface.
 
+## Diagnosing a difference in the T11 vertebra
+
+Two builds of the pinned compiler produced different meshes from the same T11 recipe. To check the rotations alone, export `SCULTA` as above and run this in a directory with no `out/rotation-probe`. Each unit box puts an edge at x = 1, y = 0 before rotation. The maximum y of A and minimum x of B expose the sine and cosine respectively. The probe emitted identical OBJ files on both hosts. The scene bounds retain more precision.
+
+```bash
+(
+    set -eC
+    mkdir -p out
+    mkdir out/rotation-probe
+    "$SCULTA" eval --strict --no-fs --json --scene \
+        --out out/rotation-probe/probe.obj - >out/rotation-probe/scene.json <<'SCENE'
+units("mm")
+A=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,22.032395)
+B=box(1,1,1) | move(0.5,-0.5,0.5) | rot(0,0,122.638889)
+SCENE
+    python3 - <<'PY'
+import json
+import struct
+
+with open("out/rotation-probe/scene.json", "rb") as source:
+    scene = json.load(source)
+if not scene["ok"] or scene["boolean_approximate"]:
+    raise SystemExit("Sculta failed the strict check")
+parts = scene["parts"]
+for name, bound, axis in [("A", "bbox_max", 1), ("B", "bbox_min", 0)]:
+    value = parts[name][bound][axis]
+    print(name, struct.pack(">d", value).hex())
+PY
+)
+```
+
+| Pinned build | A, maximum y (binary64) | B, minimum x (binary64) |
+|---|---|---|
+| macOS arm64 | `3fd802247565f13a` | `bfe1424b22a200fa` |
+| Linux x86_64 | `3fd802247565f139` | `bfe1424b22a200f9` |
+
+Each pair differs by one unit in the last place. In a diagnostic Linux build, changing just the sine of the first angle to the observed macOS value changed which Boolean path ran at the T11 union. The partial mesh went from 4,664 vertices to 9,049 and matched the macOS OBJ byte for byte. The probe identifies a source of variation. Keep comparing every original output against its receipt and the checked-in bytes.
+
 ## Binary layout
 
 Rust checks the full digest of each pack before decoding. Coordinates are signed micrometres. Multibyte values are little-endian.
