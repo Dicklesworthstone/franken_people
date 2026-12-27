@@ -273,7 +273,7 @@ def search(profile, selected, step, axis, sign, base, *, budget=MAX_BOXES):
     return None
 
 
-def inspect(surfaces, camera, side, strips):
+def inspect(surfaces, camera, side, strips, *, width=WIDTH):
     selected = set(strips)
     need(len(selected) >= 2 and len(selected) == len(strips), "provide two or more distinct scalp strips")
     skin, hair, owners = surfaces
@@ -281,12 +281,14 @@ def inspect(surfaces, camera, side, strips):
     need(set(owners[mask]) == selected, "unknown scalp strip")
     projected = []
     for points, faces in (skin, hair):
-        vertices, step = project(points, camera, WIDTH, HEIGHT)
+        vertices, step = project(points, camera, width, HEIGHT)
         projected.append((vertices, faces))
     axis, sign = SIDES[side]
     vertices, faces = projected[1]
-    points = vertices[faces[mask].ravel(), :2]
-    need(((points >= 0) & (points < [WIDTH, HEIGHT])).all(), "selected strips leave the picture")
+    # A clipped tip can change the silhouette even if the selected strips fit.
+    image = vertices[:, :2]
+    need(((image >= 0) & (image < [width, HEIGHT])).all(), "scalp hair leaves the picture")
+    points = image[faces[mask].ravel()]
     # The innermost selected vertex bounds every possible winning edge.
     # Include every other hair and all skin when resolving occlusion.
     base = float((sign * points[:, 1-axis]).max())
@@ -301,6 +303,14 @@ def inspect(surfaces, camera, side, strips):
     chord = dict(start_px=xy(left), end_px=xy(right))
     _, _, profile = _profile(*projected, owners, axis, sign, chord)
     return search(profile, selected, step, axis, sign, Fraction(base))
+
+
+def capture_width(viewport, *, extra):
+    """Extra columns must leave the optical centre on the original pixel grid."""
+    width = viewport["width"]
+    need(type(width) is int and viewport["height"] == HEIGHT and width >= WIDTH
+         and (width-WIDTH) % 2 == 0 and (extra or width == WIDTH), "wrong viewport")
+    return width
 
 
 def additional_view(meta, sequence, film, index, duration):
@@ -369,8 +379,8 @@ def measure(folder, key, lane, index, side, strips, *, extra=None):
     if extra is None:
         need(matches(capture, capture_hash), "changed capture")
     meta = read(capture)
-    need(meta["hashes"]["/person"] == groom.sha and meta["viewport"] == dict(width=WIDTH, height=HEIGHT),
-         "wrong head or viewport")
+    need(meta["hashes"]["/person"] == groom.sha, "wrong head")
+    width = capture_width(meta["viewport"], extra=extra is not None)
     filename = f"{index:05}.png" if film else f"{index:03}-head.png"
     evidence = {}
     if extra is None:
@@ -380,10 +390,10 @@ def measure(folder, key, lane, index, side, strips, *, extra=None):
         need(all(published[k] == v for k, v in row.items()), "frame does not match capture")
     else:
         row = additional_view(meta, sequence, film, index, float(groom.model.times[-1]))
-        evidence = dict(additional_png=filename, angle_deg=row["angle_deg"],
+        evidence = dict(additional_png=filename, angle_deg=row["angle_deg"], viewport=meta["viewport"],
                         renderer_sha256=renderer_sha256(meta["hashes"]), fps=meta["film"]["fps"] if film else None)
     need(filename == row["file"], "wrong photograph name")
-    checked_rgb(filename, (dest/filename).read_bytes(), row["sha256"])
+    checked_rgb(filename, (dest/filename).read_bytes(), row["sha256"], size=(width, HEIGHT))
     surfaces, pose = groom.at_time(row["time_s"])
     if extra is None:
         need(pose == published["pose"], "pose does not match frame")
@@ -395,7 +405,7 @@ def measure(folder, key, lane, index, side, strips, *, extra=None):
     rest = body.transforms(0, 0.)[eyes, :3, 3]
     posed = body.transforms(pose["left_key"], pose["fraction"])[eyes, :3, 3]
     check_aim(row, film, rest, posed)
-    span = inspect(surfaces, row["camera"], side, strips)
+    span = inspect(surfaces, row["camera"], side, strips, width=width)
     need(matches(report_file, study_hash) and matches(capture, capture_hash)
          and matches(dest/filename, row["sha256"]) and matches(folder/model["file"], groom.sha), "changed study")
     return dict(study_sha256=study_hash, model_sha256=groom.sha, frame_sha256=row["sha256"],

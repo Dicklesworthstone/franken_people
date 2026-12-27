@@ -119,11 +119,11 @@ def photograph(folder, glb, groom, film, verify):
     return capture_data(dest, groom, film, log)
 
 
-def checked_rgb(name, raw, expected):
+def checked_rgb(name, raw, expected, *, size=(WIDTH, HEIGHT)):
     need(compare_digest(sha256(raw).hexdigest(), expected), f"changed photograph {name}")
     try:
         with Image.open(BytesIO(raw), formats=["PNG"]) as image:
-            need(image.size == (WIDTH, HEIGHT) and image.mode in ("RGB", "RGBA")
+            need(image.size == size and image.mode in ("RGB", "RGBA")
                  and not image.is_animated, f"wrong photograph format or dimensions at {name}")
             image.verify()
         with Image.open(BytesIO(raw), formats=["PNG"]) as image:

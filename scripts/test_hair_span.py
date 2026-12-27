@@ -7,7 +7,8 @@ import unittest
 import numpy as np
 
 from check_hair_outline import _Edge, spans
-from check_hair_span import HALF, HEIGHT, SIDES, WIDTH, _endpoints, additional_view, check_aim, inspect, search
+from check_hair_span import (HALF, HEIGHT, SIDES, WIDTH, _endpoints, additional_view,
+                             capture_width, check_aim, inspect, search)
 
 
 def piece(owner, start, stop, left=0, right=0, near=1, far=1):
@@ -159,6 +160,29 @@ class ProjectedStrips(unittest.TestCase):
             for owner in ("hair", "skin"):
                 with self.subTest(side=side, owner=owner):
                     self.assertIsNone(inspect(scene(side, owner), CAMERA, side, [0, 1]))
+
+    def test_horizontal_padding_keeps_the_pixel_grid_and_world_length(self):
+        for side in SIDES:
+            fixed = inspect(scene(side), CAMERA, side, [0, 1])
+            wider = inspect(scene(side), CAMERA, side, [0, 1], width=WIDTH+32)
+            for key in ("start_px", "end_px"):
+                self.assertEqual(wider[key], [fixed[key][0]+16, fixed[key][1]])
+            self.assertEqual(fixed["span_mm"], wider["span_mm"])
+
+    def test_clipped_neighbour_invalidates_the_whole_view(self):
+        skin, (vertices, faces), owners = scene("top", "hair")
+        vertices[-3:, 0] -= 315 * 2*tan(radians(8.5))/HEIGHT
+        surfaces = skin, (vertices, faces), owners
+        with self.assertRaisesRegex(ValueError, "leaves the picture"):
+            inspect(surfaces, CAMERA, "top", [0, 1])
+        self.assertIsNotNone(inspect(surfaces, CAMERA, "top", [0, 1], width=WIDTH+32))
+
+    def test_capture_width_only_allows_symmetric_padding_on_extra_views(self):
+        for w, h, extra in [(640, 640, True), (639, 608, True), (641, 608, True),
+                            (672., 608, True), (672, 608, False)]:
+            with self.subTest(w=w, h=h, extra=extra), self.assertRaisesRegex(ValueError, "viewport"):
+                capture_width(dict(width=w, height=h), extra=extra)
+        self.assertEqual(capture_width(dict(width=672, height=608), extra=True), 672)
 
     def test_missing_and_duplicate_ids(self):
         for ids in ([], [1], [1, 1], [-1, 1], [1, 2]):

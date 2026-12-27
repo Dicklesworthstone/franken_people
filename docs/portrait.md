@@ -577,7 +577,23 @@ At 20 frames per second, frame 30 repeats the original frame 15 at
 1.50 s. Frame 31 shows 1.55 s. Use a single head angle for the full
 turn and keep the shutter at zero. For an extra still, use `stills`,
 64 samples and a scale of 1.12. Keep the portrait light, 16 bounce
-samples, 17° field and 640 by 608 pixels in both cases.
+samples and 17° field in both cases.
+
+If a tip leaves the picture, keep the failed frame. Take a **separate**
+view with a wider sensor. For example, these settings add 16 columns
+on each side of the original 640 by 608 pixels. The vertical field,
+height and pixel scale stay fixed.
+
+```sh
+node scripts/studio.mjs out/hair/ponytail-26-warm.glb --capture out/tail-wide \
+  --light portrait --width 672 --height 608 --photo 48 --bounce 16 \
+  --shots head:-116:0:0:1.28:17 --film 20 --shutter 0
+```
+
+The reader rejects a cropped scalp outline even when the chosen strips
+fit. Only extra views accept symmetric horizontal padding. A wider frame
+has its own PNG and coordinates. Matching camera rays do not guarantee
+identical shading at the same location.
 
 The reader checks the selected PNG and its recorded time against the
 studio capture. It checks the lamp settings against the study and rebuilds
