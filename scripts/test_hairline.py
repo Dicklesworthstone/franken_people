@@ -18,7 +18,7 @@ from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samp
                                 outline, project, spans, trace_outline)
 from study_files import read
 from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_studio, check_timeline,
-                        checked_export, collect, frame_errors, portrait_lighting, publication, rgb_blocks)
+                        checked_export, collect, frame_errors, portrait_lighting, publication, review_frame, rgb_blocks)
 
 
 class SkinTintTests(unittest.TestCase):
@@ -186,6 +186,24 @@ class PortraitLightingTests(unittest.TestCase):
                     portrait_lighting([broken, deepcopy(broken)])
         with self.assertRaisesRegex(ValueError, "invalid portrait exposure"):
             portrait_lighting([self.shot("unfocused", 64, 0.)])
+
+
+class ReviewTests(unittest.TestCase):
+    def test_keep_a_shorter_visible_warning_and_a_sampled_only_side(self):
+        sample = dict(start_px=[20., 1.], end_px=[41., 1.], span_mm=20.)
+        profile = dict(pieces=[dict(strip=s) for s in (2, 6, 2)], max_depth_step_mm=7.)
+        visible = dict(start_px=[28., 1.], end_px=[41., 1.], span_mm=12., between_samples=dict(profile=profile))
+        sides = dict(top=dict(longest=sample, visible_multiple=visible),
+                     left=dict(longest=sample, visible_multiple=None))
+        frame = dict(file="000-head.png", angle_deg=0, time_s=0., samples=64, bounce=16, features=[],
+                     camera={}, sha256="0"*64, outline=dict(sides=sides, inspect_over_10_mm=["top", "left"]))
+        lines = review_frame(frame)["sides"]
+        self.assertEqual(lines["top"], dict(start=[28., 1.], end=[41., 1.], mm=12., sampled_mm=20.,
+                                             strips=2, depth_step=7.,
+                                             sample=dict(start=[20., 1.], end=[41., 1.])))
+        self.assertEqual(lines["left"], dict(start=[20., 1.], end=[41., 1.], mm=20., sampled_mm=20.))
+        frame["outline"]["inspect_over_10_mm"] = []
+        self.assertEqual(review_frame(frame)["sides"], {})
 
 
 class PhotographTests(unittest.TestCase):

@@ -39,7 +39,7 @@ ANGLES = (0, 90, 135, 180, -90)
 STYLES = ("crop", "bob", "ponytail", "coils")
 CASES = [(style, age) for style in STYLES for age in ((34, 68) if style == "crop" else (26, 68))]
 INPUTS = [HERE / name for name in (
-    "study_hair.py", "check_hair_turn.py", "check_motion_surface.py", "check_hairline.py",
+    "study_hair.py", "study_hair.html", "check_hair_turn.py", "check_motion_surface.py", "check_hairline.py",
     "check_hair_outline.py", "test_hair_turn.py", "test_hairline.py", "studio.mjs",
     "body_views.py", "study_command.py", "study_files.py", "check_hair_ears.py", "triangle_gap.py",
 )] + [CLIP, ROOT/"assets/body.fpsolid", ROOT/"assets/portrait.fpsolid"]
@@ -403,6 +403,45 @@ def measure(folder, exe, verify, workers, report):
         raise ValueError(f"{len(failures)} unsuccessful checks ({', '.join(failures)})")
 
 
+def review_frame(frame):
+    """Keep the sampled warning even if skin or a gap breaks that line between samples."""
+    outline = frame["outline"]
+    view = {k: frame[k] for k in ("file", "angle_deg", "time_s", "samples", "bounce", "features", "camera", "sha256")}
+    sides = {}
+    for side in outline["inspect_over_10_mm"]:
+        entry = outline["sides"][side]
+        sample = entry["longest"]
+        visible = entry["visible_multiple"]
+        line = visible or sample
+        row = dict(start=line["start_px"], end=line["end_px"], mm=line["span_mm"], sampled_mm=sample["span_mm"])
+        if visible:
+            profile = visible["between_samples"]["profile"]
+            row.update(strips=len({p["strip"] for p in profile["pieces"]}), depth_step=profile["max_depth_step_mm"])
+            if (line["start_px"], line["end_px"]) != (sample["start_px"], sample["end_px"]):
+                row["sample"] = dict(start=sample["start_px"], end=sample["end_px"])
+        sides[side] = row
+    return dict(view, sides=sides)
+
+
+def review_page(folder, cases, verify):
+    """Make the saved photographs inspectable without a web server or a second renderer."""
+    entries = []
+    for case in cases:
+        views = [review_frame(frame) for lane in ("stills", "film") for frame in case[lane]["frames"]]
+        entries.append(dict(key=case["key"], main=case["main"]["span_mm"],
+                            fringe=case["all_roots"]["span_mm"], views=views))
+    body = json.dumps(entries, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+    template = HERE / "study_hair.html"
+    page = template.read_text(encoding="utf-8").replace("__FRAMES__", body).encode()
+    path = folder / "index.html"
+    if not verify:
+        with path.open("xb") as output:
+            output.write(page)
+    expected = sha256(page).hexdigest()
+    need(matches(path, expected), "changed review page")
+    return expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
@@ -438,6 +477,7 @@ def main():
             need(matches(Path(exe), prior["program_sha256"]), "changed people executable")
         measure(folder, exe, args.verify, args.jobs, report)
         need(len({c["film"]["renderer"] for c in report["cases"]}) == 1, "mixed renderers")
+        report["review_sha256"] = review_page(folder, report["cases"], args.verify)
         need(all(matches(ROOT/k, sha) for k, sha in sources.items()), "study changed during run")
         need(all(matches(folder/r["file"], r["sha256"]) for r in report["exports"].values()), "changed files")
         if args.verify:

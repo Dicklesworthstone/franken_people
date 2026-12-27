@@ -277,6 +277,27 @@ python3 -B scripts/study_hair.py out/hair-study --people "$PEOPLE" --jobs 2
 python3 -B scripts/study_hair.py out/hair-study --verify --jobs 2
 ```
 
+Open `out/hair-study/index.html` beside the saved photographs. Choose a
+cut and age, then a still or frame of the turn. Select an outline in
+the list to mark its endpoints on the original PNG. The caption links
+to that view. **Watch film** opens the delivered MP4. The viewer reports
+both the longest sampled span and the longest continuous span across
+visible strips when one exists. The jump button takes you to the longest
+visible span for this head. When the sampling and visibility checks pick
+different lines, switch between them on the same image. Keep the page
+and the report with their image folders. Verification also checks the
+page against the measurements.
+
+To check the controls and the alignment of the endpoints in Chrome,
+use the studio’s Playwright installation. The [offline test](../scripts/test_study_hair.mjs)
+reads the original report, checks the hashes of the page and media,
+then opens every view at desktop and phone widths. Use a new folder
+for its screenshots and counts.
+
+```sh
+node scripts/test_study_hair.mjs out/hair-study out/hair-review-check
+```
+
 The [study](../scripts/study_hair.py) exports the crop on the same man at
 34 and 68, and the bob, ponytail and coils on the same woman at 26 and 68.
 Age can change the hairline. To isolate pigment it also changes the tone
