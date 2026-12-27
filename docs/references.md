@@ -195,6 +195,10 @@ With `lid_close` 0.07 in the resting tone the margin sat 2.7 to 2.9 mm high, as 
 
 The [strength page](strength.md) lists the tests behind `people strength`, their ages, angles and speeds, how each is scaled, and how far two other studies agree.
 
+## Walking
+
+The [walk page](gait.md) names the study behind `people loads --against gait`, who took part, how the averages were made, and which of its data are left out and why.
+
 ## Leg muscles
 
 The [muscle page](muscles.md) lists the dissection, MRI and fibre studies behind `people muscles`, how each number is scaled, and where the result leaves the published range. The report repeats the source beside every number.

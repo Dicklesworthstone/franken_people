@@ -55,6 +55,8 @@ mod stand;
 pub use stand::Alive;
 mod walk;
 pub use walk::Gait;
+mod gait;
+pub use gait::{AGREES_PERCENT, CurveScore, Furthest, GaitScore, StepScore};
 mod expression;
 pub use expression::{FaceAction, face_actions};
 mod gltf;

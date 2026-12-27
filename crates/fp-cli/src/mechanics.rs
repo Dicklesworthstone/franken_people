@@ -397,6 +397,15 @@ pub(crate) fn loads(cx: &Cx, l: &Loads) -> Result<Value> {
     let mut data = json!({"id":body.person().id,"units":{"force":"N","moment":"N m","length":"m","mass":"kg"},
         "axes":"X left, Y posterior, Z up","fps":m.fps,"loads":report,
         "qualification":"Loads that this authored motion would need. Not a measurement, a strength check or an injury estimate."});
+    if l.against.is_some() {
+        let Some(gait) = &m.gait else {
+            return Err(usage(
+                "Only a walk can be compared with measured gait",
+                "Use --motion walk --seconds 3 --fps 100 --against gait.",
+            ));
+        };
+        data["against"] = json!(body.against_gait(&m.clip, gait, || checkpoint(cx))?);
+    }
     if let Some(gait) = m.gait {
         data["gait"] = json!(gait);
     }

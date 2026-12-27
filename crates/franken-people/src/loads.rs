@@ -140,12 +140,27 @@ const STANDING: [(&str, usize, Side, &[usize]); 6] = [
     ("right.ankle", 26, Side::Right, &[14]),
 ];
 
-struct Instant {
+pub(crate) struct Instant {
     parts: Vec<Motion>,
-    frame: Frame,
+    pub(crate) frame: Frame,
 }
 
-struct Solver<'a> {
+/// What an instant asks of the ground, and what its legs ask of their joints.
+pub(crate) struct Stance {
+    force: Point,
+    pushes: bool,
+    cop: Option<[f64; 2]>,
+    outline: Vec<[f64; 2]>,
+    sunk: f64,
+    share: Option<f64>,
+    pub(crate) ground: Vec<FootLoad>,
+    /// In the order of `STANDING`. Empty when nothing says how the feet share the push.
+    pub(crate) legs: Vec<Point>,
+    /// Only one foot is down, so nothing about the split is assumed.
+    alone: bool,
+}
+
+pub(crate) struct Solver<'a> {
     body: &'a Body,
     clip: &'a Clip,
     model: MassModel,
@@ -158,7 +173,17 @@ struct Solver<'a> {
 }
 
 impl<'a> Solver<'a> {
-    fn new(body: &'a Body, clip: &'a Clip, carried: &'a [Carry]) -> Result<Self> {
+    pub(crate) fn new(body: &'a Body, clip: &'a Clip, carried: &'a [Carry]) -> Result<Self> {
+        Self::with(body, clip, carried, body.mass_model()?)
+    }
+
+    /// The same motion with other segment masses.
+    pub(crate) fn with(
+        body: &'a Body,
+        clip: &'a Clip,
+        carried: &'a [Carry],
+        model: MassModel,
+    ) -> Result<Self> {
         let end = clip.keys.last().map_or(0., |k| k.time_s);
         let sole = |sign: f64| {
             let all: Vec<usize> = (0..body.vertices.len())
@@ -170,7 +195,7 @@ impl<'a> Solver<'a> {
         Ok(Self {
             body,
             clip,
-            model: body.mass_model()?,
+            model,
             carried,
             soles: [sole(1.), sole(-1.)],
             end,
@@ -188,7 +213,7 @@ impl<'a> Solver<'a> {
             .pose(&self.clip.resolve(self.body, t.clamp(0., self.end))?)
     }
 
-    fn instant(&self, time: f64) -> Result<Instant> {
+    pub(crate) fn instant(&self, time: f64) -> Result<Instant> {
         // Keep the whole stencil inside the clip.
         let h = self.step;
         let t = if self.end > 4. * h {
@@ -248,6 +273,78 @@ impl<'a> Solver<'a> {
                 .collect()
         });
         (feet, sunk)
+    }
+
+    /// How the feet share the push of one instant, and the moments at the joints of both legs.
+    pub(crate) fn stance(&self, now: &Instant) -> Stance {
+        let all: Vec<usize> = (0..now.parts.len()).collect();
+        let force = now.parts.iter().fold([0.; 3], |s, p| add(s, p.force));
+        let moment = needed(&now.parts, &all, [0.; 3]);
+        let pushes = force[2] > 0.02 * self.model.mass_kg * GRAVITY_M_S2;
+        // A flat contact supplies no moment about a horizontal axis at its own centre.
+        let cop = pushes.then(|| [-moment[1] / force[2], moment[0] / force[2]]);
+        let (feet, sunk) = self.contacts(&now.frame);
+        let outline = hull(feet.iter().flatten().copied().collect());
+        // The lever rule along the line between both contact patches.
+        let share = cop.and_then(|p| match (feet[0].is_empty(), feet[1].is_empty()) {
+            (true, true) => None,
+            (false, true) => Some(1.),
+            (true, false) => Some(0.),
+            (false, false) => {
+                let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
+                let d = [l[0] - r[0], l[1] - r[1]];
+                let along = (p[0] - r[0]) * d[0] + (p[1] - r[1]) * d[1];
+                Some((along / (d[0] * d[0] + d[1] * d[1])).clamp(0., 1.))
+            }
+        });
+        let (mut ground, mut legs) = (Vec::new(), Vec::with_capacity(6));
+        if let (Some(p), Some(left)) = (cop, share) {
+            // The ground also resists turning. Without this the moments of a standing leg
+            // do not balance the trunk above it.
+            let twist = moment[2] - (p[0] * force[1] - p[1] * force[0]);
+            for (side, part) in [(Side::Left, left), (Side::Right, 1. - left)] {
+                if part <= 0. {
+                    continue;
+                }
+                // Each foot takes its share at a point with the same offset from its
+                // own patch, so the two pushes add up to the whole.
+                let point_m = if part >= 1. {
+                    p
+                } else {
+                    let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
+                    let mean = [0, 1].map(|c| left * l[c] + (1. - left) * r[c]);
+                    let own = if side == Side::Left { l } else { r };
+                    [0, 1].map(|c| own[c] + p[c] - mean[c])
+                };
+                ground.push(FootLoad {
+                    side,
+                    force_n: mul(force, part),
+                    point_m,
+                    twist_nm: part * twist,
+                });
+            }
+            for (_, joint, foot, segments) in &STANDING {
+                let at = now.frame.heads[*joint];
+                let mut m = needed(&now.parts, segments, at);
+                for g in ground.iter().filter(|g| g.side == *foot) {
+                    let lever = sub([g.point_m[0], g.point_m[1], 0.], at);
+                    m = sub(m, add(cross(lever, g.force_n), [0., 0., g.twist_nm]));
+                }
+                legs.push(m);
+            }
+        }
+        Stance {
+            force,
+            pushes,
+            cop,
+            outline,
+            sunk,
+            share,
+            ground,
+            legs,
+            // With both feet down even an all-or-nothing split is an assumption.
+            alone: feet[0].is_empty() != feet[1].is_empty(),
+        }
     }
 
     /// Carried parts that belong to a set of segments.
@@ -402,7 +499,6 @@ impl Body {
             checkpoint()?;
             let time = end * i as f64 / count as f64;
             let now = solver.instant(time)?;
-            let all: Vec<usize> = (0..now.parts.len()).collect();
             let mass: f64 = now.parts.iter().map(|p| p.mass).sum();
             let com = mul(
                 now.parts
@@ -410,16 +506,11 @@ impl Body {
                     .fold([0.; 3], |s, p| add(s, mul(p.centre, p.mass))),
                 1. / mass,
             );
-            let force = now.parts.iter().fold([0.; 3], |s, p| add(s, p.force));
-            let moment = needed(&now.parts, &all, [0.; 3]);
-            let pushes = force[2] > 0.02 * weight;
-            // A flat contact supplies no moment about a horizontal axis at its own centre.
-            let cop = pushes.then(|| [-moment[1] / force[2], moment[0] / force[2]]);
-            let (feet, below) = solver.contacts(&now.frame);
-            sunk = sunk.max(below);
-            let outline = hull(feet.iter().flatten().copied().collect());
-            let gap = cop.and_then(|p| margin(&outline, p));
-            if pushes {
+            let on = solver.stance(&now);
+            let force = on.force;
+            sunk = sunk.max(on.sunk);
+            let gap = on.cop.and_then(|p| margin(&on.outline, p));
+            if on.pushes {
                 friction = friction.max(force[0].hypot(force[1]) / force[2]);
                 if gap.is_none_or(|m| m < 0.) {
                     unsupported += 1;
@@ -428,18 +519,6 @@ impl Body {
             if let Some(m) = gap {
                 least = Some(least.map_or(m, |old| old.min(m)));
             }
-            // The lever rule along the line between both contact patches.
-            let share = cop.and_then(|p| match (feet[0].is_empty(), feet[1].is_empty()) {
-                (true, true) => None,
-                (false, true) => Some(1.),
-                (true, false) => Some(0.),
-                (false, false) => {
-                    let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
-                    let d = [l[0] - r[0], l[1] - r[1]];
-                    let along = (p[0] - r[0]) * d[0] + (p[1] - r[1]) * d[1];
-                    Some((along / (d[0] * d[0] + d[1] * d[1])).clamp(0., 1.))
-                }
-            });
             let mut record = |k: usize, m: Point, determinate: bool| {
                 let size = length(m);
                 if size > joints[k].peak_moment_nm {
@@ -453,52 +532,17 @@ impl Body {
                 let at = now.frame.heads[*joint];
                 record(k, needed(&now.parts, &solver.members(segments), at), true);
             }
-            let mut ground = Vec::new();
-            if let (Some(p), Some(left)) = (cop, share) {
-                // The ground also resists turning. Without this the moments of a standing leg
-                // do not balance the trunk above it.
-                let twist = moment[2] - (p[0] * force[1] - p[1] * force[0]);
-                for (side, part) in [(Side::Left, left), (Side::Right, 1. - left)] {
-                    if part <= 0. {
-                        continue;
-                    }
-                    // Each foot takes its share at a point with the same offset from its
-                    // own patch, so the two pushes add up to the whole.
-                    let point_m = if part >= 1. {
-                        p
-                    } else {
-                        let (l, r) = (centroid(&feet[0]), centroid(&feet[1]));
-                        let mean = [0, 1].map(|c| left * l[c] + (1. - left) * r[c]);
-                        let own = if side == Side::Left { l } else { r };
-                        [0, 1].map(|c| own[c] + p[c] - mean[c])
-                    };
-                    ground.push(FootLoad {
-                        side,
-                        force_n: mul(force, part),
-                        point_m,
-                        twist_nm: part * twist,
-                    });
-                }
-                for (k, (_, joint, foot, segments)) in STANDING.iter().enumerate() {
-                    // With both feet down even an all-or-nothing split is an assumption.
-                    let alone = feet[0].is_empty() != feet[1].is_empty();
-                    let at = now.frame.heads[*joint];
-                    let mut m = needed(&now.parts, segments, at);
-                    for g in ground.iter().filter(|g| g.side == *foot) {
-                        let lever = sub([g.point_m[0], g.point_m[1], 0.], at);
-                        m = sub(m, add(cross(lever, g.force_n), [0., 0., g.twist_nm]));
-                    }
-                    record(HANGING.len() + k, m, alone);
-                }
+            for (k, m) in on.legs.iter().enumerate() {
+                record(HANGING.len() + k, *m, on.alone);
             }
             history.push(LoadSample {
                 time_s: time,
                 com_m: com,
                 force_n: force,
-                center_of_pressure_m: cop,
+                center_of_pressure_m: on.cop,
                 margin_m: gap,
-                left_share: share,
-                feet: ground,
+                left_share: on.share,
+                feet: on.ground,
             });
         }
         for j in &mut joints {

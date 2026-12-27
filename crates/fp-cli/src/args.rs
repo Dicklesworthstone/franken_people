@@ -260,7 +260,7 @@ pub(crate) enum Action {
     /// Work out the ground force and joint moments that a motion needs.
     #[command(
         visible_alias = "forces",
-        after_help = "people loads --example adult --motion squat --seconds 1.5 --json\npeople loads --example woman --motion walk --carry left=8 --fps 60 --history --json"
+        after_help = "people loads --example adult --motion squat --seconds 1.5 --json\npeople loads --example woman --motion walk --carry left=8 --fps 60 --history --json\npeople loads --example man --motion walk --seconds 3 --fps 100 --against gait --json"
     )]
     Loads(Loads),
     /// Evaluate the layered FrankenSim fingertip pressure and contact force.
@@ -501,6 +501,15 @@ pub(crate) struct Loads {
     /// Include the force and centre of pressure at every sample.
     #[arg(long)]
     pub history: bool,
+    /// Compare a walk with the curves of measured people who walked at the same relative speed.
+    #[arg(long, value_enum, value_name = "WHAT", conflicts_with = "carry")]
+    pub against: Option<Measured>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Measured {
+    /// Angles, moments and ground forces of adults on level ground.
+    Gait,
 }
 
 #[derive(Args)]
