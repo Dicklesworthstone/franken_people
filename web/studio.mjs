@@ -160,7 +160,9 @@ async function boot() {
     skins.add(material);
   });
   // A photograph sums many pictures and shows thin hair as it is. A single picture needs it a pixel wide.
-  const brows=photo||clay||options.has('true-hair')?null:fineHair(model.scene);
+  // The temporal presets start from one sample per pixel, even with renderer.antialias enabled.
+  const samples=preset==='parity'||options.has('forward')?4:1;
+  const brows=photo||clay||options.has('true-hair')?null:fineHair(model.scene,samples);
   let thinHair=null;
   const surfaceDraws=splitInspection(model);
   const mixer=new T.AnimationMixer(model.scene);

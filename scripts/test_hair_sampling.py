@@ -103,7 +103,7 @@ class Capture(unittest.TestCase):
             camera = dict(fov=26, roll=0, mm=.001, focus=[0, 1, 0], position=[0, 1, 1])
             data = dict(optical=camera, time=0, view="head", height=.37, preset="studio",
                         setup="window", lights=[[0, 1, 2]], clay=None, executed=executed, rust=rust,
-                        errors=[], sampling=settings, fineHair=dict(strands=368, width=.001, pixel=.0008, version=1))
+                        errors=[], sampling=settings, fineHair=dict(strands=368, width=.001, pixel=.0008, version=1, samples=1))
             if mode == "without":
                 data["hiddenScalpStrands"] = 1000
             self.takes[mode] = dict(file="00000.png", shot=dict(time=0, open=0), result=data)
@@ -115,6 +115,7 @@ class Capture(unittest.TestCase):
         self.read(self.takes)
         for mode, route, value in [
             ("output", ("fineHair", "strands"), 370),
+            ("live", ("fineHair", "samples"), 4),
             ("live", ("sampling", "width"), 640),
             ("live", ("sampling", "settle"), 1),
             ("live", ("rust", "wasmCalls"), 0),

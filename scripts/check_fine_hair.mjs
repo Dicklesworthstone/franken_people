@@ -13,6 +13,7 @@ import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {footprint,lids,roles} from './fine_hair_cases.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {chromium}=createRequire(path.join(root,'out/vis/package.json'))('playwright-core');
@@ -21,7 +22,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. `crowd` hairs of 0.07 mm on a flat piece of skin, and one long hair that is no brow. */
-async function field({crowd,parallel=false}) {
+async function field({crowd,parallel=false,samples=4,widthRule=samples}) {
   const T=await import('three/webgpu'),{createStudio}=await import('/scene.mjs'),{fineHair}=await import('/fine_hair.mjs');
   const errors=[],size=256,canvas=document.body.appendChild(document.createElement('canvas'));
   const {renderer}=await createStudio(canvas,new URLSearchParams('preset=parity&staging=none'),e=>errors.push(e));
@@ -83,8 +84,8 @@ async function field({crowd,parallel=false}) {
   const paired=twin(geometry);
   if(paired.length!==2*index.length||!equal(paired,twin(copy.geometry)))
     throw Error('Drew a bridge as a strand on the back of the head');
-  const pick=fineHair(model);
-  if(!fineHair(other))throw Error('Lost the fine hair between strips');
+  const pick=fineHair(model,widthRule);
+  if(!fineHair(other,widthRule))throw Error('Lost the fine hair between strips');
   const names=model.children.map(n=>n.name).filter(name=>/^Hair fine \d+$/.test(name));
   for(const name of ['Hair',...names]){
     const indices=root=>root.getObjectByName(name).geometry.index.array;
@@ -95,7 +96,7 @@ async function field({crowd,parallel=false}) {
   // The planted fault: the same wide hairs, but opaque.
   versions.push(...versions.map(v=>v.parent.add(new T.Mesh(v.geometry,mesh.material)).children.at(-1)));
   versions.forEach(v=>{v.frustumCulled=false;});
-  const target=new T.RenderTarget(size,size,{type:T.HalfFloatType,samples:4,colorSpace:T.LinearSRGBColorSpace});
+  const target=new T.RenderTarget(size,size,{type:T.HalfFloatType,samples:samples===1?0:4,colorSpace:T.LinearSRGBColorSpace});
   const camera=new T.PerspectiveCamera(26,1,.05,30);
   async function draw(x,y) {
     camera.position.x=x;camera.position.y=y;
@@ -153,12 +154,19 @@ async function field({crowd,parallel=false}) {
       model.position.z=depth;
       const {version}=pick(camera,size);
       const {position,color}=versions[version].geometry.attributes;
-      const width=Math.abs(position.getX(1)-position.getX(0));
-      const pitch=(8-depth)*.0041/8/zoom;
-      poses.push({zoom,depth,span:width/pitch,coverage:width*color.getW(0)/7e-5});
+      const right=widthRule===1?3:1, pitch=(8-depth)*.0041/8/zoom;
+      const width=Math.abs(position.getX(right)-position.getX(0));
+      // Bound the error of storing both endpoints as Float32 before we subtract them.
+      const rounding=(Math.abs(position.getX(0))+Math.abs(position.getX(right)))*2**-24/pitch;
+      let area=0;
+      for(let i=0;i<right;i++) {
+        const half=Math.abs(position.getX(i+1)-position.getX(i));
+        area+=half*(color.getW(i)+color.getW(i+1))/2;
+      }
+      poses.push({zoom,depth,span:width/pitch,coverage:area/7e-5,rounding,expected:1+7e-5/pitch});
     }
     if(errors.length)throw Error(errors.join('\n'));
-    return {crowd,rows,poses,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
+    return {samples,crowd,rows,poses,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
   }
   for(const [away,pixel] of [[.5,2.56e-4],[2,1.03e-3],[8,4.1e-3],[.3,5e-5]]) {
     camera.position.z=away;
@@ -184,122 +192,7 @@ async function field({crowd,parallel=false}) {
     rows.push({away,pixelMm:pixel*1e3,widthMm:chosen.width*1e3,version:chosen.version,truth,live,planted});
   }
   if(errors.length)throw Error(errors.join('\n'));
-  return {crowd,rows,left,short,total:index.length,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
-}
-
-/** Runs in the page. Put a fringe at the eye and a long brow far from it. Neither belongs where distance would put it. */
-async function roles() {
-  const T=await import('three/webgpu'),{bothSides,fineHair}=await import('/fine_hair.mjs');
-  const camera=new T.PerspectiveCamera(30,1,.01,10);
-  camera.position.z=.1;
-  const run=(scalp,brows,steps,legacy=false)=>{
-    const root=new T.Group(),points=[],index=[];
-    const add=(name,g)=>{
-      const mesh=new T.Mesh(g,new T.MeshBasicMaterial());
-      mesh.name=mesh.material.name=name;
-      root.add(mesh);
-      return mesh;
-    };
-    add('Corneal film and sclera',new T.SphereGeometry(.001,8,6));
-    for(const [n,count] of steps.entries()){
-      const from=points.length/3;
-      const x=scalp&&!n?0:.08;
-      for(let j=0;j<count;j++)for(const side of [-1,1])points.push(x+side*4e-5,j*(x ? .006 : .001),0);
-      for(let j=0;j<count-1;j++){const k=from+2*j;index.push(k,k+1,k+2,k+1,k+3,k+2);}
-    }
-    const g=new T.BufferGeometry();
-    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
-    g.setAttribute('normal',new T.Float32BufferAttribute(points.map((_,i)=>+(i%3===2)),3));
-    g.setIndex(index);
-    g.userData={part:'hair',brows};
-    if(scalp&&!legacy)g.userData.groom='frankenpeople.groom/2';
-    if(!scalp){
-      g.morphAttributes.position=[new T.Float32BufferAttribute(new Float32Array(points.length),3)];
-      g.morphTargetsRelative=true;
-    }
-    const mesh=add('Hair',g);
-    bothSides(mesh);
-    const pick=fineHair(root),face=root.getObjectByName('Hair fine 0');
-    if(face&&face.geometry.attributes.position.getX(0)<.07)throw Error('A fringe became a brow');
-    if(mesh.visible!==scalp||g.index.count!==(scalp?(steps[0]-1)*12:0))throw Error('Lost the scalp boundary');
-    return pick?pick(camera,4096).strands:0;
-  };
-  const mixed=run(true,2,[5,5,5,6,6]),fixed=run(true,0,[6]),separate=run(false,1,[5,6]);
-  const legacy=run(true,1,[5,5,6],true),oldFixed=run(true,0,[6],true);
-  let refused=0;
-  for(const [scalp,brows,steps] of [[true,-1,[5]],[true,2,[5,6]],[false,1,[5,5,6]],[true,1,[5,4,6]]]){
-    try{run(scalp,brows,steps);}
-    catch(error){
-      if(!/^(Invalid brow count|Unexpected strands before the brows|Unexpected brow strip)$/.test(error.message))throw error;
-      refused++;
-    }
-  }
-  return {mixed,fixed,separate,refused,legacy,oldFixed};
-}
-
-/** Runs in the page. Hairs of two lids that turn against each other, and how far the drawn hairs lie from them in mm. */
-async function lids() {
-  const T=await import('three/webgpu'),{fineHair}=await import('/fine_hair.mjs');
-  const model=new T.Group(),head=new T.Group(),paint=(name,geometry)=>{
-    const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial());
-    mesh.material.name=name;
-    head.add(mesh);
-    return mesh;
-  };
-  // The head is turned and off the middle, as in a walk.
-  head.position.set(.3,1.6,.1);
-  head.rotation.set(.2,.5,-.1);
-  model.add(head);
-  for(const x of [-.03,.03])paint('Corneal film and sclera',new T.SphereGeometry(.001,8,6).translate(x,0,-.02));
-  const points=[],index=[],shapes=[[],[]];
-  for(let i=0;i<300;i++) {
-    const lid=i%2?1:-1,x=(i%30-15)*.001,y=lid*(.004+(i%7)*3e-4),from=points.length/3;
-    for(let j=0;j<=6;j++)for(const side of [-1,1]) {
-      const p=[x+side*3.5e-5,y+lid*j*5e-4,j*8e-4];
-      points.push(...p);
-      // Each lid turns by about half a radian around a line behind it. The second shape lifts both.
-      shapes[0].push(0,-lid*.5*(p[2]+.012),lid*.5*p[1]);
-      shapes[1].push(0,.004,p[0]*.1);
-    }
-    for(let j=0;j<6;j++){const k=from+2*j;index.push(k,k+1,k+2,k+1,k+3,k+2);}
-  }
-  const geometry=new T.BufferGeometry(),three=v=>new T.BufferAttribute(new Float32Array(v),3);
-  geometry.setAttribute('position',three(points));
-  geometry.setAttribute('normal',three(points.map((_,i)=>+(i%3===2))));
-  geometry.morphAttributes.position=shapes.map(three);
-  geometry.morphTargetsRelative=true;
-  geometry.setIndex(index);
-  const mesh=paint('Hair',geometry);
-  mesh.updateMorphTargets();
-  mesh.name='lashes';
-  const camera=new T.PerspectiveCamera(30,1,.01,10);
-  camera.position.set(.3,1.6,.2);
-  // The studio frames the bind pose before it asks for a width. An unplaced copy can reach the world origin.
-  const bounds=()=>new T.Box3().setFromObject(model,true);
-  const before=bounds(),pick=fineHair(model),after=bounds(),rows=[],p=new T.Vector3();
-  const shiftMm=1e3*Math.max(before.min.distanceTo(after.min),before.max.distanceTo(after.max));
-  const miss=weights=>{
-    model.updateMatrixWorld(true);
-    let worst=0;
-    const drawn=[];
-    head.traverse(n=>{if(n.isMesh&&n.visible&&n.name==='lashes fine 0')for(let i=0;i<n.geometry.attributes.position.count;i++)drawn.push(p.fromBufferAttribute(n.geometry.attributes.position,i).applyMatrix4(n.matrixWorld).toArray());});
-    for(let i=0;i<points.length;i+=3) {
-      p.fromArray(points,i);
-      shapes.forEach((shape,k)=>{p.x+=weights[k]*shape[i];p.y+=weights[k]*shape[i+1];p.z+=weights[k]*shape[i+2];});
-      p.applyMatrix4(head.matrixWorld);
-      worst=Math.max(worst,Math.min(...drawn.map(([x,y,z])=>Math.hypot(x-p.x,y-p.y,z-p.z))));
-    }
-    return worst*1e3;
-  };
-  for(const weights of [[0,0],[1,0],[.4,1]]) {
-    // The planted fault: hairs that are not told of the new weights.
-    const stale=miss(weights);
-    weights.forEach((w,k)=>{mesh.morphTargetInfluences[k]=w;});
-    // So close that the version with the true widths is shown.
-    const {version,strands}=pick(camera,4096);
-    rows.push({weights,version,strands,missMm:miss(weights),staleMm:stale});
-  }
-  return {rows,shiftMm,left:mesh.visible};
+  return {samples,crowd,rows,left,short,total:index.length,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
 }
 
 /** Runs in the page. How bright a lit hair is that shows its front, its back, and its back without a twin. */
@@ -335,35 +228,32 @@ async function sides() {
   return [-.1,0,.1].map(x=>T.DataUtils.fromHalfFloat(data[4*(size*size/2+Math.floor((x/wide+.5)*size))]));
 }
 
-let browser;
-try {
-  const [url]=await once(server.stdout,'data').then(([d])=>String(d).trim().split('\n'));
-  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
-  const open=async (crowd,work=field)=>{
-    const page=await browser.newPage();
-    await page.goto(url,{waitUntil:'domcontentloaded'});
-    await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
-    return page.evaluate(work,crowd);
-  };
-  const [groups,moved,bright,grid,...runs]=await Promise.all([
-    open(undefined,roles),open(undefined,lids),open(undefined,sides),open({crowd:5,parallel:true}),open({crowd:6}),open({crowd:400})
-  ]);
+function assess({groups,moved,singleLids,bright,runs,grid,taper,single,mismatch,singleRuns}) {
   const results=[],record=(what,value,least,most)=>results.push({what,value,least,most,ok:value>=least&&value<=most});
+  record('1×, four corners at each step of the taper',taper.vertices,24,24);
+  record('1×, three bands per side per segment of the taper',taper.indices,180,180);
+  for(const {width,area,error,meanSquare,peak} of taper.rows){
+    const at='1×, taper at '+width+' px';
+    record(at+': error in pixel overlap',error,0,1e-6);
+    record(at+': error in integrated opacity',Math.abs(area-width),0,1e-6);
+    if(width)record(at+': error in mean square tilt',Math.abs(meanSquare-1/3),0,1e-6);
+    else record(at+': peak opacity at the tip',peak,0,0);
+  }
   record('mixed mesh: only the two brows and two lashes',groups.mixed,4,4);
   record('separate scalp: no lashes',groups.fixed,0,0);
   record('separate face: both hairs',groups.separate,2,2);
   record('mixed mesh before the groom tag: both hairs',groups.legacy,2,2);
   record('separate scalp before the groom tag: no lashes',groups.oldFixed,0,0);
   record('inconsistent hair layouts refused',groups.refused,4,4);
-  for(const {crowd,rows,left,short,total,strands} of runs) {
-    record(`${crowd} hairs: brow hairs found`,strands,crowd,crowd);
-    record(`${crowd} hairs: the long hair stays`,left,total-short,total-short);
+  function checkField({samples,crowd,rows,left,short,total,strands}) {
+    record(`${samples}×, ${crowd} hairs: brow hairs found`,strands,crowd,crowd);
+    record(`${samples}×, ${crowd} hairs: the long hair stays`,left,total-short,total-short);
     // The skin that hair hides, in mm2, does not depend on the distance. From .5 m the 64 pictures look every .016 mm. From
     // 8 m it is every .26 mm, which hairs of .07 mm slip through. So the first row is the truth for all of them.
     const area=rows[0].truth.dark;
-    if(crowd<10)record(`${crowd} hairs: skin hidden at .5 m over the area drawn`,area/(crowd*.07*8),.98,1.02);
+    if(crowd<10)record(`${samples}×, ${crowd} hairs: skin hidden at .5 m over the area drawn`,area/(crowd*.07*8),.98,1.02);
     for(const {away,truth,live,planted,version} of rows) {
-      const at=`${crowd} hairs at ${away} m`;
+      const at=`${samples}×, ${crowd} hairs at ${away} m`;
       if(away===.3){record(at+' keep their true width',version,0,0);continue;}
       // A few lone hairs may differ by 2 percent, a crowd by 5, because its hairs overlap by chance.
       const far=crowd>10?.05:.02;
@@ -372,34 +262,83 @@ try {
       record(at+': flicker over that of true hairs',live.flicker/truth.flicker,0,.5);
     }
   }
+  [...runs,...singleRuns].forEach(checkField);
   record('light on a hair seen from its front',bright[0],.05,Infinity);
   record('light on a hair seen from its back over that',bright[1]/bright[0],.99,1.01);
   record('light on it without a twin over that, a planted fault',bright[2]/bright[0],0,.5);
-  record('hairs of a moving face: shift of the initial bounds in mm',moved.shiftMm,0,.02);
-  record('hairs of a moving face: all found',moved.rows[0].strands,300,300);
-  record('hairs of a moving face: none left behind',+moved.left,0,0);
-  for(const {weights,version,missMm,staleMm} of moved.rows) {
-    const at=`hairs of a moving face at ${weights.join(' and ')}`;
-    record(at+': true widths up close',version,0,0);
-    record(at+': mm from where its shapes put them',missMm,0,.02);
-    if(weights.some(w=>w))record(at+': mm if they did not follow, a planted fault',staleMm,1,Infinity);
+  function checkMotion({samples,shiftMm,rows,left}) {
+    const name=`${samples}×, hairs of a moving face`;
+    record(name+': shift of the initial bounds in mm',shiftMm,0,.02);
+    record(name+': all found',rows[0].strands,300,300);
+    record(name+': none left behind',+left,0,0);
+    for(const {pixels,weights,version,missMm,staleMm} of rows) {
+      const at=`${name} at ${pixels} px, weights ${weights.join(' and ')}`;
+      const expected=pixels===4096?0:1;
+      record(at+': version',version,expected,expected);
+      record(at+': mm from where its shapes put it',missMm,0,.02);
+      if(weights.some(w=>w))record(at+': mm if it did not follow, a planted fault',staleMm,1,Infinity);
+    }
   }
-  record('parallel hairs found',grid.strands,grid.crowd,grid.crowd);
-  for(const {away,raw,live,opaque} of grid.rows) {
-    const at=`parallel hairs at ${away} m`;
-    // Apply the same 2% darkness budget both to the mean and to any periodic swing across a pixel.
-    record(at+': darkness over the area drawn',live.mean,.98,1.02);
-    record(at+': strongest harmonic over the mean',live.peak,0,.02);
-    record(at+': peak without widening, a planted fault',raw.peak,.04,Infinity);
-    record(at+': darkness without thinning, a planted fault',opaque.mean,1.04,Infinity);
+  checkMotion(moved);
+  checkMotion(singleLids);
+  function checkGrid({samples,strands,crowd,rows}) {
+    record(`${samples}×, parallel hairs found`,strands,crowd,crowd);
+    for(const {away,raw,live,opaque} of rows) {
+      const at=`${samples}×, parallel hairs at ${away} m`;
+      // Apply the same 2% darkness budget both to the mean and to any periodic swing across a pixel.
+      record(at+': darkness over the area drawn',live.mean,.98,1.02);
+      record(at+': strongest harmonic over the mean',live.peak,0,.02);
+      record(at+': peak without widening, a planted fault',raw.peak,.04,Infinity);
+      record(at+': darkness without thinning, a planted fault',opaque.mean,1.04,Infinity);
+    }
+  }
+  checkGrid(grid);
+  checkGrid(single);
+  // Applying the four-sample rule on the single-sample raster must reveal the old periodic swing.
+  for(const {away,live} of mismatch.rows)
+    record(`1×, parallel hairs at ${away} m with the wrong width rule: peak`,live.peak,.04,Infinity);
+  for(const [i,{span,coverage,rounding,expected}] of single.poses.entries()) {
+    record('1×, width error in pixels in pose '+i,Math.abs(span-expected),0,rounding);
+    record('1×, covered width over the area drawn in pose '+i,coverage,.98,1.02);
   }
   for(const [i,{zoom,depth,span,coverage}] of grid.poses.entries()) {
     const at=`parallel hairs in pose ${i} at zoom ${zoom} after moving ${depth} m`;
     record(at+': drawn width in pixels',span,1,1.5);
     record(at+': covered width over the area drawn',coverage,.98,1.02);
   }
-  const ok=results.every(r=>r.ok);
-  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,groups,moved,bright,runs,grid},null,2));
+  return results;
+}
+
+async function measure(browser,url) {
+  const open=async (input,work=field)=>{
+    const page=await browser.newPage();
+    try {
+      await page.goto(url,{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
+      return await page.evaluate(work,input);
+    } finally {
+      await page.close();
+    }
+  };
+  const [groups,moved,bright,grid,...runs]=await Promise.all([
+    open(undefined,roles),open(4,lids),open(undefined,sides),open({crowd:5,parallel:true}),open({crowd:6}),open({crowd:400})
+  ]);
+  const [taper,singleLids,single,mismatch,...singleRuns]=await Promise.all([
+    open(undefined,footprint),open(1,lids),open({crowd:5,parallel:true,samples:1}),open({crowd:5,parallel:true,samples:1,widthRule:4}),
+    open({crowd:6,samples:1}),open({crowd:400,samples:1})
+  ]);
+  return {groups,moved,singleLids,bright,runs,grid,taper,single,mismatch,singleRuns};
+}
+
+let browser;
+try {
+  const [url]=await once(server.stdout,'data').then(([d])=>String(d).trim().split('\n'));
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
+  const data=await measure(browser,url);
+  const results=assess(data);
+  const failed=results.filter(r=>!r.ok);
+  const ok=failed.length===0;
+  console.log(JSON.stringify({ok,adapter:data.runs[0].adapter,failed,results,...data},null,2));
   assert(ok,'Brows and lashes of the live view differ from the true hairs');
 } finally {
   await browser?.close();

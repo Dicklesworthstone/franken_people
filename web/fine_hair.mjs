@@ -101,32 +101,87 @@ function follow(points, at, shape) {
   return new T.Matrix4().fromArray(mixed).multiply(new T.Matrix4().fromArray(square).invert()).multiply(local);
 }
 
+/** Use four vertices across each step. Each of the three bands keeps the winding of the whole ribbon.
+ * Interpolate the original positions too. The studio measures the bounds before the first draw. */
+function profileGeometry(strip) {
+  const result = new T.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const source = strip.attributes[name], n = source.itemSize;
+    const values = new Float32Array(2 * n * source.count);
+    for (let i = 0, j = 0; i < source.count; i += 2, j += 4 * n) {
+      for (let k = 0; k < n; k++) {
+        const left = source.getComponent(i, k), right = source.getComponent(i + 1, k);
+        values[j + k] = left;
+        values[j + n + k] = (2 * left + right) / 3;
+        values[j + 2 * n + k] = (left + 2 * right) / 3;
+        values[j + 3 * n + k] = right;
+      }
+    }
+    result.setAttribute(name, new T.BufferAttribute(values, n));
+  }
+  const indices = [], band = i => 4 * (i >> 1) + (i & 1);
+  eachHairTriangle(strip.index, (i, j, k) => {
+    const a = band(i), b = band(j), c = band(k);
+    indices.push(a, b, c, a + 1, b + 1, c + 1, a + 2, b + 2, c + 2);
+  });
+  result.setIndex(indices);
+  return result;
+}
+
 /** Widen a step about its centre. A pixel subtends a different width at each depth, even along one hair.
- * Use five quarter-pixel intervals for the four staggered samples of the live view. A row of parallel hairs
- * then covers the same number of samples as it moves past them. Alpha pays back the extra width. */
-function widen(mesh, steps) {
-  const {position, color} = mesh.geometry.attributes;
+ * On the single-sample raster, convolve the strip with a pixel-wide box across its width.
+ * Four staggered samples use a flat strip five quarters of a pixel wide. */
+function widen(mesh, steps, samples) {
+  const stride = samples === 1 ? 4 : 2, minimum = samples === 1 ? 1 : 1.25;
+  const {position, normal, color} = mesh.geometry.attributes;
   const frame = new T.Matrix4(), row = new T.Vector4(), last = new T.Vector4(0, 0, 0, 0);
   let widest = 0;
   return (camera, pitch) => {
     mesh.updateWorldMatrix(true, false);
     const m = frame.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld).elements;
     // The depth row alone determines the width. Panning sideways needs no new upload.
-    row.set(m[2], m[6], m[10], m[14]).multiplyScalar(-1.25 * pitch);
+    row.set(m[2], m[6], m[10], m[14]).multiplyScalar(-minimum * pitch);
     if (last.equals(row)) return widest;
     last.copy(row);
     widest = 0;
-    for (let i = 0, j = 0; i < position.count; i += 2, j += 7) {
+    for (let i = 0, j = 0; i < position.count; i += stride, j += 7) {
       const x = steps[j], y = steps[j + 1], z = steps[j + 2], width = steps[j + 3];
-      const least = row.x * x + row.y * y + row.z * z + row.w;
+      const least = Math.max(0, row.x * x + row.y * y + row.z * z + row.w);
       widest = Math.max(widest, least);
-      const drawn = Math.max(width, least), alpha = drawn > 0 ? width / drawn : 1;
-      const dx = steps[j + 4] * drawn / 2, dy = steps[j + 5] * drawn / 2, dz = steps[j + 6] * drawn / 2;
-      position.setXYZ(i, x - dx, y - dy, z - dz);
-      position.setXYZ(i + 1, x + dx, y + dy, z + dz);
-      color.setW(i, alpha);
-      color.setW(i + 1, alpha);
+      const dx = steps[j + 4] / 2, dy = steps[j + 5] / 2, dz = steps[j + 6] / 2;
+      if (samples === 1) {
+        // The overlap between a strand and a pixel falls linearly from the inner corners to zero.
+        // The integral of this trapezoid is the original strand width, even at a tip.
+        const outer = width + least, inner = Math.abs(width - least);
+        const peak = least > 0 ? Math.min(1, width / least) : 1;
+        // The two sides catch different light. Keep the mean square tilt of the original strip
+        // (1/3 of the edge tilt squared). For the sloping fraction s of the area, integrating
+        // alpha times squared tilt gives (2+s)t² + 2st + s = 2 at inner tilt t = 1 − 2 × fraction.
+        const s = least > 0 ? Math.min(width, least) / Math.max(width, least) : 0;
+        const fraction = s / (2 + s);
+        const data = normal.array;
+        for (let k = 3 * i; k < 3 * i + 3; k++) {
+          const tilt = (data[k + 9] - data[k]) * fraction;
+          data[k + 3] = data[k] + tilt;
+          data[k + 6] = data[k + 9] - tilt;
+        }
+        position.setXYZ(i, x - dx * outer, y - dy * outer, z - dz * outer);
+        position.setXYZ(i + 1, x - dx * inner, y - dy * inner, z - dz * inner);
+        position.setXYZ(i + 2, x + dx * inner, y + dy * inner, z + dz * inner);
+        position.setXYZ(i + 3, x + dx * outer, y + dy * outer, z + dz * outer);
+        color.setW(i, 0);
+        color.setW(i + 1, peak);
+        color.setW(i + 2, peak);
+        color.setW(i + 3, 0);
+      } else {
+        const drawn = Math.max(width, least), alpha = drawn > 0 ? width / drawn : 1;
+        position.setXYZ(i, x - dx * drawn, y - dy * drawn, z - dz * drawn);
+        position.setXYZ(i + 1, x + dx * drawn, y + dy * drawn, z + dz * drawn);
+        color.setW(i, alpha);
+        color.setW(i + 1, alpha);
+      }
     }
+    if (samples === 1) normal.needsUpdate = true;
     position.needsUpdate = color.needsUpdate = true;
     return widest;
   };
@@ -138,7 +193,8 @@ function widen(mesh, steps) {
  * The renderer spreads light in skin only while no moving skin or hair in the scene can be seen through. A mesh that hangs
  * on one bone does not count. So hairs that change shape with a face are split into groups that move alike, and each group
  * follows the face with one matrix. Hairs that follow several bones stay as they are. */
-export function fineHair(root) {
+export function fineHair(root, samples = 4) {
+  if (samples !== 1 && samples !== 4) throw Error('Expected one or four samples per pixel');
   const hair = [], eyes = [];
   root.updateMatrixWorld(true);
   root.traverse(node => {
@@ -225,14 +281,14 @@ export function fineHair(root) {
       small.setAttribute('normal', new T.BufferAttribute(facing, 3));
       small.setAttribute('color', new T.BufferAttribute(colour, 4));
       small.setIndex(index);
-      const meshes = [new T.Mesh(small, own), new T.Mesh(small.clone(), thin)];
+      const meshes = [new T.Mesh(small, own), new T.Mesh(samples === 1 ? profileGeometry(small) : small.clone(), thin)];
       meshes.forEach((mesh, k) => {
         mesh.name = `${node.name} fine ${k}`;
         mesh.frustumCulled = mesh.visible = false;
         parent.add(mesh);
         versions[k].push(mesh);
       });
-      resize.push(widen(meshes[1], steps));
+      resize.push(widen(meshes[1], steps, samples));
       if (!shapes.length) continue;
       // The studio measures bounds before the first draw. Include the parent's pose even for hidden copies.
       meshes.forEach(mesh => { mesh.matrixAutoUpdate = false; mesh.matrixWorldNeedsUpdate = true; });
@@ -264,6 +320,6 @@ export function fineHair(root) {
     }
     let width = 0;
     if (k) for (const update of resize) width = Math.max(width, update(camera, pitch));
-    return {version: k, pixel, width, strands: count};
+    return {version: k, pixel, width, strands: count, samples};
   };
 }

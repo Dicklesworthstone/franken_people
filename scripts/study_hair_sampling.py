@@ -147,7 +147,7 @@ def check_frame(row, mode, index, hair):
     need(data["sampling"] == dict(mode="live" if live else "output", width=width*factor,
                                    height=height*factor, settle=3), "wrong canvas or draw count")
     fine = data["fineHair"]
-    need(fine and fine["strands"] == hair["brows"]+hair["lashes"]
+    need(fine and fine.get("samples") == 1 and fine["strands"] == hair["brows"]+hair["lashes"]
          and fine["pixel"] > 0 and fine["version"] in (0, 1)
          and (fine["width"] > 0 if fine["version"] else fine["width"] == 0), "wrong fine hairs")
     need(data.get("hiddenScalpStrands") == (hair["scalp"] if mode == "without" else None),
