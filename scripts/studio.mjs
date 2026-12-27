@@ -28,7 +28,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
-  console.log('--match-head FIRST/capture.json with --capture NEW_DIR repeats the first head photographs at time zero. Keep the original portrait PNGs beside the JSON.');
+  console.log('--match-head FIRST/capture.json with --capture NEW_DIR repeats head stills at time zero or a head film made with --shutter 0. Keep the original portrait PNGs beside the JSON.');
   console.log('--record-gain reads the global automatic exposure after each live studio capture. Use --capture without --photo or --forward.');
   console.log('--live-sampling draws a capture at the live viewer’s canvas size, then saves it at the requested width and height.');
   console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
@@ -203,6 +203,7 @@ else {
       const count=Math.round((end-start)*fps);
       if(count<2)throw Error('Nothing to film between '+start+' and '+end+' s');
       film={fps,shutter:opt.photo?Number(opt.shutter??180):null,start,end,count,keys:views};
+      matched?.checkFilm(film,duration);
       frames=Array.from({length:count},(_,i)=>({keys:views,time:start+i/fps,open:(film.shutter??0)/360/fps}));
     }
     for (const [i,shot] of frames.entries()){

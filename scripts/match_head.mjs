@@ -21,11 +21,11 @@ function captureJSON(bytes){
   }
 }
 
-function lightingOf(r){
+function lightingOf(r,time){
   const p=r?.photograph,e=r?.executed;
-  need(r?.view==='head'&&r.time===0&&r.preset==='studio'&&r.setup==='portrait'&&!r.clay&&
+  need(r?.view==='head'&&r.time===time&&r.preset==='studio'&&r.setup==='portrait'&&!r.clay&&
     positive(r.height)&&r.height<.6&&p?.stage===false&&p.camera===null&&!p.diagnostic,
-    'expected colour head stills at time zero in portrait light, without a sensor effect');
+    'expected colour head stills or frames at the recorded time in portrait light, without a sensor effect');
   need(r.errors?.length===0&&e?.enhanced&&e.missing?.length===0&&
     e.features?.shadows?.ran&&e.features?.scattering?.ran&&r.rust?.initialized,
     'incomplete head render');
@@ -41,40 +41,76 @@ function lightingOf(r){
   return {lights:r.lights,photograph:p};
 }
 
-/** Only head stills with the same capture settings can share a rig. */
+function headKey(shot,file){
+  const reason='invalid head shot at '+file;
+  need(shot?.view==='head'&&Number.isFinite(shot.time)&&shot.time>=0,reason);
+  const {view,azimuth,elevation,time,scale,roll,fov}=shot;
+  const spec={view,azimuth,elevation,time,scale,roll};
+  if(fov!==undefined)spec.fov=fov;
+  need(same(spec,shot)&&[azimuth,elevation,roll].every(Number.isFinite)&&positive(scale)&&
+    (fov===undefined||Number.isFinite(fov)&&fov>=1&&fov<=120),reason);
+  return spec;
+}
+
+// A single set of clipping planes and a sharp distance can describe a
+// frame at one instant. An open shutter would need every sub-exposure.
+function filmKeys(film,count){
+  const {fps,shutter,start,end,keys}=film;
+  need(shutter===0&&Number.isFinite(fps)&&fps>=1&&fps<=240&&
+    Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&
+    count>=2&&film.count===count&&count===Math.round((end-start)*fps)&&
+    Array.isArray(keys)&&keys.length,'expected an original capture of a complete head film with --shutter 0');
+  const views=keys.map((key,i)=>headKey(key,'film key '+i));
+  need(views[0].time===start&&(views.length===1||views.at(-1).time===end)&&
+    views.every((v,i)=>!i||v.time>views[i-1].time),'invalid head film key times');
+  return views;
+}
+
+/** Reuse the portrait rig at the exact frame times of one original take. */
 export function headPlan(record){
   need(record&&typeof record==='object','missing capture data');
-  const {shots,viewport,hashes}=record;
-  need(!record.film&&!record.matchedHead&&record.warnings?.length===0&&Array.isArray(shots)&&shots.length,
-    'expected an original capture.json with successful stills');
+  const {shots,viewport,hashes,film}=record;
+  need(!record.matchedHead&&record.warnings?.length===0&&Array.isArray(shots)&&shots.length,
+    'expected an original capture.json with successful shots');
   need(/^[a-f0-9]{64}$/.test(hashes?.['/person'])&&[viewport?.width,viewport?.height].every(n=>Number.isSafeInteger(n)&&n>0),
     'missing source model or invalid viewport');
-  const first=shots[0]?.result,lighting=lightingOf(first);
+  const views=film?filmKeys(film,shots.length):[],frames=[];
+  const first=shots[0]?.result,lighting=lightingOf(first,film?film.start:0);
   const {count,bounce,aim,reachM}=first.photograph;
-  const views=[],frames=[];
+  const options={shots:'head',light:'portrait',width:String(viewport.width),height:String(viewport.height),
+    photo:String(count),bounce:String(bounce)};
+  if(film)Object.assign(options,{film:String(film.fps),shutter:'0'});
   for(const [i,entry]of shots.entries()){
     const {file,sha256,shot,result}=entry??{};
-    need(file===String(i).padStart(3,'0')+'-head.png'&&/^[a-f0-9]{64}$/.test(sha256),'unexpected photograph at index '+i);
-    need(same(lightingOf(result),lighting)&&first.height===result.height,'inconsistent lighting or height at '+file);
-    need(shot&&shot.view==='head'&&shot.time===0,'invalid head shot at '+file);
-    const {view,azimuth,elevation,time,scale,roll,fov}=shot;
-    const spec={view,azimuth,elevation,time,scale,roll};
-    if(fov!==undefined)spec.fov=fov;
-    need(same(spec,shot)&&[azimuth,elevation,roll].every(Number.isFinite)&&
-      positive(scale)&&roll===result.optical.roll&&(fov===undefined||fov===result.optical.fov),'invalid head shot at '+file);
-    views.push(spec);
+    const name=film?String(i).padStart(5,'0')+'.png':String(i).padStart(3,'0')+'-head.png';
+    need(file===name&&/^[a-f0-9]{64}$/.test(sha256),'unexpected photograph at index '+i);
+    const time=film?film.start+i/film.fps:0;
+    need(same(lightingOf(result,time),lighting)&&first.height===result.height,'inconsistent lighting or height at '+file);
+    if(film){
+      need(same(shot,{time,open:0}),'invalid head film frame at '+file);
+    }else{
+      const spec=headKey(shot,file);
+      need(spec.time===0&&spec.roll===result.optical.roll&&
+        (spec.fov===undefined||spec.fov===result.optical.fov),'invalid head shot at '+file);
+      views.push(spec);
+    }
     const {nearM,farM}=result.headClipping;
-    frames.push({nearM,farM,aim,reachM,sharpM:result.optical.sharp});
+    const frame={nearM,farM,aim,reachM,sharpM:result.optical.sharp};
+    if(film)frame.time=time;
+    frames.push(frame);
   }
   return {
-    views,frames,
-    options:{shots:'head',light:'portrait',width:String(viewport.width),height:String(viewport.height),
-      photo:String(count),bounce:String(bounce)},
+    views,frames,options,
     reference:{modelSha256:hashes['/person'],heightM:first.height},
+    checkFilm(actual,duration){
+      need(film&&Number.isFinite(duration)&&duration>=film.end&&actual.start===film.start&&actual.end===film.end&&
+        actual.fps===film.fps&&actual.count===film.count&&actual.shutter===0&&same(actual.keys,film.keys),
+        'head film timing or camera keys changed');
+    },
     check(i,actual){
       // Compare the values that go into capture.json. The browser may also return undefined fields.
       const clean=captureJSON(JSON.stringify(actual));
-      need(same(lightingOf(clean),lighting),'lighting or exposure changed at '+shots[i].file);
+      need(same(lightingOf(clean,frames[i].time??0),lighting),'lighting or exposure changed at '+shots[i].file);
       need(same(clean.headClipping,shots[i].result.headClipping)&&same(clean.optical,shots[i].result.optical),
         'camera or fit changed at '+shots[i].file);
     }

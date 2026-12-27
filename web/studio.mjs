@@ -370,8 +370,12 @@ async function boot() {
   }
   /** One view, or one frame of a film along `keys`, whose shutter stays open for `open` seconds. */
   async function shot({time=0,settle=3,open=0,keys,headFrame,...one}={}) {
-    if(headFrame&&(viewing||!photo||keys||time||open||one.view!=='head'||!fittedHead))
-      throw Error('Expected a fitted FrankenPeople head for --match-head');
+    if(headFrame){
+      const head=keys?keys.length&&keys.every(key=>key.view==='head')&&headFrame.time===time:
+        one.view==='head'&&time===0&&headFrame.time===undefined;
+      if(viewing||!photo||open!==0||!head||!fittedHead)
+        throw Error('Expected a fitted FrankenPeople head for --match-head');
+    }
     keys??=[{...one,time}];
     if(photo)keys.forEach(front);
     // A haircut can move both clipping planes and the light volume. Keep the

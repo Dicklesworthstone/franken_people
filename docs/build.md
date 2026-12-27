@@ -259,7 +259,7 @@ node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --captur
 
 Expect about 8 seconds for 512 frames of 640 by 900 pixels on an Apple M5 Ultra. Take 4096 for a close view of an eye, where fewer frames leave the sky as a ring of dots in the pupil. `--photo` works with `--light daylight`, `window`, `softbox`, `portrait`, `rim` or `overcast` and needs the studio preset. `--turn 180` walks the lamps around to light a back.
 
-To compare two haircuts on the same head, use [`--match-head`](portrait.md#compare-two-haircuts-on-one-head) with the first portrait capture. It keeps the near and far clipping planes, light target, light radius and focus distance fixed even when the hair tips move.
+To compare two haircuts on the same head, use [`--match-head`](portrait.md#compare-two-haircuts-on-one-head) with the first portrait capture. Use head stills at time zero or a head film recorded with `--shutter 0`. It keeps the near and far clipping planes, light target, light radius and focus distance fixed even when the hair tips move.
 
 Each lamp sample covers a small patch of the light. The studio approximates its reflection by widening the highlight for that patch. On skin it applies the same rule to the product of the roughness factor and the green channel of the oil map. A temporary texture per material serves all the samples of a lamp. The source map stays intact. This cuts streaks along the jaw at low sample counts. Fine reflections still need a long exposure. `node scripts/check_exposure.mjs` compares mapped and uniform surfaces under two lamps and checks that the studio restores the material after an interrupted exposure.
 

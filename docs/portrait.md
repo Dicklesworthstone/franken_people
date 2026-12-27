@@ -547,9 +547,26 @@ landmarks. A change in camera position, focus, exposure or lamps fails
 the match. Check the two model identities and the recorded renderer
 hashes separately. A matched camera alone cannot establish either.
 
-Use ordinary `head` stills at time zero with the portrait lights in their
-original positions. Leave the film, clay, sensor and light rotation
-options off. The second command also accepts `--linear`. Start from an
+Use ordinary `head` stills at time zero or a head film made with
+`--shutter 0`. For a film, export both heads with the same clip. Use the
+same light setup throughout and keep the original PNGs beside the receipt.
+
+```sh
+node scripts/studio.mjs first.glb --capture out/turn-first --light portrait \
+  --width 640 --height 608 --photo 48 --bounce 16 \
+  --shots head:116:0:0:1.28:17 --film 10 --shutter 0
+node scripts/studio.mjs second.glb --capture out/turn-second \
+  --match-head out/turn-first/capture.json
+```
+
+The studio takes the camera keys and frame rate from the first film.
+It checks the time range and number of frames before rendering. It checks
+the camera and focus separately at each frame as the head moves. A longer
+shutter samples several instants per frame. The receipt only records the
+camera at the frame time, so those films cannot be matched this way.
+
+Keep the portrait lamps in their original positions. Leave clay and sensor
+effects off. For stills, the second command also accepts `--linear`. Start from an
 original take for every comparison. If its shots lack `result.headClipping`,
 recapture the first GLB. The old record lacks the near and far distances
 in metres. The second receipt stores the first receipt and model hashes
