@@ -278,8 +278,10 @@ python3 -B scripts/study_hair.py out/hair-study --verify --jobs 2
 The [study](../scripts/study_hair.py) exports the crop on the same man at
 34 and 68, and the bob, ponytail and coils on the same woman at 26 and 68.
 Age can change the hairline. To isolate pigment it also changes the tone
-at **fixed age** on each fit. At least one scalp strip must change colour.
-Every strip must keep its points, widths, indices, weights and motion.
+at **fixed age** on each fit. At least one scalp strip must change RGB.
+The reader checks the native vertex formats and requires opaque hair in
+both exports. Every strip must keep its points, normals, widths, indices,
+weights and motion.
 Two further exports put coils on the man to identify his fine fringe.
 The report includes all 18 publication receipts and the results of
 [damaging the receipts](../scripts/test_hairline.py) in memory.

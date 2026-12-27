@@ -9,7 +9,7 @@ from hashlib import sha256
 import numpy as np
 from scipy.optimize import least_squares
 
-from check_hair_turn import Export, frame, length, need, palette, pose, scalp, tail_starts
+from check_hair_turn import Export, check_weight_format, frame, length, need, palette, pose, scalp, tail_starts
 
 
 def instant(times, seconds):
@@ -21,6 +21,33 @@ def instant(times, seconds):
     if times[left] == seconds:
         return left, 0.
     return left, float((seconds-times[left]) / (times[left+1]-times[left]))
+
+
+def check_hair_attributes(attr, accessors):
+    """The study reads the native integer fields before glTF normalisation."""
+    check_weight_format(attr, accessors)
+    for name, kind, width, normalised in (
+        ("POSITION", 5126, "VEC3", False), ("NORMAL", 5126, "VEC3", False),
+        ("JOINTS_0", 5121, "VEC4", False), ("WEIGHTS_0", 5123, "VEC4", True),
+        ("COLOR_0", 5123, "VEC4", True),
+    ):
+        need(name in attr, f"missing hair {name}")
+        field = accessors[attr[name]]
+        need(field["componentType"] == kind and field["type"] == width
+             and field.get("normalized", False) is normalised
+             and field["count"] == accessors[attr["POSITION"]]["count"], f"invalid hair {name}")
+
+
+def changed_strips(first, stop, base, other):
+    """Count RGB changes before the brows. Opacity and shading normals stay fixed."""
+    for name in ("POSITION", "NORMAL", "JOINTS_0", "WEIGHTS_0"):
+        need(np.array_equal(base[name], other[name]), f"different hair {name}")
+    before, after = base["COLOR_0"], other["COLOR_0"]
+    need((before[:, 3] == 65535).all() and (after[:, 3] == 65535).all(), "expected opaque hair")
+    changed = (before[:stop, :3] != after[:stop, :3]).any(1)
+    altered = np.logical_or.reduceat(changed, first)
+    need(altered.any(), "no scalp colour changed")
+    return int(altered.sum())
 
 
 class Groom:
@@ -38,6 +65,7 @@ class Groom:
         hair, = [m for m in doc["meshes"] if m["name"] == "hair"]
         prim, = hair["primitives"]
         self.extras = prim["extras"]
+        check_hair_attributes(prim["attributes"], doc["accessors"])
         self.data = {k: model.read(i) for k, i in prim["attributes"].items()}
         self.indices = model.read(prim["indices"])
         points = self.data["POSITION"]
@@ -64,17 +92,13 @@ class Groom:
              and np.array_equal(self.indices, other.indices), "different hair topology")
         error = float(np.max(np.abs(self.width - other.width)))
         need(error == 0., f"width changed by {error} mm")
-        for name in ("POSITION", "JOINTS_0", "WEIGHTS_0"):
-            need(np.array_equal(self.data[name], other.data[name]), f"different hair {name}")
+        altered = changed_strips(self.first, self.stop, self.data, other.data)
         need(np.array_equal(self.bind, other.bind) and self.skin["joints"] == other.skin["joints"]
              and np.array_equal(self.model.times, other.model.times)
              and self.model.channels.keys() == other.model.channels.keys()
              and all(np.array_equal(v, other.model.channels[k]) for k, v in self.model.channels.items()),
              "different rig or motion")
-        changed = (self.data["COLOR_0"][:self.stop] != other.data["COLOR_0"][:self.stop]).any(1)
-        altered = np.logical_or.reduceat(changed, self.first)
-        need(altered.any(), "no scalp colour changed")
-        return dict(stations=len(self.width), strips=len(self.first), changed_strips=int(altered.sum()),
+        return dict(stations=len(self.width), strips=len(self.first), changed_strips=altered,
                     max_width_error_mm=error, comparison_sha256=other.sha)
 
     def nape(self, coils):

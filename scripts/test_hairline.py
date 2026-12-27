@@ -12,12 +12,66 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from check_hairline import Groom, band_areas, instant, transition
+from check_hairline import (Groom, band_areas, changed_strips, check_hair_attributes,
+                            instant, transition)
 from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samples, edges,
                                 outline, project, spans, trace_outline)
 from study_files import read
 from study_hair import (CLIP, HEIGHT, WIDTH, check_photographs, check_studio, check_timeline,
                         checked_export, collect, frame_errors, portrait_lighting, publication, rgb_blocks)
+
+
+class PigmentTests(unittest.TestCase):
+    def setUp(self):
+        # Two scalp ribbons of different lengths, followed by a brow.
+        self.first, self.stop = np.array([0, 4]), 10
+        self.base = {"POSITION": np.zeros((14, 3)), "NORMAL": np.tile([0., 1., 0.], (14, 1)),
+                     "WEIGHTS_0": np.tile([65535, 0, 0, 0], (14, 1)).astype(np.uint16),
+                     "JOINTS_0": np.zeros((14, 4), np.uint8),
+                     "COLOR_0": np.full((14, 4), 65535, np.uint16)}
+        self.other = deepcopy(self.base)
+
+    def count(self):
+        return changed_strips(self.first, self.stop, self.base, self.other)
+
+    def test_only_count_changed_scalp_strips_once(self):
+        self.other["COLOR_0"][10:, 0] = 0
+        with self.assertRaisesRegex(ValueError, "no scalp colour"):
+            self.count()
+        self.other["COLOR_0"][[4, 9], 1] = 0
+        self.assertEqual(self.count(), 1)
+        self.other["COLOR_0"][3, 2] = 0
+        self.assertEqual(self.count(), 2)
+
+    def test_opacity_cannot_stand_in_for_pigment_or_change_alongside_it(self):
+        self.other["COLOR_0"][0, 3] = 0
+        with self.assertRaisesRegex(ValueError, "opaque"):
+            self.count()
+        self.other["COLOR_0"][0, 0] = 0
+        with self.assertRaisesRegex(ValueError, "opaque"):
+            self.count()
+
+    def test_tone_control_preserves_normals(self):
+        self.other["COLOR_0"][0, 0] = 0
+        self.other["NORMAL"][0] *= -1
+        with self.assertRaisesRegex(ValueError, "different hair NORMAL"):
+            self.count()
+
+    def test_control_requires_the_same_vertex_encoding(self):
+        attr = {"POSITION": 0, "NORMAL": 1, "WEIGHTS_0": 2, "JOINTS_0": 3, "COLOR_0": 4}
+        fields = [dict(componentType=5126, type="VEC3", count=14),
+                  dict(componentType=5126, type="VEC3", count=14),
+                  dict(componentType=5123, type="VEC4", count=14, normalized=True),
+                  dict(componentType=5121, type="VEC4", count=14),
+                  dict(componentType=5123, type="VEC4", count=14, normalized=True)]
+        check_hair_attributes(attr, fields)
+        for name, field, bad in (("COLOR_0", "normalized", False), ("COLOR_0", "count", 1),
+                                 ("COLOR_0", "type", "VEC3"), ("COLOR_0", "componentType", 5121),
+                                 ("NORMAL", "normalized", True), ("WEIGHTS_0", "normalized", False)):
+            damaged = deepcopy(fields)
+            damaged[attr[name]][field] = bad
+            with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                check_hair_attributes(attr, damaged)
 
 
 class CollectionTests(unittest.TestCase):
