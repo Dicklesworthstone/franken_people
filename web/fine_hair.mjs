@@ -4,7 +4,7 @@
 import * as T from 'three/webgpu';
 import { eachHairTriangle } from './fibre.mjs';
 
-/** Hairs up to this length whose root lies this close to the middle of an eye are lashes or belong to a brow. */
+/** For older meshes without a brow count, look for short hairs near the eyes. */
 const SHORT = .02, NEAR = .05;
 /** Hairs of a moving face are split into this many groups. The hairs of one group move nearly alike. */
 const GROUPS = 48;
@@ -31,6 +31,26 @@ export function strands(index, points) {
     from = j + 1;
   }
   return out;
+}
+
+/** The exporter writes scalp, brows, then lashes. Older mixed meshes predate the groom tag.
+ * Count the six-step lashes from the end. A lid can omit a lash whose root did not land on skin.
+ * For an acting face the scalp is separate, with zero brows. */
+function firstFacialHair({userData: {part, groom, brows}, morphAttributes}, spans) {
+  if (part !== 'hair' || brows === undefined) return null;
+  if (!Number.isSafeInteger(brows) || brows < 0 || brows > spans.length) throw Error('Invalid brow count');
+  if (groom && groom !== 'frankenpeople.groom/2') throw Error('Unknown scalp groom');
+  const moving = morphAttributes.position?.length > 0;
+  if (!moving && !brows) return spans.length;
+  let first = spans.length;
+  while (first && spans[first - 1][1] - spans[first - 1][0] === 5) first--;
+  const start = first - brows;
+  if (start < 0 || (moving && start)) throw Error('Unexpected strands before the brows');
+  for (let i = start; i < first; i++) {
+    const [from, to] = spans[i];
+    if (to - from !== 4) throw Error('Unexpected brow strip');
+  }
+  return start;
 }
 
 /** The only bone that moves these points, or -1. */
@@ -139,12 +159,15 @@ export function fineHair(root) {
     const shapes = (g.morphAttributes.position ?? []).map((shape, slot) => ({shape, slot}))
       .filter(({shape}) => shape.array.some(v => v !== 0));
     if (shapes.length && !g.morphTargetsRelative) continue;
-    const fine = [];
-    for (const [from, to] of strands(g.index, at.count)) {
-      if (!inside(a.fromBufferAttribute(at, 2 * from))) continue;
-      let long = 0;
-      for (let j = from; j < to && long <= SHORT; j++) long += a.fromBufferAttribute(at, 2 * j).distanceTo(b.fromBufferAttribute(at, 2 * j + 2));
-      if (long > SHORT) continue;
+    const spans = strands(g.index, at.count), start = firstFacialHair(g, spans), fine = [];
+    for (let i = start ?? 0; i < spans.length; i++) {
+      const [from, to] = spans[i];
+      if (start === null) {
+        if (!inside(a.fromBufferAttribute(at, 2 * from))) continue;
+        let long = 0;
+        for (let j = from; j < to && long <= SHORT; j++) long += a.fromBufferAttribute(at, 2 * j).distanceTo(b.fromBufferAttribute(at, 2 * j + 2));
+        if (long > SHORT) continue;
+      }
       fine.push([from, to]);
       used.fill(1, 2 * from, 2 * to + 2);
     }

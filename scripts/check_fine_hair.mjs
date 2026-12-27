@@ -187,6 +187,56 @@ async function field({crowd,parallel=false}) {
   return {crowd,rows,left,short,total:index.length,strands:pick(camera,size).strands,adapter:renderer._device.adapterInfo?.architecture};
 }
 
+/** Runs in the page. Put a fringe at the eye and a long brow far from it. Neither belongs where distance would put it. */
+async function roles() {
+  const T=await import('three/webgpu'),{bothSides,fineHair}=await import('/fine_hair.mjs');
+  const camera=new T.PerspectiveCamera(30,1,.01,10);
+  camera.position.z=.1;
+  const run=(scalp,brows,steps,legacy=false)=>{
+    const root=new T.Group(),points=[],index=[];
+    const add=(name,g)=>{
+      const mesh=new T.Mesh(g,new T.MeshBasicMaterial());
+      mesh.name=mesh.material.name=name;
+      root.add(mesh);
+      return mesh;
+    };
+    add('Corneal film and sclera',new T.SphereGeometry(.001,8,6));
+    for(const [n,count] of steps.entries()){
+      const from=points.length/3;
+      const x=scalp&&!n?0:.08;
+      for(let j=0;j<count;j++)for(const side of [-1,1])points.push(x+side*4e-5,j*(x ? .006 : .001),0);
+      for(let j=0;j<count-1;j++){const k=from+2*j;index.push(k,k+1,k+2,k+1,k+3,k+2);}
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setAttribute('normal',new T.Float32BufferAttribute(points.map((_,i)=>+(i%3===2)),3));
+    g.setIndex(index);
+    g.userData={part:'hair',brows};
+    if(scalp&&!legacy)g.userData.groom='frankenpeople.groom/2';
+    if(!scalp){
+      g.morphAttributes.position=[new T.Float32BufferAttribute(new Float32Array(points.length),3)];
+      g.morphTargetsRelative=true;
+    }
+    const mesh=add('Hair',g);
+    bothSides(mesh);
+    const pick=fineHair(root),face=root.getObjectByName('Hair fine 0');
+    if(face&&face.geometry.attributes.position.getX(0)<.07)throw Error('A fringe became a brow');
+    if(mesh.visible!==scalp||g.index.count!==(scalp?(steps[0]-1)*12:0))throw Error('Lost the scalp boundary');
+    return pick?pick(camera,4096).strands:0;
+  };
+  const mixed=run(true,2,[5,5,5,6,6]),fixed=run(true,0,[6]),separate=run(false,1,[5,6]);
+  const legacy=run(true,1,[5,5,6],true),oldFixed=run(true,0,[6],true);
+  let refused=0;
+  for(const [scalp,brows,steps] of [[true,-1,[5]],[true,2,[5,6]],[false,1,[5,5,6]],[true,1,[5,4,6]]]){
+    try{run(scalp,brows,steps);}
+    catch(error){
+      if(!/^(Invalid brow count|Unexpected strands before the brows|Unexpected brow strip)$/.test(error.message))throw error;
+      refused++;
+    }
+  }
+  return {mixed,fixed,separate,refused,legacy,oldFixed};
+}
+
 /** Runs in the page. Hairs of two lids that turn against each other, and how far the drawn hairs lie from them in mm. */
 async function lids() {
   const T=await import('three/webgpu'),{fineHair}=await import('/fine_hair.mjs');
@@ -295,10 +345,16 @@ try {
     await page.waitForFunction(()=>window.study||window.studyError,null,{timeout:60000});
     return page.evaluate(work,crowd);
   };
-  const [moved,bright,grid,...runs]=await Promise.all([
-    open(undefined,lids),open(undefined,sides),open({crowd:5,parallel:true}),open({crowd:6}),open({crowd:400})
+  const [groups,moved,bright,grid,...runs]=await Promise.all([
+    open(undefined,roles),open(undefined,lids),open(undefined,sides),open({crowd:5,parallel:true}),open({crowd:6}),open({crowd:400})
   ]);
   const results=[],record=(what,value,least,most)=>results.push({what,value,least,most,ok:value>=least&&value<=most});
+  record('mixed mesh: only the two brows and two lashes',groups.mixed,4,4);
+  record('separate scalp: no lashes',groups.fixed,0,0);
+  record('separate face: both hairs',groups.separate,2,2);
+  record('mixed mesh before the groom tag: both hairs',groups.legacy,2,2);
+  record('separate scalp before the groom tag: no lashes',groups.oldFixed,0,0);
+  record('inconsistent hair layouts refused',groups.refused,4,4);
   for(const {crowd,rows,left,short,total,strands} of runs) {
     record(`${crowd} hairs: brow hairs found`,strands,crowd,crowd);
     record(`${crowd} hairs: the long hair stays`,left,total-short,total-short);
@@ -343,7 +399,7 @@ try {
     record(at+': covered width over the area drawn',coverage,.98,1.02);
   }
   const ok=results.every(r=>r.ok);
-  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,moved,bright,runs,grid},null,2));
+  console.log(JSON.stringify({ok,adapter:runs[0].adapter,failed:results.filter(r=>!r.ok),results,groups,moved,bright,runs,grid},null,2));
   assert(ok,'Brows and lashes of the live view differ from the true hairs');
 } finally {
   await browser?.close();
