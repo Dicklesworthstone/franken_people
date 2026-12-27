@@ -260,6 +260,42 @@ The short check samples every sixth key and every fifth scalp vertex. `--dense` 
 
 The [ear check](../scripts/check_hair_ears.py) tests both triangles between each pair of rows against both pinnae at bind. The dense pass repeats this on the posed triangles at every key. Inspect `pinnae` for counts by side and the first crossing in glTF millimetres in the head's bind frame. An edge straddling the other triangle's plane and meeting the face fails, in either direction. After excluding edges clearly on one side, the reader uses exact integer signs for the supplied binary coordinates. It rounds only the reported crossing point. This distinction applies to the posed coordinates after evaluating the transforms. The check leaves tangencies, coplanar overlap, other parts of the head and motion between keys open.
 
+### Did a strand edit change the motion?
+
+A small change to the resting curve can change which strands support a
+bob hinge. A wider section of ponytail can change the clearance used by
+the moving links. Both files can pass the dense check above even when
+their motion controls differ.
+
+Keep the two plain exports of the same cut, fit and 30 Hz turn. Run the
+[comparison](../scripts/compare_hair_turn.py) before interpreting a pair
+of photographs. For example, use the two warm ponytail GLBs from
+successive haircut studies.
+
+```bash
+python3 -B scripts/compare_hair_turn.py \
+  out/before/ponytail-26-warm.glb out/after/ponytail-26-warm.glb
+python3 -B scripts/test_compare_hair_turn.py
+```
+
+The command prints JSON and exits with status 1 for a difference in the
+controls or an invalid comparison. Check `error` first. The fit, skin,
+body motion and playback must agree. `rest_positions` measures changes
+to scalp ribbon vertices in millimetres. Positions, normals and colours
+can change without failing the comparison. The check requires the same
+row layout, joint order, hierarchy, bind transforms, packed weights and
+rotation samples. A reused joint number alone cannot establish a match.
+
+If only the rotation samples differ among those controls, `tip_shift`
+uses the **second** file's vertices and weights with each set of rotations.
+It measures the distance between the two edge midpoints at each moving
+tip, at all 73 keys in glTF world space. The maximum includes its time
+in seconds and zero-based strip index. A reversed quaternion sign counts
+as a different stored sample even when the displacement is zero. A null
+result means this calculation did not run. An identical rig can still
+carry different geometry into the ear. Run both dense checks and review
+the original turns.
+
 ### Compare the haircut at two ages
 
 Use a new directory, the [studio setup](build.md), Pillow, ffmpeg and ffprobe.
