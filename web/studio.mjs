@@ -210,6 +210,7 @@ async function boot() {
   const joint=(name,side='L')=>model.scene.getObjectByName(name+'.'+side)
     ||model.scene.getObjectByName(name+side);
   const eye=joint('eye'),other=joint('eye','R');
+  const fittedHead=height<.6&&eye&&other&&model.asset?.generator==='FrankenPeople';
   const vertex=node=>node.getWorldPosition(new T.Vector3());
   const reference=()=>eye&&other?vertex(eye).lerp(vertex(other),.5):new T.Vector3(0,1.6883,.0675);
   const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/64.2:.001;
@@ -310,7 +311,7 @@ async function boot() {
     return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
   }
   /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */
-  function place(keys,time) {
+  function place(keys,time,headFrame) {
     seek(time);
     const later=keys.findIndex(k=>k.time>time);
     const from=keys.at(later<0?-1:Math.max(0,later-1)),to=later>0?keys[later]:null;
@@ -325,8 +326,8 @@ async function boot() {
     const {c,d}=at;
     camera.fov=at.fov;
     // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
-    camera.near=Math.max(.008,d-1.2*height);
-    camera.far=d+1.2*height+path.length();
+    camera.near=headFrame?.nearM??Math.max(.008,d-1.2*height);
+    camera.far=headFrame?.farM??(d+1.2*height+path.length());
     const u=at.azimuth*Math.PI/180,v=at.elevation*Math.PI/180;
     camera.position.copy(c).add(new T.Vector3(d*Math.sin(u)*Math.cos(v),d*Math.sin(v),d*Math.cos(u)*Math.cos(v)));
     camera.lookAt(c);
@@ -368,18 +369,23 @@ async function boot() {
     return d-T.MathUtils.lerp(front(from),to?front(to):0,s);
   }
   /** One view, or one frame of a film along `keys`, whose shutter stays open for `open` seconds. */
-  async function shot({time=0,settle=3,open=0,keys,...one}={}) {
+  async function shot({time=0,settle=3,open=0,keys,headFrame,...one}={}) {
+    if(headFrame&&(viewing||!photo||keys||time||open||one.view!=='head'||!fittedHead))
+      throw Error('Expected a fitted FrankenPeople head for --match-head');
     keys??=[{...one,time}];
     if(photo)keys.forEach(front);
-    const {c,fov,roll,from:{view='body'}}=place(keys,time);
+    // A haircut can move both clipping planes and the light volume. Keep the
+    // measured height and camera of this model even when reusing the first rig.
+    const {c,fov,roll,from:{view='body'}}=place(keys,time,headFrame);
     // A long exposure may move the camera. Record its pose at the frame time.
-    const position=camera.position.toArray(),sharp=photo?focusing(keys,time):undefined;
+    const position=camera.position.toArray(),sharp=headFrame?.sharpM??(photo?focusing(keys,time):undefined);
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const lens=.0035,aim=photo?bounds.center.clone().add(travel(time)):undefined;
+    const lens=.0035,reachM=headFrame?.reachM??bounds?.radius;
+    const aim=headFrame?new T.Vector3(...headFrame.aim):photo?bounds.center.clone().add(travel(time)):undefined;
     const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:sharp,
       pose:open?s=>focusing(keys,time+s*open):undefined,
       // Each picture of a film has noise of its own, and always the same.
-      aim,radius:bounds.radius*1.05,seed:Math.round(time*1e5)}):undefined;
+      aim,radius:reachM*1.05,seed:Math.round(time*1e5)}):undefined;
     thinHair=brows?.(camera,canvas.height)??null;
     for(let i=0;i<(photo?0:settle);i++){
       await renderer.renderAsync(scene,camera);
@@ -394,10 +400,12 @@ async function boot() {
       // The summed photograph has its own exposure and sky. The live renderer's
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
-        lensRadiusM:lens,reachM:bounds.radius,aim:aim.toArray(),stage:whole,
+        lensRadiusM:lens,reachM,aim:aim.toArray(),stage:whole,
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
       fineHair:thinHair,hiddenScalpStrands,
+      headClipping:photo&&view==='head'&&fittedHead?
+        {nearM:camera.near,farM:camera.far}:undefined,
       // The browser can shrink the canvas to the viewport when saving the picture.
       sampling:{mode:liveSampling?'live':'output',width:canvas.width,height:canvas.height,settle:photo?0:settle},
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,

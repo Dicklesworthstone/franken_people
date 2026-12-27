@@ -12,7 +12,7 @@ import {createHash} from 'node:crypto';
 const repo=fileURLToPath(new URL('../',import.meta.url));
 const f3d=path.resolve(process.env.FRANKEN_THREED || path.join(repo,'../franken_threed'));
 const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
-  capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},
+  capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},'match-head':{type:'string'},
   linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
@@ -28,6 +28,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
+  console.log('--match-head FIRST/capture.json with --capture NEW_DIR repeats the first head photographs at time zero. Keep the original portrait PNGs beside the JSON.');
   console.log('--live-sampling draws a capture at the live viewer’s canvas size, then saves it at the requested width and height.');
   console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
   console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
@@ -40,6 +41,12 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('Shots use view[:azimuth:elevation:seconds:scale:fov:roll]. Angles are in degrees. Without a fov a face is taken from 1.5 m.');
   console.log('node scripts/studio.mjs --forms PATH_TO_WEB_BINDINGS [--pair short,tall] [--light daylight|window|rim|overcast|softbox|portrait]');
   process.exit(opt.help?0:2);
+}
+let matched;
+if(opt['match-head']!==undefined){
+  const {matchHead}=await import('./match_head.mjs');
+  matched=await matchHead(opt,args[0]);
+  Object.assign(opt,matched.options);
 }
 const depth=opt['body-focus-z-m'];
 const bodyCapture=opt.capture && (opt.shots??'body').split(',').some(s=>s.split(':')[0]==='body');
@@ -172,7 +179,7 @@ else {
     await page.waitForFunction(()=>window.study || window.studyError,null,{timeout:opt.photo?300000:45000});
     const error=await page.evaluate(()=>window.studyError);
     if(error)throw Error(error);
-    const shots=[],views=(opt.shots??(opt.film?'body':'body,face,face:45,face:90')).split(',').map(spec=>{
+    const shots=[],views=matched?.views??(opt.shots??(opt.film?'body':'body,face,face:45,face:90')).split(',').map(spec=>{
       const [view,a,e,t,s,f,r,...extra]=spec.split(':');
       const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),
         scale:Number(s??1),roll:Number(r??0)};
@@ -193,8 +200,10 @@ else {
       film={fps,shutter:opt.photo?Number(opt.shutter??180):null,start,end,count,keys:views};
       frames=Array.from({length:count},(_,i)=>({keys:views,time:start+i/fps,open:(film.shutter??0)/360/fps}));
     }
-    for (const shot of frames){
-      const result=await page.evaluate(p=>window.study.shot(p),shot);
+    for (const [i,shot] of frames.entries()){
+      const request=matched?{...shot,headFrame:matched.frames[i]}:shot;
+      const result=await page.evaluate(p=>window.study.shot(p),request);
+      matched?.check(i,result);
       const file=film?String(shots.length).padStart(5,'0')+'.png':String(shots.length).padStart(3,'0')+'-'+shot.view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});
       let linear;
@@ -221,7 +230,8 @@ else {
       if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }
     if(film)Object.assign(film,encode(film,output));
-    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,film,shots};
+    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,film,shots,
+      matchedHead:matched?.reference};
     await writeFile(path.join(output,'capture.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
     if(!opt['allow-missing'] && shots.some(s=>s.result.executed.missing.length))process.exitCode=1;
   } finally {

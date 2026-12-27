@@ -476,6 +476,38 @@ silhouette at sampled endpoints. Two strips may belong to different locks.
 Inspect the pictures for interior edges and the shape of each clump.
 Photographic acceptance remains a separate review.
 
+### Compare two haircuts on one head
+
+A stray tip can change the light target and how finely the shadows are
+sampled. To isolate one edit, take a fresh set of head photographs, then
+give the second take the first one's `capture.json`. Use the same subject,
+pose and viewer for both GLBs. Keep the two output directories separate.
+
+```sh
+node scripts/studio.mjs first.glb --capture out/first --light portrait \
+  --width 640 --height 608 --photo 64 --bounce 16 \
+  --shots head:0:0:0:1.12:17,head:90:0:0:1.12:17,head:135:0:0:1.12:17,head:180:0:0:1.12:17,head:-90:0:0:1.12:17
+node scripts/studio.mjs second.glb --capture out/second --match-head out/first/capture.json
+node scripts/test_match_head.mjs
+```
+
+The [reader](../scripts/match_head.mjs) checks each original PNG beside
+the receipt, then takes the view list, viewport, direct and bounce counts
+from that receipt. It reuses the light target and radius, the sharp
+distance and both clipping planes. The second model supplies its own eye
+landmarks. A change in camera position, focus, exposure or lamps fails
+the match. Check the two model identities and the recorded renderer
+hashes separately. A matched camera alone cannot establish either.
+
+Use ordinary `head` stills at time zero with the portrait lights in their
+original positions. Leave the film, clay, sensor and light rotation
+options off. The second command also accepts `--linear`. Start from an
+original take for every comparison. If its shots lack `result.headClipping`,
+recapture the first GLB. The old record lacks the near and far distances
+in metres. The second receipt stores the first receipt and model hashes
+and original height under `matchedHead`. Each `result.height` still
+measures the model in that file. Inspect the two sets of pictures.
+
 ### Watch the eye turn and close
 
 Use the same four adults for all three clips. This writes 24 head exports, the exact commands, both output streams, digests, per-sample measurements and `report.json` under a new directory. Add `--capture` for one FrankenThreeD film and six window-lit stills per person. Inspect those separately, including the last open frame on either side of each blink.

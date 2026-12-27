@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+/** Portrait controls stay fixed while the measured size of the head can change. */
+import assert from 'node:assert/strict';
+import {headPlan,matchHead} from './match_head.mjs';
+
+function still(i,azimuth,sharp) {
+  const shot={view:'head',time:0,azimuth,elevation:0,scale:1.12,roll:0,fov:17};
+  const result={
+    view:'head',time:0,preset:'studio',setup:'portrait',clay:null,height:.31,errors:[],
+    executed:{enhanced:true,missing:[],features:{shadows:{ran:true},scattering:{ran:true}}},
+    rust:{initialized:true},lights:[{at:[-.94,.91,1.13],lux:4.45}],
+    photograph:{aim:[0,1.51,0],reachM:.28,lensRadiusM:.0035,exposure:2.6,sky:{lux:.98},
+      stage:false,camera:null,count:64,bounce:16},
+    headClipping:{nearM:.8,farM:1.6},
+    optical:{focus:[0,1.53,0],position:azimuth?[1.2,1.53,0]:[0,1.53,1.2],mm:.001,sharp,fov:17,roll:0}
+  };
+  return {file:'00'+i+'-head.png',sha256:String(i).repeat(64),shot,result};
+}
+const source={warnings:[],viewport:{width:640,height:608},hashes:{'/person':'c'.repeat(64)},
+  shots:[still(0,0,1.1),still(1,90,1.16)]};
+const plan=headPlan(source);
+assert.deepEqual(plan.options,{shots:'head',light:'portrait',width:'640',height:'608',photo:'64',bounce:'16'});
+assert.deepEqual(plan.views,source.shots.map(x=>x.shot));
+assert.deepEqual(plan.frames[1],{nearM:.8,farM:1.6,sharpM:1.16,aim:[0,1.51,0],reachM:.28});
+assert.deepEqual(plan.reference,{heightM:.31,modelSha256:'c'.repeat(64)});
+const candidate=structuredClone(source.shots[1].result);
+candidate.height+=.000302;
+plan.check(1,candidate);
+assert.equal(candidate.height,.310302);
+assert.throws(()=>plan.check(0,candidate),/camera or fit/);
+const defaults=structuredClone(source);
+delete defaults.shots[0].shot.fov;
+assert.deepEqual(headPlan(defaults).frames,plan.frames);
+assert.throws(()=>headPlan(null),/missing capture/);
+
+function reject(change,reason) {
+  const other=structuredClone(source);
+  change(other.shots[1],other);
+  assert.throws(()=>headPlan(other),reason);
+}
+reject((_,r)=>{r.film={fps:10}},/original capture/);
+reject((_,r)=>{r.matchedHead=plan.reference},/original capture/);
+reject((_,r)=>r.warnings.push('partial'),/original capture/);
+reject((_,r)=>{r.viewport.width=0},/viewport/);
+reject(s=>{s.file='000-head.png'},/index 1/);
+reject(s=>{s.shot=null},/head shot/);
+reject(s=>{s.shot.view='body'},/head shot/);
+reject(s=>{s.shot.time=.5},/head shot/);
+reject(s=>{s.shot.fov=25},/head shot/);
+reject(s=>{s.shot.open=1},/head shot/);
+reject(s=>{s.result.height+=.001},/inconsistent/);
+reject(s=>{s.result.photograph.aim[0]+=.0001},/inconsistent/);
+reject(s=>{s.result.photograph.bounce=12},/inconsistent/);
+reject(s=>{s.result.headClipping=undefined},/clipping/);
+reject(s=>{s.result.headClipping.farM=1.1},/clipping/);
+reject(s=>{s.result.optical.sharp=Infinity},/optical/);
+reject(s=>{s.result.executed.features.shadows.ran=false},/incomplete/);
+reject(s=>{s.result.photograph.camera={iso:100}},/head stills/);
+
+for(const change of [
+  r=>{r.photograph.reachM+=.001}, r=>{r.photograph.aim[1]+=.00015},
+  r=>{r.optical.sharp+=.0001}, r=>{r.optical.position[2]+=.0001},
+  r=>{r.headClipping.farM+=.0001}, r=>{r.lights[0].lux+=.01},
+  r=>{r.executed.missing.push('scattering')}, r=>{r.errors.push('missing frame')}
+]){
+  const other=structuredClone(candidate);
+  change(other);
+  assert.throws(()=>plan.check(1,other),/--match-head/);
+}
+const options={'match-head':'first/capture.json',capture:'second',preset:'studio',stage:'on'};
+for(const extra of [{film:'10'},{photo:'512'},{width:'640'},{turn:'90'},{shots:'body'},{clay:true},{'allow-missing':true}]){
+  await assert.rejects(matchHead({...options,...extra},'head.glb'),/use MODEL/);
+}
+await assert.rejects(matchHead(options,'head.obj'),/use MODEL/);
+// The test program itself is a readable file but cannot be a JSON receipt.
+await assert.rejects(matchHead({...options,'match-head':process.argv[1]},'head.glb'),/invalid capture JSON/);
+console.log('ok matched portrait settings, separate measured heights, rejected controls and option conflicts');
