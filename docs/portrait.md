@@ -314,6 +314,23 @@ Two further exports put coils on the man to identify his fine fringe.
 The report includes all 18 publication receipts and the results of
 [damaging the receipts, rig and ear colours](../scripts/test_hairline.py) in memory.
 
+To compare the crop in the turn with the same man's still portrait,
+run the [crop check](../scripts/test_hairline.py) on both GLBs.
+
+```sh
+"$PEOPLE" portrait --example man -o out/crop-still.glb
+python3 -B scripts/test_hairline.py --crop out/hair-study/crop-34-warm.glb out/crop-still.glb
+```
+
+The still draws the moving parts of the face separately. The reader
+joins the skin colours by their base positions and checks every copy
+before comparing the two exports. It also checks the crop strips,
+brows and lashes against the triangles in the turn, including the
+repeated indices at each strip join. Points, normals, colour, opacity,
+joints and weights must match before expression shapes and posing.
+This check covers the base geometry and tint. It leaves expression
+motion and photographic appearance for separate review.
+
 The reader also compares each decoded movie frame with its source PNG.
 It averages red, green and blue separately in 8 × 8 pixel squares and
 reports the root mean square difference in 8-bit levels. The error must

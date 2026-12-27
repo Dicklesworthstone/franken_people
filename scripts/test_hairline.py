@@ -12,8 +12,9 @@ import unittest
 import numpy as np
 from PIL import Image
 
+from check_motion_surface import Export
 from check_hairline import (Groom, band_areas, changed_strips, check_hair_attributes,
-                            check_tint, instant, skin_tint, transition)
+                            check_tint, compare_crop, crop_strips, instant, skin_tint, transition)
 from check_hair_outline import (_boundary, _outer_faces, _unbroken, between_samples, edges,
                                 outline, project, spans, trace_outline)
 from study_files import read
@@ -50,6 +51,27 @@ class SkinTintTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, name):
                 self.check()
             self.points[i, 1] = 0
+
+    def test_tint_is_ordered_by_point_across_split_draws(self):
+        self.rgb[[0, 2, 4], 0] = 0.1
+        self.rgb[3, 0] = 0.8
+        expected = [6, 1, 0, 3]
+        for order in ([0, 1, 2], [1, 0], [2, 1, 2, 0, 0]):
+            index = list(order) + [3, 4, 5, 6]
+            xyz, tint = check_tint(self.points[index], self.rgb[order], self.rgb[3:5], self.rgb[5:])
+            np.testing.assert_array_equal(xyz, self.points[expected])
+            np.testing.assert_array_equal(tint, self.rgb[expected])
+
+    def test_nonfinite_point_cannot_supply_a_tint(self):
+        points = self.points.astype(float)
+        points[3, 1] = np.nan
+        with self.assertRaisesRegex(ValueError, "invalid skin point"):
+            check_tint(points, self.rgb[:3], self.rgb[3:5], self.rgb[5:])
+
+    def test_each_strip_join_repeats_the_two_endpoints(self):
+        np.testing.assert_array_equal(crop_strips(np.array([0]), 4), [0, 1, 2, 3])
+        joined = crop_strips(np.array([0, 4, 10]), 14)
+        np.testing.assert_array_equal(joined, [0, 1, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 9, 10, 10, 11, 12, 13])
 
     def test_nonfinite_tint_is_invalid_even_off_the_seam(self):
         self.rgb[6, 0] = np.nan
@@ -739,6 +761,45 @@ class OutlineTests(unittest.TestCase):
         self.assertIn('"span_mm"', json.dumps(row, allow_nan=False))
 
 
+def check_crop(turn_path, still_path):
+    """Compare two real layouts and damage one field in each part of the still."""
+    turn = Groom(turn_path)
+    still = Export(still_path, shared_meshes=("face", "pinna_L", "pinna_R"))
+    result = compare_crop(turn, still)
+    print(json.dumps(result), flush=True)
+    draws = {m["name"]: m["primitives"][0] for m in still.doc["meshes"]}
+    for name, field, reason in (
+        ("face_moving_left", "COLOR_0", "different skin tint"),
+        ("face_moving_right", "COLOR_0", "different skin tint"),
+        ("pinna_L", "COLOR_0", "different skin tint"),
+        ("pinna_R", "COLOR_0", "different skin tint"),
+        ("hair", "indices", "different crop strips"),
+        ("brows", "indices", "different brow triangles"),
+        ("hair", "COLOR_0", "different crop COLOR_0"),
+        ("brows", "POSITION", "different brows POSITION"),
+    ):
+        draw = draws[name]
+        index = draw[field] if field == "indices" else draw["attributes"][field]
+        item = still.doc["accessors"][index]
+        view = still.doc["bufferViews"][item["bufferView"]]
+        # Damage the low byte of one component in the base accessor, never a morph target.
+        offset = still.start + view.get("byteOffset", 0) + item.get("byteOffset", 0)
+        broken = copy(still)
+        broken.blob = bytearray(still.blob)
+        broken.blob[offset] ^= 1
+        try:
+            compare_crop(turn, broken)
+        except ValueError as err:
+            if reason not in str(err):
+                raise
+        else:
+            raise AssertionError(f"accepted a change to {name} {field}")
+        print(json.dumps(dict(file=still_path.name, sha256=result["still_sha256"],
+                              damage=f"{name} {field}", rejected=True)), flush=True)
+    if compare_crop(turn, still) != result:
+        raise AssertionError("changed the control crop")
+
+
 def check_ear_tint(path, groom):
     """Damage one copy of a real scalp point in each ear's colour buffer."""
     model = groom.model
@@ -844,7 +905,9 @@ def check_receipts(path, comparison=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) in (2, 3) and all(name.endswith(".glb") for name in sys.argv[1:]):
+    if len(sys.argv) == 4 and sys.argv[1] == "--crop":
+        check_crop(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif len(sys.argv) in (2, 3) and all(name.endswith(".glb") for name in sys.argv[1:]):
         check_receipts(*map(Path, sys.argv[1:]))
     else:
         unittest.main()

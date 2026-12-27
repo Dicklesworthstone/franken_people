@@ -9,7 +9,7 @@ from hashlib import sha256
 import numpy as np
 from scipy.optimize import least_squares
 
-from check_hair_turn import Export, check_weight_format, frame, length, need, palette, pose, scalp, tail_starts
+from check_hair_turn import Export, check_weight_format, frame, length, need, palette, playback, pose, scalp, tail_starts
 
 
 def instant(times, seconds):
@@ -54,13 +54,15 @@ def check_tint(points, face, left, right):
     """The ears draw copies of the scalp edge. Atlas cuts also repeat points."""
     colour = np.concatenate((face, left, right))
     need(colour.shape == points.shape and np.isfinite(colour).all(), "invalid skin tint")
-    _, first, inverse = np.unique(points, axis=0, return_index=True, return_inverse=True)
+    need(np.isfinite(points).all(), "invalid skin point")
+    xyz, first, inverse = np.unique(points, axis=0, return_index=True, return_inverse=True)
     same = first[inverse.ravel()]
     need(np.array_equal(colour, colour[same]), "different skin tint at a shared point")
     start = len(face)
     for name, ear in (("pinna_L", left), ("pinna_R", right)):
         need((same[start:start+len(ear)] < len(face)).any(), f"no face join at {name}")
         start += len(ear)
+    return xyz, colour[first]
 
 
 def skin_tint(model):
@@ -77,7 +79,64 @@ def skin_tint(model):
              f"invalid {name} tint")
         return model.read(attr["COLOR_0"])
 
-    check_tint(model.vertices, read("face"), read("pinna_L"), read("pinna_R"))
+    def section(name):
+        # A portrait with expressions splits the moving skin from its neighbours.
+        pieces = [read(name)] + [read(m["name"]) for m in model.doc["meshes"]
+                                 if m["name"].startswith(name + "_moving")]
+        return np.concatenate(pieces) if len(pieces) > 1 else pieces[0]
+
+    return check_tint(model.vertices, section("face"), section("pinna_L"), section("pinna_R"))
+
+
+def crop_strips(first, stop):
+    """Join strips for the still, repeating one index on each side of each join."""
+    repeats = np.ones(stop, dtype=np.int64)
+    repeats[first[1:]-1] += 1
+    repeats[first[1:]] += 1
+    return np.repeat(np.arange(stop), repeats)
+
+
+def compare_crop(turn, still):
+    """Compare *base* attributes before expression shapes, posing and the turn."""
+    doc = still.doc
+    meta = doc["asset"]["extras"]
+    a = turn.model
+    need(not doc.get("animations") and not a.targets and len(a.doc.get("animations", [])) == 1
+         and np.array_equal(a.times, (np.arange(73)/30).astype(np.float32)), "expected a plain turn and a still")
+    playback(turn.meta, len(a.times))
+    need(meta["hair"] == turn.style == "crop"
+         and meta["appearance"]["tone"] == turn.meta["appearance"]["tone"], "different crop or tone")
+    for field in ("id", "model", "shapeBasis", "portrait", "source"):
+        need(meta[field] == turn.meta[field], f"different {field}")
+    need(len(a.doc["skins"]) == len(doc["skins"]) == 1 and a.joints == still.joints
+         and a.parents == still.parents and np.array_equal(a.binds, still.binds)
+         and all(a.nodes[i]["name"] == still.nodes[i]["name"] for i in a.joints),
+         "different crop binding")
+    xyz, colour = skin_tint(still)
+    need(np.array_equal(turn.tint[0], xyz), "different skin points")
+    need(np.array_equal(turn.tint[1], colour), "different skin tint between exports")
+
+    meshes = {m["name"]: m for m in doc["meshes"]}
+    cap, = meshes["hair"]["primitives"]
+    brow, = meshes["brows"]["primitives"]
+    need(cap.get("mode") == 5 and not cap.get("targets") and cap["extras"]["brows"] == 0
+         and brow.get("mode", 4) == 4 and brow["extras"]["brows"] == turn.extras["brows"],
+         "expected separate crop strips and brow triangles")
+    need(np.array_equal(still.read(cap["indices"]).ravel(), crop_strips(turn.first, turn.stop)),
+         "different crop strips")
+    eyes = still.read(brow["indices"]).astype(np.int64).ravel()
+    # The turn lists two triangles per quad. No triangles span successive strips.
+    offset = 3 * (turn.stop - 2*len(turn.first))
+    need(np.array_equal(turn.indices.ravel()[offset:], eyes + turn.stop), "different brow triangles")
+    for draw, part, section in ((cap, "crop", slice(turn.stop)), (brow, "brows", slice(turn.stop, None))):
+        attr = draw["attributes"]
+        check_hair_attributes(attr, doc["accessors"])
+        need(attr.keys() == turn.data.keys(), f"different {part} fields")
+        for key, values in turn.data.items():
+            need(np.array_equal(still.read(attr[key]), values[section]), f"different {part} {key}")
+    return dict(still_sha256=sha256(still.blob).hexdigest(), turn_sha256=turn.sha, skin_points=len(xyz),
+                scalp_vertices=turn.stop, strips=len(turn.first),
+                brow_and_lash_vertices=len(turn.data["POSITION"])-turn.stop)
 
 
 class Groom:
@@ -86,7 +145,7 @@ class Groom:
     def __init__(self, path):
         model = Export(path, shared_meshes=("face", "pinna_L", "pinna_R"))
         doc = model.doc
-        skin_tint(model)
+        self.tint = skin_tint(model)
         self.model = model
         self.meta = doc["asset"]["extras"]
         self.sha = sha256(model.blob).hexdigest()
@@ -95,6 +154,7 @@ class Groom:
         self.origin = np.linalg.inv(model.binds[self.head])[:3, 3] * 1000
         hair, = [m for m in doc["meshes"] if m["name"] == "hair"]
         prim, = hair["primitives"]
+        need(prim.get("mode", 4) == 4 and not prim.get("targets"), "expected plain hair triangles")
         self.extras = prim["extras"]
         check_hair_attributes(prim["attributes"], doc["accessors"])
         self.data = {k: model.read(i) for k, i in prim["attributes"].items()}
