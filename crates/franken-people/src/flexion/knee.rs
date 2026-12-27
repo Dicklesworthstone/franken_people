@@ -126,6 +126,31 @@ impl Section {
         let anterior = self.front * smooth(y, 8., -48.) * bump(d, 11., 56.);
         [x.signum() * dx, dy - anterior, dz]
     }
+
+    /// The stretch across the hinge that puts skin in front of the knee back at its distance from
+    /// the hinge once `moved`, everything else that displaces it at this knot, has been added.
+    /// Blending the turns of thigh and shank scales an offset across the hinge by the root of
+    /// `kept`: a point that both carry evenly comes 13% closer at 60 degrees. What else moves the
+    /// front only made up for that on average, so the kneecap ended in a V with a notch below it.
+    fn round(&self, y: f64, relative: Point, lower: f64, moved: Point) -> Point {
+        let [_, ay, az] = relative;
+        let [_, my, mz] = moved;
+        let far = ay.hypot(az);
+        // Close to the hinge the distance says little, so stay with the front of the joint.
+        let front = smooth(y, 8., -48.) * smooth(far, 20., 40.);
+        if front == 0. {
+            return [0.; 3];
+        }
+        let kept = 1. - 4. * lower * (1. - lower) * self.sin * self.sin;
+        // Solve |t a + m| = |a| / sqrt(kept) for the share t of the offset a from the hinge.
+        let along = ay * my + az * mz;
+        let room = along * along + far * far * (far * far / kept - my * my - mz * mz);
+        if room < 0. {
+            return [0.; 3];
+        }
+        let stretch = front * ((room.sqrt() - along) / (far * far) - 1.);
+        [0., stretch * ay, stretch * az]
+    }
 }
 
 impl Knees {
@@ -168,9 +193,22 @@ impl Knees {
             let q = p.map(|v| v * 1000.);
             let pos = mul(sub(body.vertices[i], body.joints[joint].head_m), 1. / scale);
             let taper = smooth(q[2], 810., 640.) * smooth(q[2], 201., 306.);
-            let [near, mid, deep] = cuts
-                .each_ref()
-                .map(|k| mul(k.offset(q, pos, lower), taper * scale));
+            // The adult volume model moves the same skin on the same channel, by the sine.
+            let push = mul(
+                super::knee_push(q),
+                body.shape.adult * body.shape.transverse,
+            );
+            let [near, mid, deep] = cuts.each_ref().map(|k| {
+                let offset = k.offset(q, pos, lower);
+                let moved = add(mul(offset, taper), mul(push, k.sin));
+                let round = k.round(q[1], pos, lower, moved);
+                let cut = mul(offset, taper * scale);
+                if round == [0.; 3] {
+                    cut
+                } else {
+                    add(cut, mul(round, scale))
+                }
+            });
             let first = mul(near, 1. / a);
             let fold = sub(mid, mul(first, b));
             let last = sub(sub(deep, mid), mul(first, c - b));
@@ -196,6 +234,68 @@ impl Knees {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        EXAMPLE_ADULT, EXAMPLE_CHILD, Pose,
+        math::{Q, rot},
+        parse,
+        rig::inverse,
+    };
+
+    /// Skin in front of the knee that thigh and shank share keeps its distance from the hinge at
+    /// the knots. Blending their turns alone brings it 13% closer at 60 degrees and 47% at 116.
+    #[test]
+    fn the_front_of_a_bent_knee_keeps_its_distance_from_the_hinge() {
+        for desc in [EXAMPLE_ADULT, EXAMPLE_CHILD] {
+            let body = Body::fit(&parse(desc).unwrap()).unwrap();
+            let scale = body.person.height_m / 1.8;
+            for (angle, blend) in [(60., 0.9), (116., 0.6)] {
+                let mut pose = Pose::preset("stand").unwrap();
+                pose.set("left.knee", angle).unwrap();
+                pose.set("right.knee", angle).unwrap();
+                let frame = body.pose(&pose).unwrap();
+                let mut linear = frame.clone();
+                // The same turns and weights without any correction.
+                linear.local.fill(Q::identity());
+                let [rounded, blended] = [&frame, &linear].map(|f| body.skin_frame(f).unwrap());
+                for joint in [4, 24] {
+                    // Distance across the hinge, in the frame of the thigh.
+                    let thigh = inverse(frame.world[joint - 1]);
+                    let across = |p: Point| p[1].hypot(p[2]);
+                    let (bind, posed) = (body.joints[joint].head_m, frame.heads[joint]);
+                    let mut range = [[f64::INFINITY, 0.]; 2];
+                    let mut count = 0;
+                    for (i, row) in body.skin().iter().enumerate() {
+                        let lower = row
+                            .joints
+                            .iter()
+                            .zip(row.weights)
+                            .find_map(|(&j, w)| (j as usize == joint).then_some(w))
+                            .unwrap_or(0.);
+                        let from = sub(body.vertices[i], bind);
+                        // Where the rounding applies in full.
+                        let front = body.basis.points[i][1] < -0.048 && across(from) > 0.04 * scale;
+                        let side = (body.vertices[i][0] > 0.) == (joint == 4);
+                        if body.basis.regions[i] != Region::Leg
+                            || !front
+                            || !side
+                            || !(0.3..0.7).contains(&lower)
+                        {
+                            continue;
+                        }
+                        count += 1;
+                        for (k, skin) in [&rounded, &blended].into_iter().enumerate() {
+                            let r = across(rot(thigh, sub(skin[i], posed))) / across(from);
+                            range[k] = [range[k][0].min(r), range[k][1].max(r)];
+                        }
+                    }
+                    let id = format!("{desc} {angle} {joint}: {count} {range:?}");
+                    assert!(count > 20, "{id}");
+                    assert!(range[1][0] < blend, "{id}");
+                    assert!(range[0][0] > 0.98 && range[0][1] < 1.02, "{id}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn fold_activation_at_the_shared_knots() {

@@ -62,6 +62,26 @@ impl Pair {
     }
 }
 
+/// The knee's share of the adult volume model at full weight, in millimetres on the 1800 mm form,
+/// at a point given in the same units. The condyles broaden and the front comes forward. Avoid
+/// filling the popliteal crease or moving a planted foot.
+fn knee_push([x, y, z]: Point) -> Point {
+    let r = x.abs();
+    let lateral = smooth(r, 71., 156.);
+    let rear = smooth(y, 0., 92.);
+    let front = smooth(y, 12., -64.);
+    let medial = smooth(r, 101., 30.) * smooth(r, 9., 39.);
+    let condyle = bump(z, 525., 193.);
+    mul(
+        [
+            x.signum() * (13. * lateral - 6. * medial) * condyle,
+            -10. * front * condyle + 5. * rear * bump(z, 307., 79.),
+            0.,
+        ],
+        1.54 * smooth(z, 182., 405.) * smooth(z, 805., 646.),
+    )
+}
+
 pub(crate) struct Flexion {
     // Compact, sorted and shared by every fit. Millimetres on the 1800 mm form.
     pub(crate) targets: [Vec<(u32, Point)>; 4],
@@ -106,17 +126,7 @@ impl Flexion {
                 }
             }
             if region == Region::Leg && z < 805. {
-                // Avoid filling the popliteal crease or moving a planted foot.
-                let medial = smooth(r, 101., 30.) * smooth(r, 9., 39.);
-                let condyle = bump(z, 525., 193.);
-                let knee = mul(
-                    [
-                        x.signum() * (13. * lateral - 6. * medial) * condyle,
-                        -10. * front * condyle + 5. * rear * bump(z, 307., 79.),
-                        0.,
-                    ],
-                    1.54 * smooth(z, 182., 405.) * smooth(z, 805., 646.),
-                );
+                let knee = knee_push([x, y, z]);
                 if knee != [0.; 3] {
                     targets[if x > 0. { 1 } else { 3 }].push((i as u32, knee));
                 }
