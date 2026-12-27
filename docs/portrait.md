@@ -560,6 +560,32 @@ only for that selection, side and view. If the reader reaches its limit of
 If any pair remains undecided and no example is found, it reports an
 inconclusive search and exits with an error. The original study stays intact.
 
+To look between those frames, use the same GLB and give the reader a
+second studio directory. The studio follows the midpoint of the eyes
+throughout the turn. Reusing the first camera position can place the line
+on a different strand.
+
+```sh
+node scripts/studio.mjs out/hair/bob-26-warm.glb --capture out/bob-finer \
+  --light portrait --width 640 --height 608 --photo 48 --bounce 16 \
+  --shots head:116:0:0:1.28:17 --film 20 --shutter 0
+python3 -B scripts/check_hair_span.py out/hair bob-26 turn 30 right 11928 12520 12523 \
+  --capture out/bob-finer
+```
+
+At 20 frames per second, frame 30 repeats the original frame 15 at
+1.50 s. Frame 31 shows 1.55 s. Use a single head angle for the full
+turn and keep the shutter at zero. For an extra still, use `stills`,
+64 samples and a scale of 1.12. Keep the portrait light, 16 bounce
+samples, 17° field and 640 by 608 pixels in both cases.
+
+The reader checks the selected PNG and its recorded time against the
+studio capture. It checks the lamp settings against the study and rebuilds
+the camera aim and position from the posed eye joints to within one
+micrometre. The JSON names the extra PNG and records its digest, the
+capture and renderer digests and the angle. This checks one exposure.
+The compressed film needs its own comparison with the original frames.
+
 ### Compare two haircuts on one head
 
 A stray tip can change the light target and how finely the shadows are

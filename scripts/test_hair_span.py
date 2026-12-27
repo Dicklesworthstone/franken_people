@@ -1,4 +1,5 @@
 """Exercise the sliding endpoints, occlusion and depth rules on synthetic edges."""
+from copy import deepcopy
 from fractions import Fraction
 from math import radians, tan
 import unittest
@@ -6,7 +7,7 @@ import unittest
 import numpy as np
 
 from check_hair_outline import _Edge, spans
-from check_hair_span import HALF, HEIGHT, SIDES, WIDTH, _endpoints, inspect, search
+from check_hair_span import HALF, HEIGHT, SIDES, WIDTH, _endpoints, additional_view, check_aim, inspect, search
 
 
 def piece(owner, start, stop, left=0, right=0, near=1, far=1):
@@ -163,6 +164,84 @@ class ProjectedStrips(unittest.TestCase):
         for ids in ([], [1], [1, 1], [-1, 1], [1, 2]):
             with self.assertRaisesRegex(ValueError, "strip"):
                 inspect(scene("left"), CAMERA, "left", ids)
+
+
+class ExtraExposures(unittest.TestCase):
+    def setUp(self):
+        self.rest = np.array([[.0321, 1.6, 0.], [-.0321, 1.6, 0.]])
+        self.eyes = self.rest + [.06, 0., -.02]
+        focus = [.06, 1.577, -.071]
+        radius = .164*1.28/tan(radians(8.5))
+        cam = dict(focus=focus, position=[.06-radius, 1.577, -.071], mm=.001, fov=17, roll=0, sharp=1.27)
+        light = dict(aim=[0, 1.5, 0], sky=dict(lux=.98), stage=False, camera=None, exposure=2.6,
+                     reachM=.25, lensRadiusM=.0035, bounce=16)
+        self.sequence = dict(photograph=deepcopy(light), lights=["key"], height_m=.32)
+        features = {key: dict(ran=True) for key in ("scattering", "shadows")}
+        owner = dict(implementationOwner="rust-wasm-f3d-runtime", enabled=True, initialized=True, wasmCalls=1)
+        self.result = dict(optical=cam, photograph=dict(light, count=48), rust=owner, height=.32, lights=["key"],
+                           preset="studio", setup="portrait", view="head", clay=False, time=.65, errors=[],
+                           executed=dict(missing=[], features=features))
+        self.key = dict(view="head", elevation=0, azimuth=-90, scale=1.28, roll=0, fov=17, time=0)
+        self.movie = dict(fps=20, start=0, end=2.4, count=48, shutter=0, keys=[self.key])
+        self.shot = dict(file="00013.png", sha256="0"*64, shot=dict(time=.65, open=0), result=self.result)
+        self.meta = dict(warnings=[], film=self.movie, shots=[None]*48)
+        self.meta["shots"][13] = self.shot
+
+    def test_half_frame_and_moving_camera(self):
+        view = additional_view(self.meta, self.sequence, True, 13, 2.4)
+        self.assertEqual(view["time_s"], .65)
+        self.assertEqual(view["angle_deg"], -90)
+        check_aim(view, True, self.rest, self.eyes)
+        with self.assertRaisesRegex(ValueError, "posed eyes"):
+            check_aim(view, True, self.rest, self.rest)
+
+    def test_interleaved_still_uses_the_closer_camera(self):
+        self.result.update(time=0)
+        self.result["photograph"]["count"] = 64
+        self.result["optical"].update(focus=[0., 1.577, -.051], position=[.164*1.12/tan(radians(8.5)), 1.577, -.051])
+        self.shot.update(shot=dict(self.key, azimuth=90, scale=1.12), file="000-head.png")
+        view = additional_view(dict(warnings=[], shots=[self.shot]), self.sequence, False, 0, 2.4)
+        check_aim(view, False, self.rest, self.rest)
+        with self.assertRaisesRegex(ValueError, "posed eyes"):
+            check_aim(view, True, self.rest, self.rest)
+
+    def test_changed_aim_range_or_subject_scale(self):
+        view = additional_view(self.meta, self.sequence, True, 13, 2.4)
+        for name in ("focus", "position", "mm"):
+            other = deepcopy(view)
+            if name == "mm":
+                other["camera"]["mm"] *= 1.01
+            else:
+                other["camera"][name][0] += .0001
+            with self.subTest(field=name), self.assertRaisesRegex(ValueError, "posed eyes"):
+                check_aim(other, True, self.rest, self.eyes)
+
+    def test_incomplete_turn_wrong_time_or_open_shutter(self):
+        for index in (-1, 48):
+            with self.assertRaisesRegex(ValueError, "index"):
+                additional_view(self.meta, self.sequence, True, index, 2.4)
+        for change in (dict(count=47), dict(end=2.3), dict(fps=10), dict(shutter=180),
+                       dict(keys=[self.key]*2), dict(start=.1)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "complete turn"):
+                additional_view(dict(self.meta, film=dict(self.movie, **change)), self.sequence, True, 13, 2.4)
+        self.shot["shot"]["open"] = .01
+        with self.assertRaisesRegex(ValueError, "film instant"):
+            additional_view(self.meta, self.sequence, True, 13, 2.4)
+        self.shot["shot"].update(open=0, time=.6)
+        with self.assertRaisesRegex(ValueError, "film instant"):
+            additional_view(self.meta, self.sequence, True, 13, 2.4)
+
+    def test_reject_changed_view_light_or_missing_pass(self):
+        for where, field, value in ((self.key, "azimuth", 90), (self.key, "scale", 1.12),
+                                    (self.result, "time", .6), (self.result, "lights", ["back"]),
+                                    (self.result["photograph"], "count", 1), (self.result["photograph"], "exposure", 3),
+                                    (self.result["executed"], "missing", ["shadows"]), (self.meta, "warnings", ["failed"])):
+            with self.subTest(field=field):
+                previous = where[field]
+                where[field] = value
+                with self.assertRaises(ValueError):
+                    additional_view(self.meta, self.sequence, True, 13, 2.4)
+                where[field] = previous
 
 
 if __name__ == "__main__":

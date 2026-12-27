@@ -119,25 +119,29 @@ def photograph(folder, glb, groom, film, verify):
     return capture_data(dest, groom, film, log)
 
 
+def checked_rgb(name, raw, expected):
+    need(compare_digest(sha256(raw).hexdigest(), expected), f"changed photograph {name}")
+    try:
+        with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+            need(image.size == (WIDTH, HEIGHT) and image.mode in ("RGB", "RGBA")
+                 and not image.is_animated, f"wrong photograph format or dimensions at {name}")
+            image.verify()
+        with Image.open(BytesIO(raw), formats=["PNG"]) as image:
+            bands = image.convert("RGBA").getextrema()
+            need(bands[3] == (255, 255), f"transparent photograph {name}")
+            need(any(low != high for low, high in bands[:3]), f"blank photograph {name}")
+            return image.convert("RGB").tobytes()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as err:
+        raise ValueError(f"invalid PNG {name}") from err
+
+
 def check_photographs(images):
     """The GPU can finish an exposure while the compositor returns a blank page."""
     pixels, originals = set(), []
     for name, raw, expected in images:
-        need(compare_digest(sha256(raw).hexdigest(), expected), f"changed photograph {name}")
-        try:
-            with Image.open(BytesIO(raw), formats=["PNG"]) as image:
-                need(image.size == (WIDTH, HEIGHT) and image.mode in ("RGB", "RGBA")
-                     and not image.is_animated, f"wrong photograph format or dimensions at {name}")
-                image.verify()
-            with Image.open(BytesIO(raw), formats=["PNG"]) as image:
-                bands = image.convert("RGBA").getextrema()
-                need(bands[3] == (255, 255), f"transparent photograph {name}")
-                need(any(low != high for low, high in bands[:3]), f"blank photograph {name}")
-                raw_rgb = image.convert("RGB").tobytes()
-                pixels.add(sha256(raw_rgb).digest())
-                originals.append(rgb_blocks(raw_rgb))
-        except (OSError, SyntaxError, Image.DecompressionBombError) as err:
-            raise ValueError(f"invalid PNG {name}") from err
+        raw_rgb = checked_rgb(name, raw, expected)
+        pixels.add(sha256(raw_rgb).digest())
+        originals.append(rgb_blocks(raw_rgb))
     need(len(pixels) > 1, "all photographs in the capture have the same pixels")
     return originals
 
@@ -254,8 +258,34 @@ def check_studio(stills, film):
          "portrait lighting differs between stills and film")
 
 
-def capture_data(dest, groom, film, log):
+def recorded_view(row, film, t, angle):
+    """Read a single studio exposure at its recorded aim, including a moving focus."""
     scale, samples = (1.28, 48) if film else (1.12, 64)
+    data = row["result"]
+    name = row["file"]
+    cam, photo, owner = data["optical"], data["photograph"], data["rust"]
+    pos, target = cam["position"], cam["focus"]
+    actual = degrees(atan2(pos[0]-target[0], pos[2]-target[2]))
+    need(cam["fov"] == 17 and cam["roll"] == 0 and abs(pos[1]-target[1]) < 1e-6
+         and abs((actual-angle+180)%360-180) < 1e-5, "wrong optical axis")
+    if film:
+        need(row["shot"]["open"] == 0 and row["shot"]["time"] == t, "wrong film instant")
+    else:
+        need(row["shot"] == dict(view="head", azimuth=angle, elevation=0, time=0,
+                                 scale=scale, roll=0, fov=17), "wrong static view")
+    need(data["view"] == "head" and abs(data["time"]-t) < 1e-6 and data["setup"] == "portrait"
+         and data["preset"] == "studio" and not data["clay"]
+         and photo["count"] == samples and photo["bounce"] == 16, "changed light or sampling")
+    active = sorted(k for k, v in data["executed"]["features"].items() if v["ran"])
+    need(owner["implementationOwner"] == "rust-wasm-f3d-runtime" and owner["enabled"]
+         and owner["initialized"] and owner["wasmCalls"] > 0 and not data["errors"]
+         and not data["executed"]["missing"] and {"scattering", "shadows"}.issubset(active),
+         "incomplete renderer")
+    return dict(file=name, sha256=row["sha256"], time_s=t, angle_deg=angle, features=active,
+                camera=cam, samples=samples, bounce=16)
+
+
+def capture_data(dest, groom, film, log):
     meta = read(dest/"capture.json")
     need(not meta["warnings"] and meta["viewport"] == dict(width=WIDTH, height=HEIGHT)
          and meta["hashes"]["/person"] == groom.sha, "wrong head or viewport")
@@ -269,7 +299,7 @@ def capture_data(dest, groom, film, log):
                   renderer=renderer_sha256(meta["hashes"]), frames=[], **portrait_lighting(frames))
     if film:
         time = meta["film"]
-        key = dict(view="head", azimuth=116, elevation=0, time=0, scale=scale, roll=0, fov=17)
+        key = dict(view="head", azimuth=116, elevation=0, time=0, scale=1.28, roll=0, fov=17)
         need(time["count"] == 24 and time["fps"] == 10 and time["shutter"] == time["start"] == 0
              and abs(time["end"]-2.4) < 1e-6 and time["keys"] == [key] and time["video"] == "film.mp4",
              "wrong timeline")
@@ -280,33 +310,12 @@ def capture_data(dest, groom, film, log):
     else:
         surfaces, pose = groom.at_time(0.)
     for i, row in enumerate(frames):
-        data = row["result"]
-        name = row["file"]
         t, angle = (i/10, 116) if film else (0., ANGLES[i])
-        cam, photo, owner = data["optical"], data["photograph"], data["rust"]
-        pos, target = cam["position"], cam["focus"]
-        actual = degrees(atan2(pos[0]-target[0], pos[2]-target[2]))
-        need(cam["fov"] == 17 and cam["roll"] == 0 and abs(pos[1]-target[1]) < 1e-6
-             and abs((actual-angle+180)%360-180) < 1e-5, "wrong optical axis")
-        if film:
-            need(row["shot"]["open"] == 0 and row["shot"]["time"] == t, "wrong film instant")
-        else:
-            need(row["shot"] == dict(view="head", azimuth=angle, elevation=0, time=0,
-                                     scale=scale, roll=0, fov=17), "wrong static view")
-        need(data["view"] == "head" and abs(data["time"]-t) < 1e-6 and data["setup"] == "portrait"
-             and data["preset"] == "studio" and not data["clay"]
-             and photo["count"] == samples and photo["bounce"] == 16, "changed light or sampling")
-        active = sorted(k for k, v in data["executed"]["features"].items() if v["ran"])
-        need(owner["implementationOwner"] == "rust-wasm-f3d-runtime" and owner["enabled"]
-             and owner["initialized"] and owner["wasmCalls"] > 0 and not data["errors"]
-             and not data["executed"]["missing"] and {"scattering", "shadows"}.issubset(active),
-             "incomplete renderer")
+        frame = recorded_view(row, film, t, angle)
         if film:
             surfaces, pose = groom.at_time(t)
-        frame = dict(file=name, sha256=row["sha256"], time_s=t, angle_deg=angle, features=active,
-                     camera=cam, samples=samples, bounce=16, pose=pose,
-                     outline=outline(surfaces, cam, WIDTH, HEIGHT))
-        need(frame["outline"]["hair_vertices_outside"] == 0, f"cropped hair outline at {name}")
+        frame.update(pose=pose, outline=outline(surfaces, frame["camera"], WIDTH, HEIGHT))
+        need(frame["outline"]["hair_vertices_outside"] == 0, f"cropped hair outline at {frame['file']}")
         result["frames"].append(frame)
     return result
 

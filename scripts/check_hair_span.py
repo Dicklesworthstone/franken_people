@@ -10,19 +10,20 @@ from collections import deque
 from fractions import Fraction
 from itertools import pairwise, product
 import json
-from math import sqrt
+from math import cos, dist, floor, radians, sin, sqrt, tan
 from pathlib import Path
 import sys
 from typing import NamedTuple
 
 import numpy as np
 
+from body_views import renderer_sha256
 from check_hair_outline import _profile, project
 from check_hair_turn import need
 from check_hairline import Groom
 from study_command import digest
 from study_files import matches, read
-from study_hair import ANGLES, CASES, HEIGHT, WIDTH
+from study_hair import ANGLES, CASES, HEIGHT, WIDTH, checked_rgb, portrait_lighting, recorded_view
 
 SIDES = {"top": (0, 1), "bottom": (0, -1), "left": (1, 1), "right": (1, -1)}
 HALF = Fraction(1, 2)
@@ -302,9 +303,55 @@ def inspect(surfaces, camera, side, strips):
     return search(profile, selected, step, axis, sign, Fraction(base))
 
 
-def measure(folder, key, lane, index, side, strips):
+def additional_view(meta, sequence, film, index, duration):
+    """Read an extra angle or time without changing the original study's sample grid."""
+    shots = meta["shots"]
+    need(0 <= index < len(shots), "frame index outside the capture")
+    need(not meta["warnings"] and ("film" in meta) == film, "wrong capture kind or warnings")
+    shot = shots[index]
+    if film:
+        movie = meta["film"]
+        fps = movie["fps"]
+        need(type(fps) in (int, float) and 1 <= fps <= 240
+             and movie["shutter"] == movie["start"] == 0 and movie["end"] == duration
+             and movie["count"] == len(shots) == floor(duration*fps+.5) and len(movie["keys"]) == 1,
+             "expected the complete turn from one angle with zero shutter")
+        key = movie["keys"][0]
+        angle = key["azimuth"]
+        need(key == dict(view="head", azimuth=angle, elevation=0, time=0, scale=1.28, roll=0, fov=17),
+             "wrong head camera")
+        t = index/fps
+    else:
+        angle = shot["shot"]["azimuth"]
+        t = 0.
+    row = recorded_view(shot, film, t, angle)
+    need(shot["result"]["time"] == t, "wrong rendered instant")
+    lamps = portrait_lighting([shot])
+    need(all(sequence[k] == v for k, v in lamps.items()), "changed portrait lighting")
+    return row
+
+
+def check_aim(row, film, rest, eyes):
+    """Rebuild the 'head' framing from the two posed eye joints in web/studio.mjs."""
+    mm = dist(*rest)/64.2
+    focus = np.mean(eyes, axis=0) + mm*np.array([0., -23., -51.])
+    azimuth = radians(row["angle_deg"])
+    scale = 1.28 if film else 1.12
+    distance = 328*mm*.5*scale/tan(radians(17)/2)
+    position = focus + distance*np.array([sin(azimuth), 0., cos(azimuth)])
+    camera = row["camera"]
+    # The studio and the reader interpolate the packed motion separately.
+    # Compare in metres, allowing one micrometre for float rounding.
+    need(mm > 0 and abs(camera["mm"]-mm)*64.2 < 1e-6 and dist(focus, camera["focus"]) < 1e-6
+         and dist(position, camera["position"]) < 1e-6, "camera does not follow the posed eyes")
+
+
+def measure(folder, key, lane, index, side, strips, *, extra=None):
     film = lane == "turn"
-    need(0 <= index < (24 if film else len(ANGLES)), "frame index outside the study")
+    if extra is None:
+        need(0 <= index < (24 if film else len(ANGLES)), "frame index outside the study")
+    else:
+        need(index >= 0, "negative capture frame")
     report_file = folder/"report.json"
     study_hash = digest(report_file)
     report = read(report_file)
@@ -316,30 +363,45 @@ def measure(folder, key, lane, index, side, strips):
     need(model["file"] == key+"-warm.glb", "unexpected model path")
     groom = Groom(folder/model["file"])
     need(groom.sha == model["sha256"] and groom.meta["id"] == model["fit"], "changed head")
-    row = sequence["frames"][index]
-    dest = folder/key/lane
+    dest = folder/key/lane if extra is None else extra
     capture = dest/"capture.json"
-    need(matches(capture, sequence["capture"]), "changed capture")
+    capture_hash = sequence["capture"] if extra is None else digest(capture)
+    if extra is None:
+        need(matches(capture, capture_hash), "changed capture")
     meta = read(capture)
-    shot = meta["shots"][index]
-    result = shot["result"]
-    features = sorted(name for name, info in result["executed"]["features"].items() if info["ran"])
+    need(meta["hashes"]["/person"] == groom.sha and meta["viewport"] == dict(width=WIDTH, height=HEIGHT),
+         "wrong head or viewport")
     filename = f"{index:05}.png" if film else f"{index:03}-head.png"
-    time = index/10 if film else 0.
-    need(meta["hashes"]["/person"] == groom.sha and meta["viewport"] == dict(width=WIDTH, height=HEIGHT)
-         and filename == shot["file"] == row["file"] and matches(dest/filename, row["sha256"])
-         and row["sha256"] == shot["sha256"] and result["optical"] == row["camera"]
-         and features == row["features"] and not result["errors"] and not result["executed"]["missing"]
-         and result["photograph"]["count"] == row["samples"] and result["photograph"]["bounce"] == row["bounce"]
-         and row["time_s"] == time == shot["shot"]["time"], "frame does not match capture")
-    surfaces, pose = groom.at_time(time)
-    need(pose == row["pose"], "pose does not match frame")
+    evidence = {}
+    if extra is None:
+        time, angle = (index/10, 116) if film else (0., ANGLES[index])
+        row = recorded_view(meta["shots"][index], film, time, angle)
+        published = sequence["frames"][index]
+        need(all(published[k] == v for k, v in row.items()), "frame does not match capture")
+    else:
+        row = additional_view(meta, sequence, film, index, float(groom.model.times[-1]))
+        evidence = dict(additional_png=filename, angle_deg=row["angle_deg"],
+                        renderer_sha256=renderer_sha256(meta["hashes"]), fps=meta["film"]["fps"] if film else None)
+    need(filename == row["file"], "wrong photograph name")
+    checked_rgb(filename, (dest/filename).read_bytes(), row["sha256"])
+    surfaces, pose = groom.at_time(row["time_s"])
+    if extra is None:
+        need(pose == published["pose"], "pose does not match frame")
+    body = groom.model
+    eyes = []
+    for name in ("eye.L", "eye.R"):
+        joint, = [i for i in body.joints if body.nodes[i]["name"] == name]
+        eyes.append(joint)
+    rest = body.transforms(0, 0.)[eyes, :3, 3]
+    posed = body.transforms(pose["left_key"], pose["fraction"])[eyes, :3, 3]
+    check_aim(row, film, rest, posed)
     span = inspect(surfaces, row["camera"], side, strips)
-    need(matches(report_file, study_hash) and matches(capture, sequence["capture"]), "changed study")
+    need(matches(report_file, study_hash) and matches(capture, capture_hash)
+         and matches(dest/filename, row["sha256"]) and matches(folder/model["file"], groom.sha), "changed study")
     return dict(study_sha256=study_hash, model_sha256=groom.sha, frame_sha256=row["sha256"],
-                capture_sha256=sequence["capture"], key=key, lane=lane, index=index, side=side, selected=sorted(strips),
-                camera=row["camera"], time_s=time, pose=pose, features=features, samples=row["samples"],
-                bounce=row["bounce"], span=span)
+                capture_sha256=capture_hash, key=key, lane=lane, index=index, side=side, selected=sorted(strips),
+                camera=row["camera"], time_s=row["time_s"], pose=pose, features=row["features"], samples=row["samples"],
+                bounce=row["bounce"], span=span, **evidence)
 
 
 def main():
@@ -350,13 +412,14 @@ def main():
     parser.add_argument("index", type=int, help="Zero-based photograph or film frame")
     parser.add_argument("side", choices=SIDES)
     parser.add_argument("strips", nargs="+", type=int, help="Two or more distinct scalp strip IDs")
+    parser.add_argument("--capture", type=Path, help="Inspect one PNG in an additional studio capture of this head")
     args = parser.parse_args()
     result = dict(exit_status=1, photographic_acceptance=False, command=sys.argv, script_sha256=digest(Path(__file__)),
                   threshold_mm=LIMIT_MM, band_half_width_px=float(HALF))
     try:
-        result.update(measure(args.study, args.key, args.lane, args.index, args.side, args.strips))
+        result.update(measure(args.study, args.key, args.lane, args.index, args.side, args.strips, extra=args.capture))
         result["exit_status"] = 0
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AssertionError, OverflowError) as err:
         result["error"] = str(err)
     print(json.dumps(result, allow_nan=False, indent=2))
     return result["exit_status"]
