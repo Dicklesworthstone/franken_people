@@ -251,7 +251,7 @@ A whole body stands on a studio floor that curves up into a wall all round. The 
 
 ### Photographs
 
-`--photo 512` takes a still by adding light. The studio draws that many ordinary FrankenThreeD frames, each with one lamp and its shadow map at a different point of a softbox, a window, the sun or the sky, and averages them before the tone curve. Shadows soften with distance as they do under a lamp of that size, light fades in folds and under the chin, hair comes out clean and the lens blurs what is out of focus. The lens is sharp on the skin in the middle of the view.
+`--photo 512` takes a still by adding light. The studio draws that many ordinary FrankenThreeD frames, each with one lamp and its shadow map at a different point of a softbox, a window, the sun or the sky, and averages them before the tone curve. Shadows soften with distance as they do under a lamp of that size, light fades in folds and under the chin, hair comes out clean and the lens blurs what is out of focus. The lens is sharp on the skin in the middle of the view. The finished picture is sharpened in brightness alone, as a camera does ([references](references.md#tone-and-exposure)).
 
 ```bash
 node scripts/studio.mjs out/check/adult.glb --photo 512 --light softbox --capture out/stills --shots body:20,face:15,hand:15

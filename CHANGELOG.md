@@ -24,6 +24,7 @@ The native tool moved to the `body/3` surface and anatomy solids during the chan
 
 ### Delivered capability
 
+- Photographs are sharpened as a camera sharpens them. Brows, lashes and the grain of the skin came out soft, because every frame of a photograph moves by part of a pixel and their sum blurs. [The last pass](web/exposure.mjs) now lifts each pixel away from the mean of its neighbours (a Gaussian of 0.9 pixels, by 0.6) in brightness alone, so edges gain no coloured fringe, as in Nobody's camera. In a `headshot` face the variation between neighbouring pixels rises by half. Measurements still read the light before this pass.
 - Shade is no longer orange, and brown hair is no longer gold. The Khronos PBR Neutral shoulder took up to 0.04 from every channel before anything else. That made every dark tone more colourful and darkened lit skin by a sixth of a stop. Photographs now end in [Nobody's own shoulder](web/exposure.mjs), which rolls highlights off above 0.45, mostly on brightness, and the [exposures](web/scene.mjs) are a tenth lower.
   - Our measured light skin now comes out at C* 24.6, as on Nobody's face. Khronos gave 28.6.
   - Our face in `headshot` photographs at L* 22 to 79 from the darkest to the brightest twentieth, median 45, and C* 24.7. Nobody's portrait spans 15 to 79 at C* 24.6. Our shade stays lighter because our face is flatter and our fill stronger.

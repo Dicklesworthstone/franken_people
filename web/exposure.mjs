@@ -19,6 +19,9 @@ const FAR = 12;
  * the pale peach of a mannequin. Khronos PBR Neutral, used after it, takes up to 0.04 from every channel first, which
  * turned shade orange and brown hair gold. See docs/references.md. */
 const CONTRAST = 1.35, SATURATION = 1.1, TOE = .006, KNEE = .45;
+/** A camera sharpens its pictures in brightness alone, so edges gain no coloured fringe: each pixel moves away from the
+ * mean of its neighbours, weighted by a Gaussian of 0.9 pixels, by this share of the difference in shown lightness. */
+const SHARPEN = .6;
 /** How far the shadow map stays clear of the surfaces in it, as a share of its depth. */
 const BIAS = -1e-4;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
@@ -111,11 +114,10 @@ export async function createExposure(renderer, canvas) {
       let t = (x - ${KNEE.toFixed(4)}) / ${(1 - KNEE).toFixed(4)};
       return select(${KNEE.toFixed(4)} + ${(1 - KNEE).toFixed(4)} * t * (1.0 + t / 41.6) / (1.0 + t), x, x <= vec3f(${KNEE.toFixed(4)}));
     }
-    // For \`show\` the weight is the exposure, which the tone curve applies after it.
-    @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
-      if (any(p.xy >= textureDimensions(image))) { return; }
-      let c = sum[p.y * info.width + p.x].rgb;
-      let e = c * info.weight * info.white;
+    // The light of a pixel as shown, before the output encodes it. Neighbours beyond the border repeat the edge.
+    fn tone(i: i32, j: i32) -> vec3f {
+      let q = clamp(vec2i(i, j), vec2i(0), vec2i(textureDimensions(image)) - 1);
+      let e = sum[u32(q.y) * info.width + u32(q.x)].rgb * info.weight * info.white;
       let Y = max(dot(e, vec3f(.2126, .7152, .0722)), 1e-6);
       let u = .18 * pow(max(e, vec3f(0.0)) / .18, vec3f(${CONTRAST.toFixed(4)}));
       let uy = .18 * pow(Y / .18, ${CONTRAST.toFixed(4)});
@@ -124,7 +126,31 @@ export async function createExposure(renderer, canvas) {
       k = max(mix(vec3f(y), k, ${SATURATION.toFixed(4)}), vec3f(0.0));
       let ky = max(dot(k, vec3f(.2126, .7152, .0722)), 1e-6);
       let rolled = .35 * shoulder(k) + .65 * k * shoulder(vec3f(ky)).x / ky;
-      textureStore(image, p.xy, vec4f(rolled * (ky / (ky + ${TOE.toFixed(4)})) / info.weight, 1.0));
+      return rolled * (ky / (ky + ${TOE.toFixed(4)}));
+    }
+    fn encoded(v: vec3f) -> vec3f {
+      let c = clamp(v, vec3f(0.0), vec3f(1.0));
+      return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - .055, 12.92 * c, c <= vec3f(.0031308));
+    }
+    fn decoded(v: vec3f) -> vec3f {
+      let c = clamp(v, vec3f(0.0), vec3f(1.0));
+      return select(pow((c + .055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(.04045));
+    }
+    fn lightness(x: i32, y: i32) -> f32 { return dot(encoded(tone(x, y)), vec3f(.2126, .7152, .0722)); }
+    // For \`show\` the weight is the exposure, which the tone curve applies after it.
+    @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
+      if (any(p.xy >= textureDimensions(image))) { return; }
+      let x = i32(p.x);
+      let y = i32(p.y);
+      let k = exp(-.5 / .81);
+      let kk = k * k;
+      let shown = encoded(tone(x, y));
+      let around = (dot(shown, vec3f(.2126, .7152, .0722))
+        + k * (lightness(x + 1, y) + lightness(x - 1, y) + lightness(x, y + 1) + lightness(x, y - 1))
+        + kk * (lightness(x + 1, y + 1) + lightness(x - 1, y + 1) + lightness(x + 1, y - 1) + lightness(x - 1, y - 1)))
+        / (1.0 + 4.0 * k + 4.0 * kk);
+      let lift = ${SHARPEN.toFixed(4)} * (dot(shown, vec3f(.2126, .7152, .0722)) - around);
+      textureStore(image, p.xy, vec4f(decoded(shown + lift) / info.weight, 1.0));
     }`});
   const join = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'join', module: device.createShaderModule({code: /* wgsl */`
     @group(0) @binding(0) var<storage, read> more: array<vec4f>;
