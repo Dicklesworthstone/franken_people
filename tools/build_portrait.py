@@ -7,7 +7,7 @@ import zlib
 
 from sculpt.engine import Studio,Solid,digest
 from sculpt.face import head,CLOSE,surface,lip_line
-from sculpt import nasal,oral
+from sculpt import nasal,ocular,oral
 from sculpt.dentition import crowns
 from sculpt.ocular import globe,boundary,caruncle,aperture
 from sculpt.auricle import ear
@@ -95,6 +95,7 @@ def construct(studio):
         part=parts[key]
         part.faces=[triangle for f in part.faces
                     for triangle in (corner_cap(part.points,f) if len(f)>4 else [f])]
+    ocular.attach(studio,parts['face'],COLUMNS,CLOSE,surface)
     recess=nasal.attach(studio,parts['face'],COLUMNS,CLOSE)
     lining={}
     recess.update(oral.attach(studio,parts['face'],COLUMNS,CLOSE,lining=lining,close_up=True))
