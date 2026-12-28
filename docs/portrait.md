@@ -602,6 +602,48 @@ micrometre. The JSON names the extra PNG and records its digest, the
 capture and renderer digests and the angle. This checks one exposure.
 The compressed film needs its own comparison with the original frames.
 
+### Check the film against its PNGs
+
+Use [check_hair_film.py](../scripts/check_hair_film.py) for all frames of
+one turn. The first command repeats the study comparison. The second
+checks the 20 fps take above against its own 48 photographs.
+
+```sh
+python3 -B scripts/check_hair_film.py out/hair bob-26
+python3 -B scripts/check_hair_film.py out/hair bob-26 --capture out/bob-finer
+```
+
+A shorter time step can make the change between two poses smaller than
+the compression error. Inspect `studio.minimum_step_rms_rgb8` and
+`studio.over_or_at_half_step`. The latter lists the zero-based frames
+that fail the 8 × 8 comparison, including any failures during holds.
+The command exits with status 1 on a failed comparison. Keep the studio
+film and its result.
+
+To preserve the pixels, use FFmpeg with `libx264rgb` and a player that
+decodes RGB H.264. Give the new file a separate, unused path.
+
+```sh
+python3 -B scripts/check_hair_film.py out/hair bob-26 --capture out/bob-finer \
+  --archive out/bob-finer-rgb.mp4
+python3 -B scripts/check_hair_film.py out/hair bob-26 --capture out/bob-finer \
+  --verify-archive out/bob-finer-rgb.mp4
+```
+
+Both commands still check the studio film. The archive must also match
+the SHA256 of every decoded RGB frame to its original PNG pixels.
+`archive.different_rgb` catches changes that cancel out in a block.
+`checked` names the comparison that determines the command's exit status.
+A successful archive can coexist with `studio.exit_status` of 1.
+
+Keep the full turn, one head angle, zero shutter and an integer frame
+rate. Added width must leave whole 8 × 8 blocks. The reader expects the
+same renderer as the study. For a deliberate change, use
+`--renderer-sha256` with the independently recorded renderer digest of
+the extra take. It covers the served resources apart from the GLB.
+Both digests remain in the report. Check framing, flicker and appearance
+separately. An exact copy preserves a cropped tip too.
+
 ### Compare two haircuts on one head
 
 A stray tip can change the light target and how finely the shadows are
