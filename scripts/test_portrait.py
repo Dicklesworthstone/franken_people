@@ -7,7 +7,8 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_portrait import crown_names, lid_pairs, lid_samples, lining_distance, mouth_pairs, wet_samples
+from check_portrait import (corner_samples, crown_names, lid_pairs, lid_samples, lining_distance,
+                            mouth_pairs, wet_samples)
 
 
 class Lips(unittest.TestCase):
@@ -119,6 +120,40 @@ class Lids(unittest.TestCase):
             skin.times = np.array(times)
             with self.assertRaisesRegex(ValueError, "animated portrait"):
                 lid_samples(skin)
+
+    def test_fold_detects_crossing_and_complete_containment_between_keys(self):
+        class Solid:
+            times = np.array([0., .125])
+            faces = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+            slide = False
+
+            def skin(self, index, fraction):
+                points = np.vstack([np.zeros(3), np.eye(3)])
+                if self.slide:
+                    x = 4*(index+fraction)-2
+                    points = points*.15 + [x+self.offset, .2, .2]
+                return points*.01 + [.03, 1.7, .08], None
+
+        eye, fold = Solid(), Solid()
+        fold.slide = True
+        fold.offset = -.05
+        row = corner_samples(fold, eye)
+        self.assertEqual(row["times_s"], [0., .0625, .125])
+        failure, = row["failures"]
+        self.assertEqual(failure["time_s"], .0625)
+        self.assertGreater(failure["crossings"], 0)
+        fold.offset = .1
+        failure, = corner_samples(fold, eye)["failures"]
+        self.assertLess(failure["radial_gap_mm"], 0)
+        self.assertEqual(failure["crossings"], 0)
+        fold.offset = 5.
+        self.assertFalse(corner_samples(fold, eye)["failures"])
+        fold.faces = fold.faces[:, ::-1]
+        with self.assertRaisesRegex(ValueError, "inverted"):
+            corner_samples(fold, eye)
+        fold.times = eye.times*2
+        with self.assertRaisesRegex(ValueError, "clocks"):
+            corner_samples(fold, eye)
 
     def test_wet_crossing_only_at_midpoint_and_inverted_volume(self):
         class Pass:

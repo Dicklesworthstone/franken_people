@@ -7,6 +7,7 @@ Put --crowns 12 before --mouth-motion to read a historical arch. The
 declared count is checked even if an entire pair of teeth is absent.
 Use --lid-motion for hidden crossings at keys and halfway between.
 Use --wet-motion to check the four tear lines at keys and halfway between.
+Use --corner-motion to check each fold against the turning globe.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
 face, ears and all sixteen crowns for both internal and mutual
@@ -152,6 +153,74 @@ def wet_motion(path):
     ok = not any(r["failures"] for r in results.values())
     print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
                           keys=len(clock), lines=results, passed=ok), allow_nan=False), flush=True)
+    return ok
+
+
+def corner_samples(fold, globe):
+    """Keep the lacrimal fold outside the turning globe, including between keys.
+
+    The two surfaces can cross behind the upper lid. Test actual triangles,
+    then cast from inside the eyeball to detect complete containment.
+    Radial vertex gaps are diagnostic and can exceed surface clearance.
+    """
+    if not np.array_equal(fold.times, globe.times):
+        raise ValueError("different eye and corner clocks")
+    times, failures, gaps = [], [], []
+    for i, fraction, t in motion_samples(fold.times, "eye corner"):
+        points, _ = fold.skin(i, fraction)
+        eye, _ = globe.skin(i, fraction)
+        origin = eye.mean(axis=0)
+        points = (points-origin)*1000.
+        eye = (eye-origin)*1000.
+        if not (np.isfinite(points).all() and np.isfinite(eye).all()):
+            raise ValueError("non-finite ocular surface")
+        v = volume(points-points.mean(axis=0), fold.faces)
+        shell = volume(eye, globe.faces)
+        if not 0 < v < shell:
+            raise ValueError("inverted or oversized eye corner or inverted globe")
+        a, b, c = eye[globe.faces].transpose(1, 0, 2)
+        if not np.all(np.einsum("ij,ij->i", a, np.cross(b-a, c-a)) > 0):
+            raise ValueError("globe must be star-shaped about its centre")
+        faces = fold.faces.tolist()
+        pairs = intersections(points, faces)
+        corner = BVHTree.FromPolygons(points.tolist(), faces, all_triangles=True, epsilon=0)
+        sphere = BVHTree.FromPolygons(eye.tolist(), globe.faces.tolist(), all_triangles=True, epsilon=0)
+        crossings = sorted(corner.overlap(sphere))
+        distances = []
+        for vertex, radius in zip(points.tolist(), np.linalg.norm(points, axis=1), strict=True):
+            if not radius:
+                distances.append(0.)
+                continue
+            hit, _, _, d = sphere.ray_cast((0., 0., 0.), vertex)
+            if hit is None or not np.isfinite(d):
+                raise ValueError("missing globe surface")
+            distances.append(float(radius)-d)
+        gap = min(distances)
+        if pairs or crossings or gap <= 0.:
+            failures.append(dict(time_s=t, radial_gap_mm=gap, self_pairs=len(pairs), first_pairs=pairs[:8],
+                                 crossings=len(crossings), first_crossings=crossings[:8]))
+        times.append(t)
+        gaps.append(gap)
+    return dict(times_s=times, min_radial_gap_mm=min(gaps), failures=failures)
+
+
+def corner_motion(path):
+    blob = path.read_bytes()
+    results, clock = {}, None
+    for side in "LR":
+        fold, globe = (Export(path, shared_meshes=[name+"_"+side], blob=blob)
+                       for name in ("corner", "globe"))
+        for part in (fold, globe):
+            unique, _ = welded(part, part.vertices)
+            if len(unique) != len(part.vertices):
+                raise ValueError("unexpected eye seam")
+        if clock is not None and not np.array_equal(clock, fold.times):
+            raise ValueError("different left and right eye clocks")
+        clock = fold.times
+        results[side] = corner_samples(fold, globe)
+    ok = not any(r["failures"] for r in results.values())
+    print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
+                          keys=len(clock), corners=results, passed=ok), allow_nan=False), flush=True)
     return ok
 
 
@@ -355,7 +424,8 @@ if __name__=='__main__':
     if declared:
         crowns = int(files[1])
         files = files[2:]
-    modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion, "--wet-motion": wet_motion}
+    modes = {"--mouth-motion": mouth_motion, "--lid-motion": lid_motion,
+             "--wet-motion": wet_motion, "--corner-motion": corner_motion}
     run = modes.get(files[0], check) if files else check
     if run is not check:
         files = files[1:]

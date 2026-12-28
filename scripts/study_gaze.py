@@ -53,7 +53,13 @@ def verify_lids(label, rows, models):
                 f"wrong {label} input for {case}")
         times = [i/(2*FPS) for i in range(2*count-1)]
         require(row["passed"] and row["keys"] == count, f"failed {label} for {case}")
-        if label == "roots":
+        if label == "corners":
+            corners = row["corners"]
+            require(set(corners) == {"L", "R"}
+                    and all(not r["failures"] and r["times_s"] == times
+                            and math.isfinite(r["min_radial_gap_mm"]) and r["min_radial_gap_mm"] > 0.
+                            for r in corners.values()), f"incomplete corner check for {case}")
+        elif label == "roots":
             require(not row["failures"] and row["strands"] == 364
                     and row["samples"] == len(times) and row["times_s"] == times,
                     f"incomplete lash check for {case}")
@@ -108,6 +114,8 @@ def subject(folder, name, program, blender):
         ("lashes", [*bpy, HERE/"check_lashes.py", "--", models["stand"]]),
         ("roots", [*bpy, HERE/"check_lashes.py", "--", "--motion", models["blink"], models["limits"]]),
         ("folds", [*bpy, HERE/"check_portrait.py", "--", "--lid-motion", models["blink"], models["limits"]]),
+        ("corners", [*bpy, HERE/"check_portrait.py", "--", "--corner-motion",
+                     models["blink"], models["limits"]]),
         ("wet", [*bpy, HERE/"check_portrait.py", "--", "--wet-motion",
                  models["blink"], models["limits"], models["sweep"]]),
     ]
@@ -116,11 +124,11 @@ def subject(folder, name, program, blender):
         try:
             raw = command(folder, label, *args)
             rows = [json.loads(line) for line in raw.read_bytes().splitlines() if line.startswith(b"{")]
-            count = {"solids": 3, "roots": 2, "folds": 2, "wet": 3}.get(label, 1)
+            count = {"solids": 3, "roots": 2, "folds": 2, "corners": 2, "wet": 3}.get(label, 1)
             require(len(rows) == count and all(r["passed"] for r in rows), "missing or failed report")
             if label == "wet":
                 verify_wet(rows, models)
-            if label in ("roots", "folds"):
+            if label in ("roots", "folds", "corners"):
                 verify_lids(label, rows, models)
             result["checks"].append(dict(name=label, reports=len(rows), sha256=digest(raw), exit_status=0))
             print(name, label, "ok", flush=True)

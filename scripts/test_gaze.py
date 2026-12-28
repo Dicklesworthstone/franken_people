@@ -71,6 +71,25 @@ class GazeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "lid check for limits"):
                 study.verify_lids("folds", folds, models)
 
+    def test_corners_need_both_eyes_and_all_midpoints_on_the_same_file(self):
+        models = {name: Path(name+".glb") for name in ("blink", "limits")}
+        rows = [dict(file=name+".glb", sha256=name, keys=n, passed=True, corners={
+            side: dict(times_s=[i/16 for i in range(2*n-1)], min_radial_gap_mm=.1, failures=[])
+            for side in "LR"}) for name, n in zip(models, (33, 25), strict=True)]
+        with patch("study_files.digest", lambda path: path.stem):
+            study.verify_lids("corners", rows, models)
+            with self.assertRaisesRegex(ValueError, "wrong corners input"):
+                study.verify_lids("corners", rows[::-1], models)
+            limits = rows[1]["corners"]
+            left = limits.pop("L")
+            with self.assertRaisesRegex(ValueError, "corner check for limits"):
+                study.verify_lids("corners", rows, models)
+            for key, value in (("failures", [{}]), ("min_radial_gap_mm", -.1),
+                               ("min_radial_gap_mm", np.inf), ("times_s", left["times_s"][::2])):
+                limits["L"] = {**left, key: value}
+                with self.assertRaisesRegex(ValueError, "corner check for limits"):
+                    study.verify_lids("corners", rows, models)
+
     def test_wet_report_rejects_omitted_samples_and_substituted_meshes(self):
         models = {name: Path(name+".glb") for name in ("blink", "limits", "sweep")}
         rows = [dict(file=name+".glb", sha256=name, keys=n, lines={
