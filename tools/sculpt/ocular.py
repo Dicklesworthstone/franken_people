@@ -136,7 +136,7 @@ def orbit(x,z,y,inspection=False):
     lower_bank+=.13*bell(u,7.,5.2)*bell(h,4.4,1.55)
     descend=between(h,1.,1.72)*between(h,9.2,4.)*between(d,14.7,9.)
     surface+=descend*(lower_bank-surface)*.68
-    edge=globe-thickness*margin/hypot(margin,.153)
+    edge=globe-thickness*margin/hypot(margin,.119)
     cover=between(margin,1.93,.71)*between(margin,-1.3,-.47)*between(d,11.92,10.2)
     if inspection:
         edge=min(edge,globe)
@@ -156,13 +156,20 @@ def orbit(x,z,y,inspection=False):
         # Round the lining as it turns toward each ligament. Following
         # the steep equator all the way into the pocket pinches its
         # two walls together behind the corner of the eye.
-        end=EYE[1]-6.05
+        end=EYE[1]-3.98
         pocket=between(d,7.,9.8)*between(d,14.7,12.1)*between(margin,6.,2.)
-        surface-=.5*(surface-end+hypot(surface-end,1.22))*pocket
+        surface-=.5*(surface-end+hypot(surface-end,.72))*pocket
     # The nasal bridge supports the inner fold above the turning
     # cornea. Carry this extra depth over the edge into the cheek.
-    lake=between(u,-6.8,-11.5)*between(u,-20.,-14.)
+    lake=between(u,-7.95,-13.)*between(u,-20.,-14.)
     surface-=1.12*lake*bell(v,-1.8,5.7)
+    # Let the two banks meet along an oblique crease. A vertical
+    # return gives the visible white a square outer end.
+    turn=between(u,9.46,10.49)*between(u,12.86,11.46)
+    if turn:
+        end=v-.5*(superior+inferior)-.28
+        beyond=surface-globe-1.27*(11.38-u)+1.05*hypot(end,.23)-.13*end
+        surface-=.5*(beyond+hypot(beyond,.63))*turn*between(abs(end),3.43,1.29)
     return surface
 
 
@@ -234,9 +241,9 @@ def globe(side,n=144,rows=90):
 def boundary(side,upper=False):
     path=[]
     for j in range(60):
-        u=-9.88+j/59*20.06
+        u=-9.58+j/59*19.55
         v=aperture(u,side)[0 if upper else 1]+(-.032 if upper else .021)
-        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-6.8,-11.5)*bell(v,-1.8,5.7),EYE[2]+v))
+        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-7.95,-13.)*bell(v,-1.8,5.7),EYE[2]+v))
     return pipe(path,.1 if upper else .146,.115,n=10)
 
 

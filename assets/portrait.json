@@ -98,6 +98,28 @@
       },
       "source": "457e3d7d3a8036412e993935349dab3af14a5a9fc070386f2144c153c2d158a6"
     },
+    "lids_left": {
+      "obj": "b45f10d41b32839ae3505101347cf4390f59987d4ff87da9e690ed7c1e259391",
+      "parts": {
+        "lids": [
+          9256,
+          9254,
+          1
+        ]
+      },
+      "source": "0abbec26689de0650d6a6c0feaeba84901529b9958e650a71aed7018ca5adb6f"
+    },
+    "lids_right": {
+      "obj": "f110f906d23d532ba7a3d6c79cca74ede7fcc86e0ca03e6fe94c901456ad5fec",
+      "parts": {
+        "lids": [
+          9434,
+          9432,
+          1
+        ]
+      },
+      "source": "15e3261633eba192573dbf963546d39494b3d0ae5ed9ffc35f036adfdf2d0aed"
+    },
     "oral_folds": {
       "obj": "e6f025ac4c9e955c9710c73ec0d0969059cbf17e6387d5ae3557a2165e5d2b7a",
       "parts": {
@@ -110,7 +132,7 @@
       "source": "d6e6a238c56ca8b174d40ede1a64f2f448b176c0a392e75583a8be6b1b8e93e3"
     },
     "portrait_parts": {
-      "obj": "9dc516db93d9e18473b13bd0e9b08052fbd224c6070e9647760ae7b1754058ca",
+      "obj": "7ff88dd830b9e0b7df90c45407bbaf90476f54796e029297806436817e5b8113",
       "parts": {
         "corner_L": [
           924,
@@ -168,13 +190,13 @@
           1
         ]
       },
-      "source": "30639a4ccc5fc7a070a78c95c28f6bdeb236f84e871142141fb8114e6c5a4105"
+      "source": "ec465cc7a04a77032f88d5f86c2e44fa013b76cd48dd56d42c0f57b4bd3e0fb0"
     }
   },
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "c49a7ea3e8d49cb441ef909208571f73259b6e6d625d4b465f95f92aec690543",
+  "sha256": "f9e828877f33b0feefd4148b1309abdf03024ee069fef2344ff43086bb25a25c",
   "triangulated": [
     [
       [

@@ -17,13 +17,13 @@ const RIM: f64 = 0.45;
 /// Height of the line where they meet, as a share of the opening. The upper lid does nearly all
 /// of the work.
 const MEET: f64 = 0.12;
-/// What is left of half the opening when the lids are shut.
-const SLIT: f64 = 0.008;
+/// Half the clearance between the opposing rolls over the pupil, in mm.
+const SLIT: f64 = 0.009;
 /// Nothing beyond this distance from the middle of the eye takes part.
 const WIDE: f64 = 20.;
 
 /// Heights of the upper and lower margin above the pivot. `u` is positive towards the temple.
-pub(super) fn aperture(u: f64, side: f64) -> [f64; 2] {
+pub(crate) fn aperture(u: f64, side: f64) -> [f64; 2] {
     let t = u / (12.63 + 0.14 * side);
     margins(u, side, (1. - t * t).max(0.))
 }
@@ -71,16 +71,9 @@ fn travel(kind: Kind, u: f64, at: f64, [upper, lower]: [f64; 2]) -> [f64; 2] {
     let free = smooth(open, 0., 6.);
     match kind {
         Kind::Close => {
-            // The thin rim continues along the nasal edge to the corner.
-            // Release it over the last half millimetre where the shelf
-            // ends. Pulling on the stationary fold here inverts it.
-            let slit = (SLIT * (1. - 0.48 * smooth(-u, 10., 13.6))).min(0.1 * open);
-            let groove = if u < 0. {
-                [13.83, 14.33]
-            } else {
-                [13.44, 14.4]
-            };
-            let at = at * (1. - 0.7 * smooth(u.abs(), groove[0], groove[1]));
+            // Leave room for the two rolls to turn into the canthi.
+            // Over the pupil they have almost parallel faces.
+            let slit = (SLIT + 0.03 * smooth(u.abs(), 3.7, 8.8)).min(0.1 * open);
             [at * (MEET * open + slit - open), at * (MEET * open - slit)]
         }
         Kind::LidUp => [1.9 * free, 0.],
@@ -171,27 +164,15 @@ impl Cover {
         if u.abs() > WIDE || v.abs() > 24. {
             return rise;
         }
-        let eye = globe([x, z]);
-        // Carry the whole shelf with the skin, then let the deepest
-        // part of the pocket stay behind as it rounds each corner.
-        let deep = y - self.depth(side, [x, z]).max(eye - 0.2);
-        let held = smooth(deep, 0.32, 3.35) * smooth(u.abs(), 10., 14.);
-        // The margins meet on the outside. Do not flatten the back
-        // of the bowl into that same line. Preserve a little of its
-        // height about the midline, entirely behind the shelf.
+        // The two walls and their attachment share the same vertical
+        // travel at the ends of the opening. Holding just the back
+        // wall still twists a triangle spanning two adjacent courses.
         let [upper, lower] = edges(u, side);
         let inside = smooth((upper - v).min(v - lower), 0.57, 1.25)
-            * smooth(y - eye, 1.85, 2.85)
+            * smooth(y - globe([x, z]), 1.85, 2.85)
             * smooth(u.abs(), 14., 10.);
-        // Keep the deep lining in order behind the closed seam. The
-        // nasal pocket needs the full descent of the meeting line.
-        // At the temple only the return gives way. Carrying it as far
-        // as the nasal pocket separates the outer margins. Both
-        // contributions fade out before the pupil (see held).
-        let follow = if u < 0. { 1. } else { 0.22 };
-        let pocket = smooth((upper - v).min(v - lower), -1., 0.);
-        let middle = follow * (MEET - 0.5) * (upper - lower) * pocket;
-        rise * (1. - held) + at * (held * middle + 0.018 * inside * (v - 0.5 * (upper + lower)))
+        let carry = 1. - 0.05 * smooth(u.abs(), 10.72, 11.52);
+        carry * (rise + at * 0.018 * inside * (v - 0.5 * (upper + lower)))
     }
 
     /// Depth of a point that closing takes from `q` to another place on the front of the face.
@@ -199,11 +180,20 @@ impl Cover {
         let from = [q[0], q[2]];
         let (front, eye) = (self.depth(side, from), globe(from));
         let (front_to, eye_to) = (self.depth(side, to), globe(to));
-        if q[1] >= eye {
-            return eye_to + q[1] - eye;
-        }
         let (u, v) = (q[0] - EYE[0], q[2] - EYE[2]);
-        let h = v - edges(u, side)[0];
+        let [upper, lower] = edges(u, side);
+        if q[1] >= eye {
+            // As the fissure closes the pocket also gets shallower.
+            // Keep the wet edge seated, then compress the lining in
+            // depth. At full pressure d becomes 0.32 d / (d + 0.32),
+            // still increasing, so the walls keep their depth order.
+            let d = (q[1] - eye - 0.14).max(0.);
+            let press = smooth(u.abs(), 4., 8.4)
+                * smooth(u.abs(), 13.2, 11.)
+                * smooth((upper - v).min(v - lower), -0.2, 0.38);
+            return eye_to + q[1] - eye - at * press * d * d / (d + 0.32);
+        }
+        let h = v - upper;
         let crease = smooth(h, 0.3, 0.9) * smooth(h, 3.6, 2.4) * smooth(u.abs(), 17., 13.);
         let deep = (q[1] - front) * (1. - at * crease);
         // Rims keep their place between the skin and the eye.
@@ -324,6 +314,36 @@ mod tests {
                 let [up, low] = travel(Kind::Close, u, 1., edge);
                 let gap = edge[0] + up - edge[1] - low;
                 assert!((0. ..0.1).contains(&gap), "side {side}, {u} mm: {gap} mm");
+            }
+        }
+    }
+
+    #[test]
+    fn the_lining_compresses_in_depth_behind_the_wet_edge() {
+        let cover = Cover::new(std::iter::empty());
+        for side in [-1., 1.] {
+            for u in [-10., -9., 9., 10.] {
+                let [a, b] = aperture(u, side);
+                let from = [EYE[0] + u, EYE[2] + (a + b) / 2.];
+                let eye = globe(from);
+                for at in [0., 0.5, 1.] {
+                    let to = [from[0], from[1] + shut(side, at, u, from[1] - EYE[2])];
+                    let depth = |d| {
+                        let p = [from[0], eye + d, from[1]];
+                        cover.follow(side, at, p, to) - globe(to)
+                    };
+                    for d in [0., 0.07, 0.14] {
+                        assert!((depth(d) - d).abs() < 1e-10);
+                    }
+                    for i in 0..70 {
+                        let d = f64::from(i) * 0.05;
+                        assert!(depth(d + 0.05) > depth(d));
+                        assert!(depth(d) <= d + 1e-10);
+                    }
+                    if at == 1. {
+                        assert!(depth(3.) < 0.5);
+                    }
+                }
             }
         }
     }
