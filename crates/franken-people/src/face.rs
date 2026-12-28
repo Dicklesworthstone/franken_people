@@ -81,8 +81,8 @@ const EAR: [usize; 2] = [10, 12];
 pub(crate) const EYE_CENTRE: Point = [32.1, -67.5, 1688.3];
 
 /// Radius of the spherical sclera and height of the cap at the pupil, in rest mm.
-pub(crate) const GLOBE_RADIUS: f64 = 15.26;
-pub(crate) const CORNEAL_RISE: f64 = 0.64;
+pub(crate) const GLOBE_RADIUS: f64 = 12.10;
+pub(crate) const CORNEAL_RISE: f64 = 1.08;
 
 /// The skin in front of the eye, used to solve pupil spacing.
 pub(crate) const EYE: Point = [EYE_CENTRE[0], -80., EYE_CENTRE[2]];

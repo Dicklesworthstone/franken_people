@@ -170,8 +170,8 @@ impl Shape {
         let eye = self.planes(add(anchor, self.face.shift(anchor)), neck, anchor);
         let scale = self.head * (1. + 0.026 * self.female + 0.115 * self.juvenile);
         let rigid = add(eye, mul(sub(authored, pole), scale));
-        // The authored equator is 15.26 mm across each half. Past the
-        // globe blend back into the surrounding socket, brow and cheek.
+        // Carry the globe, lid banks and the tear lines together. Past
+        // the folds blend back into the surrounding socket, brow and cheek.
         if distance <= 16.5 {
             return rigid;
         }
@@ -919,7 +919,7 @@ mod tests {
                     // independently of the spherical transport in cranial().
                     let p = [32.1 * side, -67.5 - 12.04 - 1.14, 1688.3];
                     let desired = shape.planes(add(p, shape.face.shift(p)), [0.; 3], p);
-                    let pole = [p[0], -67.5 - 15.26 - 0.64, p[2]];
+                    let pole = [p[0], EYE_CENTRE[1] - GLOBE_RADIUS - CORNEAL_RISE, p[2]];
                     let actual = shape.map(Region::Head, mul(pole, 0.001));
                     assert!(
                         length(sub(actual, mul(desired, shape.height / 1800.))) < 1e-10,

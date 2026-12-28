@@ -24,24 +24,24 @@ const WIDE: f64 = 20.;
 
 /// Heights of the upper and lower margin above the pivot. `u` is positive towards the temple.
 pub(super) fn aperture(u: f64, side: f64) -> [f64; 2] {
-    let t = u / (14.63 + 0.14 * side);
+    let t = u / (12.63 + 0.14 * side);
     margins(u, side, (1. - t * t).max(0.))
 }
 
 /// The same margins, continued past the corners into the skin beside the eye.
 fn beyond(u: f64, side: f64) -> [f64; 2] {
-    let t = u / (14.63 + 0.14 * side);
+    let t = u / (12.63 + 0.14 * side);
     let d = 1. - t * t;
     margins(u, side, 0.5 * (d + d.hypot(0.28)))
 }
 
 fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
-    let t = u / (14.63 + 0.14 * side);
-    let tilt = 0.079 * u - 0.85 * t * t + 0.2 * side;
+    let t = u / (12.63 + 0.14 * side);
+    let tilt = 0.104 * u - 0.76 * t * t + 0.2 * side;
     let upper =
-        (3.72 - 0.12 * side) * s.powf(0.76) * (1. - 0.26 * t) - 0.22 * bump(t, 0.68, 0.36) * s;
+        (3.46 - 0.11 * side) * s.powf(0.76) * (1. - 0.32 * t) - 0.22 * bump(t, 0.68, 0.36) * s;
     let lower =
-        -(5.24 + 0.08 * side) * s.powf(0.78) * (1. + 0.18 * t) + 0.54 * bump(t, -0.76, 0.24) * s;
+        -(4.72 + 0.12 * side) * s.powf(0.78) * (1. + 0.21 * t) + 0.54 * bump(t, -0.76, 0.24) * s;
     [tilt + upper, tilt + lower]
 }
 
@@ -49,7 +49,7 @@ fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
 pub(super) fn globe([x, z]: [f64; 2]) -> f64 {
     // Rigid gaze leaves a spherical sclera unchanged. Continue its
     // tangent outside the aperture, as in sculpt/ocular.py.
-    const EDGE: f64 = 13.;
+    const EDGE: f64 = 10.36;
     let r = (x - EYE[0]).hypot(z - EYE[2]);
     let pole = (GLOBE_RADIUS * GLOBE_RADIUS - r.min(EDGE).powi(2)).sqrt();
     let cap = CORNEAL_RISE * (1. - (r / 6.02).powi(2)) * smooth(r, 6.02, 5.32);
@@ -279,24 +279,28 @@ mod tests {
     fn margins_are_those_of_the_recipe() {
         let recipe = include_str!("../../../../tools/sculpt/ocular.py");
         for line in [
-            "    w=14.63+.14*side\n",
-            "    tilt=.079*u-.85*t*t+.2*side\n",
-            "    upper=tilt+(3.72-.12*side)*s**.76*(1-.26*t)-.22*bell(t,.68,.36)*s\n",
-            "    lower=tilt-(5.24+.08*side)*s**.78*(1+.18*t)+.54*bell(t,-.76,.24)*s\n",
+            "    w=12.63+.14*side\n",
+            "    tilt=.104*u-.76*t*t+.2*side\n",
+            "    upper=tilt+(3.46-.11*side)*s**.76*(1-.32*t)-.22*bell(t,.68,.36)*s\n",
+            "    lower=tilt-(4.72+.12*side)*s**.78*(1+.21*t)+.54*bell(t,-.76,.24)*s\n",
+            "RADIUS=12.10\n",
+            "EDGE=10.36\n",
+            "RISE=1.08\n",
+            "    return RISE*(1.-(r/6.02)**2)*between(r,6.02,5.32)\n",
         ] {
             assert!(recipe.contains(line), "the recipe no longer has {line}");
         }
         for (u, side, heights) in [
-            (-12., 1., [0.6112, -3.0916]),
-            (-5., 1., [3.2783, -4.8139]),
-            (0., 1., [3.7938, -5.1200]),
-            (4., 1., [3.5559, -4.8038]),
-            (11., 1., [2.0725, -2.6126]),
-            (-12., -1., [0.2048, -3.3540]),
-            (-5., -1., [3.1039, -5.0561]),
-            (0., -1., [3.6338, -5.3600]),
-            (4., -1., [3.3495, -5.0404]),
-            (11., -1., [1.6951, -2.8226]),
+            (-12., 1., [-0.8661, -2.4116]),
+            (-5., 1., [2.8853, -4.2945]),
+            (0., 1., [3.5438, -4.6400]),
+            (4., 1., [3.2578, -4.2177]),
+            (11., 1., [1.6027, -1.2066]),
+            (-12., -1., [-1.4850, -2.6255]),
+            (-5., -1., [2.6849, -4.4705]),
+            (0., -1., [3.3638, -4.8000]),
+            (4., -1., [3.0165, -4.3739]),
+            (11., -1., [1.1418, -1.3445]),
         ] {
             let own = aperture(u, side);
             for (a, b) in own.iter().zip(heights) {
