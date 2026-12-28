@@ -14,6 +14,16 @@ import sys
 import numpy as np
 
 
+def motion_samples(times, part):
+    """Yield key index, interpolation fraction and seconds, including every midpoint."""
+    if len(times) < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
+        raise ValueError(f"expected an animated {part} with increasing finite times")
+    for i, t in enumerate(times):
+        yield i, 0., float(t)
+        if i+1 < len(times):
+            yield i, 0.5, (float(t)+float(times[i+1]))/2
+
+
 def rotation(q):
     x, y, z, w = np.asarray(q)/np.linalg.norm(q)
     return np.array([

@@ -46,6 +46,26 @@ def wet_clip():
     return dict(easing="linear", keys=keys)
 
 
+def verify_lids(label, rows, models):
+    """Check that both clips were sampled in order, including their last key."""
+    for (case, count), row in zip((("blink", 33), ("limits", 25)), rows, strict=True):
+        require(row["file"] == models[case].name and matches(models[case], row["sha256"]),
+                f"wrong {label} input for {case}")
+        times = [i/(2*FPS) for i in range(2*count-1)]
+        require(row["passed"] and row["keys"] == count, f"failed {label} for {case}")
+        if label == "roots":
+            require(not row["failures"] and row["strands"] == 364
+                    and row["samples"] == len(times) and row["times_s"] == times,
+                    f"incomplete lash check for {case}")
+        else:
+            require(label == "folds" and len(row["samples"]) == len(times)
+                    and all(sample["time_s"] == t and sample["sample"] == i//2
+                            and sample["fraction"] == (i % 2)/2 and sample["triangles"] > 0
+                            and sample["pairs"] == 0 and not sample["first_pairs"]
+                            for i, (sample, t) in enumerate(zip(row["samples"], times, strict=True))),
+                    f"incomplete lid check for {case}")
+
+
 def verify_wet(rows, models):
     """Every saved line must have been checked at the keys and halfway between."""
     expected = {"blink": 33, "limits": 25, "sweep": 126}
@@ -100,6 +120,8 @@ def subject(folder, name, program, blender):
             require(len(rows) == count and all(r["passed"] for r in rows), "missing or failed report")
             if label == "wet":
                 verify_wet(rows, models)
+            if label in ("roots", "folds"):
+                verify_lids(label, rows, models)
             result["checks"].append(dict(name=label, reports=len(rows), sha256=digest(raw), exit_status=0))
             print(name, label, "ok", flush=True)
         except Exception as err:

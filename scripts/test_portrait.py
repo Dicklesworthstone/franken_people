@@ -7,7 +7,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_portrait import crown_names, lid_pairs, lining_distance, mouth_pairs, wet_samples
+from check_portrait import crown_names, lid_pairs, lid_samples, lining_distance, mouth_pairs, wet_samples
 
 
 class Lips(unittest.TestCase):
@@ -91,6 +91,34 @@ class Lids(unittest.TestCase):
             lid_pairs(self.points, self.faces[:3], self.eyes)
         with self.assertRaisesRegex(ValueError, "eye centres"):
             lid_pairs(self.points, self.faces, self.eyes[[0, 0]])
+
+    def test_lids_cross_between_clean_keys_only(self):
+        class Fold:
+            times = np.array([1., 1.25, 2.])
+            joints = [0, 1, 2]
+            nodes = [dict(name=name) for name in ("head", "eye.L", "eye.R")]
+
+            def transforms(self, index, fraction):
+                return np.repeat(np.eye(4)[None], 3, axis=0)
+
+            def skin(self, index, fraction):
+                points = self.vertices.copy()
+                points[3:6, 0] += 10.*(index + fraction - 0.5)
+                return points, self.centres
+
+        skin = Fold()
+        skin.vertices = self.points
+        skin.faces = self.faces
+        skin.centres = np.vstack([np.zeros(3), self.eyes])
+        rows = lid_samples(skin)
+        self.assertEqual([r["time_s"] for r in rows], [1., 1.125, 1.25, 1.625, 2.])
+        fault, = (r for r in rows if r["pairs"])
+        self.assertEqual((fault["sample"], fault["fraction"]), (0, 0.5))
+        self.assertEqual(fault["first_pairs"], [[0, 1]])
+        for times in ([1.], [1., 1.], [1., 0.], [0., np.inf], [0., np.nan]):
+            skin.times = np.array(times)
+            with self.assertRaisesRegex(ValueError, "animated portrait"):
+                lid_samples(skin)
 
     def test_wet_crossing_only_at_midpoint_and_inverted_volume(self):
         class Pass:

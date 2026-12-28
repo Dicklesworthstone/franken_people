@@ -44,6 +44,33 @@ class GazeTests(unittest.TestCase):
                 if i == 27:
                     self.assertEqual(expression[side+".lid_tighten"], 1)
 
+    def test_lid_reports_need_both_exports_and_each_midpoint(self):
+        models = {name: Path(name+".glb") for name in ("blink", "limits")}
+        roots, folds = [], []
+        for name, count in zip(models, (33, 25), strict=True):
+            header = dict(file=name+".glb", sha256=name, keys=count, passed=True)
+            times = [i/16 for i in range(2*count-1)]
+            roots.append(dict(header, strands=364, samples=len(times), times_s=times, failures=[]))
+            folds.append(dict(header, samples=[
+                dict(sample=i//2, fraction=(i % 2)/2, time_s=t, triangles=12, pairs=0, first_pairs=[])
+                for i, t in enumerate(times)]))
+        with patch("study_files.digest", lambda path: path.stem):
+            for label, rows in (("roots", roots), ("folds", folds)):
+                study.verify_lids(label, rows, models)
+                with self.assertRaisesRegex(ValueError, "wrong"):
+                    study.verify_lids(label, rows[::-1], models)
+                with self.assertRaises(ValueError):
+                    study.verify_lids(label, rows[:1], models)
+            roots[0]["times_s"][1] = 0.
+            with self.assertRaisesRegex(ValueError, "lash check for blink"):
+                study.verify_lids("roots", roots, models)
+            folds[1]["samples"][1]["pairs"] = 1
+            with self.assertRaisesRegex(ValueError, "lid check for limits"):
+                study.verify_lids("folds", folds, models)
+            folds[1]["samples"].pop(1)
+            with self.assertRaisesRegex(ValueError, "lid check for limits"):
+                study.verify_lids("folds", folds, models)
+
     def test_wet_report_rejects_omitted_samples_and_substituted_meshes(self):
         models = {name: Path(name+".glb") for name in ("blink", "limits", "sweep")}
         rows = [dict(file=name+".glb", sha256=name, keys=n, lines={

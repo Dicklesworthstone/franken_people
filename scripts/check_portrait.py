@@ -5,7 +5,7 @@ Pass --mouth-motion after -- to check lip folds and all crowns against
 the moving face and one another at every exported animation sample.
 Put --crowns 12 before --mouth-motion to read a historical arch. The
 declared count is checked even if an entire pair of teeth is absent.
-Use --lid-motion to look for hidden crossings between the moving lids.
+Use --lid-motion for hidden crossings at keys and halfway between.
 Use --wet-motion to check the four tear lines at keys and halfway between.
 
 The ocular assemblies intentionally enter the skin. Check the continuous
@@ -23,7 +23,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from check_motion_surface import Export, intersections, volume
+from check_motion_surface import Export, intersections, motion_samples, volume
 
 
 def crown_names(meshes, count):
@@ -88,29 +88,32 @@ def mouth_pairs(points, faces, eyes):
     return local_pairs(points, faces, near)
 
 
-def lid_motion(path):
-    """Follow every morph and skin sample, welding only duplicates present at rest."""
-    blob = path.read_bytes()
-    skin = Export(path, shared_meshes=("face",), blob=blob)
-    if len(skin.times) < 2:
-        raise ValueError("expected an animated portrait")
+def lid_samples(skin):
+    """Interpolate morph weights and joints before skinning, welding only rest duplicates."""
     joints = {skin.nodes[i]["name"]: i for i in skin.joints}
     eyes = [joints["eye.L"], joints["eye.R"]]
     _, first, ids = np.unique(skin.vertices, axis=0, return_index=True, return_inverse=True)
     ids = ids.ravel()
     faces = ids[skin.faces]
     rows = []
-    for i, time in enumerate(skin.times):
-        points, world = skin.skin(i, 0.)
+    for i, fraction, time in motion_samples(skin.times, "portrait"):
+        points, world = skin.skin(i, fraction)
         if not np.array_equal(points, points[first[ids]]):
             raise ValueError(f"skin seam opened at {time:g} seconds")
-        basis = skin.transforms(i, 0.)[joints["head"], :3, :3]
+        basis = skin.transforms(i, fraction)[joints["head"], :3, :3]
         count, pairs = lid_pairs(points[first] @ basis, faces, world[eyes] @ basis)
-        rows.append(dict(sample=i, time_s=float(time), triangles=count, pairs=len(pairs),
+        rows.append(dict(sample=i, fraction=fraction, time_s=time, triangles=count, pairs=len(pairs),
                          first_pairs=pairs[:8]))
+    return rows
+
+
+def lid_motion(path):
+    blob = path.read_bytes()
+    skin = Export(path, shared_meshes=("face",), blob=blob)
+    rows = lid_samples(skin)
     ok = not any(row["pairs"] for row in rows)
     print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
-                          samples=rows, passed=ok), allow_nan=False), flush=True)
+                          keys=len(skin.times), samples=rows, passed=ok), allow_nan=False), flush=True)
     return ok
 
 
@@ -119,21 +122,16 @@ WET_LINES = ("tear_R", "tear_L", "film_R", "film_L")
 
 def wet_samples(model):
     """A closed sweep can turn through its own end cap while both lids stay clear."""
-    times = model.times
-    if len(times) < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
-        raise ValueError("expected an animated tear line")
     faces = model.faces.tolist()
     faults, volumes = [], []
-    for step in range(2*len(times)-1):
-        i, half = divmod(step, 2)
-        q, _ = model.skin(i, 0.5*half)
+    for i, fraction, t in motion_samples(model.times, "tear line"):
+        q, _ = model.skin(i, fraction)
         # Centre the very small tube before summing its signed tetrahedra.
         v = volume(q-q.mean(axis=0), model.faces)
         pairs = intersections(q, faces)
         if not np.isfinite(v):
             raise ValueError("non-finite tear volume")
         if pairs or v <= 0:
-            t = (times[i]+times[i+1])/2 if half else times[i]
             faults.append(dict(time_s=float(t), volume_m3=v, pairs=len(pairs), first_pairs=pairs[:8]))
         volumes.append(v)
     return dict(samples=len(volumes), volume_m3=[min(volumes), max(volumes)], failures=faults)

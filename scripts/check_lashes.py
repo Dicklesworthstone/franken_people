@@ -14,7 +14,7 @@ from mathutils.bvhtree import BVHTree
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_motion_surface import Export
+from check_motion_surface import Export, motion_samples
 
 
 ROWS = (('film_L', 118), ('film_R', 118), ('tear_L', 64), ('tear_R', 64))
@@ -172,7 +172,7 @@ def check(path, *, blob=None):
 
 
 def check_motion(path):
-    """Inspect the moving face and independent ribbons at every exported key."""
+    """Check the moving face and independent ribbons at keys and halfway between."""
     blob = path.read_bytes()
     face = Export(path, shared_meshes=['face'], blob=blob)
     brows = Export(path, shared_meshes=['brows'], blob=blob)
@@ -188,12 +188,14 @@ def check_motion(path):
         rim = centerline(face, sweep)
         spans[name] = abs(rim[-1, 0] - rim[0, 0]) * 1000
     issues = []
-    for i, t in enumerate(face.times):
+    sample_times = []
+    for i, fraction, t in motion_samples(face.times, "lash row"):
+        sample_times.append(t)
         # Recover millimetres in the head frame, even when the clip turns it.
-        frame = face.transforms(i, 0.)[head]
+        frame = face.transforms(i, fraction)[head]
 
         def local(part):
-            points, _ = part.skin(i, 0.)
+            points, _ = part.skin(i, fraction)
             return (points - frame[:3, 3]) @ frame[:3, :3] * 1000
 
         ribbons = local(brows)[-VERTICES:].reshape(STRANDS, STATIONS, 2, 3)
@@ -212,9 +214,10 @@ def check_motion(path):
             start += count
             _, counts = probe(skin, row, spans[name])
             if any(counts.values()):
-                issues.append(dict(sample=i, time_s=float(t), lid=name, **counts))
+                issues.append(dict(sample=i, fraction=fraction, time_s=t, lid=name, **counts))
     print(json.dumps(dict(file=path.name, sha256=hashlib.sha256(blob).hexdigest(),
-                          samples=len(face.times), strands=STRANDS, failures=issues,
+                          keys=len(face.times), samples=len(sample_times), times_s=sample_times,
+                          strands=STRANDS, failures=issues,
                           passed=not issues), allow_nan=False), flush=True)
     return not issues
 
