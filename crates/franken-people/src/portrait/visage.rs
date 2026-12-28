@@ -3,7 +3,7 @@
 //! millimetres and painted on a sheet of its own.
 use super::{
     atlas::{Mark, Sheet},
-    detail::{Detail, Ground, bell, edge, near, ragged, spots, strand},
+    detail::{BODY_TEXEL, Detail, FACE_TEXEL, Ground, bell, edge, near, ragged, spots, strand},
     hair::Growth,
     micro::{grain, patches},
     pack::Part,
@@ -48,7 +48,7 @@ impl Visage {
     fn at(&self, p: Point, out: Point, [d, recess, _]: Point) -> Mark {
         let skin = &self.skin;
         let above = smooth(p[2], 1545., 1578.) * smooth(recess, 0.35, 0.05);
-        let ground = skin.ground(p, 2.6, 0.);
+        let ground = skin.ground(p, out, 2.6, BODY_TEXEL, 0.);
         if above == 0. {
             return skin.mark(ground);
         }
@@ -63,6 +63,21 @@ impl Visage {
         let lids = bell(u, 0., 17.) * bell(v, 0., 9.) * front;
         let lip = lip(p, d);
         let plain = (1. - lip) * (1. - 0.85 * lids);
+        // Specular reflectance by region, against the mean of the regions. Weyrich et al. (2006, ACM
+        // Transactions on Graphics 25, 1013, figure 15) fitted a Torrance-Sparrow lobe to 149 faces and
+        // plot its scale per region; these are the centres read from that plot. Nose and forehead
+        // secrete the most sebum. Skin between the regions takes the mean.
+        let regions = [
+            (nose, 1.16),
+            (forehead, 1.035),
+            (lids, 1.09),
+            (lip, 1.1),
+            (cheek, 0.89),
+            (chin, 0.87),
+        ];
+        let (weight, sum) = regions
+            .iter()
+            .fold((0.2, 0.2), |(w, s), &(m, g)| (w + m, s + m * g));
         let wander = |k: f64, at: f64| patches([x + at, y, z - at], k);
 
         let Ground {
@@ -70,7 +85,7 @@ impl Visage {
             mut deep,
             mut melanin,
             mut height,
-        } = skin.ground(p, 1.15, 0.);
+        } = skin.ground(p, out, 1.15, FACE_TEXEL, 0.);
         height *= 0.75;
         // Pores are widest beside the nose. They hold shade and a little oil.
         let oily = (nose + 0.75 * cheek + 0.55 * chin + 0.4 * forehead).min(1.);
@@ -239,7 +254,11 @@ impl Visage {
             melanin: fade(ground.melanin, melanin),
             height: fade(ground.height, height),
         });
-        skin.under_hair(mark, ink.map(|i| above * i))
+        let mark = skin.under_hair(mark, ink.map(|i| above * i));
+        Mark {
+            gloss: fade(1., sum / weight),
+            ..mark
+        }
     }
 
     /// Cut the head into pieces on a sheet of `edge` texels. The face gets the finest texels, and
