@@ -6,6 +6,7 @@ import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { createComb, createStrands } from '/fibre.mjs';
 import { choose, cone, createTracer, within } from '/bounce.mjs';
 import { createCamera, settings } from '/camera.mjs';
+import { balance } from '/scene.mjs';
 
 /** Frames are drawn this much darker so that a highlight passes the canvas unclipped. */
 const HEADROOM = 256;
@@ -94,7 +95,7 @@ export async function createExposure(renderer, canvas) {
   renderer.shadowMap.enabled = true;
 
   const module = device.createShaderModule({code: /* wgsl */`
-    struct Info { weight: f32, width: u32 }
+    struct Info { weight: f32, width: u32, white: vec3f }
     @group(0) @binding(0) var frame: texture_2d<f32>;
     @group(0) @binding(1) var<storage, read_write> sum: array<vec4f>;
     @group(0) @binding(2) var<uniform> info: Info;
@@ -107,7 +108,7 @@ export async function createExposure(renderer, canvas) {
     @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
       if (any(p.xy >= textureDimensions(image))) { return; }
       let c = sum[p.y * info.width + p.x].rgb;
-      let e = c * info.weight;
+      let e = c * info.weight * info.white;
       let Y = max(dot(e, vec3f(.2126, .7152, .0722)), 1e-6);
       let u = .18 * pow(max(e, vec3f(0.0)) / .18, vec3f(${CONTRAST.toFixed(4)}));
       let uy = .18 * pow(Y / .18, ${CONTRAST.toFixed(4)});
@@ -130,7 +131,7 @@ export async function createExposure(renderer, canvas) {
   const pipelineLayout = device.createPipelineLayout({bindGroupLayouts: [layout]});
   const [add, show] = ['add', 'show'].map(entryPoint =>
     device.createComputePipeline({layout: pipelineLayout, compute: {module, entryPoint}}));
-  const info = device.createBuffer({size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const info = device.createBuffer({size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
 
   const spot = new T.SpotLight();
   spot.castShadow = true;
@@ -186,10 +187,11 @@ export async function createExposure(renderer, canvas) {
     device.queue.submit([encoder.finish()]);
   }
 
-  function run(pipeline, buffer, weight) {
-    const data = new DataView(new ArrayBuffer(8));
+  function run(pipeline, buffer, weight, white = [1, 1, 1]) {
+    const data = new DataView(new ArrayBuffer(32));
     data.setFloat32(0, weight, true);
     data.setUint32(4, frame.width, true);
+    white.forEach((gain, k) => data.setFloat32(16 + 4 * k, gain, true));
     device.queue.writeBuffer(info, 0, data);
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
@@ -530,11 +532,13 @@ export async function createExposure(renderer, canvas) {
     const taken = iso ? settings({height, fov: camera.fov, aperture: lens, iso}) : null;
     // The light that was measured stays in `sum`. The other sums are free by now.
     if (taken) record({light: sum, spare: [colour, glow, gloss], width, height, fov: camera.fov, exposure, seed, camera: taken});
-    run(show, taken ? colour : sum, exposure);
+    // White balanced on a grey card that faces the camera. See `balance` in scene.mjs.
+    const white = balance({lamps, sky}, camera.position.clone().sub(aim).toArray());
+    run(show, taken ? colour : sum, exposure, white);
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();
-    return {frames, reflected, camera: taken, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
+    return {frames, reflected, camera: taken, white, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
   /** The light in the last photograph before lens, sensor and tone curve: red, green, blue and a zero for each pixel.
