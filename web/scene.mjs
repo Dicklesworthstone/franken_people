@@ -250,8 +250,13 @@ export function illuminate(scene,setup,level,surrounded) {
     // The photograph's lamps from their centres, as bright as the portrait's are for their own.
     headshot:[[0xf3f7ff,1.81,-.495,.884,.854],[0xf3f7ff,.33,1.611,.432,-.263],[0xf8fbff,.34,.889,.584,-.854]]
   }[setup];
-  for (const args of lights) light(...args);
-  return lights;
+  // In the studio the lamps follow the photograph's exposure, as the sky in surround() does. They were matched to it
+  // at these exposures.
+  const matched={daylight:2.2,window:3.2,portrait:2.6,softbox:2.4,rim:2.7,overcast:2.6,headshot:2.6}[setup];
+  const dim=surrounded?rig(setup,1).exposure/matched:1;
+  const placed=lights.map(([color,intensity,...at])=>[color,intensity*dim,...at]);
+  for (const args of placed) light(...args);
+  return placed;
 }
 
 const FLOOR=0x6f777b;
