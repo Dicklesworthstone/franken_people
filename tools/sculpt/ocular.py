@@ -1,13 +1,14 @@
 """Eye envelope, lid rolls, canthi and fluid boundary, in cranial coordinates."""
 from math import sin, cos, pi, sqrt, hypot
-from .engine import between, bell, loft
+from .engine import between, bell, insert_sheet, loft, profile
+from .cranial import azimuth
 from .skeleton import EYE
 from .solids import pipe
 
 
 def aperture(u,side,*,pad=False):
     """Horizontal distance positive towards the temple, returned heights relative to joint."""
-    w=14.63+.14*side
+    w=12.63+.14*side
     t=u/w
     d=1-t*t
     # Use the exact margin only at the open eye. Continue each roll
@@ -15,19 +16,20 @@ def aperture(u,side,*,pad=False):
     s=.5*(d+hypot(d,.28)) if pad else max(0.,d)
     # The upper margin peaks medially. The low point of the lower arc
     # lies further out, then rises into the lateral canthus.
-    tilt=.079*u-.85*t*t+.2*side
-    upper=tilt+(3.72-.12*side)*s**.76*(1-.26*t)-.22*bell(t,.68,.36)*s
-    lower=tilt-(5.24+.08*side)*s**.78*(1+.18*t)+.54*bell(t,-.76,.24)*s
+    tilt=.104*u-.76*t*t+.2*side
+    upper=tilt+(3.46-.11*side)*s**.76*(1-.32*t)-.22*bell(t,.68,.36)*s
+    lower=tilt-(4.72+.12*side)*s**.78*(1+.21*t)+.54*bell(t,-.76,.24)*s
     return upper,lower
 
 
-RADIUS=15.26
-EDGE=13.0
+RADIUS=12.10
+RISE=1.08
+EDGE=10.36
 
 
 def cornea(r):
     """Local corneal relief on a rotationally symmetric sclera."""
-    return .64*(1.-(r/6.02)**2)*between(r,6.02,5.32)
+    return RISE*(1.-(r/6.02)**2)*between(r,6.02,5.32)
 
 
 def optical(u,v):
@@ -47,7 +49,7 @@ def orbit(x,z,y,inspection=False):
     superior,inferior=aperture(u,side)
     d=abs(u)
     bank=max(v-superior,inferior-v)
-    tip=(d-14.24)*.92
+    tip=(d-11.72)*.92
     margin=.5*(bank+tip+hypot(bank-tip,.44))
     if margin>17 or d>25:return y
     superior,inferior=aperture(u,side,pad=True)
@@ -71,35 +73,35 @@ def orbit(x,z,y,inspection=False):
     # Keep some exposed lid between crease and lashes, narrowing to
     # nothing at the inner corner. Support over the globe is checked
     # again below, before cutting the aperture.
-    arc=superior+3.28-.87*bell(u,-11,5)+.24*bell(u,6,5)-.018*u+.13*side
+    arc=superior+3.46-1.12*bell(u,-9.6,5)+.38*bell(u,5.3,5)-.025*u+.13*side
     # Fade the crease before the inner corner. The lower roll is
     # fullest below the pupil and merges into the cheek towards the ear.
     rim=.39*bell(edge,.78,.82)
-    crease=1.69*bell(v,arc,.68)
-    hood=(2.05+1.04*bell(u,5,10))*bell(v,arc+2.34,3.03)
-    fan=between(u,-9.,-3.)*between(u,16.54,10.86)
+    crease=1.10*bell(v,arc,.64)
+    hood=(1.41+.69*bell(u,5,10))*bell(v,arc+2.44,3.06)
+    fan=between(u,-9.,-3.)*between(u,14.4,9.36)
     plate=fan*bell(v,arc-1.38,1.25)*between(edge,.78,1.86)
-    crease+=fan*1.23*bell(v,arc+.49,.82)
-    hood+=fan*.61*bell(v,arc+3.77,2.61)
-    roll=.68*bell(v,inferior-1.64,2.13)
-    transition=.46*bell(v,inferior-3.44+.004*u*u-.12*u,1.39)*bell(u,-2,13.)
+    crease+=fan*.84*bell(v,arc+.34,.72)
+    hood+=fan*.33*bell(v,arc+3.77,2.61)
+    roll=.34*bell(v,inferior-1.53,2.27)
+    transition=.25*bell(v,inferior-3.44+.004*u*u-.12*u,1.39)*bell(u,-2,13.)
     bottom=between(u,-13.,-7.)*between(u,18.,12.)*between(inferior-v,1.42,3.12)
-    roll+=.70*bottom*bell(v,inferior-2.7,1.78)
-    transition+=.63*bottom*bell(v,inferior-4.95+.031*u+.009*u*u,1.23)
-    fold=(crease+transition-roll-rim-hood-.72*plate)*along
+    roll+=.30*bottom*bell(v,inferior-2.82,2.18)
+    transition+=.23*bottom*bell(v,inferior-4.95+.031*u+.009*u*u,1.67)
+    fold=(crease+transition-roll-rim-hood-.44*plate)*along
     # Form narrow wells in the skin. The lacrimal lake and globe occupy
     # these wells. Their openings remain determined by the mobile lids.
-    well=4.15*between(margin,.69,-.94)
-    weight=between(edge,12.6-4.2*top,-.82)*between(d,22.4,10.7)
+    well=4.15*between(margin,.69,-.94)*between(d,11.61,10.14)
+    weight=between(edge,11.4-3.8*top,-.82)*between(d,19.4,9.4)
     surface=y+(lid-y)*weight+fold
     # Turn the flexible upper fold down to the temporal corner.
     # It becomes a thin second crease just beyond the canthus.
     pad=between(u,-16.,-4.)*between(u,20.,9.)*between(edge,.48,1.61)
-    surface-=1.05*bell(v,arc+1.33,1.32)*pad
-    surface+=.32*bell(v,arc-.37,.85)*bell(u,10.,6.2)*pad
-    surface-=.82*bell(u,8.7,7.4)*bell(v,-6.6+.18*u,4.2)*between(edge,.8,3.)
+    surface-=.57*bell(v,arc+1.33,1.32)*pad
+    surface+=.20*bell(v,arc-.37,.85)*bell(u,10.,6.2)*pad
+    surface-=.71*bell(u,8.7,7.4)*bell(v,-9.1+.18*u,4.9)*between(edge,1.2,3.8)
     # The lateral lid is continuous with a smooth pad under the brow.
-    surface-=1.91*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
+    surface-=1.46*bell(u,14.,7.8)*bell(v,6.1-.14*u,4.8)*between(edge,.4,4.)
     surface-=1.32*bell(u,14.7,7.8)*bell(v,-5.,6.5)
     # Return the lower edge under the upper lid at the temple. Its
     # crease fades as the two shelves merge behind the last lashes.
@@ -116,15 +118,29 @@ def orbit(x,z,y,inspection=False):
     # Step from the wet edge to the skin of the lash row over roughly
     # two millimetres of depth. Follow the turn at each canthus
     # and fade into the soft tissue outside the opening.
-    thickness=1.93+.14*top-.17*bell(u,-12.,3.)
+    thickness=2.02+.15*top-.12*bell(u,-10.,3.)
     # Keep the lower bank broad as it turns into the lacrimal lake.
     lower=between(v,inferior+1.1,inferior-.17)
-    thickness+=lower*(.21+.16*bell(u,-11.4,2.7))
-    edge=globe+thickness*(1.-2.*between(margin,-.54,.54))
-    cover=between(margin,1.93,.71)*between(margin,-1.3,-.47)*between(d,14.16,11.8)
+    thickness+=lower*(.20+.14*bell(u,-9.5,2.7))
+    # The front of the plate is nearly upright. From the lashes,
+    # turn it in, under the hood. Spread the other bank out into the
+    # cheek. Only the centre has a distinct roll beneath the lid.
+    h=v-superior
+    upper_bank=optical(u,superior)-thickness
+    upper_bank+=.17*h+.48*bell(v,arc,.57)
+    lift=between(h,1.,2.1)*between(h,9.,3.5)*between(d,15.,8.5)
+    surface+=lift*(upper_bank-surface)*.64
+    h=inferior-v
+    lower_bank=optical(u,inferior)-thickness
+    lower_bank-=.39*bell(u,0.,7.4)*bell(h,2.2,1.68)
+    lower_bank+=.13*bell(u,7.,5.2)*bell(h,4.4,1.55)
+    descend=between(h,1.,1.72)*between(h,9.2,4.)*between(d,14.7,9.)
+    surface+=descend*(lower_bank-surface)*.68
+    edge=globe-thickness*margin/hypot(margin,.153)
+    cover=between(margin,1.93,.71)*between(margin,-1.3,-.47)*between(d,11.92,10.2)
     if inspection:
         edge=min(edge,globe)
-        outside=surface+(globe-surface)*between(margin,.52,-.68)*between(d,15.2,13.42)
+        outside=surface+(globe-surface)*between(margin,.52,-.68)*between(d,12.4,11.15)
     else:
         outside=surface+well*weight
     surface=outside+(edge-outside)*cover
@@ -134,22 +150,73 @@ def orbit(x,z,y,inspection=False):
         span=(superior-inferior)*.5
         inset=max(0.,-margin-.62)
         depth=2.25+.36*inset*(1.-.5*inset/max(.15,span-.62))
-        bowl=between(-margin,.3,.62)*between(d,14.2,12.9)
+        bowl=between(-margin,.3,.62)*between(d,11.92,10.63)
         surface+=bowl*(globe+depth-surface)
+    if not inspection:
+        # Round the lining as it turns toward each ligament. Following
+        # the steep equator all the way into the pocket pinches its
+        # two walls together behind the corner of the eye.
+        end=EYE[1]-6.05
+        pocket=between(d,7.,9.8)*between(d,14.7,12.1)*between(margin,6.,2.)
+        surface-=.5*(surface-end+hypot(surface-end,1.22))*pocket
     # The nasal bridge supports the inner fold above the turning
     # cornea. Carry this extra depth over the edge into the cheek.
-    lake=between(u,-8.,-13.5)*between(u,-22.,-16.)
+    lake=between(u,-6.8,-11.5)*between(u,-20.,-14.)
     surface-=1.12*lake*bell(v,-1.8,5.7)
     return surface
+
+
+def attach(studio,solid,n,zs,surface):
+    """Run native sheet rows along both wet margins of the close-up head.
+
+    A level ring can land anywhere across a steep lash bank. Keep the
+    actual surface equation and the perimeter of the port, but give each
+    bank the same samples through its turn all the way along the lid.
+    """
+    def row(v):
+        return min(range(len(zs)),key=lambda i:abs(zs[i]-EYE[2]-v))
+    foot,top=row(-15.),row(15.)
+    low,high=row(-4.18),row(3.26)
+    rows=range(foot,top+1)
+    for side,name in [(1,'left'),(-1,'right')]:
+        at=row(0.)*n
+        u=[side*p[0]-EYE[0] for p in solid.points[at:at+n]]
+        cols=[i for i in range(n//3,2*n//3) if abs(u[i])<17.]
+        if not cols or cols!=list(range(min(cols),max(cols)+1)):
+            raise ValueError('unexpected eyelid port')
+        paths={}
+        for i in cols:
+            if abs(u[i])>=15.6:continue
+            # Continue the outermost course laterally and then ease
+            # into level rows. Drawing the turn backwards over the
+            # aperture twists the plies in the corner of the eye.
+            a,b=aperture(max(-11.48,min(u[i],11.48)),side)
+            path=[(foot,zs[foot]-EYE[2]),(low-9,b-2.23),(low-5,b-.58),
+                  (low-3,b-.22),(low,b),(low+3,b+.22),(low+5,b+.58),
+                  (high-5,a-.58),(high-3,a-.22),(high,a),(high+3,a+.22),
+                  (high+5,a+.58),(high+9,a+2.23),(top,zs[top]-EYE[2])]
+            if any(l>=r or v>=w for (l,v),(r,w) in zip(path,path[1:])):
+                raise ValueError('reversed eyelid course')
+            paths[i]=path
+        design=[]
+        for k in rows:
+            for i in cols:
+                p=solid.points[k*n+i]
+                if i in paths and k not in (foot,top):
+                    v=profile(paths[i],k)[0]
+                    z=p[2]+(v+EYE[2]-p[2])*between(abs(u[i]),15.6,11.48)
+                    p=(*surface(azimuth(i,n),z),z)
+                design.append(p)
+        insert_sheet(studio,'lids_'+name,'lids',solid,rows,cols,n,design,wall=.008)
 
 
 def globe(side,n=144,rows=90):
     """Scleral cap with a central corneal bulge and closed posterior pole."""
     rings=[]
     for j in range(rows+1):
-        # Stop 0.07 radians short of the poles. The closed planar cap then
-        # retains a resolvable arc at the pack's one-micrometre precision.
-        a=(j/rows-.5)*(pi-.14)
+        # Leave a cap roughly 1.05 mm in radius. A smaller ring can
+        # lose consecutive turns at the pack's one-micrometre precision.
+        a=(j/rows-.5)*(pi-2*.087)
         v=RADIUS*sin(a)
         row=[]
         for i in range(n):
@@ -167,9 +234,9 @@ def globe(side,n=144,rows=90):
 def boundary(side,upper=False):
     path=[]
     for j in range(60):
-        u=-12.76+j/59*25.86
-        v=aperture(u,side)[0 if upper else 1]+(-.044 if upper else .026)
-        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-8.,-13.5)*bell(v,-1.8,5.7),EYE[2]+v))
+        u=-9.88+j/59*20.06
+        v=aperture(u,side)[0 if upper else 1]+(-.032 if upper else .021)
+        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-6.8,-11.5)*bell(v,-1.8,5.7),EYE[2]+v))
     return pipe(path,.1 if upper else .146,.115,n=10)
 
 
@@ -180,24 +247,27 @@ def caruncle(side):
         a=pi*(i/20-.5)*.955
         # Fill the medial recess before turning towards the lower lid.
         # Widen the base and trail a narrow wing into the lower meniscus.
-        v=-1.98+1.37*sin(a)
-        edge=-13.91-.85*sin(a)
+        v=-1.93+1.41*sin(a)
+        edge=-11.29-.69*sin(a)
         row=[]
         for j in range(44):
             b=2*pi*j/44
             height=cos(a)
-            u=edge+side*(2.17-.38*sin(a))*height*cos(b)
+            u=edge+side*(1.94-.32*sin(a))*height*cos(b)
             # Keep the foot below the skin. Follow the globe with a
             # thin layer, a rounded ridge and a shallow oblique furrow.
-            along=between(u,-13.65,-11.4)
-            mound=bell(u,-13.16-.3*(v+1.8),.70)*bell(v,-1.92,.87)
-            fold=bell(u,-12.31-.24*(v+1.8),.20)*bell(v,-1.75,1.06)
+            along=between(u,-11.07,-9.1)
+            mound=bell(u,-10.62-.3*(v+1.8),.70)*bell(v,-1.92,.87)
+            fold=bell(u,-9.93-.24*(v+1.8),.20)*bell(v,-1.75,1.06)
             # The corneal dome sweeps under the upper wing in adduction.
             # Leave the medial insertion buried and clear the dome at
             # the lateral edge, even at full combined turn and vergence.
-            wing=between(u,-13.68,-12.94)
-            rise=wing*(.25+.26*along+.21*between(v,-2.55,-1.25))
-            front=optical(u,v)-.71+.24*along-.19*mound+.09*fold-rise
+            # The sphere through the corneal pole bounds every rigid
+            # turn. Blend into that envelope before reaching the wing.
+            pole=EYE[1]-sqrt(max(0.,(RADIUS+RISE)**2-u*u-v*v))
+            base=optical(u,v)-.71+.24*along
+            front=base+min(0.,pole-.28-base)*between(u,-12.8,-11.65)
+            front+=-.19*mound+.09*fold
             row.append((side*(EYE[0]+u),front+(.28-.16*along)*height*sin(b)))
         rings.append((EYE[2]+v,row))
     return loft(rings)
