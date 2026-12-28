@@ -310,6 +310,34 @@ try {
   const dark={lux:0,above:0xffffff,below:0xffffff},lamp={at:[0,1,1e-4],half:[.15,.15],round:true,lux:1,color:0xffffff};
   const centre=l=>l.slice(252,260).reduce((a,b)=>a+b)/8;
 
+  // The shadow pass crops wide cones. Use the same angular falloff
+  // when deciding which reflected lamps can illuminate a receiver.
+  const trials=await page.evaluate(async()=>{
+    const {projectedCone,choose}=await import('/bounce.mjs');
+    const {proposals}=await import('/exposure.mjs');
+    const seen=[{point:{x:0,y:0,z:1},normal:{x:0,y:0,z:-1}}];
+    function odds(cosines,beam){
+      const places=cosines.map(z=>({at:{x:0,y:0,z:0},normal:{x:Math.sqrt(1-z*z),y:0,z},
+        color:[1,1,1],limit:.01,keep:0,beam}));
+      return choose(places,seen,1).map(k=>k.odds);
+    }
+    return {wide:projectedCone(0),narrow:projectedCone(1),
+      cropped:odds([.03,.7],projectedCone(0)),faded:odds([.6,.8],[.5,.9]),
+      matte:odds([.25,.75]),rays:[proposals(32,.02,.3),proposals(32,.3,.3),proposals(512,.02,.3)]};
+  });
+  record('widest projected cone',trials.wide[0],Math.cos(1.5),1e-12);
+  assert.equal(trials.wide[0],trials.wide[1]);
+  record('narrowest projected cone',trials.narrow[0],Math.cos(.02),1e-12);
+  assert.equal(trials.narrow[1],1);
+  assert.deepEqual(trials.rays,[96,12,12]);
+  // One fifth of the weight still goes by total power alone. A missed
+  // cone gets .1 of the pair. Smoothstep at a quarter is .15625.
+  for(const [name,expected] of [['cropped',.1],['faded',.225],['matte',.3]]){
+    const [a,b]=trials[name];
+    record('first lamp share, '+name,a,expected,1e-9);
+    record('total lamp share, '+name,a+b,1,1e-9);
+  }
+
   // A matte surface returns albedo/pi of the light that falls on it, from a lamp or from the sky.
   let shot=await page.evaluate(row,{boxes:[],lamps:[lamp],sky:dark,count:128,span:.1});
   const open=shot.albedo/Math.PI;

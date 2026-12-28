@@ -106,7 +106,8 @@ export function createTracer(scene) {
  * That leaves the mean as it was (Talbot and others, Importance Resampling for Global Illumination, 2005).
  *
  * Every place has {at, normal, color, limit, keep}: its light in red, green and blue, the distance below which it grows
- * no brighter, and a number from 0 to 1 that stays with its ray. So a lamp does not come and go while a film moves on
+ * no brighter, and a number from 0 to 1 that stays with its ray. Optional `beam` holds the cosines at the outer and
+ * inner edge of the projected cone. Keeping the number with the ray helps a lamp stay put as a film moves on
  * a little. Returns {index, odds, tint} for about `count` of them. Divide the light by the odds and multiply it by the
  * tint. By chance the lamps would come out a few percent too bright, too dark or too red as a whole. The tint gives
  * them together the light that all places send to the points in `seen`.
@@ -114,10 +115,20 @@ export function createTracer(scene) {
 export function choose(places, seen, count) {
   const bright = places.map(p => Math.max(...p.color));
   const given = (i, {point, normal: facing}) => {
-    const {at, normal, limit} = places[i], light = bright[i];
+    const {at, normal, limit, beam} = places[i], light = bright[i];
     const x = point.x - at.x, y = point.y - at.y, z = point.z - at.z, square = x * x + y * y + z * z;
     const out = x * normal.x + y * normal.y + z * normal.z, into = -(x * facing.x + y * facing.y + z * facing.z);
-    return out > 0 && into > 0 ? light * out * into / square / Math.max(square, limit * limit) : 0;
+    if (out <= 0 || into <= 0) return 0;
+    const fall = light * into / Math.max(square, limit * limit);
+    if (!beam) return fall * out / square;
+    // A cosine describes the average over many cones. This ray has
+    // already chosen its cone. Do not spend a near lamp on a receiver
+    // which that particular cone will miss, even without occlusion.
+    const d = Math.sqrt(square), cos = out / d;
+    if (cos <= beam[0]) return 0;
+    if (cos >= beam[1]) return fall / d;
+    const t = (cos - beam[0]) / (beam[1] - beam[0]);
+    return fall / d * t * t * (3 - 2 * t);
   };
   // The eye sees ratios. So an error counts against the light that its point gets from all places.
   const total = list => list.reduce((a, b) => a + b, 0);
@@ -171,6 +182,14 @@ export function cone(t) {
   }
   const outer = (low + (mark - edges[low]) / (edges[high] - edges[low])) / size;
   return [outer, Math.min(1, SOFT * outer)];
+}
+
+/** Cosines of the cone we can actually project. Clamp the inner edge
+ * too, since a very wide cone can lose its penumbra when cropped. */
+export function projectedCone(edge) {
+  const [outer, inner] = cone(edge);
+  const rim = Math.max(Math.cos(1.5), Math.min(Math.cos(.02), outer));
+  return [rim, Math.max(rim, inner)];
 }
 
 /** A direction inside a cone about `axis`, spread evenly over its solid angle. */

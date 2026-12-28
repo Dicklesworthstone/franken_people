@@ -4,7 +4,7 @@ import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { createComb, createStrands } from '/fibre.mjs';
-import { choose, cone, createTracer, within } from '/bounce.mjs';
+import { choose, projectedCone, createTracer, within } from '/bounce.mjs';
 import { createCamera, settings } from '/camera.mjs';
 import { balance } from '/scene.mjs';
 
@@ -28,8 +28,16 @@ const BIAS = -1e-4;
 const NEAREST = .1;
 /** Light from skin and floor changes little over this distance on skin, in metres. In a close-up less, a share of the picture. */
 const EVEN = [.03, .05];
-/** Rays that look for a place, for each lamp that reflected light gets. */
 const SEARCH = 12;
+
+/** A close view puts more incident rays on a small part of the scene.
+ * For a few reflected lamps, one chance hit can otherwise stand for an
+ * entire fold. Scale the search with the ratio of areas, bounded both
+ * per lamp and in total. A wide shot keeps the ordinary search. */
+export function proposals(count, close, radius) {
+  const focus = Math.min(8, (radius / close) ** 2);
+  return Math.max(SEARCH, Math.min(Math.ceil(SEARCH * focus), Math.ceil(4096 / count)));
+}
 
 /** Points that fill a cube of any dimension evenly, however many are taken (Roberts, 2018). */
 export function spread(dimensions) {
@@ -247,7 +255,7 @@ export async function createExposure(renderer, canvas) {
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
-    pose, exposure = 1, skins = [], bounce = 0, search = SEARCH, iso, seed = 0}) {
+    pose, exposure = 1, skins = [], bounce = 0, search, iso, seed = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
     const background = scene.background, black = new T.Color(0);
@@ -380,7 +388,8 @@ export async function createExposure(renderer, canvas) {
       const total = light.reduce((a, b) => a + b, 0), landed = [];
       let rays = 0;
       // Many rays pass the person by. They count, but need no frame.
-      while (rays < search * bounce) {
+      const attempts = search ?? proposals(bounce, close, radius);
+      while (rays < attempts * bounce) {
         const [s, t, u, v, pick, edge, turn, keep] = chance(rays++);
         let k = 0, left = pick * total;
         while (k < sources.length - 1 && left >= light[k]) left -= light[k++];
@@ -406,7 +415,7 @@ export async function createExposure(renderer, canvas) {
         const color = spot.color.toArray().map((c, i) => c * hit.share[i]), at = hit.point.addScaledVector(hit.normal, 1e-3);
         // Each ray stands for a piece of the surface.
         const piece = hit.distance ** 2 / density / Math.max(.05, -along.dot(hit.normal));
-        landed.push({at, normal: hit.normal, color, power, edge, piece, keep, ahead: [turn, s]});
+        landed.push({at, normal: hit.normal, color, power, beam: projectedCone(edge), piece, keep, ahead: [turn, s]});
       }
       // Ask what the picture shows, and give most lamps to the places that matter there.
       const seen = [], glance = spread(2);
@@ -417,7 +426,7 @@ export async function createExposure(renderer, canvas) {
       }
       const reached = piece => Math.max(.003, .5 * Math.sqrt(piece / rays));
       const kept = choose(landed.map(l => ({at: l.at, normal: l.normal, color: l.color.map(c => l.power * c),
-        limit: reached(l.piece), keep: l.keep})), seen, bounce).map(({index, odds, tint}) => {
+        limit: reached(l.piece), keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
         const l = landed[index], hue = l.color.map((c, i) => c * tint[i]);
         // The renderer takes no colour above 1.
         const top = Math.max(...hue) || 1;
@@ -449,15 +458,15 @@ export async function createExposure(renderer, canvas) {
       const unlit = () => { for (const {m} of own) matte(m).color.set(0); };
       // Hair and eyes reflect too. A pixel that they share with skin must know which light is theirs.
       const both = own.length ? [[glow, scene, lit], [gloss, scene, unlit]] : [[sum, scene]];
-      for (const [j, {at, normal, color, power, edge, limit}] of kept.entries()) {
+      for (const [j, {at, normal, color, power, beam, limit}] of kept.entries()) {
         const zoom = NEAREST / limit;
         spot.position.copy(at);
         spot.target.position.copy(at).add(normal);
         spot.color.setRGB(...color);
         spot.intensity = power * zoom * zoom;
         // Together these soft cones shine with the cosine of the angle from the normal, as a matte surface does.
-        const [outer, inner] = cone(edge).map(Math.acos);
-        spot.angle = Math.max(.02, Math.min(1.5, outer));
+        const [outer, inner] = beam.map(Math.acos);
+        spot.angle = outer;
         spot.penumbra = Math.max(0, 1 - inner / spot.angle);
         Object.assign(spot.shadow, {focus: 1, normalBias: 1e-3});
         Object.assign(spot.shadow.camera, {near: 2e-3, far: 2 * reach});
