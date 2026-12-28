@@ -11,6 +11,10 @@ import { createCamera, settings } from '/camera.mjs';
 const HEADROOM = 256;
 /** Distance of the sun and of the sky from the subject, in metres. */
 const FAR = 12;
+/** A camera's picture profile steepens the tones about middle grey by this power and keeps their hue. Its shoulder
+ * is the Khronos PBR Neutral curve, which leaves colours below it as they are. AgX, used before, took the ratio of red
+ * to green in lit skin from 1.9 to 1.4 and left it the pale peach of a mannequin. */
+const CONTRAST = 1.2;
 /** How far the shadow map stays clear of the surfaces in it, as a share of its depth. */
 const BIAS = -1e-4;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
@@ -80,7 +84,7 @@ export async function createExposure(renderer, canvas) {
   canvas.after(screen);
   context.configure({device, format, alphaMode: 'opaque'});
   const output = await createGpuAnimationOutput(device,
-    {format, toneMapping: 'agx', agxLook: 'medium-high', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
+    {format, toneMapping: 'neutral', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
 
   // The canvas only carries linear light to the sum. `output` applies the tone curve to the average.
   renderer.toneMapping = T.LinearToneMapping;
@@ -98,9 +102,12 @@ export async function createExposure(renderer, canvas) {
       if (any(p.xy >= textureDimensions(frame))) { return; }
       sum[p.y * info.width + p.x] += vec4f(textureLoad(frame, p.xy, 0).rgb * info.weight, 0.0);
     }
+    // For \`show\` the weight is the exposure, which the tone curve applies after it.
     @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
       if (any(p.xy >= textureDimensions(image))) { return; }
-      textureStore(image, p.xy, vec4f(sum[p.y * info.width + p.x].rgb, 1.0));
+      let c = sum[p.y * info.width + p.x].rgb;
+      let grey = max(dot(c * info.weight, vec3f(.2126, .7152, .0722)), 1e-6) / .18;
+      textureStore(image, p.xy, vec4f(c * pow(grey, ${(CONTRAST - 1).toFixed(4)}), 1.0));
     }`});
   const join = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'join', module: device.createShaderModule({code: /* wgsl */`
     @group(0) @binding(0) var<storage, read> more: array<vec4f>;
@@ -515,7 +522,7 @@ export async function createExposure(renderer, canvas) {
     const taken = iso ? settings({height, fov: camera.fov, aperture: lens, iso}) : null;
     // The light that was measured stays in `sum`. The other sums are free by now.
     if (taken) record({light: sum, spare: [colour, glow, gloss], width, height, fov: camera.fov, exposure, seed, camera: taken});
-    run(show, taken ? colour : sum, 1);
+    run(show, taken ? colour : sum, exposure);
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();

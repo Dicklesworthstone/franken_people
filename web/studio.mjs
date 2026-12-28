@@ -194,6 +194,7 @@ async function boot() {
   }
   const setup=options.get('light')||(interactive&&height<.6?'portrait':'daylight');
   if(setup==='portrait')scene.background.set(0x16181b);
+  if(setup==='headshot')scene.background.set(0x0b0c0e);
   const focus=box.getCenter(new T.Vector3());
   const level=height<.6?focus.y+.04:box.max.y-.15;
   if(photo&&viewing)status.textContent='Exposing photograph…';
@@ -508,7 +509,7 @@ async function boot() {
       }
     }
     if(angles)menu('Camera',angles,seen.view,view=>Object.assign(seen,{view,scale:1}));
-    const setups={portrait:'Portrait',daylight:'Daylight',softbox:'Softbox',window:'Window',overcast:'Overcast',rim:'Rim'};
+    const setups={portrait:'Portrait',headshot:'Headshot',daylight:'Daylight',softbox:'Softbox',window:'Window',overcast:'Overcast',rim:'Rim'};
     menu('Light',setups,setup,light=>{
       const next=paused({...seen,time});
       next.set('light',light);
