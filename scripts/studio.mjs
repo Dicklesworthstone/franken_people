@@ -15,6 +15,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},'match-head':{type:'string'},
   'record-gain':{type:'boolean'},linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
+  'flat-iris':{type:'boolean'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
@@ -34,6 +35,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
   console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
+  console.log('--flat-iris keeps the exported eye map fixed to compare with the view through the cornea.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
   console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
@@ -52,6 +54,7 @@ if(opt['match-head']!==undefined){
 const depth=opt['body-focus-z-m'];
 const bodyCapture=opt.capture && (opt.shots??'body').split(',').some(s=>s.split(':')[0]==='body');
 if(opt.clay && editing)throw Error('--clay needs a model file');
+if(opt['flat-iris'] && (editing||opt.clay||opt['cornea-key']))throw Error('--flat-iris needs a colour model');
 if(opt['body-midline'] && !bodyCapture)throw Error('Expected --body-midline with a body capture');
 if(depth!==undefined && (!bodyCapture || !depth.trim() || !Number.isFinite(Number(depth))))
   throw Error('Expected --body-focus-z-m with a finite depth in metres and a body capture');
@@ -90,7 +93,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','fine_hair.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs'];
+const pages = editing ? ['forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs'] : ['studio.mjs','exposure.mjs','fine_hair.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs','cornea.mjs'];
 for (const name of ['scene.mjs', ...pages]) {
   routes.set('/'+name,path.join(repo,'web',name));
 }
@@ -156,6 +159,7 @@ function encode({fps,count},folder){
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   (opt['cornea-key']?'&cornea-key':'')+
+  (opt['flat-iris']?'&flat-iris':'')+
   (opt['live-sampling']?'&live-sampling':'')+
   (opt['hide-scalp-hair']?'&hide-scalp-hair':'')+
   (opt['true-hair']?'&true-hair':'')+

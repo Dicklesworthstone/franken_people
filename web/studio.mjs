@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
 import { SENSITIVITY } from '/camera.mjs';
+import { corneas as bindEyes, opticsInfo } from '/cornea.mjs';
 import { bothSides, fineHair, strands } from '/fine_hair.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
 
@@ -164,6 +165,8 @@ async function boot() {
   const samples=preset==='parity'||options.has('forward')?4:1;
   const brows=photo||clay||options.has('true-hair')?null:fineHair(model.scene,samples);
   let thinHair=null;
+  const flat=options.has('flat-iris');
+  const throughEyes=flat||clay||corneaKey?null:bindEyes(model,T);
   const surfaceDraws=splitInspection(model);
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
@@ -387,8 +390,9 @@ async function boot() {
     // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
     const lens=.0035,reachM=headFrame?.reachM??bounds?.radius;
     const aim=headFrame?new T.Vector3(...headFrame.aim):photo?bounds.center.clone().add(travel(time)):undefined;
+    throughEyes?.(camera);
     const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:sharp,
-      pose:open?s=>focusing(keys,time+s*open):undefined,
+      pose:open?s=>{const focus=focusing(keys,time+s*open);throughEyes?.(camera);return focus;}:undefined,
       // Each picture of a film has noise of its own, and always the same.
       aim,radius:reachM*1.05,seed:Math.round(time*1e5)}):undefined;
     thinHair=brows?.(camera,canvas.height)??null;
@@ -409,6 +413,7 @@ async function boot() {
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
       fineHair:thinHair,hiddenScalpStrands,
+      cornea:throughEyes?opticsInfo:flat?{model:'flat-iris'}:undefined,
       headClipping:photo&&view==='head'&&fittedHead?
         {nearM:camera.near,farM:camera.far}:undefined,
       // The browser can shrink the canvas to the viewport when saving the picture.
@@ -557,6 +562,7 @@ async function boot() {
       then=now;
       const rendered={...seen,time};
       place([rendered],time);
+      throughEyes?.(camera);
       thinHair=brows?.(camera,canvas.height)??null;
       await renderer.renderAsync(scene,camera);
       if(errors.length)throw Error(errors.join('\n'));

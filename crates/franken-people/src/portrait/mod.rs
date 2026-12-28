@@ -218,6 +218,7 @@ impl Body {
             "asset":{"version":"2.0","generator":"FrankenPeople","extras":{"id":self.person().id,
                 "model":self.report().model,"shapeBasis":self.report().basis_sha256,
                 "portrait":PORTRAIT_SHA256,"appearance":self.appearance,"hair":growth.style,
+                "irisChart":"frankenpeople.iris/1",
                 "source":"Original Sculta construction and procedural materials"}},
             "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat","KHR_materials_specular"],
             "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,

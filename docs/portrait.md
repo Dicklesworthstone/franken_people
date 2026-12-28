@@ -738,6 +738,49 @@ joins the two sides of each end ring at matching X coordinates. The
 and area after coordinates are rounded to micrometres. The `solids` step
 of the gaze study checks the fitted surfaces in the delivered GLBs.
 
+### Follow the pupil through the cornea
+
+Export a fresh detailed head. Move the camera, hold the lamp and gaze
+still, then repeat with the exported colours fixed on the globe.
+
+```bash
+node scripts/test_cornea.mjs
+people portrait --example adult --preset stand -o eye.glb
+node scripts/studio.mjs eye.glb --capture eye-depth --light portrait \
+  --shots iris:0,iris:30,iris:60,iris:0 --width 662 --height 484 \
+  --photo 64 --bounce 16 --camera 125
+node scripts/studio.mjs eye.glb --capture eye-flat --light portrait \
+  --shots iris:0,iris:30,iris:60,iris:0 --width 662 --height 484 \
+  --photo 64 --bounce 16 --camera 125 --flat-iris
+```
+
+Check the input and renderer hashes, lens and lights in both captures.
+Read `shots[].result.cornea` for the active model and its dimensions.
+At an oblique angle the apparent pupil should shift relative to the
+reflection. At the repeated first view, look for any drift or blur.
+
+Detailed GLBs declare the 32 mm iris chart in
+`asset.extras.irisChart`. For `frankenpeople.iris/1` the
+[studio](../web/cornea.mjs) transforms the camera into each eye joint,
+traces rays through the authored cap and a curved posterior surface, and
+samples the procedural iris in a plane 3.60 mm behind the front pole.
+Distances here are in the unfitted eye. The posterior radius of 6.8 mm,
+central thickness of 0.50 mm and refractive indices of 1.376 and 1.336
+come from the [Gullstrand schematic eye](https://web.pa.msu.edu/courses/2011fall/PHY431/Handouts/PHY431FinalReview2011.pdf#page=35).
+The plane depth is an authoring choice. The
+[ray check](../scripts/test_cornea.mjs) independently solves a section
+through the pupil with signed angles and bisection.
+
+The chart already gives the apparent frontal diameter. Invert that
+magnification before sampling. The correction fades at the edge of the
+clear zone so that scleral vessels keep their positions. The studio uses
+one central view per eye and pose. It does not trace a separate ray from
+each point on the camera aperture. Glints and shadows still come from
+the lit, skinned triangles. Other viewers can display the fixed GLB
+texture. Earlier unmarked models, clay views and the isolated black
+cornea diagnostic skip the correction. This study cannot assess vision
+or establish photographic acceptance.
+
 ### Measure lid thickness and reflections
 
 ```bash
