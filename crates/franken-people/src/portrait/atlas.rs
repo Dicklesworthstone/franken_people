@@ -18,7 +18,13 @@ pub(super) struct Mark {
     pub colour: Point,
     /// Height above the solid in millimetres.
     pub height: f64,
+    /// Specular reflectance against that of skin on average, which is 1.
+    pub gloss: f64,
 }
+
+/// The most gloss a relief image holds. Its alpha stores the share of this, and the materials of skin
+/// raise their specular colour by it.
+pub(super) const GLOSS_TOP: f64 = 1.2;
 
 /// Light that a texel of even skin returns, in sRGB. It leaves room for paler marks.
 pub(super) const EVEN: f64 = 236.5;
@@ -436,7 +442,7 @@ impl Sheet {
     /// Paint the sheet. `laid` holds the points that it was laid out with. `points` are the places
     /// that `mark` knows them by, with their normals, and `extra` holds three more values for each
     /// of them, or nothing. `mark` is asked for every texel with all three in between.
-    /// Returns the colour and the relief as images.
+    /// Returns the colour and the relief as images. The alpha of the relief is the gloss.
     pub(super) fn paint(
         &self,
         laid: &[Point],
@@ -480,9 +486,9 @@ impl Sheet {
             }
         };
         let even = super::pigment::linear([EVEN; 3])[0];
-        // The mean of some places inside one texel: height, then colour as it is stored.
+        // The mean of some places inside one texel: height, colour as it is stored, then gloss.
         let sample = |on: &Plane, x: usize, y: usize, places: &[[f64; 2]]| {
-            let (mut height, mut tint) = (0., [0.; 3]);
+            let (mut height, mut tint, mut gloss) = (0., [0.; 3], 0.);
             for [u, v] in places {
                 let (u, v) = (x as f64 + u, y as f64 + v);
                 let at = |k: usize| {
@@ -492,13 +498,19 @@ impl Sheet {
                 let m = mark(at(0), unit(at(1)), at(2));
                 height += m.height;
                 tint = add(tint, m.colour);
+                gloss += m.gloss;
             }
             let share = 1. / places.len() as f64;
             let tint = tint.map(|c| byte(srgb(even * share * c)));
-            ((share * height) as f32, tint)
+            (
+                (share * height) as f32,
+                tint,
+                byte(255. * share * gloss / GLOSS_TOP),
+            )
         };
         let mut height = vec![0_f32; n * n];
         let mut colour = vec![byte(EVEN); 3 * n * n];
+        let mut gloss = vec![byte(255. / GLOSS_TOP); n * n];
         // Hairs and pores are finer than a texel. Where neighbours differ, take more places in a second round.
         for places in [&PLACES[..1], &PLACES[1..]] {
             let first = if places.len() > 1 {
@@ -515,8 +527,11 @@ impl Sheet {
                 })
             };
             rows(
-                height.chunks_mut(n).zip(colour.chunks_mut(3 * n)),
-                |y, (h, c)| {
+                height
+                    .chunks_mut(n)
+                    .zip(colour.chunks_mut(3 * n))
+                    .zip(gloss.chunks_mut(n)),
+                |y, ((h, c), g)| {
                     let mut last = (u32::MAX, None);
                     for x in 0..n {
                         let t = owner[y * n + x];
@@ -528,14 +543,14 @@ impl Sheet {
                         }
                         let Some(on) = &last.1 else { continue };
                         let tint;
-                        (h[x], tint) = sample(on, x, y, places);
+                        (h[x], tint, g[x]) = sample(on, x, y, places);
                         c[3 * x..3 * x + 3].copy_from_slice(&tint);
                     }
                 },
             );
         }
-        let mut relief = vec![0; 3 * n * n];
-        rows(relief.chunks_mut(3 * n).zip(0..), |y, (row, _)| {
+        let mut relief = vec![0; 4 * n * n];
+        rows(relief.chunks_mut(4 * n).zip(0..), |y, (row, _)| {
             for x in 0..n {
                 let t = owner[y * n + x];
                 let slope = if t == u32::MAX {
@@ -566,15 +581,16 @@ impl Sheet {
                 // Green points up the image, and rows count down.
                 let out = unit([-slope[0], slope[1], 1.]);
                 for k in 0..3 {
-                    row[3 * x + k] = byte(127.5 + 127.5 * out[k]);
+                    row[4 * x + k] = byte(127.5 + 127.5 * out[k]);
                 }
+                row[4 * x + 3] = gloss[y * n + x];
             }
         });
         Ok([encode(n, colour)?, encode(n, relief)?])
     }
 }
 
-fn srgb(c: f64) -> f64 {
+pub(super) fn srgb(c: f64) -> f64 {
     let c = c.clamp(0., 1.);
     255. * if c <= 0.003_130_8 {
         12.92 * c
@@ -644,7 +660,8 @@ mod tests {
         (points, faces)
     }
 
-    fn pixels(image: &[u8]) -> (usize, Vec<f64>) {
+    /// Width, the values and the number of channels.
+    fn pixels(image: &[u8]) -> (usize, Vec<f64>, usize) {
         let mut reader = png::Decoder::new(std::io::Cursor::new(image))
             .read_info()
             .unwrap();
@@ -653,16 +670,26 @@ mod tests {
         (
             info.width as usize,
             data.into_iter().map(f64::from).collect(),
+            info.color_type.samples(),
         )
     }
 
     /// What a viewer reads from an image at texture coordinates.
-    fn read((n, data): &(usize, Vec<f64>), uv: [f64; 2]) -> Point {
+    fn read(image: &(usize, Vec<f64>, usize), uv: [f64; 2]) -> Point {
+        let [r, g, b, _] = read_all(image, uv);
+        [r, g, b]
+    }
+
+    /// The same with the alpha, which is zero where the image has none.
+    fn read_all((n, data, step): &(usize, Vec<f64>, usize), uv: [f64; 2]) -> [f64; 4] {
         let [x, y] = uv.map(|t| t * *n as f64 - 0.5);
         let (i, j) = (x.floor() as usize, y.floor() as usize);
         let (a, b) = (x - x.floor(), y - y.floor());
         std::array::from_fn(|k| {
-            let at = |i: usize, j: usize| data[3 * (j * n + i) + k];
+            if k >= *step {
+                return 0.;
+            }
+            let at = |i: usize, j: usize| data[step * (j * n + i) + k];
             (1. - b) * ((1. - a) * at(i, j) + a * at(i + 1, j))
                 + b * ((1. - a) * at(i, j + 1) + a * at(i + 1, j + 1))
         })
@@ -673,9 +700,11 @@ mod tests {
         let (points, faces) = block();
         let sheet = Sheet::new(&points, &faces, |_| 0, |_| 1., 256);
         let colour = |p: Point| p.map(|x| 0.3 + 0.6 * x / 60.);
+        let shine = |p: Point| 0.9 + 0.25 * p[0] / 60.;
         let mark = |p: Point, _| Mark {
             colour: colour(p),
             height: 0.2 * p[2],
+            gloss: shine(p),
         };
         let out = normals(&points, &faces);
         let images = sheet
@@ -713,6 +742,9 @@ mod tests {
             let seen = unit(add(add(mul(along, x), mul(up, y)), mul(n, z)));
             let expected = unit(sub(n, [0., 0., 0.2]));
             assert!(dot(seen, expected) > 0.9995, "{n:?} {seen:?}");
+            let gloss = read_all(&relief, middle)[3] / 255. * GLOSS_TOP;
+            let place: Point = std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3.);
+            assert!((gloss - shine(place)).abs() < 0.01, "{place:?} {gloss}");
         }
     }
 

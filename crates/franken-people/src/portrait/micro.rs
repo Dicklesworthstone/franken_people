@@ -1,7 +1,7 @@
 //! Original, periodic microrelief in millimetres and iris fibre coordinates.
 //! No sampled images or external files. All colours written to PNG use sRGB.
 use crate::{Error, Point, Result, Tone, shape::smooth};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 fn hash(x: i32, y: i32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9e3779b1) ^ (y as u32).wrapping_mul(0xbd4c8f1b);
@@ -108,65 +108,293 @@ pub(super) fn byte(x: f64) -> u8 {
     x.round().clamp(0., 255.) as u8
 }
 
-fn eye(x: f64, y: f64, pigment: f64) -> Point {
-    let r = x.hypot(y);
-    let a = y.atan2(x) / TAU + 0.5;
-    // Warm scleral base with buried vessels and a soft grey limbus.
-    let vessel = |freq: f64, radial: f64| {
-        let t = a * freq + 0.42 * noise(a * freq, r * radial, freq as i32);
-        bell(t.fract().abs(), 0.5, 0.036)
-    };
-    let vessels = (vessel(39., 0.39) + 0.56 * vessel(72., 0.86)) * smooth(r, 5.84, 13.);
-    // The outer sclera warms into the conjunctiva. The vascular
-    // colour strengthens below the thin outer margin of the lids.
-    let edge = smooth(r, 7., 14.);
-    let blood = 34. * vessels + 31. * edge;
-    let rim = bell(r, 5.96, 0.65);
-    let sclera = [
-        195. - blood * 0.40 - rim * 58.,
-        189. - blood - rim * 48.,
-        182. - blood * 0.92 - rim * 36.,
-    ];
-    if r >= 6.06 {
-        return sclera;
+/// Texels along each side of the iris and sclera map. Its 32 mm hold 32 texels to the millimetre,
+/// enough for the finest iris fibres.
+const IRIS_EDGE: usize = 1024;
+/// Radius of the iris root and of the pupil, in mm. The visible iris is 11.7 mm across on average
+/// in adults (Rüfer, Schröder and Erb 2005, Cornea 24:259). A lit studio narrows the pupil to about
+/// 4 mm.
+const ROOT: f64 = 5.9;
+const PUPIL: f64 = 2.05;
+
+/// Smooth noise along one line, from -1 to 1. It repeats after `period`.
+fn wave(x: f64, seed: i32, period: i32) -> f64 {
+    let i = x.floor() as i32;
+    let g = |k: i32| grain(k.rem_euclid(period), seed);
+    mix(g(i), g(i + 1), smooth(x - x.floor(), 0., 1.)) * 2. - 1.
+}
+
+/// A dark hollow in the iris stroma (a crypt): its centre, its radial direction, its half length
+/// along that direction and across it, and how deep it is.
+struct Crypt {
+    at: [f64; 2],
+    way: [f64; 2],
+    along: f64,
+    across: f64,
+    depth: f64,
+}
+
+/// The iris and sclera of one person, in millimetres on the front view of the globe, x to the
+/// right and y down, with the corneal apex at the origin.
+struct Eye {
+    pigment: f64,
+    seed: i32,
+    crypts: Vec<Crypt>,
+}
+
+impl Eye {
+    fn new(pigment: f64, seed: i32) -> Self {
+        // Large crypts lie just outside the collarette, smaller ones inside it and near the root.
+        let collarette = PUPIL + 0.33 * (ROOT - PUPIL);
+        let groups = [
+            (12, collarette + 0.2, collarette + 1., 0.11, 1.),
+            (7, PUPIL + 0.4, collarette - 0.2, 0.07, 0.6),
+            (18, ROOT - 0.9, ROOT - 0.3, 0.07, 0.45),
+        ];
+        let mut crypts = Vec::new();
+        for (g, (count, inner, outer, size, depth)) in groups.into_iter().enumerate() {
+            let s = seed + 40 + 10 * g as i32;
+            for j in 0..count {
+                let h = |k: i32| grain(j, s + k);
+                let (sin, cos) = (TAU * h(0)).sin_cos();
+                let r = mix(inner, outer, h(1));
+                crypts.push(Crypt {
+                    at: [r * cos, r * sin],
+                    way: [cos, sin],
+                    along: size * (1.6 + 1.6 * h(2)),
+                    across: size * (0.8 + 0.9 * h(3)),
+                    depth,
+                });
+            }
+        }
+        Self {
+            pigment,
+            seed,
+            crypts,
+        }
     }
-    // Branch from the pupil to the collarette. Fibres on either side of it
-    // have different directions. The fields meet across the angular seam.
-    let a = a + pigment * 3.16;
-    let turn = noise(a * 21., 19., 21);
-    let arc = noise(a * 43., r * 0.68, 43);
-    let theta = a + 0.006 * arc + 0.003 * (r - 3.) * turn;
-    let strand =
-        |scale: i32, warp: f64| noise(theta * f64::from(scale) + warp * r, r * 0.71, scale);
-    let broad = strand(57, 0.16);
-    let fine = strand(281, 0.24);
-    let collarette = 3.38 + 0.34 * turn + 0.18 * broad;
-    let divide = smooth(r - collarette, -0.25, 0.25);
-    let rays = mix(strand(111, -0.16), strand(153, 0.14), divide);
-    let fibre = 0.24 * broad + 0.44 * rays + 0.29 * fine;
-    let gold = bell(r, collarette, 0.19) * (0.72 + 0.61 * arc);
-    let folds = r + 0.15 * turn + 0.045 * arc;
-    let ring =
-        (bell(folds, 4.51, 0.074) + bell(folds, 4.94, 0.09)) * smooth(arc, -0.42, 0.59) * 0.24;
-    let melanin = bell(r, 2.91 + 0.24 * turn, 0.87);
-    let crypt = smooth(strand(69, -0.14), -0.21, -0.81) * bell(r, collarette + 0.21, 0.46);
-    let light = (0.82 + 0.55 * fibre + 0.36 * gold - ring - 0.53 * crypt)
-        * smooth(r, 5.71 + 0.11 * broad, 4.91)
-        * smooth(r, 2.04, 2.57);
-    let iris = [
-        31. + light * (58. + 33. * melanin),
-        32. + light * (78. - 8. * melanin),
-        30. + light * (82. - 29. * melanin),
-    ];
-    // Pigment turns grey-blue fibres brown. The fibres keep their relief.
-    let brown = [
-        20. + light * (74. + 16. * melanin),
-        12. + light * (41. + 11. * gold),
-        7. + light * 19.,
-    ];
-    let iris = crate::math::mix(iris, brown, pigment);
-    let iris = crate::math::mix([9., 6., 5.], iris, smooth(r + 0.039 * fine, 2.04, 2.16));
-    crate::math::mix(iris, sclera, smooth(r + 0.041 * fine, 5.39, 6.06))
+
+    /// Radial fibres. `u` counts them round the eye, and each one breaks and rejoins along its length.
+    fn fibres(&self, u: f64, r: f64, rho: f64, count: i32, width: f64, seed: i32) -> f64 {
+        let u = u * f64::from(count);
+        let k = (u.floor() as i32).rem_euclid(count);
+        let h = |s: i32| grain(k, seed + s);
+        let across = (u - u.floor() - 0.5) * TAU * r.max(0.5) / f64::from(count);
+        let start = h(1);
+        let gate = smooth(
+            wave(rho * (5. + 4. * start) + 13. * start, seed + 2, 1 << 20),
+            -0.35,
+            0.25,
+        );
+        bell(across, 0., width * (0.6 + 0.8 * h(0))) * gate * (0.55 + 0.45 * h(3))
+    }
+
+    /// Linear colour of the iris. Light fibres lie over a dark back that shows through the gaps.
+    fn iris(&self, x: f64, y: f64) -> Point {
+        let s = self.seed;
+        let r = x.hypot(y);
+        let turn = (y.atan2(x) / TAU).rem_euclid(1.);
+        let rho = ((r - PUPIL) / (ROOT - PUPIL)).clamp(0., 1.);
+        // The collarette lies about a third of the way out and zigzags.
+        let collarette =
+            0.3 + 0.07 * wave(turn * 11., s + 1, 11) + 0.025 * wave(turn * 46., s + 2, 46);
+        let out = smooth(rho - collarette, -0.04, 0.04);
+        // Fibres beyond the collarette wander more than those inside it.
+        let wander = 0.01 * wave(turn * 9. + 0.35 * r, s + 3, 9)
+            + 0.004 * wave(turn * 37. - 1.4 * r, s + 4, 37);
+        let u = turn + (0.35 + 0.65 * out) * wander + 0.004 * (TAU * turn * 3. + 1.3).sin() * rho;
+        let radial = 0.55 * self.fibres(u, r, rho, 150, 0.06, s + 10)
+            + 0.35 * self.fibres(u, r, rho, 290, 0.03, s + 20);
+        let fibre = if rho < collarette {
+            0.55 * self.fibres(u, r, rho, 420, 0.022, s + 30) + 0.45 * radial
+        } else {
+            radial
+        };
+        let crypt = self.crypts.iter().fold(0., |most: f64, c| {
+            let d = [x - c.at[0], y - c.at[1]];
+            let along = (d[0] * c.way[0] + d[1] * c.way[1]) / c.along;
+            let across = (d[1] * c.way[0] - d[0] * c.way[1]) / c.across;
+            most.max(c.depth * smooth(1. - along * along - across * across, 0., 0.5))
+        });
+        // Contraction furrows: broken rings in the outer third.
+        let furrow: f64 = [(0.63, 0.02), (0.75, 0.022), (0.86, 0.024)]
+            .iter()
+            .zip(0..)
+            .map(|(&(at, width), j)| {
+                let arc = smooth(
+                    wave(turn * 7. + 3.1 * f64::from(j), s + 70 + j, 7),
+                    -0.1,
+                    0.5,
+                );
+                arc * bell(rho + 0.015 * wave(turn * 31., s + 80 + j, 31), at, width)
+            })
+            .sum();
+        // The dark pigment of the back turns over the pupil margin as a ruff.
+        let ruff = bell(r - PUPIL - 0.02 * wave(turn * 90., s + 90, 90), 0.08, 0.07);
+        let wreath = bell(rho, collarette, 0.035) * (0.6 + 0.4 * wave(turn * 140., s + 91, 140));
+        let tone = 0.85
+            + 0.15 * wave(turn * 13. + 0.5 * r, s + 96, 13)
+            + 0.08 * wave(turn * 5. - 0.3 * r, s + 97, 5);
+        let stroma = (0.3 + 0.85 * fibre + 0.3 * wreath - 0.25 * furrow)
+            * tone
+            * (1. - 0.6 * crypt)
+            // The iris darkens towards its root, the limbal ring.
+            * (1. - 0.35 * smooth(r, ROOT - 1.5, ROOT - 0.1))
+            * (1. - 0.5 * ruff);
+        let st = (2.4 * stroma).clamp(0., 2.2);
+        // A blue iris has little melanin and scatters. Melanin browns it, most of all near the
+        // pupil, so even a blue eye can be amber there.
+        let near = smooth(rho, collarette + 0.12, collarette - 0.08);
+        let p = self.pigment;
+        let m = (p + 0.75 * near * (1. - p) * (0.55 + 0.45 * wave(turn * 17., s + 92, 17)))
+            .clamp(0., 1.);
+        let blue = [0.016 + 0.068 * st, 0.022 + 0.088 * st, 0.03 + 0.104 * st];
+        let amber = [0.03 + 0.115 * st, 0.019 + 0.072 * st, 0.01 + 0.032 * st];
+        let brown = [0.018 + 0.075 * st, 0.011 + 0.037 * st, 0.006 + 0.015 * st];
+        let iris: Point = std::array::from_fn(|c| {
+            blue[c] * (1. - m) + amber[c] * m * (1. - p) + brown[c] * m * p
+        });
+        let open = smooth(
+            r + 0.03 * wave(turn * 60., s + 93, 60),
+            PUPIL - 0.03,
+            PUPIL + 0.05,
+        );
+        crate::math::mix([0.004, 0.0035, 0.0033], iris, open)
+    }
+
+    /// Colour in sRGB, with `sigma` the absorption of the vessels over this texel.
+    fn at(&self, x: f64, y: f64, sigma: Point) -> Point {
+        let s = self.seed;
+        let r = x.hypot(y);
+        let turn = (y.atan2(x) / TAU).rem_euclid(1.);
+        // Warm off-white, grey where it thins at the limbus, pinker towards the corners that the
+        // lids leave open.
+        let side = (TAU * turn).cos().abs();
+        let grey = 1. - 0.38 * (-(r - ROOT).max(0.) / 1.6).exp();
+        let pink = smooth(r, 8., 15.) * (0.4 + 0.6 * side);
+        let sclera: Point = std::array::from_fn(|c| {
+            [0.6, 0.545, 0.5][c] * grey * (1. - pink * [0.02, 0.16, 0.18][c]) * (-sigma[c]).exp()
+        });
+        let wide = (TAU * turn).sin().abs();
+        let limbus = ROOT + 0.06 * wave(turn * 6., s + 94, 6) + 0.05 * wave(turn * 17., s + 95, 17)
+            - 0.1 * wide;
+        let blend = smooth(r, limbus - 0.25, limbus + 0.35 + 0.15 * wide);
+        let colour = if blend < 1. {
+            crate::math::mix(self.iris(x, y), sclera, blend)
+        } else {
+            sclera
+        };
+        colour.map(super::atlas::srgb)
+    }
+}
+
+/// Absorption of the conjunctival vessels on the map. They grow from the corners of the eye
+/// towards the limbus. A branch splits its parent's calibre by Murray's law: the cubes of the
+/// two add up to the cube of the parent (Murray 1926, PNAS 12:207).
+fn vessels(n: usize, seed: i32) -> Vec<Point> {
+    struct Draw(i32, i32);
+    impl Draw {
+        fn uniform(&mut self) -> f64 {
+            self.0 += 1;
+            grain(self.0, self.1)
+        }
+        fn normal(&mut self, sd: f64) -> f64 {
+            let a = self.uniform().max(1e-12);
+            sd * (-2. * a.ln()).sqrt() * (TAU * self.uniform()).cos()
+        }
+    }
+    // Start, end, calibre and weight in mm. Deep vessels show fainter through the conjunctiva.
+    type Segment = ([f64; 2], [f64; 2], f64, f64);
+    fn grow(
+        draw: &mut Draw,
+        out: &mut Vec<Segment>,
+        mut at: [f64; 2],
+        mut heading: f64,
+        mut calibre: f64,
+        weight: f64,
+        steps: usize,
+    ) {
+        for _ in 0..steps {
+            // Wander, with a pull towards the limbus.
+            let towards = (-at[1]).atan2(-at[0]);
+            let turn = (towards - heading + PI).rem_euclid(TAU) - PI;
+            heading += draw.normal(0.22) + 0.1 * turn;
+            let next = [at[0] + 0.22 * heading.cos(), at[1] + 0.22 * heading.sin()];
+            if next[0].hypot(next[1]) < 6.4 || calibre < 0.012 {
+                break;
+            }
+            out.push((at, next, calibre, weight));
+            at = next;
+            calibre *= 0.992;
+            if draw.uniform() < 0.06 {
+                let share = mix(0.3, 0.7, draw.uniform());
+                let side = if draw.uniform() < 0.5 { -1. } else { 1. };
+                let bend = side * mix(0.45, 0.8, draw.uniform());
+                let branch = calibre * (1. - share).cbrt();
+                grow(draw, out, at, heading + bend, branch, weight, steps * 3 / 5);
+                calibre *= share.cbrt();
+            }
+        }
+    }
+    let mut draw = Draw(0, seed);
+    let mut segments = Vec::new();
+    for _ in 0..13 {
+        let side = if draw.uniform() < 0.5 { 0. } else { PI };
+        let angle = side + draw.normal(0.35);
+        let r = mix(13.5, 15.5, draw.uniform());
+        let deep = draw.uniform() < 0.35;
+        let (lo, hi, weight) = if deep {
+            (0.12, 0.2, 0.35)
+        } else {
+            (0.05, 0.09, 1.)
+        };
+        let calibre = mix(lo, hi, draw.uniform());
+        let start = [r * angle.cos(), r * angle.sin()];
+        grow(
+            &mut draw,
+            &mut segments,
+            start,
+            angle + PI,
+            calibre,
+            weight,
+            60,
+        );
+    }
+    // Blood absorbs green and blue most.
+    let absorb = [0.14, 0.74, 0.69];
+    let texel = 32. / n as f64;
+    let index = |x: f64| ((x / 32. + 0.5) * n as f64 - 0.5).clamp(0., (n - 1) as f64);
+    let mut sigma = vec![[0.; 3]; n * n];
+    for (a, b, calibre, weight) in segments {
+        let reach = 3. * calibre + 0.1;
+        let width = (0.5 * calibre).max(0.6 * texel);
+        let strength = weight * calibre / calibre.max(1.2 * texel);
+        let v = [b[0] - a[0], b[1] - a[1]];
+        let length = v[0] * v[0] + v[1] * v[1];
+        let (x0, x1) = (
+            index(a[0].min(b[0]) - reach) as usize,
+            index(a[0].max(b[0]) + reach) as usize,
+        );
+        let (y0, y1) = (
+            index(a[1].min(b[1]) - reach) as usize,
+            index(a[1].max(b[1]) + reach) as usize,
+        );
+        for j in y0..=y1 {
+            for i in x0..=x1 {
+                let p = [
+                    ((i as f64 + 0.5) / n as f64 - 0.5) * 32.,
+                    ((j as f64 + 0.5) / n as f64 - 0.5) * 32.,
+                ];
+                let t = (((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / length).clamp(0., 1.);
+                let d = (p[0] - a[0] - t * v[0]).hypot(p[1] - a[1] - t * v[1]) / width;
+                let value = strength * (-d * d).exp() * smooth(p[0].hypot(p[1]), 6.4, 8.5);
+                for (cell, k) in sigma[j * n + i].iter_mut().zip(absorb) {
+                    *cell = f64::max(*cell, value * k);
+                }
+            }
+        }
+    }
+    sigma
 }
 
 /// Pigment in the iris, from 0 for blue to 1 for dark brown. Darker skin nearly always comes with
@@ -182,18 +410,22 @@ fn eye_pigment(body: &crate::Body) -> f64 {
 }
 
 pub(super) fn iris(body: &crate::Body) -> Result<Vec<u8>> {
-    let pigment = eye_pigment(body);
-    let n = EDGE;
-    let mut data = Vec::with_capacity(n * n * 3);
+    let seed = body.person().request.face as i32;
+    let eye = Eye::new(eye_pigment(body), seed);
+    let n = IRIS_EDGE;
+    let sigma = vessels(n, seed + 100);
     let coord = |i: usize| ((i as f64 + 0.5) / n as f64 - 0.5) * 32.;
+    let mut data = Vec::with_capacity(n * n * 3);
     for y in 0..n {
         for x in 0..n {
-            data.extend(eye(coord(x), coord(y), pigment).map(byte));
+            data.extend(eye.at(coord(x), coord(y), sigma[y * n + x]).map(byte));
         }
     }
     encode(n, data)
 }
 
+/// A square PNG of `n` texels a side, with three channels or, where `data` holds four for each texel,
+/// with an alpha as well.
 pub(super) fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
     let failed = |e: png::EncodingError| {
         Error::new("texture_encode", e.to_string(), "Choose a smaller study.")
@@ -201,7 +433,11 @@ pub(super) fn encode(n: usize, data: Vec<u8>) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut bytes, n as u32, n as u32);
-        enc.set_color(png::ColorType::Rgb);
+        enc.set_color(if data.len() == 4 * n * n {
+            png::ColorType::Rgba
+        } else {
+            png::ColorType::Rgb
+        });
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::Fast);
         let mut w = enc.write_header().map_err(failed)?;
@@ -244,6 +480,77 @@ mod tests {
         assert!(change.iter().all(|c| *c > 0.9 * most), "{change:?}");
     }
 
+    /// Luminance of linear sRGB.
+    fn luma(c: Point) -> f64 {
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    #[test]
+    fn iris_fibres_run_out_from_the_pupil_and_not_round_it() {
+        // Step 0.01 mm round a circle and out along a radius. Radial fibres change from step to
+        // step round the eye and hardly at all along their length. A lattice of rings and spokes,
+        // as the value noise in polar coordinates drew before, changes as much both ways.
+        let eye = Eye::new(0.2, 5);
+        let mut round = 0.;
+        let mut out = 0.;
+        for k in 0..40 {
+            let angle = TAU * f64::from(k) / 40.;
+            let at = |r: f64, t: f64| luma(eye.iris(r * (angle + t).cos(), r * (angle + t).sin()));
+            for i in 0..20 {
+                let r = 4.2 + 0.01 * f64::from(i);
+                out += (at(r + 0.01, 0.) - at(r, 0.)).abs();
+                let t = 0.01 * f64::from(i) / 4.2;
+                round += (at(4.2, t + 0.01 / 4.2) - at(4.2, t)).abs();
+            }
+        }
+        assert!(round > 3. * out, "round {round} out {out}");
+    }
+
+    #[test]
+    fn the_pupil_is_dark_and_the_iris_darkens_towards_its_root() {
+        let eye = Eye::new(0.3, 9);
+        let ring = |r: f64| {
+            (0..720)
+                .map(|k| {
+                    let (s, c) = (TAU * f64::from(k) / 720.).sin_cos();
+                    luma(eye.iris(r * c, r * s))
+                })
+                .sum::<f64>()
+                / 720.
+        };
+        assert!(ring(1.) < 0.005, "{}", ring(1.));
+        // Measured irides reflect a few to some fifteen percent of visible light.
+        let middle = ring(4.2);
+        assert!((0.04..0.16).contains(&middle), "{middle}");
+        assert!(
+            ring(ROOT - 0.15) < 0.8 * middle,
+            "{} {middle}",
+            ring(ROOT - 0.15)
+        );
+    }
+
+    #[test]
+    fn vessels_run_in_from_the_corners_and_stop_short_of_the_iris() {
+        let n = 256;
+        let sigma = vessels(n, 17);
+        let (mut sides, mut poles) = (0., 0.);
+        for y in 0..n {
+            for x in 0..n {
+                let p = [x, y].map(|i| ((i as f64 + 0.5) / n as f64 - 0.5) * 32.);
+                let s = sigma[y * n + x][1];
+                if p[0].hypot(p[1]) < 6.3 {
+                    assert_eq!(s, 0., "{p:?}");
+                }
+                if p[0].abs() > p[1].abs() {
+                    sides += s
+                } else {
+                    poles += s
+                }
+            }
+        }
+        assert!(sides > 3. * poles && sides > 0., "{sides} {poles}");
+    }
+
     #[test]
     fn eyes_are_brown_in_dark_skin_and_differ_among_fair_people() {
         let pigment = |tone, face| {
@@ -261,7 +568,8 @@ mod tests {
         assert!(pigment(Tone::Deep, 1) > 0.9);
         // Red less blue over the outer half of the iris. Even a blue eye is warm near the pupil.
         let warmth = |pigment| {
-            let across = (0..100).map(|i| eye(3.9 + 0.01 * f64::from(i), 0.4, pigment));
+            let eye = Eye::new(pigment, 3);
+            let across = (0..100).map(|i| eye.at(3.9 + 0.01 * f64::from(i), 0.4, [0.; 3]));
             across.fold(0., |sum, c| sum + c[0] - c[2])
         };
         assert!(warmth(0.) < 0. && warmth(1.) > 0.);

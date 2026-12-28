@@ -180,6 +180,17 @@ The upper lid of the resting face is measured as the height of its margin over t
 
 With `lid_close` 0.07 in the resting tone the margin sat 2.7 to 2.9 mm high, as in the oldest group. The lid as authored still sits lower than the mean of the younger groups, by about one standard deviation.
 
+## Eyes
+
+- [Rüfer, Schröder and Erb](https://pubmed.ncbi.nlm.nih.gov/15778595) (White-to-white corneal diameter: normal values in healthy humans obtained with the Orbscan II topography system, Cornea 24, 2005, 259–261) measured the visible iris of 390 healthy people of 10 to 80 years. They give a mean width of 11.71 mm. The [iris map](../crates/franken-people/src/portrait/micro.rs) puts the root of the iris 5.9 mm from the centre.
+- [Bekerman, Gottlieb and Vaiman](https://pmc.ncbi.nlm.nih.gov/articles/PMC4238270) (Variations in eyeball diameters of the healthy adults, Journal of Ophthalmology, 2014, article 503645) measured both eyes of 250 adults on CT scans. They give about 24.2 mm across, 23.7 mm from top to bottom and 22.0 to 24.8 mm from front to back. Our globe is 30.5 mm across, which is too large (fp-wbfd).
+- Murray (The physiological principle of minimum work: I. The vascular system and the cost of blood volume, PNAS 12, 1926, 207–214) found that the cubes of the radii of two branches add up to the cube of their parent's radius. The vessels on the white of the eye branch this way.
+- No measurement of anyone went into the fibres, crypts, furrows, the ruff at the pupil, or the colours of the iris and the white of the eye. Each was drawn by eye and checked on our own photographs of the eye in the `headshot` softbox.
+
+## Sheen of the skin
+
+[Weyrich and others](https://merl.com/publications/TR2006-071) (Analysis of human faces using a measurement-based skin reflectance model, ACM Transactions on Graphics 25, 2006, 1013–1024) measured 149 faces in a light stage and fitted a Torrance–Sparrow lobe to each region. Their figure 15 plots the scale of that lobe. Read by eye from the plot, it is 0.303 on the nose, 0.284 on the lids, 0.287 on the lips, 0.27 on the forehead, 0.233 on the cheeks and 0.227 on the chin. The mean of their nine regions is 0.261. [The face](../crates/franken-people/src/portrait/visage.rs) gives each region its ratio to that mean: 1.16 for the nose, 1.09 for the lids, 1.10 for the lips, 1.035 for the forehead, 0.89 for the cheeks and 0.87 for the chin. Skin between the regions takes the mean. The text of the paper says the nose has the narrowest lobe and that the nose and forehead make the most sebum.
+
 ## Joint strength
 
 The [strength page](strength.md) lists the tests behind `people strength`, their ages, angles and speeds, how each is scaled, and how far two other studies agree.
@@ -327,3 +338,8 @@ A drawn ribbon stands for a bundle of about three hairs. Light has to cross all 
 | Light that the sensor counts | 58% | 51 to 64% in full-frame Sony cameras since 2015, [Astropix](https://astropix.com/html/cameras/sony_cameras_for_astrophotography.html) |
 | Noise of the readout | 1.2 electrons for a pixel of 6 µm | 1.0 to 1.3 in the same cameras |
 | Detail at half contrast | 50 line pairs per mm | A choice, for a good lens and sensor together |
+
+## Tone and exposure
+
+- Every [light setup](../web/scene.mjs) is exposed so that lit light skin comes out about a stop above middle grey. Ansel Adams put average light skin on zone VI of his zone system, one stop above the middle grey of zone V (The Negative, 1981, p. 60, tabled in [Zone System](https://en.wikipedia.org/wiki/Zone_System)). On our light skin the brightest quarter of the face now starts between L* 67 and 76, and nothing clips, in every setup but `rim`, which lights edges. In `headshot` it started at L* 86 before, and faces looked washed out.
+- The [tone curve](../web/exposure.mjs) follows the [Nobody renderer](https://github.com/EddizEge/nobody) (MIT licence): contrast 1.35 about middle grey, half on each channel and half on brightness, saturation 1.1 and a toe of y/(y + 0.006). Its shoulder is the [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping) curve. On our light skin in `headshot` the median chroma of the mid-tones is C* 26.9, against 19.9 with the curve used before and 24.6 on the face that Nobody shows.

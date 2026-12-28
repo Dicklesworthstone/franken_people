@@ -39,11 +39,15 @@ fn materials(hair: f64, glow: Point) -> Value {
         {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":2,"texCoord":1},
           "metallicRoughnessTexture":{"index":0},"metallicFactor":0.,"roughnessFactor":1.},
           "normalTexture":{"index":3,"texCoord":1,"scale":0.76},
-          "extensions":{"KHR_materials_ior":{"ior":1.397}},
+          // The alpha of the relief scales the specular reflectance by region. See `atlas::GLOSS_TOP`.
+          "extensions":{"KHR_materials_ior":{"ior":1.397},"KHR_materials_specular":{
+            "specularTexture":{"index":3,"texCoord":1},"specularColorFactor":[atlas::GLOSS_TOP, atlas::GLOSS_TOP, atlas::GLOSS_TOP]}},
           // Red light fades to 1/e in 1.8 mm of skin. Without a shadow map a body counts as thick.
           "extras":{"fpThicknessM":0.1,"fpAttenuationM":0.0018,"fpAttenuationColor":glow}},
+        // The tear film is the one surface that mirrors. A clear coat over it would mirror the lamps
+        // twice and grey the pupil.
         {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0.,"roughnessFactor":0.115},
-          "extensions":{"KHR_materials_ior":{"ior":1.376},"KHR_materials_clearcoat":{"clearcoatFactor":0.23,"clearcoatRoughnessFactor":0.092}}},
+          "extensions":{"KHR_materials_ior":{"ior":1.376}}},
         {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
         {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
           "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}},
@@ -215,7 +219,7 @@ impl Body {
                 "model":self.report().model,"shapeBasis":self.report().basis_sha256,
                 "portrait":PORTRAIT_SHA256,"appearance":self.appearance,"hair":growth.style,
                 "source":"Original Sculta construction and procedural materials"}},
-            "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat"],
+            "extensionsUsed":["KHR_materials_ior","KHR_materials_clearcoat","KHR_materials_specular"],
             "scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,
             "skins":skins,
             "textures":textures,"images":images,"samplers":[{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}],
@@ -232,6 +236,8 @@ impl Body {
                 skin["name"] = json!("Body skin");
                 skin["pbrMetallicRoughness"]["baseColorTexture"] = on_sheet(person::SHEET);
                 skin["normalTexture"] = on_sheet(person::SHEET + 1);
+                skin["extensions"]["KHR_materials_specular"]["specularTexture"] =
+                    on_sheet(person::SHEET + 1);
                 debug_assert_eq!(list.len(), person::SKIN);
                 list.push(skin);
             }

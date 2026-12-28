@@ -11,10 +11,11 @@ import { createCamera, settings } from '/camera.mjs';
 const HEADROOM = 256;
 /** Distance of the sun and of the sky from the subject, in metres. */
 const FAR = 12;
-/** A camera's picture profile steepens the tones about middle grey by this power and keeps their hue. Its shoulder
- * is the Khronos PBR Neutral curve, which leaves colours below it as they are. AgX, used before, took the ratio of red
- * to green in lit skin from 1.9 to 1.4 and left it the pale peach of a mannequin. */
-const CONTRAST = 1.2;
+/** A camera's picture profile steepens the tones about middle grey by this power, half on each channel and half on
+ * brightness alone. It adds a tenth to saturation and darkens the deepest shadows as film does, by y / (y + TOE). Its
+ * shoulder is the Khronos PBR Neutral curve, which leaves colours below it as they are. AgX, used before, took the
+ * ratio of red to green in lit skin from 1.9 to 1.4 and left it the pale peach of a mannequin. See docs/references.md. */
+const CONTRAST = 1.35, SATURATION = 1.1, TOE = .006;
 /** How far the shadow map stays clear of the surfaces in it, as a share of its depth. */
 const BIAS = -1e-4;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
@@ -106,8 +107,15 @@ export async function createExposure(renderer, canvas) {
     @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
       if (any(p.xy >= textureDimensions(image))) { return; }
       let c = sum[p.y * info.width + p.x].rgb;
-      let grey = max(dot(c * info.weight, vec3f(.2126, .7152, .0722)), 1e-6) / .18;
-      textureStore(image, p.xy, vec4f(c * pow(grey, ${(CONTRAST - 1).toFixed(4)}), 1.0));
+      let e = c * info.weight;
+      let Y = max(dot(e, vec3f(.2126, .7152, .0722)), 1e-6);
+      let u = .18 * pow(max(e, vec3f(0.0)) / .18, vec3f(${CONTRAST.toFixed(4)}));
+      let uy = .18 * pow(Y / .18, ${CONTRAST.toFixed(4)});
+      var k = .5 * u + .5 * e * uy / Y;
+      let y = dot(k, vec3f(.2126, .7152, .0722));
+      k = max(mix(vec3f(y), k, ${SATURATION.toFixed(4)}), vec3f(0.0));
+      let ky = max(dot(k, vec3f(.2126, .7152, .0722)), 1e-6);
+      textureStore(image, p.xy, vec4f(k * (ky / (ky + ${TOE.toFixed(4)})) / info.weight, 1.0));
     }`});
   const join = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'join', module: device.createShaderModule({code: /* wgsl */`
     @group(0) @binding(0) var<storage, read> more: array<vec4f>;

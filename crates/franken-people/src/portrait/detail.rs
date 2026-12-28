@@ -235,6 +235,99 @@ fn field_of(field: i32, layer: i32) -> i32 {
     field.wrapping_add(32 * (layer + 1))
 }
 
+/// Millimetres of a texel of the face sheet, the median over the skin of the face.
+pub(super) const FACE_TEXEL: f64 = 0.12;
+/// The same on the sheet of the body. Hands have finer texels than the rest. Where the two sheets meet
+/// at the neck both draw the body's furrows as the body's sheet does, so that no seam shows.
+pub(super) const BODY_TEXEL: f64 = 0.38;
+
+/// Depth in millimetres of the furrows that part the skin into small fields, at a rest point whose
+/// surface faces `out`. Three nets of cells lie over each other, `cell` the middle one. Every boundary
+/// between two cells takes a depth of its own, so that many all but vanish and the cells merge into
+/// larger, uneven fields: one net of equal grooves reads as the scales of a reptile. Langer's lines run
+/// level round the trunk and the limbs. Cells grow long along them and the boundaries that follow them
+/// run deeper. A line narrower than a texel of `texel` millimetres widens to it and grows shallower by
+/// the same share, so that the sheet keeps its shade without aliasing.
+pub(super) fn furrows(p: Point, out: Point, cell: f64, texel: f64, field: i32) -> f64 {
+    let level = cross([0., 0., 1.], out);
+    let lean = length(level);
+    let along = if lean > 1e-6 {
+        mul(level, 1. / lean)
+    } else {
+        [1., 0., 0.]
+    };
+    // Skin that faces up or down has no level way round it.
+    let stretch = 1. + 0.4 * smooth(lean, 0.2, 0.6);
+    let squeeze = stretch.powf(-0.5);
+    let mut depth = 0.;
+    for (layer, (size, share)) in [(0.61, 0.38), (1., 0.62), (1.7, 0.54)]
+        .into_iter()
+        .enumerate()
+    {
+        let size = size * cell;
+        let field = field_of(field, 7 + layer as i32);
+        let ([first, second], cubes, step) = two_nearest(p, size, field, along, squeeze);
+        let g = boundary(cubes, field);
+        let keep = 0.08 + 0.92 * g * g;
+        // A boundary runs at right angles to the step between its two seeds.
+        let across = dot(step, along).abs() / length(step).max(1e-9);
+        let lined = (1. + 1.3 * (stretch - 1.) * (1. - 2. * across * across)).max(0.25);
+        let gap = second - first;
+        // The gap between the two distances grows twice as fast as the step from the boundary.
+        let line = |w: f64| {
+            let wide = w.hypot(2. * texel);
+            w / wide * bell(gap, 0., wide)
+        };
+        let w = 0.11 * size;
+        depth += share * keep * lined * (0.55 * line(0.42 * w) + 0.45 * line(w));
+    }
+    0.026 * depth
+}
+
+/// The two seeds nearest a point, one in each cube of `cell` millimetres and anywhere in it but its
+/// rim. Steps along the unit `along` count `squeeze` of their length. Returns both distances, both
+/// cubes, and the step from the nearest seed to the next.
+fn two_nearest(
+    p: Point,
+    cell: f64,
+    field: i32,
+    along: Point,
+    squeeze: f64,
+) -> ([f64; 2], [[i32; 3]; 2], Point) {
+    let base = p.map(|x| (x / cell).floor() as i32);
+    let mut best = [(f64::MAX, [0; 3], [0.; 3]); 2];
+    for n in 0..27_i32 {
+        let c = [
+            base[0] + n % 3 - 1,
+            base[1] + n / 3 % 3 - 1,
+            base[2] + n / 9 - 1,
+        ];
+        let r = seed(c, field);
+        let at: Point =
+            std::array::from_fn(|k| (f64::from(c[k]) + 0.08 + 0.84 * r(k as i32)) * cell);
+        let v = sub(at, p);
+        let d = length(sub(v, mul(along, (1. - squeeze) * dot(v, along))));
+        if d < best[0].0 {
+            best = [(d, c, at), best[0]];
+        } else if d < best[1].0 {
+            best[1] = (d, c, at);
+        }
+    }
+    let [(d0, c0, a0), (d1, c1, a1)] = best;
+    ([d0, d1], [c0, c1], sub(a1, a0))
+}
+
+/// A random number that both cells of a boundary agree on.
+fn boundary([a, b]: [[i32; 3]; 2], field: i32) -> f64 {
+    let key = |c: [i32; 3]| {
+        c[0].wrapping_mul(73_856_093)
+            ^ c[1].wrapping_mul(19_349_663)
+            ^ c[2].wrapping_mul(83_492_791)
+    };
+    let (a, b) = (key(a), key(b));
+    grain(a.min(b), a.max(b).wrapping_add(field))
+}
+
 /// Three random numbers and a place for the spot in one cube of a grid.
 fn seed(c: [i32; 3], field: i32) -> impl Fn(i32) -> f64 {
     let x = c[0].wrapping_add(c[2].wrapping_mul(7919));
@@ -356,22 +449,15 @@ impl Detail {
         }
     }
 
-    /// What all skin shows, on the head and below it. `cell` is the breadth of the small fields
-    /// that fine furrows part it into, and `bare` is full on palms and soles.
-    pub(super) fn ground(&self, p: Point, cell: f64, bare: f64) -> Ground {
+    /// What all skin shows, on the head and below it, at a rest point whose surface faces `out`.
+    /// `cell` is the breadth of the small fields that fine furrows part it into, `texel` the size of
+    /// a texel of the sheet in millimetres, and `bare` is full on palms and soles.
+    pub(super) fn ground(&self, p: Point, out: Point, cell: f64, texel: f64, bare: f64) -> Ground {
         let seed = std::array::from_fn(|k| p[k] + self.shift[k]);
         let patch = |k: f64| patches(seed, k);
         // Blood and pigment lie unevenly at every size.
         let mut height = 0.035 * patch(0.33) + 0.022 * patch(0.8);
-        let (mut first, mut second) = (cell, cell);
-        spots(seed, cell, self.field.wrapping_add(4), |d, _| {
-            if d < first {
-                (first, second) = (d, first);
-            } else if d < second {
-                second = d;
-            }
-        });
-        height -= (1. - 0.6 * bare) * 0.026 * bell(second - first, 0., 0.13 * cell);
+        height -= (1. - 0.6 * bare) * furrows(seed, out, cell, texel, self.field.wrapping_add(4));
         Ground {
             // Palms are blotched red and white.
             blood: 0.045 * patch(0.075)
@@ -393,6 +479,7 @@ impl Detail {
         Mark {
             colour: std::array::from_fn(|k| (-take(k)).exp()),
             height: g.height,
+            gloss: 1.,
         }
     }
 
@@ -415,7 +502,7 @@ impl Detail {
         // Marks of the body fade towards the head, which brings its own.
         let below = smooth(p[2], 1534., 1490.);
         if below == 0. {
-            return self.mark(self.ground(p, 2.6, 0.));
+            return self.mark(self.ground(p, out, 2.6, BODY_TEXEL, 0.));
         }
         let side = out[0] * p[0].signum();
         let q = [p[0].abs(), p[1], p[2]];
@@ -431,7 +518,11 @@ impl Detail {
         let foot = z < 100. && y < -10.;
 
         // The fields are finer on the hands, whose texels can show them.
-        let ground = self.ground(p, if hand > 0. { 1.3 } else { 2.6 }, bare);
+        let ground = if hand > 0. {
+            self.ground(p, out, 1.3, 0.5 * BODY_TEXEL, bare)
+        } else {
+            self.ground(p, out, 2.6, BODY_TEXEL, bare)
+        };
         let (mut blood, mut deep, mut melanin, mut height) = (0., 0., 0., 0.);
 
         // Veins. Small shifts make them wander, and each person's differ.
@@ -746,6 +837,46 @@ mod tests {
             fair.1 > 1.05 && deep.1 > 1. && deep.1 < 0.5 + 0.5 * fair.1,
             "{fair:?} {deep:?}"
         );
+    }
+
+    #[test]
+    fn furrows_differ_from_boundary_to_boundary_and_run_level_round_the_body() {
+        // Skin that faces out to the side, walked 200 mm up and 200 mm round.
+        let out = [1., 0., 0.];
+        let walk = |step: Point| -> Vec<f64> {
+            let at = |i: i32| mul(step, 0.005 * f64::from(i));
+            (0..40_000)
+                .map(|i| furrows(at(i), out, 2.6, 0.02, 7))
+                .collect()
+        };
+        let (up, round) = (walk([0., 0., 1.]), walk([0., 1., 0.]));
+        let sum = |d: &[f64]| d.iter().sum::<f64>();
+        // Light sees how fast the height changes. A walk up climbs in and out of every level
+        // boundary, and those run deeper; it slides along them on a walk round. The sum of the depth
+        // itself would not tell: a walk crosses a line at a slant less often but for longer.
+        let change = |d: &[f64]| d.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>();
+        assert!(
+            change(&up) > 1.2 * change(&round),
+            "{} {}",
+            change(&up),
+            change(&round)
+        );
+        // The deepest point of each crossing. One net of equal grooves, which reads as the
+        // scales of a reptile, gives nearly the same depth at every one.
+        let tops: Vec<f64> = up
+            .windows(3)
+            .filter(|w| w[1] > w[0] && w[1] >= w[2] && w[1] > 1e-4)
+            .map(|w| w[1])
+            .collect();
+        let mean = sum(&tops) / tops.len() as f64;
+        let spread =
+            (tops.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / tops.len() as f64).sqrt();
+        assert!(
+            tops.len() > 100 && spread > 0.4 * mean,
+            "{} {mean} {spread}",
+            tops.len()
+        );
+        assert!(up.iter().chain(&round).all(|d| (0. ..0.1).contains(d)));
     }
 
     #[test]
