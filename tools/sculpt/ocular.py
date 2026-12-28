@@ -3,7 +3,7 @@ from math import sin, cos, pi, sqrt, hypot
 from .engine import between, bell, insert_sheet, loft, profile
 from .cranial import azimuth
 from .skeleton import EYE
-from .solids import pipe
+
 
 
 def aperture(u,side,*,pad=False):
@@ -239,12 +239,33 @@ def globe(side,n=144,rows=90):
 
 
 def boundary(side,upper=False):
-    path=[]
+    """The fluid tapers along the edge. Its centre stays on the turning bank.
+
+    Loft ten points at each of sixty stations, from nose to temple on both
+    sides. In this chart Z runs along the margin, before rotating into place.
+    """
+    rings=[]
     for j in range(60):
         u=-9.58+j/59*19.55
-        v=aperture(u,side)[0 if upper else 1]+(-.032 if upper else .021)
-        path.append((side*(EYE[0]+u),optical(u,v)-.085-1.12*between(u,-7.95,-13.)*bell(v,-1.8,5.7),EYE[2]+v))
-    return pipe(path,.1 if upper else .146,.115,n=10)
+        # A little more liquid at the nasal end of the lower lid. Leave
+        # the tip of each sweep small as the two margins come together.
+        ends=between(abs(u),10.,7.4)
+        nasal=bell(u,-5.9,3.9)
+        waviness=.055*sin(1.24*u+.8*side)+.029*sin(2.73*u-side)
+        level=(.034 if upper else .055+.02*nasal)*ends+.019*(1.-ends)
+        level*=1.+1.7*waviness
+        v=aperture(u,side)[0 if upper else 1]+(-level if upper else level)
+        y=optical(u,v)-.10-1.12*between(u,-7.95,-13.)*bell(v,-1.8,5.7)
+        depth=(.092 if upper else .107)*(.64+.36*ends+waviness)
+        height=(.102 if upper else .113+.017*nasal)*(.7+.3*ends+waviness)
+        row=[]
+        for k in range(10):
+            a=2*pi*k/10
+            dv=-side*height*cos(a)
+            dy=depth*sin(a)+.14*dv
+            row.append((-side*(EYE[2]+v+dv),y+dy))
+        rings.append((EYE[0]+u,row))
+    return loft(rings)+f' | rot(0,{side*90},0)'
 
 
 def caruncle(side):
