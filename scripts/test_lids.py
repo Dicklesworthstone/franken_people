@@ -1,10 +1,104 @@
 """Regression controls for GLB split lids, globe dimensions and neutral pupils."""
+from contextlib import redirect_stdout
+import io
+import json
+from struct import pack
+from types import SimpleNamespace
 import unittest
 
-from check_lids import SKIN, adult_size, compare, diameter, join_skin, pupil
+from check_lids import SKIN, adult_size, check, compare, diameter, join_skin, pupil
+
+
+def window(widths=(24., 24.), *, slope=0., split=True, stripe=False, short=False):
+    """Two flat targets behind rectangular openings, with unshared index spaces."""
+    binary = bytearray()
+    doc = dict(asset=dict(version="2.0", extras=dict(id="target")), buffers=[], meshes=[],
+               nodes=[], bufferViews=[], accessors=[])
+
+    def write(rows, kind, fmt):
+        start = len(binary)
+        for row in rows:
+            binary.extend(pack(fmt, *row))
+        number = len(doc['accessors'])
+        doc['bufferViews'].append(dict(buffer=0, byteOffset=start, byteLength=len(binary)-start))
+        doc['accessors'].append(dict(bufferView=number, count=len(rows), type=kind,
+                                     componentType=5125 if fmt == "<I" else 5126))
+        return number
+
+    def mesh(name, points, triangles, uv=None):
+        pos = write([(x/1000, z/1000, -y/1000) for x,y,z in points], "VEC3", "<fff")
+        attrs = dict(POSITION=pos)
+        if uv:
+            attrs["TEXCOORD_0"] = write(uv, "VEC2", "<ff")
+        idx = write([(i,) for f in triangles for i in f], "SCALAR", "<I")
+        doc["nodes"].append(dict(mesh=len(doc["meshes"])))
+        doc["meshes"].append(dict(name=name, primitives=[dict(attributes=attrs, indices=idx)]))
+
+    def slabs(name, panels):
+        points, triangles = [], []
+        for x, lo, hi, y in panels:
+            i = len(points)
+            points.extend([(x+u,y,z) for u,z in [(-16,lo),(16,lo),(16,hi),(-16,hi)]])
+            triangles.extend([(i,i+1,i+2),(i,i+2,i+3)])
+        mesh(name, points, triangles)
+
+    back = []
+    for eye, x, width, name in zip("LR", (32., -32.), widths, SKIN[1:], strict=True):
+        w = width/2
+        points = [(x+u, u*slope, z) for u,z in [(-w,-w),(w,-w),(w,w),(-w,w)]]
+        points.extend([(x,0.,0.),(x,5.,0.)])
+        mesh("globe_"+eye, points, [(4,i,(i+1)%4) for i in range(4)],
+             [(0.,0.),(1.,0.),(1.,1.),(0.,1.),(.5,.5),(.5,.5)])
+        back.append((x,-14.,14.,3.))
+        panels = [(x,-14.,-3.5,-2.),(x,3.5,14.,-2.)]
+        if stripe and eye == "R":
+            panels.append((x,-.1,.1,-2.))
+        if split:
+            slabs(name, panels)
+        else:
+            back.extend(panels)
+    slabs("face", back)
+    if short:
+        doc["bufferViews"][0]["byteLength"] -= 4
+    doc["buffers"].append(dict(byteLength=len(binary)))
+    header = json.dumps(doc).encode()
+    header += b" " * (-len(header)%4)
+    data = (pack("<4sIII4s", b"glTF", 2, 28+len(header)+len(binary), len(header), b"JSON")
+            + header + pack("<I4s", len(binary), b"BIN\0") + binary)
+    return SimpleNamespace(name="target.glb", read_bytes=lambda: data)
 
 
 class NeutralLids(unittest.TestCase):
+    def test_rays_on_export_layouts_detect_size_tilt_and_divided_aperture(self):
+        def report(**options):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                ok = check(window(**options), adult=True)
+            row = json.loads(output.getvalue())
+            self.assertEqual(row["passed"], ok)
+            return row
+
+        split = report()
+        self.assertTrue(split["passed"])
+        self.assertEqual(split["eyes"], report(split=False)["eyes"])
+        for eye in split["eyes"]:
+            self.assertEqual(eye["continuous_columns"], 193)
+            self.assertAlmostEqual(eye["central_height_mm"], 7., delta=.2)
+        for side in ("L", "R"):
+            wide = report(widths=[30. if s == side else 24. for s in "LR"])
+            self.assertFalse(wide["passed"])
+            self.assertFalse(wide["within_adult_band"])
+            self.assertAlmostEqual(wide["diameter_mm"][side], 30., places=4)
+        stripe = report(stripe=True)
+        self.assertFalse(stripe["passed"])
+        self.assertFalse(stripe["eyes"][0]["fragmented"])
+        self.assertTrue(stripe["eyes"][1]["fragmented"])
+        tilted = report(slope=.02)
+        self.assertFalse(tilted["passed"])
+        self.assertGreater(tilted["eyes"][0]["corneal_tilt_deg"], 1.)
+        with self.assertRaisesRegex(ValueError, "buffer view"):
+            report(short=True)
+
     def test_the_two_moving_patches_have_their_own_index_spaces(self):
         parts = {
             name: ([(x, i, z) for x, z in [(0, 0), (1, 0), (0, 1)]], [(0, 1, 2)])

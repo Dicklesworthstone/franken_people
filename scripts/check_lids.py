@@ -49,26 +49,41 @@ def pupil(points, uv):
 
 def read(path, *, poles_only=False):
     raw = path.read_bytes()
+    if len(raw) < 28:
+        raise ValueError("short GLB header")
     magic, version, size, length, kind = unpack_from('<4s4I', raw)
-    if (magic, version, size, kind) != (b'glTF', 2, len(raw), 0x4e4f534a):
+    if (magic, version, size, kind) != (b'glTF', 2, len(raw), 0x4e4f534a) or length > size-28:
         raise ValueError('expected GLB 2.0')
     try:
         doc = json.loads(raw[20:20+length])
     except ValueError as exc:
         raise ValueError(f"invalid GLB header in {path.name}") from exc
     start = 28+length
+    binary, tag = unpack_from('<I4s', raw, start-8)
+    buffer, = doc["buffers"]
+    used = buffer["byteLength"]
+    if (tag != b'BIN\0' or start+binary != size or 'uri' in buffer
+            or not 0 <= binary-used <= 3):
+        raise ValueError('expected a single embedded bind buffer')
 
     def accessor(index, component, kind, fmt):
+        if not 0 <= index < len(doc['accessors']):
+            raise ValueError('invalid bind accessor')
         acc = doc['accessors'][index]
+        if not 0 <= acc['bufferView'] < len(doc['bufferViews']):
+            raise ValueError('invalid bind view')
         view = doc['bufferViews'][acc['bufferView']]
         if (acc['type'], acc['componentType']) != (kind, component):
             raise ValueError('unexpected element type')
         if view.get('byteStride') or acc.get('sparse'):
             raise ValueError('expected continuous bind coordinates')
-        offset = start+view.get('byteOffset', 0)+acc.get('byteOffset', 0)
+        base, length = view.get('byteOffset', 0), view['byteLength']
+        first = acc.get('byteOffset', 0)
         count = acc['count']*calcsize(fmt)
-        if offset < start or offset+count > len(raw):
-            raise ValueError('bind coordinates outside the file')
+        if (view['buffer'] != 0 or base < 0 or base+length > used or first < 0
+                or count <= 0 or first+count > length):
+            raise ValueError('bind coordinates outside their buffer view')
+        offset = start+base+first
         return iter_unpack(fmt, memoryview(raw)[offset:offset+count])
 
     meshes, poles = {}, {}
@@ -203,6 +218,8 @@ def compare(present, previous):
 def diameter(mesh):
     """Transverse diameter in physical mm, independent of the sampling chart."""
     x = [p[0] for p in mesh[0]]
+    if not x or not all(map(isfinite, x)):
+        raise ValueError('missing or non-finite eye coordinates')
     width = max(x)-min(x)
     if not .3 < width/30.6 < 2.:
         raise ValueError('implausible size of the eye')
