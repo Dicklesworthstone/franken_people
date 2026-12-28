@@ -13,10 +13,12 @@ const HEADROOM = 256;
 /** Distance of the sun and of the sky from the subject, in metres. */
 const FAR = 12;
 /** A camera's picture profile steepens the tones about middle grey by this power, half on each channel and half on
- * brightness alone. It adds a tenth to saturation and darkens the deepest shadows as film does, by y / (y + TOE). Its
- * shoulder is the Khronos PBR Neutral curve, which leaves colours below it as they are. AgX, used before, took the
- * ratio of red to green in lit skin from 1.9 to 1.4 and left it the pale peach of a mannequin. See docs/references.md. */
-const CONTRAST = 1.35, SATURATION = 1.1, TOE = .006;
+ * brightness alone. It adds a tenth to saturation and darkens the deepest shadows as film does, by y / (y + TOE). Above
+ * KNEE its shoulder rolls highlights off, a third on each channel and two thirds on brightness alone, so that lit light
+ * skin does not turn yellow. AgX, used before, took the ratio of red to green in lit skin from 1.9 to 1.4 and left it
+ * the pale peach of a mannequin. Khronos PBR Neutral, used after it, takes up to 0.04 from every channel first, which
+ * turned shade orange and brown hair gold. See docs/references.md. */
+const CONTRAST = 1.35, SATURATION = 1.1, TOE = .006, KNEE = .45;
 /** How far the shadow map stays clear of the surfaces in it, as a share of its depth. */
 const BIAS = -1e-4;
 /** The renderer lets a lamp grow no brighter than it is at this distance, in its own units. */
@@ -85,10 +87,11 @@ export async function createExposure(renderer, canvas) {
   screen.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
   canvas.after(screen);
   context.configure({device, format, alphaMode: 'opaque'});
+  // `show` applies the whole tone curve. The output only exposes, clips and dithers.
   const output = await createGpuAnimationOutput(device,
-    {format, toneMapping: 'neutral', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
+    {format, toneMapping: 'linear', dither: 'blue-noise-triangular', outputAlpha: 'opaque'});
 
-  // The canvas only carries linear light to the sum. `output` applies the tone curve to the average.
+  // The canvas only carries linear light to the sum.
   renderer.toneMapping = T.LinearToneMapping;
   renderer.toneMappingExposure = 1 / HEADROOM;
   renderer.outputColorSpace = T.LinearSRGBColorSpace;
@@ -104,6 +107,10 @@ export async function createExposure(renderer, canvas) {
       if (any(p.xy >= textureDimensions(frame))) { return; }
       sum[p.y * info.width + p.x] += vec4f(textureLoad(frame, p.xy, 0).rgb * info.weight, 0.0);
     }
+    fn shoulder(x: vec3f) -> vec3f {
+      let t = (x - ${KNEE.toFixed(4)}) / ${(1 - KNEE).toFixed(4)};
+      return select(${KNEE.toFixed(4)} + ${(1 - KNEE).toFixed(4)} * t * (1.0 + t / 41.6) / (1.0 + t), x, x <= vec3f(${KNEE.toFixed(4)}));
+    }
     // For \`show\` the weight is the exposure, which the tone curve applies after it.
     @compute @workgroup_size(8, 8) fn show(@builtin(global_invocation_id) p: vec3u) {
       if (any(p.xy >= textureDimensions(image))) { return; }
@@ -116,7 +123,8 @@ export async function createExposure(renderer, canvas) {
       let y = dot(k, vec3f(.2126, .7152, .0722));
       k = max(mix(vec3f(y), k, ${SATURATION.toFixed(4)}), vec3f(0.0));
       let ky = max(dot(k, vec3f(.2126, .7152, .0722)), 1e-6);
-      textureStore(image, p.xy, vec4f(k * (ky / (ky + ${TOE.toFixed(4)})) / info.weight, 1.0));
+      let rolled = .35 * shoulder(k) + .65 * k * shoulder(vec3f(ky)).x / ky;
+      textureStore(image, p.xy, vec4f(rolled * (ky / (ky + ${TOE.toFixed(4)})) / info.weight, 1.0));
     }`});
   const join = device.createComputePipeline({layout: 'auto', compute: {entryPoint: 'join', module: device.createShaderModule({code: /* wgsl */`
     @group(0) @binding(0) var<storage, read> more: array<vec4f>;

@@ -27,7 +27,7 @@ export async function createStudio(canvas,options,onError) {
   // As bright as a photograph from the same place. See `rig`.
   if (!photo && preset === 'studio') {
     renderer.toneMappingExposure = 2.4;
-    // The shoulder of the photographs' tone curve. Their contrast and saturation (exposure.mjs) have no stage here.
+    // The nearest curve the live output offers to the photographs' own, which has no stage here. See exposure.mjs.
     renderer.toneMapping = T.NeutralToneMapping;
   }
   const device=renderer._device;
@@ -174,7 +174,8 @@ export function journey(clip) {
  * and grow with `scale` for a whole person. `turn` walks the lamps around them. `exposure` is the
  * camera's, set for the light on the face and not for the colour of the skin: lit light skin comes out about a
  * stop above middle grey, where the zone system puts it, and well below the shoulder of the tone curve. A stop
- * more than that washed every face out. See docs/references.md.
+ * more than that washed every face out. These are a tenth below the exposures matched with Khronos PBR Neutral,
+ * which took 0.04 from lit skin, about a sixth of a stop. See docs/references.md.
  * Sun and sky have colours of the CIE D series, 4850 K for the sun and 8500 to 10500 K for the sky. A few
  * percent more green in a sky turns skin in shade khaki. */
 export function rig(setup,scale,turn=0) {
@@ -187,24 +188,24 @@ export function rig(setup,scale,turn=0) {
   };
   const sky=(lux,above,below)=>({lux,above,below});
   return {
-    daylight:{exposure:1.2,lamps:[sun(0xffe8c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6daff,0xc9b195)},
-    window:{exposure:1.8,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
+    daylight:{exposure:1.08,lamps:[sun(0xffe8c7,4.4,-3,3.7,3.9)],sky:sky(1.5,0xc6daff,0xc9b195)},
+    window:{exposure:1.62,lamps:[panel(0xf4f7ff,4.6,[-1.05,.35,.75],[.5,.7])],sky:sky(.6,0xdfe8f2,0xd5c3ad)},
     // Keep the key's reflection above the pupils. A broad fill opens up
     // the sockets and a strip light separates the far temple.
-    portrait:{exposure:1.05,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
+    portrait:{exposure:.945,lamps:[panel(0xfff2e5,4.45,[-.94,.91,1.13],[.37,.3]),
       panel(0xeef4ff,1.32,[1.17,.34,.82],[.72,.78]),panel(0xfff3e5,2.7,[.7,.65,-1.18],[.29,.61])],
       sky:sky(.98,0xd9e7ff,0xc6aa93)},
     // The hair light hangs high behind. At the height of the head its reflection lay on the far cheek and
     // jaw as a white patch, because skin mirrors a lamp behind it like wet stone.
-    softbox:{exposure:1.3,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
+    softbox:{exposure:1.17,lamps:[panel(0xfff0e0,4.4,[-.75,.5,.95],[.45,.6]),panel(0xe6f1ff,.95,[1.3,.15,.9],[.6,.75]),
       panel(0xf6f5fa,2.6,[.5,1.3,-.9],[.4,.25])],sky:sky(.95,0xd6e5ff,0xd5b99e)},
-    rim:{exposure:2.7,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
+    rim:{exposure:2.43,lamps:[panel(0xffdfb5,8,[-.8,.55,-.95],[.15,.6]),panel(0xd3dfff,6,[.95,.4,-.8],[.15,.6]),
       panel(0xd3dfff,1.1,[.3,.3,1.4],[.6,.6])],sky:sky(.35,0xd6e5ff,0xd5b99e)},
-    overcast:{exposure:1.3,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)},
+    overcast:{exposure:1.17,lamps:[panel(0xf4f7ff,2.6,[0,1.5,.35],[1.4,1.4])],sky:sky(2.6,0xeaf1fa,0xb9ab9a)},
     // A studio head shot: a tall softbox 1.3 m away, 30 degrees to one side of the face and 40 above, a broad low
     // fill from the other side and a narrow strip behind, before a dark backdrop. Fill and rim give about an eighth
     // and a seventh of the key, so the shadow side holds its shape.
-    headshot:{exposure:1,lamps:[panel(0xf3f7ff,4.45,[-.495,.884,.854],[.625,1.05]),
+    headshot:{exposure:.9,lamps:[panel(0xf3f7ff,4.45,[-.495,.884,.854],[.625,1.05]),
       panel(0xf3f7ff,.58,[1.611,.432,-.263],[1.8,1.2]),panel(0xf8fbff,.62,[.889,.584,-.854],[.15,.7])],
       sky:sky(.36,0xc9ccd2,0x9c9a97)}
   }[setup];
@@ -234,9 +235,8 @@ function tint(light,white,...colors) {
 
 // The live view lights with point lamps and one sky where a photograph has sized lamps and light that bounces. These
 // scale its lamps and the sky's light in shade so that the face of a person comes out as in the photograph
-// (face:20:2, lightness at the 5th and 50th percentile). The window and overcast lamps point elsewhere than the
-// photograph's, so those two stay several steps of lightness off.
-const LIVE={daylight:[.8,.32],window:[.4,.12],portrait:[.8,.5],softbox:[.42,.1],rim:[.47,.25],overcast:[.8,.05],headshot:[1,1]};
+// (face:20:2, lightness at the 5th and 50th percentile, within 2 under every setup).
+const LIVE={daylight:[.76,.6],window:[.26,.48],portrait:[.66,1.35],softbox:[.38,.62],rim:[.36,1.12],overcast:[.9,.07],headshot:[.74,4.6]};
 
 /** Light from everywhere for the live view: the sky of the photograph, and below it what the floor of the
  * stage sends back, or the glow of the photograph where no floor stands. The renderer's own surroundings are
@@ -281,7 +281,7 @@ export function illuminate(scene,setup,level,surrounded) {
   }[setup];
   // In the studio the lamps follow the photograph's exposure, as the sky in surround() does. They were matched to it
   // at these exposures.
-  const matched={daylight:2.2,window:3.2,portrait:2.6,softbox:2.4,rim:2.7,overcast:2.6,headshot:2.6}[setup];
+  const matched={daylight:1.98,window:2.88,portrait:2.34,softbox:2.16,rim:2.43,overcast:2.34,headshot:2.34}[setup];
   const dim=surrounded?rig(setup,1).exposure/matched*LIVE[setup][0]:1;
   const placed=lights.map(([color,intensity,...at])=>[color,intensity*dim,...at]);
   // The photograph's white balance. See `balance`.
