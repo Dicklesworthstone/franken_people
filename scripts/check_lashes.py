@@ -23,6 +23,34 @@ STRANDS = sum(count for _, count in ROWS)
 VERTICES = 2 * STATIONS * STRANDS
 
 
+def facial_hair(meshes, *, moving=False):
+    """Select the one triangle draw carrying brows followed by four lash rows.
+
+    At rest they can share the scalp's hair draw. When morphs are exported
+    they have their own brows draw, even in a still with no animation.
+    A separate scalp strip carries no brows and can be absent entirely.
+    """
+    found = []
+    for mesh in meshes:
+        if mesh['name'] not in ('hair', 'brows'):
+            continue
+        for draw in mesh['primitives']:
+            info = draw['extras']
+            count = info['brows']
+            if info['part'] != 'hair' or type(count) is not int or count < 0:
+                raise ValueError('invalid brow count or hair part')
+            if not count and mesh['name'] == 'hair':
+                continue
+            if not count or draw.get('mode', 4) != 4:
+                raise ValueError('expected brow and lash triangles')
+            if moving and mesh['name'] != 'brows':
+                raise ValueError('expected moving brow and lash draw')
+            found.append(draw)
+    if len(found) != 1:
+        raise ValueError('expected one brow and lash draw')
+    return found[0]
+
+
 def rigid_strips(model, primitive, strands, stations, following=(0, 0)):
     """Locate independent ribbons at the end of the head-bound hair draw."""
     tail_vertices, tail_indices = following
@@ -153,7 +181,7 @@ def measure(skin, name, rim, ribbons):
 def check(path, *, blob=None):
     model = Export(path, shared_meshes=['face'], blob=blob)
     meshes = {m['name']: m for m in model.doc['meshes']}
-    hair, = meshes['hair']['primitives']
+    hair = facial_hair(model.doc['meshes'])
     ribbons = strips(model, hair)
     origin = model.vertices.mean(axis=0)
     points = (model.vertices - origin) * 1000
@@ -177,8 +205,7 @@ def check_motion(path):
     face = Export(path, shared_meshes=['face'], blob=blob)
     brows = Export(path, shared_meshes=['brows'], blob=blob)
     assert len(face.times) > 1 and np.array_equal(face.times, brows.times)
-    hair, = (m for m in brows.doc['meshes'] if m['name'] == 'brows')
-    draw, = hair['primitives']
+    draw = facial_hair(brows.doc['meshes'], moving=True)
     strips(brows, draw)
     head, = (i for i in face.joints if face.nodes[i]['name'] == 'head')
     meshes = {m['name']: m for m in face.doc['meshes']}

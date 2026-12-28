@@ -17,8 +17,32 @@ def run(path, *, brows=False):
     check = check_brows.check if brows else check_lashes.check
     model = Export(path, shared_meshes=['face'])
     assert check(path, blob=model.blob)
-    hair, = (m for m in model.doc['meshes'] if m['name'] == 'hair')
-    primitive, = hair['primitives']
+    primitive = check_lashes.facial_hair(model.doc['meshes'])
+
+    # Preserve the real primitive while corrupting the enclosing draw list.
+    def invalid(label, *draws):
+        try:
+            check_lashes.facial_hair(draws)
+        except ValueError:
+            print(json.dumps(dict(damage=label, rejected=True)), flush=True)
+        else:
+            raise AssertionError(label)
+
+    if not brows:
+        split = dict(name='brows', primitives=[primitive])
+        combined = dict(name='hair', primitives=[primitive])
+        empty = dict(primitive, extras=dict(primitive['extras'], brows=0))
+        scalp = dict(name='hair', primitives=[dict(empty, mode=5)])
+        assert check_lashes.facial_hair([scalp, split]) is primitive
+        assert check_lashes.facial_hair([combined]) is primitive
+        outside, = scalp['primitives']
+        for order in ([outside, primitive], [primitive, outside]):
+            assert check_lashes.facial_hair([dict(name='hair', primitives=order)]) is primitive
+        invalid('duplicate draws', dict(name='hair', primitives=[primitive, primitive]))
+        invalid('scalp alone', scalp)
+        invalid('empty brow draw', dict(name='brows', primitives=[empty]))
+        invalid('two carriers', split, combined)
+        invalid('scalp strip as lashes', dict(name='hair', primitives=[dict(primitive, mode=5)]))
 
     if brows:
         n, stations, _, _ = check_brows.brows(model, primitive).shape

@@ -13,7 +13,8 @@ from mathutils.bvhtree import BVHTree
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_lashes import Export, STATIONS, STRANDS, VERTICES, centerline, probe, rigid_strips, strips
+from check_lashes import (Export, STATIONS, STRANDS, VERTICES, centerline, facial_hair,
+                          probe, rigid_strips, strips)
 
 
 BROW_STATIONS = 5
@@ -38,7 +39,7 @@ def brows(model, primitive):
 def check(path, *, blob=None):
     model = Export(path, shared_meshes=['face'], blob=blob)
     meshes = {m['name']: m for m in model.doc['meshes']}
-    hair, = meshes['hair']['primitives']
+    hair = facial_hair(model.doc['meshes'])
     origin = model.vertices.mean(axis=0)
     points = (model.vertices - origin) * 1000
     skin = BVHTree.FromPolygons(points.tolist(), model.faces_list, all_triangles=True)
