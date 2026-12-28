@@ -27,7 +27,7 @@ export async function createStudio(canvas,options,onError) {
   // As bright as a photograph from the same place. See `rig`.
   if (!photo && preset === 'studio') {
     renderer.toneMappingExposure = 2.4;
-    // The tone curve of the photographs. See CONTRAST in exposure.mjs.
+    // The shoulder of the photographs' tone curve. Their contrast and saturation (exposure.mjs) have no stage here.
     renderer.toneMapping = T.NeutralToneMapping;
   }
   const device=renderer._device;
@@ -210,6 +210,12 @@ export function rig(setup,scale,turn=0) {
   }[setup];
 }
 
+// The live view lights with point lamps and one sky where a photograph has sized lamps and light that bounces. These
+// scale its lamps and the sky's light in shade so that the face of a person comes out as in the photograph
+// (face:20:2, lightness at the 5th and 50th percentile). The window and overcast lamps point elsewhere than the
+// photograph's, so those two stay several steps of lightness off.
+const LIVE={daylight:[.8,.32],window:[.4,.12],portrait:[.8,.5],softbox:[.42,.1],rim:[.47,.25],overcast:[.8,.05],headshot:[1,1]};
+
 /** Light from everywhere for the live view: the sky of the photograph, and below it what the floor of the
  * stage sends back, or the glow of the photograph where no floor stands. The renderer's own surroundings are
  * the lamps of another studio. They shone from below the chin and into the armpits. */
@@ -223,7 +229,7 @@ export function surround(scene,setup,stands) {
     below.multiply(new T.Color(FLOOR));
   }
   // Skin in shade comes out as bright as in a photograph with this share.
-  const light=new T.HemisphereLight(0,0,.19*exposure*sky.lux);
+  const light=new T.HemisphereLight(0,0,.19*exposure*sky.lux*LIVE[setup][1]);
   light.color.copy(above);
   light.groundColor.copy(below);
   scene.add(light);
@@ -253,7 +259,7 @@ export function illuminate(scene,setup,level,surrounded) {
   // In the studio the lamps follow the photograph's exposure, as the sky in surround() does. They were matched to it
   // at these exposures.
   const matched={daylight:2.2,window:3.2,portrait:2.6,softbox:2.4,rim:2.7,overcast:2.6,headshot:2.6}[setup];
-  const dim=surrounded?rig(setup,1).exposure/matched:1;
+  const dim=surrounded?rig(setup,1).exposure/matched*LIVE[setup][0]:1;
   const placed=lights.map(([color,intensity,...at])=>[color,intensity*dim,...at]);
   for (const args of placed) light(...args);
   return placed;
