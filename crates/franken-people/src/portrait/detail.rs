@@ -3,7 +3,7 @@
 use super::{
     atlas::Mark,
     hair::Growth,
-    limbs::digit,
+    limbs::{digit, knuckles},
     micro::{grain, patches},
     pigment::{linear, measured, tone},
 };
@@ -403,12 +403,69 @@ pub(super) struct Detail {
 }
 
 /// Extra blood near the surface and in veins, extra pigment, and height in millimetres.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Ground {
     pub blood: f64,
     pub deep: f64,
     pub melanin: f64,
     pub height: f64,
+}
+
+/// The small transverse folds draped over the four knuckles. Take
+/// their positions from the digit rays, in the undeformed hand. The
+/// loose skin gathers to either side of the cap and leaves the point
+/// of the knuckle relatively smooth. All lengths are in mm.
+fn knuckle_skin(p: Point, field: i32, age: f64) -> Ground {
+    let [x, y, z] = p;
+    let mut skin = Ground::default();
+    if x.abs() < 330. || !(805. ..874.).contains(&z) {
+        return skin;
+    }
+    let base = field.wrapping_add(if x > 0. { 341 } else { 585 });
+    for (i, [_, across, at]) in knuckles().into_iter().enumerate() {
+        let u = y - across;
+        let v = z - at;
+        if u.abs() > 15. || v.abs() > 27. {
+            continue;
+        }
+        let key = base.wrapping_add(39 * i as i32);
+        let pick = |k| grain(k, key);
+        let jitter = |t: f64, id| patches([t, 77. * pick(id), pick(id + 1) * 93.], 1.);
+        let cap = bell(u, 0., 7.6) * bell(v, 6., 11.3);
+        let gate = smooth(u.abs(), 15., 8.) * smooth(v.abs(), 27., 15.);
+        skin.blood += 0.27 * gate * cap;
+        skin.melanin += (0.05 + 0.07 * pick(0)) * gate * cap;
+        for j in 0..6 {
+            let a = 2 + 6 * j;
+            let centre = 5.9 + (f64::from(j) - 2.5) * 2.26 + 1.8 * (pick(a) - 0.5);
+            let tilt = 0.38 * (pick(a + 1) - 0.5);
+            let arch = 0.043 * (0.7 + 0.6 * pick(a + 2)) * u * u;
+            let ridge = centre - tilt * u - arch * (centre - 6.).signum();
+            let d = v - ridge + 0.6 * jitter(u * 0.24, a + 3) + 0.16 * jitter(u * 1.07, a + 4);
+            let broken = smooth(jitter(u * 0.31, a + 2), -0.54, 0.22);
+            let width = 0.31 + 0.33 * pick(a + 5);
+            let strength = gate * broken * (0.56 + 0.76 * age) * (1. - 0.61 * cap);
+            let trough = strength * bell(d, 0., width);
+            let roll = strength * bell(d, 1.84 * width, 1.51 * width);
+            skin.height += 0.097 * roll - 0.239 * trough;
+            skin.blood += 0.079 * trough;
+            skin.melanin += 0.085 * trough;
+        }
+    }
+    skin
+}
+
+/// Blend the outer forearm into the much shorter, finer hairs on
+/// the back of the hand. The inner wrist and the fingers have no
+/// share below the crease. Vary the transition at either edge.
+fn wrist_hair(y: f64, z: f64, side: f64) -> (f64, f64, f64) {
+    let wrist = smooth(z, 963., 879.);
+    let back = smooth(side, 0.01, 0.6);
+    let rise = 0.31 * (y + 17.) + 0.007 * (y + 17.).powi(2);
+    let knuckle = smooth(z - rise, 833., 884.);
+    let strip = smooth(z, 928., 951.);
+    let share = strip + (1. - strip) * back * (1. - 0.81 * wrist) * knuckle;
+    (share, 9. - 5.3 * wrist, 1. - 0.43 * wrist)
 }
 
 impl Detail {
@@ -519,7 +576,14 @@ impl Detail {
 
         // The fields are finer on the hands, whose texels can show them.
         let ground = if hand > 0. {
-            self.ground(p, out, 1.3, 0.5 * BODY_TEXEL, bare)
+            let mut fine = self.ground(p, out, 1.3, 0.5 * BODY_TEXEL, bare);
+            if hand < 1. {
+                // Only furrow height changes scale at the wrist. A
+                // step here would print a line in the normal map.
+                let coarse = self.ground(p, out, 2.6, BODY_TEXEL, bare);
+                fine.height = coarse.height + hand * (fine.height - coarse.height);
+            }
+            fine
         } else {
             self.ground(p, out, 2.6, BODY_TEXEL, bare)
         };
@@ -545,7 +609,11 @@ impl Detail {
                 // Turn the bearing so that it runs on from the start of the path.
                 let near = turn + 360. * ((base + 60. - turn) / 360.).round();
                 let d = reach(path, |[a, h]| [(a - near) * mm + bend[0], h - z + bend[1]]);
-                vein(d, width, size * smooth(z, 1310., 1240.).max(0.4));
+                vein(
+                    d,
+                    width,
+                    size * smooth(z, 1310., 1240.).max(0.4) * smooth(z, 890., 925.),
+                );
             }
         }
         let back = hand * smooth(side, 0.15, 0.6);
@@ -580,6 +648,13 @@ impl Detail {
         } else {
             0.35 + 0.4 * f64::from(u8::from(leg))
         };
+        let thin = thin + (0.35 - thin) * hand;
+        if back > 0. {
+            let cap = knuckle_skin(p, self.field, self.age);
+            height += back * cap.height;
+            blood += back * cap.blood;
+            melanin += back * cap.melanin;
+        }
         let net = bell(wander(0.024, 260.), 0., 0.035) + 0.6 * bell(wander(0.043, 310.), 0., 0.04);
         deep += 0.32 * thin * (1. - bare) * net * smooth(wander(0.012, 400.), -0.2, 0.4);
 
@@ -614,14 +689,26 @@ impl Detail {
                 0.4,
                 0.4 * palm * bell(u, 12., 11.),
             );
-            // Fine lines run every way across a palm.
+            // Short secondary branches part from the principal folds.
+            // Unlike a regular grid, they stop or fork before the edge.
+            let faint = palm * (0.76 + 0.36 * self.age);
             for (k, a, b) in [(0.16, 1., 0.35), (0.21, -0.45, 1.), (0.19, 0.8, -0.8)] {
-                let s = k * (a * y + b * z) + 0.8 * wander(0.07, 500. * k);
-                let d = (s - s.round()).abs() / k;
+                let t = (b * y - a * z) * k;
+                let s = k * (a * y + b * z) + 0.63 * wander(0.091, 500. * k);
+                let i = s.round() as i32;
+                let dy = s - f64::from(i);
+                let bank = self.field.wrapping_add((k * 500.) as i32);
+                let off = 0.35 * (grain(i, bank) - 0.5);
+                let along = t + 41. * grain(i, bank.wrapping_add(1));
+                let gate = smooth(patches([along * 0.53, f64::from(i), off], 1.), -0.32, 0.46);
+                let d = (dy - off) / k;
+                cut(d, 0.34, 0.29 * faint * gate);
+                let fork =
+                    smooth(dy.abs(), 0.49, 0.32) * smooth(wander(0.13, 611. * k), -0.1, 0.56);
                 cut(
-                    d,
-                    0.32,
-                    0.22 * palm * smooth(wander(0.09, 900. * k), 0., 0.5),
+                    d - 1.1 * wander(0.09, 430. * k),
+                    0.26,
+                    0.17 * faint * gate * fork,
                 );
             }
         }
@@ -690,7 +777,10 @@ impl Detail {
         melanin += 0.1 * crease;
 
         // Sun reaches the shoulders, the outer forearm, the shin and the back of the hand.
-        let forearm = f64::from(u8::from(arm)) * smooth(z, 1200., 1100.) * smooth(side, -0.6, 0.5);
+        let forearm = f64::from(u8::from(arm))
+            * smooth(z, 1200., 1100.)
+            * smooth(side, -0.6, 0.5)
+            * (1. - hand);
         let shoulder = smooth(z, 1330., 1440.) * smooth(out[2] + 0.5 * out[1], -0.2, 0.6);
         let sun = (0.18 + 0.8 * forearm + 0.9 * shoulder + 0.7 * back).min(1.) * (1. - bare);
         let ragged = ragged(seed);
@@ -725,12 +815,14 @@ impl Detail {
         // Hair grows thickest on the outer forearm and the shin. It points down the limb, and on
         // the chest and belly towards the middle.
         let mut ink = [0.; 2];
-        let (share, way, long) = if arm {
+        let mut cover = 1.;
+        let (share, way, long) = if arm || (hand > 0. && z > 828.) {
             let [turn, _] = around(q, axis(&ARM_AXIS, z));
             let outer = 1. - 0.9 * bell(turn, -92., 75.);
             let along = 0.14 + 0.86 * smooth(z, 1215., 1130.);
-            let hand = 1. - smooth(z, 925., 885.) * smooth(-y, -30., 5.);
-            (outer * along * hand, [0.25, 0.55, -1.], 9.)
+            let (density, length, weight) = wrist_hair(y, z, side);
+            cover = weight;
+            (outer * along * density, [0.25, 0.55, -1.], length)
         } else if leg {
             let shin = smooth(z, 82., 125.) * smooth(z, 480., 430.);
             let thigh = 0.5 * smooth(z, 545., 600.) * smooth(z, 830., 760.);
@@ -749,7 +841,7 @@ impl Detail {
         };
         let share = share * self.hairy * (1. - bare);
         if share > 0.02 {
-            let turn = wander(0.03, 700.);
+            let turn = wander(0.03, 700.) * (1. - 0.68 * hand);
             let way = [
                 p[0].signum() * (way[0] + 0.5 * turn),
                 way[1] + 0.4 * turn,
@@ -769,9 +861,10 @@ impl Detail {
                         let lean = 0.9 * ((13. * r[1]).fract() - 0.5);
                         let way = unit(std::array::from_fn(|k| way[k] + lean * aside[k]));
                         let long = long * (0.45 + 0.55 * r[0]);
-                        let bend = 5. * ((41. * r[1]).fract() - 0.5);
+                        let bend = (5. - 3.7 * hand) * ((41. * r[1]).fract() - 0.5);
                         // The hair is thinner than a texel, so it covers a part of it.
-                        let shown = (0.36 + 0.3 * r[0]) * strand(root, way, out, long, bend, 0.19);
+                        let shown =
+                            cover * (0.36 + 0.3 * r[0]) * strand(root, way, out, long, bend, 0.19);
                         let kind = self.grey(r[1]);
                         ink[kind] = f64::max(ink[kind], shown);
                     },
@@ -812,6 +905,58 @@ mod tests {
             .filter(|(p, _)| p[2] < 1540.)
             .step_by(7)
             .collect()
+    }
+
+    #[test]
+    fn dorsal_folds_follow_the_digit_rays_and_vary_between_hands() {
+        for [x, y, z] in knuckles() {
+            let mut d = [0.; 4];
+            for i in -20..=20 {
+                for j in -18..=18 {
+                    let p = [x, y + 0.4 * f64::from(i), z + 5. + 0.35 * f64::from(j)];
+                    let a = knuckle_skin(p, 714, 0.);
+                    let old = knuckle_skin(p, 714, 1.);
+                    let other = knuckle_skin([-p[0], p[1], p[2]], 714, 0.);
+                    let seed = knuckle_skin(p, i32::MAX, 0.);
+                    assert_eq!(a.height, knuckle_skin(p, 714, 0.).height);
+                    assert!(old.height.is_finite() && old.height.abs() < 1.5);
+                    d[0] += a.height.abs();
+                    d[1] += old.height.abs();
+                    d[2] += (a.height - other.height).abs();
+                    d[3] += (a.height - seed.height).abs();
+                }
+            }
+            assert!(d[1] > d[0] && d[0] > 0. && d[2] > 0. && d[3] > 0., "{d:?}");
+        }
+        for p in [[450., -16., 767.], [130., -16., 837.], [423., -17., 930.]] {
+            let m = knuckle_skin(p, i32::MAX, 1.);
+            assert_eq!([m.height, m.blood, m.melanin], [0.; 3]);
+        }
+    }
+
+    #[test]
+    fn wrist_hair_fades_on_the_back_and_stops_on_the_palm() {
+        for y in [-46., -12., 14.] {
+            let mut last = (0., 0., 0.);
+            for z in 818..=968 {
+                let now = wrist_hair(y, f64::from(z), 0.9);
+                assert!(now.0 >= last.0 && now.1 >= last.1 && now.2 >= last.2);
+                assert!((0. ..=1.).contains(&now.0));
+                if z > 818 {
+                    assert!(now.0 - last.0 < 0.07);
+                }
+                if z <= 828 {
+                    assert_eq!(now.0, 0.);
+                }
+                if z <= 928 {
+                    assert_eq!(wrist_hair(y, f64::from(z), -0.91).0, 0.);
+                }
+                last = now;
+            }
+            assert_eq!(last, (1., 9., 1.));
+            let (weight, span, dye) = wrist_hair(y, 875., 1.);
+            assert!(weight > 0. && weight < 0.3 && span < 4. && dye < 0.65);
+        }
     }
 
     #[test]

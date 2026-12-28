@@ -119,6 +119,11 @@ fn finger_axis(i: usize, t: f64) -> Point {
     ]
 }
 
+/// Ends of the four metacarpal rays in the skin chart, in millimetres.
+pub(super) fn knuckles() -> [Point; 4] {
+    std::array::from_fn(|i| finger_axis(i + 1, 0.))
+}
+
 fn on_finger(p: Point) -> Option<Place> {
     let sign = p[0].signum();
     let x = p[0].abs();
