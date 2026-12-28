@@ -6,6 +6,7 @@ should cross a single interval, with the globe behind both rolls. This
 check is independent of the equations used to author either surface.
 With --against DIR, also compare the neutral pupil positions with the
 same subjects in DIR, using the same filenames and the GLB person IDs.
+Use --adult for the physical diameter check on the adult study fixtures.
 """
 import argparse
 from hashlib import sha256
@@ -16,6 +17,23 @@ from struct import calcsize, unpack_from, iter_unpack
 
 
 POLE_LIMIT_MM = .01
+ADULT_BAND_MM = (23., 25.)
+SKIN = ('face', 'face_moving_left', 'face_moving_right')
+GLOBES = ('globe_L', 'globe_R')
+
+
+def join_skin(meshes):
+    """Portraits have one skin. Whole people may split the mobile parts off it."""
+    names = [name for name in SKIN if name in meshes]
+    if len(names) not in (1, 3) or names[0] != 'face':
+        raise ValueError('incomplete face or moving lid pair')
+    points, faces = [], []
+    for name in names:
+        vertices, triangles = meshes[name]
+        offset = len(points)
+        points.extend(vertices)
+        faces.extend((a+offset, b+offset, c+offset) for a,b,c in triangles)
+    return points, faces
 
 
 def pupil(points, uv):
@@ -54,16 +72,23 @@ def read(path, *, poles_only=False):
         return iter_unpack(fmt, memoryview(raw)[offset:offset+count])
 
     meshes, poles = {}, {}
-    for mesh in doc['meshes']:
+    for index, mesh in enumerate(doc['meshes']):
         name = mesh['name']
-        if name not in ('face', 'globe_L', 'globe_R') or (poles_only and name == 'face'):
+        if name not in GLOBES and (poles_only or name not in SKIN):
             continue
         if name in meshes:
             raise ValueError(f"duplicate mesh {name}")
+        nodes = [node for node in doc['nodes'] if node.get('mesh') == index]
+        if len(nodes) != 1 or any(k in nodes[0] for k in ('matrix', 'translation', 'rotation', 'scale')):
+            raise ValueError(f"expected one untransformed bind mesh for {name}")
         prim, = mesh['primitives']
+        if prim.get('mode', 4) != 4:
+            raise ValueError(f"expected triangles for {name}")
         coords = accessor(prim['attributes']['POSITION'], 5126, 'VEC3', '<fff')
         points = [(x*1000, -z*1000, y*1000) for x,y,z in coords]
-        if name != 'face':
+        if not points or not all(isfinite(v) for p in points for v in p):
+            raise ValueError(f"missing or non-finite coordinates for {name}")
+        if name in GLOBES:
             uv = accessor(prim['attributes']['TEXCOORD_0'], 5126, 'VEC2', '<ff')
             poles[name[-1]] = pupil(points, uv)
         component = doc['accessors'][prim['indices']]['componentType']
@@ -71,10 +96,15 @@ def read(path, *, poles_only=False):
             raise ValueError('expected unsigned short or unsigned int face indices')
         fmt = '<H' if component == 5123 else '<I'
         indices = (i for i, in accessor(prim['indices'], component, 'SCALAR', fmt))
-        meshes[name] = (points,list(zip(indices, indices, indices, strict=True)))
+        faces = list(zip(indices, indices, indices, strict=True))
+        if not faces or any(max(f) >= len(points) for f in faces):
+            raise ValueError(f"missing or invalid triangles for {name}")
+        meshes[name] = (points,faces)
     person = doc["asset"]["extras"]["id"]
     if not person or set(poles) != {"L", "R"}:
         raise ValueError("missing subject or globe")
+    if not poles_only:
+        meshes['face'] = join_skin(meshes)
     return meshes, dict(id=person, sha256=sha256(raw).hexdigest(), pupil_mm=poles)
 
 
@@ -158,6 +188,7 @@ def opening(face, globe, scale):
     return dict(corneal_tilt_deg=corneal_tilt(lens, scale),
                 continuous_columns=len(intervals)-sum(k>0 for _,k in fragmented),
                 central_height=min(aperture,default=0.),
+                central_height_mm=scale*min(aperture,default=0.),
                 min_roll_mm=min(gaps,default=0.),fragmented=fragmented[:5])
 
 
@@ -169,17 +200,30 @@ def compare(present, previous):
                 passed=all(v <= POLE_LIMIT_MM for v in delta.values()))
 
 
-def check(path, against=None):
+def diameter(mesh):
+    """Transverse diameter in physical mm, independent of the sampling chart."""
+    x = [p[0] for p in mesh[0]]
+    width = max(x)-min(x)
+    if not .3 < width/30.6 < 2.:
+        raise ValueError('implausible size of the eye')
+    return width
+
+
+def adult_size(widths):
+    lo, hi = ADULT_BAND_MM
+    return set(widths) == {'L', 'R'} and all(lo <= x <= hi for x in widths.values())
+
+
+def check(path, against=None, *, adult=False):
     meshes, summary = read(path)
-    def breadth(side):
-        x = [p[0] for p in meshes['globe_'+side][0]]
-        return max(x)-min(x)
-    scale = (breadth('L')+breadth('R'))/61.2
-    if not .3<scale<2.:raise ValueError('implausible size of the eyes')
-    eyes = [opening(meshes['face'],meshes['globe_'+side],scale) for side in 'LR']
+    widths = {side: diameter(meshes['globe_'+side]) for side in 'LR'}
+    scale = sum(widths.values())/61.2
+    eyes = [opening(meshes['face'],meshes['globe_'+side],widths[side]/30.6) for side in 'LR']
+    summary.update(diameter_mm=widths, adult_band_mm=ADULT_BAND_MM, require_adult=adult,
+                   within_adult_band=adult_size(widths))
     # The authored central normal points forward. Allow half a degree
     # for triangulation, packing and the slight asymmetry of the lens.
-    ok = all(eye['corneal_tilt_deg']<=.5
+    ok = (not adult or adult_size(widths)) and all(eye['corneal_tilt_deg']<=.5
              and not eye['fragmented'] and 5.<=eye['central_height']<=10.
              and eye['min_roll_mm']>0 for eye in eyes)
     if against:
@@ -195,8 +239,9 @@ def check(path, against=None):
 
 if __name__=='__main__':
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--adult', action='store_true', help='require 23–25 mm across each adult study globe')
     ap.add_argument('--against', type=Path, help='directory of earlier portraits for comparison')
     ap.add_argument('portrait',nargs='+',type=Path)
     args = ap.parse_args()
-    reports = [check(p, args.against) for p in args.portrait]
+    reports = [check(p, args.against, adult=args.adult) for p in args.portrait]
     raise SystemExit(0 if all(reports) else 1)

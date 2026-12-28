@@ -80,7 +80,7 @@ def subject(folder, name, program, blender):
     bpy = [blender, "-b", "-noaudio", "--factory-startup", "--disable-autoexec", "-t", "2",
            "--python-exit-code", "4", "-P"]
     checks = [
-        ("neutral", [*py, HERE/"check_lids.py", models["stand"]]),
+        ("neutral", [*py, HERE/"check_lids.py", "--adult", models["stand"]]),
         ("gaze", [*py, HERE/"check_gaze.py", models["blink"]]),
         ("range", [*py, HERE/"check_gaze.py", "--limits", models["limits"]]),
         ("solids", [*bpy, HERE/"check_portrait.py", "--",
