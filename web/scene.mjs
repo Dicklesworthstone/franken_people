@@ -210,6 +210,28 @@ export function rig(setup,scale,turn=0) {
   }[setup];
 }
 
+/** Gains on linear red, green and blue that make a grey card at the subject, facing `toward`, come out white, as a
+ * photographer sets the white balance of a camera on such a card. Brightness stays, and the lamps keep their differences
+ * from each other: a warm key still shows against a cool fill. Without it a warm studio turned all skin orange. */
+export function balance({lamps,sky},toward=[0,0,1]) {
+  const n=new T.Vector3(...toward).normalize(),mix=new T.Color(0,0,0);
+  for(const {color,lux,at} of lamps)
+    mix.add(new T.Color(color).multiplyScalar(lux*Math.max(0,new T.Vector3(...at).normalize().dot(n))));
+  // A photograph gives the sky this weight against a lamp of the same lux. See `photograph` in exposure.mjs.
+  mix.add(new T.Color(sky.above).lerp(new T.Color(sky.below),.5).multiplyScalar(1.6*sky.lux));
+  const y=.2126*mix.r+.7152*mix.g+.0722*mix.b;
+  return [y/mix.r,y/mix.g,y/mix.b];
+}
+
+/** Tint a live light's colours by `white`. FrankenThreeD takes no channel above 1, so a light that passes it grows
+ * brighter instead. */
+function tint(light,white,...colors) {
+  for(const color of colors)color.multiply(white);
+  const most=Math.max(...colors.flatMap(c=>[c.r,c.g,c.b]));
+  if(most>1){for(const color of colors)color.multiplyScalar(1/most);light.intensity*=most;}
+  return light;
+}
+
 // The live view lights with point lamps and one sky where a photograph has sized lamps and light that bounces. These
 // scale its lamps and the sky's light in shade so that the face of a person comes out as in the photograph
 // (face:20:2, lightness at the 5th and 50th percentile). The window and overcast lamps point elsewhere than the
@@ -232,6 +254,7 @@ export function surround(scene,setup,stands) {
   const light=new T.HemisphereLight(0,0,.19*exposure*sky.lux*LIVE[setup][1]);
   light.color.copy(above);
   light.groundColor.copy(below);
+  tint(light,new T.Color().setRGB(...balance(rig(setup,1))),light.color,light.groundColor);
   scene.add(light);
 }
 
@@ -261,8 +284,14 @@ export function illuminate(scene,setup,level,surrounded) {
   const matched={daylight:2.2,window:3.2,portrait:2.6,softbox:2.4,rim:2.7,overcast:2.6,headshot:2.6}[setup];
   const dim=surrounded?rig(setup,1).exposure/matched*LIVE[setup][0]:1;
   const placed=lights.map(([color,intensity,...at])=>[color,intensity*dim,...at]);
-  for (const args of placed) light(...args);
-  return placed;
+  // The photograph's white balance. See `balance`.
+  const white=new T.Color().setRGB(...(surrounded?balance(rig(setup,1)):[1,1,1]));
+  // The receipt holds the lights as they were drawn.
+  return placed.map(args=>{
+    const l=light(...args);
+    tint(l,white,l.color);
+    return [l.color.getHex(),l.intensity,...args.slice(2)];
+  });
 }
 
 const FLOOR=0x6f777b;
