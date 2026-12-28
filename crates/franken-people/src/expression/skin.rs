@@ -110,8 +110,10 @@ fn drawn(kind: Kind, side: f64, x: f64, z: f64) -> [f64; 2] {
     let near = match kind {
         Kind::Cheek => 11.,
         Kind::BrowLow => 8.5,
-        // The outer corner of the eye stays where it is.
-        Kind::BrowOut => 6. + 7. * smooth(z, 1695., 1690.),
+        // Pin the outer canthus and distribute the pull all the way up to the
+        // lower edge of the brow. A short transition concentrates the strain
+        // where the upper lid runs down into the temple.
+        Kind::BrowOut => 6. + 7. * smooth(z, 1698., 1690.),
         _ => 6.,
     };
     let keep = smooth(x, -ACROSS, ACROSS) * smooth(lids::clear_of(side, x, z), 0.6, near);
@@ -387,6 +389,25 @@ mod tests {
                     (band[1] - band[0]).abs() < 0.25 * 4.,
                     "{kind:?} at {x}: {band:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn raising_the_tail_unfolds_both_outer_lids_without_a_strain_spike() {
+        for side in [-1., 1.] {
+            for ix in 140..=216 {
+                let x = f64::from(ix) * 0.25;
+                let up = |z| slide(Kind::BrowOut, side, 1., [x, -90., z])[1];
+                for iz in 0..96 {
+                    let z = 1688. + f64::from(iz) * 0.125;
+                    let stretch = 1. + (up(z + 0.125) - up(z)) / 0.125;
+                    assert!(
+                        (0.7..3.5).contains(&stretch),
+                        "side {side} at {x}, {z}: {stretch}"
+                    );
+                }
+                assert!((up(1702.) - up(1698.)).abs() < 1.);
             }
         }
     }
