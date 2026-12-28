@@ -6,7 +6,7 @@ use crate::{
     math::{add, mix, mul, sub, unit},
     shape::smooth,
 };
-use std::{collections::HashMap, f64::consts::TAU};
+use std::collections::HashMap;
 
 /// A small anterior depth query on the actual neutral skin, in fitted mm.
 /// The nearest vertex normal can point into the fold on the opposite bank.
@@ -78,6 +78,55 @@ impl Lids {
     }
 }
 
+/// Neighbouring follicles share a direction and meet near the tips. Walk
+/// unequal groups from nose to temple, retaining the order of the roots.
+/// Each group owns one interval of the fitted tear sweep.
+struct Fan {
+    end: u32,
+    centre: f64,
+    gather: f64,
+    reach: f64,
+    rake: f64,
+    curl: f64,
+}
+
+impl Fan {
+    fn grow(dice: &mut Dice, first: u32, count: u32, upper: bool) -> Self {
+        let n = if upper {
+            3 + (dice.next() * 6.) as u32
+        } else {
+            2 + (dice.next() * 4.) as u32
+        };
+        let end = (first + n).min(count);
+        Self {
+            end,
+            centre: (f64::from(first) + f64::from(end - first) * dice.between(0.34, 0.66))
+                / f64::from(count),
+            gather: dice.between(0.09, 0.35),
+            reach: dice.between(0.85, 1.13),
+            rake: dice.between(-0.16, 0.16),
+            curl: dice.between(-0.11, 0.10),
+        }
+    }
+
+    fn seat(&self, u: f64) -> f64 {
+        0.046 + 0.938 * (u + (self.centre - u) * self.gather)
+    }
+}
+
+/// Offset from the centre of the wet sweep in fitted millimetres.
+/// Use staggered roots across the bank. At the temple the outer lip
+/// turns under the shelf when shut, so start farther from the fold.
+fn row_offset(span: f64, upper: bool, u: f64, dice: &mut Dice) -> f64 {
+    let place = if upper { 0.0365 } else { 0.034 };
+    let stagger = match dice.next() {
+        x if x < 0.28 => -0.006,
+        x if x < 0.79 => 0.,
+        _ => 0.006,
+    };
+    span * (place + stagger + 0.005 * dice.swing() + 0.009 * smooth(u, 0.62, 0.92))
+}
+
 impl Groomer<'_> {
     pub(super) fn lashes(&mut self, film: &Part, at: &[Point], upper: bool) {
         // tools/sculpt/ocular.py sweeps ten points at each of sixty
@@ -96,56 +145,44 @@ impl Groomer<'_> {
         let count = if upper { 118 } else { 64 };
         let seed =
             self.growth.follicles ^ 0x1A5 ^ (u64::from(upper) << 20) ^ (u64::from(side < 0.) << 26);
+        let width_mm = (centre[centre.len() - 1][0] - centre[0][0]).abs();
+        let mut groups = Dice::new(seed ^ 0x7A5F_E447);
+        let mut tuft = Fan::grow(&mut groups, 0, count, upper);
         for i in 0..count {
-            let mut dice = Dice::new(seed ^ (i as u64) << 3);
+            if i == tuft.end {
+                tuft = Fan::grow(&mut groups, i, count, upper);
+            }
+            let mut dice = Dice::new(seed ^ (u64::from(i) << 3));
             let u = (f64::from(i) + 0.5 + 0.43 * dice.swing()) / f64::from(count);
-            // A monotonic wave leaves small spaces between fans. Vary the
-            // height across the shelf so their roots do not form a ruled edge.
-            let clump = (TAU * (13. * u + 0.19 * (31. * u).sin()) + side).sin();
-            let t = (0.05 + 0.935 * u + 0.0041 * clump) * (centre.len() - 1) as f64;
+            let t = tuft.seat(u) * (centre.len() - 1) as f64;
             let j = t.floor() as usize;
             let mut root = mix(centre[j], centre[j + 1], t.fract());
-            let bank = if i % 3 == 0 { 0.16 } else { -0.06 };
-            // The outer lip turns under the shelf at full closure. Move
-            // both fans away from the fold so each shaft crosses the
-            // skin once even when a projected ray sees multiple layers.
-            let offset = if upper {
-                0.91 + 0.29 * smooth(u, 0.68, 0.88)
-            } else {
-                0.86 + 0.21 * smooth(u, 0.67, 0.94)
-            };
-            let out = up * (offset + bank + 0.16 * dice.swing());
-            root[2] += self.scale * out;
+            root[2] += up * row_offset(width_mm, upper, u, &mut dice);
             let Some((y, pin)) = self.lids.surface(root) else {
                 continue;
             };
             let rest = pin.at(&self.face.rest_mm);
             root[1] = y + 0.11 * self.scale;
 
-            // Neighboring hairs share some of their fan direction. The
-            // lengths peak before the temporal corner and taper into it.
-            let groups = if upper { 18. } else { 12. };
-            let phase = TAU * (groups * u + 0.61 * (19. * u).sin()) + side;
-            let group = phase.sin();
-            // Long arcs share a flex and rake. A few fine new hairs break
-            // the edge between these tufts without changing root order.
-            let young = dice.next() < if upper { 0.15 } else { 0.22 };
+            // The longest lashes sit a little past the pupil. The fine,
+            // short shafts lose the shared curl and fill out the roots.
+            let young = dice.next() < if upper { 0.20 } else { 0.32 };
             let span = if upper {
-                3.4 + 4.78 * smooth(u, 0.013, 0.64)
+                3.24 + 4.84 * smooth(u, 0.026, 0.58)
             } else {
-                2.2 + 1.98 * smooth(u, 0.02, 0.66)
-            } * dice.between(0.76, 1.14)
-                * (1. - 0.08 * phase.cos())
-                * if young { 0.64 } else { 1. }
-                * (1. - 0.43 * smooth(u, 0.74, 1.))
+                1.93 + 1.69 * smooth(u, 0.06, 0.57)
+            } * dice.between(0.78, 1.12)
+                * tuft.reach
+                * if young { dice.between(0.51, 0.71) } else { 1. }
+                * (1. - 0.38 * smooth(u, 0.73, 1.))
                 * self.scale;
             let temple = smooth(u, 0.57, 1.);
-            let fan =
-                side * (1.28 * (u - 0.32) + 0.43 * temple + 0.13 * dice.swing() - 0.14 * group);
-            let slope = if upper { -0.13 } else { -0.27 } + 0.115 * dice.swing() - 0.037 * group;
-            let curl = if upper { 0.67 - 0.18 * temple } else { -0.24 }
-                + 0.136 * dice.swing()
-                + 0.068 * phase.cos();
+            let fan = side * (1.18 * (u - 0.31) + 0.45 * temple + 0.076 * dice.swing() + tuft.rake);
+            let slope = if upper { -0.25 } else { -0.26 } + 0.11 * dice.swing();
+            let curl = if upper { 0.57 - 0.18 * temple } else { -0.18 }
+                + 0.105 * dice.swing()
+                + if young { 0. } else { tuft.curl };
+            let gather = (tuft.centre - u) * width_mm * (1. - tuft.gather);
             let first = mul(unit([fan, -1., slope]), span);
             let mut path = [root; ROWS];
             let mut previous = root[1];
@@ -153,7 +190,7 @@ impl Groomer<'_> {
                 let s = k as f64 / (ROWS - 1) as f64;
                 *p = add(root, mul(first, s));
                 p[2] += curl * span * s * s * (0.78 + 0.22 * s);
-                p[0] += side * (0.033 * group - 0.072 * clump + 0.19 * temple) * span * s * s;
+                p[0] += side * (0.16 * temple * span + 0.86 * gather) * s * s;
                 if let Some(front) = self.lids.front(*p) {
                     p[1] = p[1].min(front - 0.32 * self.scale);
                 }
@@ -163,13 +200,13 @@ impl Groomer<'_> {
             // A radial scalp normal can line up with a lash and reverse
             // its ribbon. Use a stable direction across the lid instead.
             let facing = [0.64 * dice.swing(), -0.28, -up];
-            let width = if upper { 0.154 } else { 0.096 } * if young { 0.76 } else { 1. };
+            let width = if upper { 0.161 } else { 0.081 } * if young { 0.68 } else { 1. };
             // Lashes look darker than the hair on the head and turn grey much later. How much
             // darker is an estimate.
-            let colour = mul(self.growth.colour, dice.between(0.13, 0.27));
+            let colour = mul(self.growth.colour, dice.between(0.09, 0.23));
             let look = Look {
-                width: width * dice.between(0.76, 1.11) * (1. - 0.24 * temple) * self.scale,
-                taper: 0.11,
+                width: width * dice.between(0.69, 1.13) * (1. - 0.24 * temple) * self.scale,
+                taper: 0.084,
                 root: colour,
                 tip: mul(colour, 1.2),
                 twist: 0.,
@@ -190,6 +227,38 @@ impl Groomer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neighbouring_fans_keep_their_root_order_and_stay_on_the_fitted_bank() {
+        for seed in 0..128 {
+            for (count, upper) in [(118, true), (64, false)] {
+                let mut groups = Dice::new(seed);
+                let mut hairs = Dice::new(seed ^ 0x7A5F_E447);
+                let mut fan = Fan::grow(&mut groups, 0, count, upper);
+                let mut previous = 0.;
+                let mut min_width = f64::INFINITY;
+                let mut max_width: f64 = 0.;
+                for i in 0..count {
+                    if i == fan.end {
+                        fan = Fan::grow(&mut groups, i, count, upper);
+                    }
+                    // Both extremes of the random displacement. Comparing
+                    // midpoints alone would miss an inversion across a gap.
+                    let at = |j| fan.seat((f64::from(i) + j) / f64::from(count));
+                    let (lo, hi) = (at(0.07), at(0.93));
+                    assert!(previous < lo && lo < hi && hi < 1.);
+                    previous = hi;
+                    min_width = min_width.min(hi - lo);
+                    max_width = max_width.max(hi - lo);
+                    for span in [13., 19.55, 24.] {
+                        let offset = row_offset(span, upper, lo, &mut hairs);
+                        assert!(offset > 0. && offset < span / 16.);
+                    }
+                }
+                assert!(max_width > 1.1 * min_width);
+            }
+        }
+    }
 
     #[test]
     fn the_forward_roll_shields_the_deeper_fold() {

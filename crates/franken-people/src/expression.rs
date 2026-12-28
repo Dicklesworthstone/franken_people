@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, sync::OnceLock};
 mod lids;
 mod mouth;
 mod skin;
-pub(crate) use lids::turn as lash_turn;
+pub(crate) use lids::{aperture as lid_margins, turn as lash_turn};
 pub(crate) use mouth::{Fit, gather_corners};
 
 #[derive(Debug, Clone, Serialize)]

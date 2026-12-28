@@ -4,6 +4,7 @@ use super::micro::{TILE_MM, bell, noise, patches};
 use super::pack::Landmark;
 use crate::{
     Body, Point, Sex, Tone,
+    expression::lid_margins,
     math::{mix, mul},
     shape::smooth,
 };
@@ -250,6 +251,32 @@ fn enamel(upper: bool, premolar: bool, [x, y, z]: Point, age: f64) -> Point {
     mul(measured(lab), shade)
 }
 
+/// Colour on the *skin* side of each margin. Measure from the same resting
+/// curve that moves the lids. The thin vascular lining turns out towards
+/// the roots, which break into small groups along the outer bank. Scale
+/// the local reflectance so skin variation continues across the roll.
+fn lash_bank(surface: Point, x: f64, y: f64, u: f64, v: f64) -> Point {
+    if y >= -44. || u.abs() >= 13. || v.abs() >= 9. {
+        return surface;
+    }
+    let [top, bottom] = lid_margins(u, x.signum());
+    let upper = v - top > bottom - v;
+    let d = if upper { v - top } else { bottom - v };
+    let bank = smooth(y, -44., -66.)
+        * smooth(u, -12.4, -8.3)
+        * smooth(u, 12.4, 9.6)
+        * smooth(d, -0.46, -0.04);
+    let scatter = noise(1.54 * x, 0.79 * v, 2048);
+    let clump = noise(0.59 * x, v, 2048);
+    let lining = bank * bell(d, 0.19 + 0.04 * scatter, 0.24 + 0.05 * clump);
+    let field = bell(d, 0.72 + 0.12 * scatter, 0.45 + 0.08 * clump);
+    let roots = field * (1. + 0.22 * clump + 0.32 * scatter);
+    let pigment = if upper { 0.49 } else { 0.15 };
+    let shade = bank * (pigment * roots + 0.09 * bell(d, 0.7, 1.2));
+    let absorption = [0.16, 0.36, 0.23];
+    std::array::from_fn(|k| surface[k] * (1. - lining * absorption[k]) * (1. - shade))
+}
+
 impl Skin {
     pub(super) fn new(b: &Body) -> Self {
         let [l, red, yellow] = tone(b.appearance().tone);
@@ -308,11 +335,11 @@ impl Skin {
         let v = z - 1688.3;
         let front = smooth(y, -26., -72.);
         if kind == Surface::Globe {
-            let lid_shadow = smooth(mark.height_mm, -5.8, 0.3);
+            let lid_shadow = smooth(mark.height_mm, -3.7, 0.3);
             let edge = smooth(u.abs(), 5., 13.);
             return mul(
                 [1. - 0.18 * edge, 1. - 0.38 * edge, 1. - 0.41 * edge],
-                0.93 - 0.66 * lid_shadow,
+                0.95 - 0.45 * lid_shadow,
             );
         }
         if matches!(kind, Surface::Caruncle | Surface::Tear) {
@@ -378,6 +405,7 @@ impl Skin {
         let pigment = mix(skin, lips, lip * (0.94 - 0.19 * self.beard));
         let follicles = self.brow(x, v) * smooth(y, -33., -62.);
         let surface = mul(linear(mix(pigment, [51., 36., 29.], follicles)), shadow);
+        let surface = lash_bank(surface, x, y, u, v);
         if oral == 0. {
             return surface;
         }
@@ -415,6 +443,30 @@ mod tests {
         height_mm: -20.,
         recess: 0.,
     };
+
+    #[test]
+    fn the_lash_banks_follow_each_rolled_lid_and_the_local_skin() {
+        let light = [0.6, 0.4, 0.3];
+        for side in [-1., 1.] {
+            for u in [-8., -4., 0., 4., 8.] {
+                let x = side * (32.1 + u);
+                let [top, bottom] = lid_margins(u, side);
+                let at = |v| lash_bank(light, x, -72., u, v);
+                let root = at(top + 0.72);
+                let rim = at(bottom - 0.19);
+                assert!(root[0] < 0.8 * light[0]);
+                assert!(rim[1] / rim[0] < 0.8 * light[1] / light[0]);
+                assert_eq!(at((top + bottom) * 0.5), light);
+                assert_eq!(lash_bank(light, x, 42., u, top), light);
+                for i in -5..32 {
+                    let v = top + f64::from(i) / 10.;
+                    let dark = lash_bank(mul(light, 0.25), x, -72., u, v);
+                    assert_eq!(dark, mul(at(v), 0.25));
+                    assert!(dark.iter().all(|c| *c > 0.));
+                }
+            }
+        }
+    }
 
     #[test]
     fn premolars_have_their_own_enamel_coordinates() {
