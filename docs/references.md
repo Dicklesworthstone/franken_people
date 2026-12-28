@@ -327,3 +327,8 @@ A drawn ribbon stands for a bundle of about three hairs. Light has to cross all 
 | Light that the sensor counts | 58% | 51 to 64% in full-frame Sony cameras since 2015, [Astropix](https://astropix.com/html/cameras/sony_cameras_for_astrophotography.html) |
 | Noise of the readout | 1.2 electrons for a pixel of 6 µm | 1.0 to 1.3 in the same cameras |
 | Detail at half contrast | 50 line pairs per mm | A choice, for a good lens and sensor together |
+
+## Tone and exposure
+
+- Every [light setup](../web/scene.mjs) is exposed so that lit light skin comes out about a stop above middle grey. Ansel Adams put average light skin on zone VI of his zone system, one stop above the middle grey of zone V (The Negative, 1981, p. 60, tabled in [Zone System](https://en.wikipedia.org/wiki/Zone_System)). On our light skin the brightest quarter of the face now starts between L* 67 and 76, and nothing clips, in every setup but `rim`, which lights edges. In `headshot` it started at L* 86 before, and faces looked washed out.
+- The [tone curve](../web/exposure.mjs) follows the [Nobody renderer](https://github.com/EddizEge/nobody) (MIT licence): contrast 1.35 about middle grey, half on each channel and half on brightness, saturation 1.1 and a toe of y/(y + 0.006). Its shoulder is the [Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping) curve. On our light skin in `headshot` the median chroma of the mid-tones is C* 26.9, against 19.9 with the curve used before and 24.6 on the face that Nobody shows.
