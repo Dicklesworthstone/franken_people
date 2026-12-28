@@ -4,6 +4,7 @@ mod atlas;
 mod detail;
 mod express;
 mod hair;
+mod lake;
 mod limbs;
 mod mesh;
 mod micro;
@@ -48,9 +49,11 @@ fn materials(hair: f64, glow: Point) -> Value {
         // twice and grey the pupil.
         {"name":"Corneal film and sclera","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0.,"roughnessFactor":0.115},
           "extensions":{"KHR_materials_ior":{"ior":1.376}}},
-        {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"baseColorFactor":[0.31,0.092,0.071,1.],"metallicFactor":0.,"roughnessFactor":0.31}},
-        {"name":"Tear meniscus","pbrMetallicRoughness":{"baseColorFactor":[0.25,0.124,0.085,1.],"metallicFactor":0.,"roughnessFactor":0.128},
-          "extensions":{"KHR_materials_ior":{"ior":1.336},"KHR_materials_clearcoat":{"clearcoatFactor":0.8,"clearcoatRoughnessFactor":0.1}}},
+        // Colour follows the two banks. Let the single wet interface catch the light.
+        {"name":"Lacrimal caruncle","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.225},
+          "extensions":{"KHR_materials_ior":{"ior":1.336}}},
+        {"name":"Tear meniscus","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.077},
+          "extensions":{"KHR_materials_ior":{"ior":1.336}}},
         {"name":"Crown enamel","pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":0.285},
           "extensions":{"KHR_materials_ior":{"ior":1.56},"KHR_materials_clearcoat":{"clearcoatFactor":0.23,"clearcoatRoughnessFactor":0.138}}},
         {"name":"Hair","doubleSided":true,"pbrMetallicRoughness":{"metallicFactor":0.,"roughnessFactor":hair}}
@@ -146,7 +149,9 @@ impl Body {
         let mut hair = None;
         let mut face_bends = Vec::new();
         for part in parts {
+            let lift = lake::lift(self, part, samples)?;
             let look = mesh::Look {
+                lift: lift.as_ref(),
                 face_bends: &face_bends,
                 skin: &skin,
                 growth: &growth,

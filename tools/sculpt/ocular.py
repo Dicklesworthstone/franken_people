@@ -269,33 +269,33 @@ def boundary(side,upper=False):
 
 
 def caruncle(side):
-    """The medial fold broadens into the lid and tapers towards the lake."""
+    """A low pad in the tear lake with a thin crescent on the white.
+
+    The medial insertion turns under the skin. The temporal wing sits on
+    the sclera at rest and rides over the dome during adduction.
+    """
     rings=[]
     for i in range(21):
         a=pi*(i/20-.5)*.955
-        # Fill the medial recess before turning towards the lower lid.
-        # Widen the base and trail a narrow wing into the lower meniscus.
-        v=-1.93+1.41*sin(a)
-        edge=-11.29-.69*sin(a)
+        v=-1.92+1.56*sin(a)
+        edge=-11.07-.34*sin(a)
         row=[]
         for j in range(44):
             b=2*pi*j/44
-            height=cos(a)
-            u=edge+side*(1.94-.32*sin(a))*height*cos(b)
-            # Keep the foot below the skin. Follow the globe with a
-            # thin layer, a rounded ridge and a shallow oblique furrow.
-            along=between(u,-11.07,-9.1)
-            mound=bell(u,-10.62-.3*(v+1.8),.70)*bell(v,-1.92,.87)
-            fold=bell(u,-9.93-.24*(v+1.8),.20)*bell(v,-1.75,1.06)
-            # The corneal dome sweeps under the upper wing in adduction.
-            # Leave the medial insertion buried and clear the dome at
-            # the lateral edge, even at full combined turn and vergence.
-            # The sphere through the corneal pole bounds every rigid
-            # turn. Blend into that envelope before reaching the wing.
-            pole=EYE[1]-sqrt(max(0.,(RADIUS+RISE)**2-u*u-v*v))
-            base=optical(u,v)-.71+.24*along
-            front=base+min(0.,pole-.28-base)*between(u,-12.8,-11.65)
-            front+=-.19*mound+.09*fold
-            row.append((side*(EYE[0]+u),front+(.28-.16*along)*height*sin(b)))
+            # Turn into the lower lid, leaving the narrow return visible.
+            width=1.57-.35*sin(a)-.24*bell(v,-1.84,.53)
+            u=edge+side*width*cos(a)*cos(b)
+            foot=between(u,-9.69,-11.5)
+            mound=bell(u,-10.67-.18*(v+1.97),.55)*bell(v,-2.,.77)
+            furrow=bell(u,-10.16-.22*(v+1.81),.16)*bell(v,-1.9,.89)
+            fold=bell(u,-9.95-.22*(v+1.81),.16)*bell(v,-1.8,1.24)
+            # A low, rounded fold covers the leading edge. Keep its
+            # thin return seated against the same sphere as the lids.
+            full=EYE[1]-sqrt(max(0.,(RADIUS+RISE)**2-u*u-v*v))
+            start=optical(u,v)
+            pad=.24+.49*mound+.098*fold-.055*furrow
+            depth=.086+.054*foot+.13*mound
+            center=start-pad+min(0.,full-start)*foot*between(u,-12.6,-11.6)
+            row.append((side*(EYE[0]+u),center+depth*cos(a)*sin(b)))
         rings.append((EYE[2]+v,row))
     return loft(rings)

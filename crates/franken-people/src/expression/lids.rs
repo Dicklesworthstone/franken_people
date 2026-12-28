@@ -46,7 +46,7 @@ fn margins(u: f64, side: f64, s: f64) -> [f64; 2] {
 }
 
 /// Depth of the front of the eye at a place in the head, for the left side.
-pub(super) fn globe([x, z]: [f64; 2]) -> f64 {
+pub(crate) fn globe([x, z]: [f64; 2]) -> f64 {
     // Rigid gaze leaves a spherical sclera unchanged. Continue its
     // tangent outside the aperture, as in sculpt/ocular.py.
     const EDGE: f64 = 10.36;

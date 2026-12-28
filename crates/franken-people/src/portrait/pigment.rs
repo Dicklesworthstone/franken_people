@@ -343,7 +343,28 @@ impl Skin {
             );
         }
         if matches!(kind, Surface::Caruncle | Surface::Tear) {
-            return [1.; 3];
+            // The thin return shows more of the white. The deeper, more
+            // vascular mound shares some of the person's mucosal colour.
+            let lining = mix([0.43, 0.154, 0.126], linear(self.lip), 0.34);
+            // Anisotropic spacing on the moist lining, in millimetres.
+            let vessel = noise(x / 0.32, v / 0.58, 2048);
+            if kind == Surface::Caruncle {
+                let thin = smooth(u + 0.22 * (v + 1.81), -10.79, -9.59);
+                let root = bell(u + 0.18 * (v + 1.97), -10.67, 0.47) * bell(v, -2., 0.74);
+                let damp = mix(lining, [0.47, 0.296, 0.251], 0.84 * thin);
+                return mul(damp, 0.98 + 0.10 * vessel - 0.19 * root);
+            }
+            // The meniscus reflects the lamp. Approximate the colour
+            // seen through it from the lining and neighbouring sclera.
+            let [a, b] = lid_margins(u, x.signum());
+            let upper = v - a > b - v;
+            let depth = if upper { a - v } else { v - b };
+            let white = smooth(depth, -0.03, 0.19) * (1. - 0.35 * smooth(u.abs(), 6.6, 10.));
+            let damp = mix(lining, [0.49, 0.411, 0.372], white * 0.63);
+            return mul(
+                damp,
+                (if upper { 0.37 } else { 0.78 }) * (1. + 0.08 * vessel),
+            );
         }
         if let Surface::Crown { upper, premolar } = kind {
             return enamel(upper, premolar, [x, y, z], self.age);

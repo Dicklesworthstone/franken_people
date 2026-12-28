@@ -52,6 +52,29 @@ def join_temples(parts):
     return groups,used
 
 
+def corner_wall(points,quad):
+    """Give opposite walls the same diagonal in the plane of the fold.
+
+    The two walls share (x,z) stations and differ in depth. A fan from
+    the first index can cut one wall across the other, even when the
+    depth stays positive at every station. Use the shorter projected
+    diagonal, with a geometric tie break independent of winding.
+    """
+    if len(quad)!=4:
+        raise ValueError('expected a caruncle wall quad')
+    xz=[(round(points[k][0]*1000),round(points[k][2]*1000)) for k in quad]
+    if len(set(xz))!=4 or xz[0][1]==xz[2][1] or xz[1][1]==xz[3][1]:
+        raise ValueError('collapsed or twisted caruncle wall')
+
+    def diagonal(i):
+        a,b=sorted((xz[i],xz[i+2]))
+        return (a[0]-b[0])**2+(a[1]-b[1])**2,a,b
+
+    i=min(range(2),key=diagonal)
+    a,b,c,d=quad[i:]+quad[:i]
+    return [(a,b,c),(a,c,d)]
+
+
 def corner_cap(points,ring):
     """Span the caruncle across its thickness, preserving the Sculta rim."""
     # The thin ring bends around the eye. A fan from its first vertex
@@ -94,7 +117,7 @@ def construct(studio):
     for key in ('corner_L','corner_R'):
         part=parts[key]
         part.faces=[triangle for f in part.faces
-                    for triangle in (corner_cap(part.points,f) if len(f)>4 else [f])]
+                    for triangle in (corner_cap(part.points,f) if len(f)>4 else corner_wall(part.points,f))]
     ocular.attach(studio,parts['face'],COLUMNS,CLOSE,surface)
     recess=nasal.attach(studio,parts['face'],COLUMNS,CLOSE)
     lining={}

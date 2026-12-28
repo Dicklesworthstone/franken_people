@@ -116,6 +116,7 @@ pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
 /// What decides how a part looks on one person in one clip.
 pub(super) struct Look<'a> {
     pub skin: &'a Skin,
+    pub lift: Option<&'a super::lake::Lift>,
     pub face_bends: &'a [Bend],
     pub growth: &'a Growth,
     pub weld: Option<&'a Weld>,
@@ -251,18 +252,16 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
             "JOINTS_0":data.write(&joints,"VEC4",5121,used.len(),Some(34962)),
             "WEIGHTS_0":data.shares(from().map(|i|part.weights[i])),
         });
-        if !matches!(kind, Surface::Caruncle | Surface::Tear) {
-            attr["COLOR_0"] = json!(data.floats(from().map(colour), "VEC3", true, false));
-            if kind == Surface::Face {
-                let turned = used.iter().map(|&k| tangents[k]);
-                attr["TANGENT"] = json!(data.floats(turned, "VEC4", true, false));
-                let places = used.iter().map(|&k| places[k]);
-                attr["TEXCOORD_1"] = json!(data.floats(places, "VEC2", true, false));
-            }
-            if matches!(kind, Surface::Face | Surface::Globe) {
-                let coords = used.iter().map(|&k| coords[k]);
-                attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
-            }
+        attr["COLOR_0"] = json!(data.floats(from().map(colour), "VEC3", true, false));
+        if kind == Surface::Face {
+            let turned = used.iter().map(|&k| tangents[k]);
+            attr["TANGENT"] = json!(data.floats(turned, "VEC4", true, false));
+            let places = used.iter().map(|&k| places[k]);
+            attr["TEXCOORD_1"] = json!(data.floats(places, "VEC2", true, false));
+        }
+        if matches!(kind, Surface::Face | Surface::Globe) {
+            let coords = used.iter().map(|&k| coords[k]);
+            attr["TEXCOORD_0"] = json!(data.floats(coords, "VEC2", true, false));
         }
         let (component, bytes) = element_bytes(&indices, used.len());
         let idx = data.write(&bytes, "SCALAR", component, indices.len(), Some(34963));
@@ -270,7 +269,11 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
             "attributes": attr, "indices": idx, "material": kind.material(),
             "extras": {"part": s.name}
         });
-        let shapes = Shapes::of(&bends, &from().collect::<Vec<_>>(), data);
+        let order = from().collect::<Vec<_>>();
+        let shapes = match look.lift {
+            Some(lift) => Shapes::fold(lift, body, part, &mapped, &order, data),
+            None => Shapes::of(&bends, &order, data),
+        };
         draws.push((format!("{}{own}", s.name), primitive, shapes));
     }
     Drawn {

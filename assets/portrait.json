@@ -132,7 +132,7 @@
       "source": "d6e6a238c56ca8b174d40ede1a64f2f448b176c0a392e75583a8be6b1b8e93e3"
     },
     "portrait_parts": {
-      "obj": "d6fdadc0e7fa48f8e4223f43e8e049addf430a869e51ed81d205fa8abeddece4",
+      "obj": "22031f0d60cd3e6be63f963e929055d174f6da29a18a1d3a7fdabf3c27f2fe64",
       "parts": {
         "corner_L": [
           924,
@@ -190,13 +190,13 @@
           1
         ]
       },
-      "source": "b9a61f0e34d2c92d17e496bc4edf8fa66462cae647e51ed0a8f4687961640b81"
+      "source": "856aed0497dd8edd85aec07f31840e25a7746c632600cc935dfbc097ce6df2a7"
     }
   },
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "8c483d83f10202956eeb4d98649b54d74d1cc981a6be86e091bfcb01842adfb1",
+  "sha256": "5b8d8dd167eecf94b933752dd579fe040afa6e81b089bd9e79d0d29eefd029f3",
   "triangulated": [
     [
       [

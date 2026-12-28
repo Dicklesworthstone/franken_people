@@ -108,10 +108,31 @@ impl Bend {
     }
 }
 
+enum Driver {
+    Face(Channel),
+    Fold(super::lake::Lift),
+}
+
+impl Driver {
+    fn name(&self) -> String {
+        match self {
+            Self::Face(c) => c.name(),
+            Self::Fold(fold) => format!("{}.semilunar_fold", fold.side.name()),
+        }
+    }
+
+    fn weight(&self, i: usize, s: &Sample) -> f64 {
+        match self {
+            Self::Face(c) => c.weight(&s.frame.strengths),
+            Self::Fold(fold) => fold.weights[i],
+        }
+    }
+}
+
 /// The shapes of one mesh: its morph targets, and the channel behind each.
 pub(super) struct Shapes {
     targets: Vec<Value>,
-    channels: Vec<Channel>,
+    channels: Vec<Driver>,
 }
 
 /// The channels that a clip uses.
@@ -462,7 +483,7 @@ impl<'a> Acting<'a> {
             }
             if any {
                 shapes.push(
-                    channel,
+                    Driver::Face(channel),
                     shift.into_iter(),
                     turned.into_iter(),
                     at.len(),
@@ -488,7 +509,7 @@ impl Shapes {
         for b in bends {
             if from.iter().any(|&i| b.moves(i)) {
                 shapes.push(
-                    b.channel,
+                    Driver::Face(b.channel),
                     from.iter().map(|&i| b.shift[i]),
                     from.iter().map(|&i| b.turned[i]),
                     from.len(),
@@ -499,9 +520,33 @@ impl Shapes {
         shapes
     }
 
+    /// The fold is independent of the facial action channels, including
+    /// on a clip that moves nothing except the eyeballs.
+    pub(super) fn fold(
+        lift: &super::lake::Lift,
+        body: &Body,
+        part: &Part,
+        mapped: &[Point],
+        from: &[usize],
+        data: &mut Buffer,
+    ) -> Self {
+        let high = super::lake::over_dome(body, part);
+        let rest = normals(mapped, &part.faces);
+        let turned = normals(&high, &part.faces);
+        let mut shapes = Self::none();
+        shapes.push(
+            Driver::Fold(lift.clone()),
+            from.iter().map(|&i| sub(high[i], mapped[i])),
+            from.iter().map(|&i| sub(turned[i], rest[i])),
+            from.len(),
+            data,
+        );
+        shapes
+    }
+
     fn push(
         &mut self,
-        channel: Channel,
+        channel: Driver,
         shift_mm: impl Iterator<Item = Point>,
         turned: impl Iterator<Item = Point>,
         count: usize,
@@ -526,18 +571,18 @@ impl Shapes {
         if self.channels.is_empty() {
             return;
         }
-        let at = |s: &Sample| {
+        let at = |(i, s): (usize, &Sample)| {
             self.channels
                 .iter()
-                .map(|c| c.weight(&s.frame.strengths))
+                .map(|c| c.weight(i, s))
                 .collect::<Vec<_>>()
         };
-        let names: Vec<_> = self.channels.iter().map(|c| c.name()).collect();
+        let names: Vec<_> = self.channels.iter().map(Driver::name).collect();
         let mesh = &mut doc["meshes"][mesh];
         mesh["primitives"][0]["targets"] = json!(self.targets);
         mesh["extras"]["targetNames"] = json!(names);
-        mesh["weights"] = json!(at(&samples[0]));
-        let rows: Vec<_> = samples.iter().map(at).collect();
+        let rows: Vec<_> = samples.iter().enumerate().map(at).collect();
+        mesh["weights"] = json!(rows[0]);
         if rows.windows(2).any(|w| w[0] != w[1]) {
             let output = data.floats(
                 rows.into_iter().flatten().map(|w| [w]),
