@@ -70,6 +70,18 @@ export function share(powers, count) {
   return powers.map(p => p > 0 ? Math.max(8, Math.round(count * Math.sqrt(p) / total)) : 0);
 }
 
+/** Estimate the part of a penumbra represented by one sample. The GPU's
+ * blocker search narrows the filter at contact and opens it up to six
+ * radii at a distance. Keep the core within two output pixels so a large
+ * patch of sky cannot erase the light between the fingers. */
+export function shadowRadius(angular, radius, mapSize, pixel) {
+  const texel = 2 * radius / mapSize;
+  // At a separation of one tenth of the casting radius a point source
+  // leaves a visible second edge on the ground. Clamp very wide searches
+  // on the 2048 map to 48 texels (four times the radius).
+  return Math.max(1, Math.min(12, 2 * pixel / texel, .1 * radius * angular / (6 * texel)));
+}
+
 /** Roughness of a surface whose highlight also covers a piece of lamp with this angular radius. */
 export function widened(roughness, radius) {
   return Math.min(1, Math.hypot(roughness ** 2, radius) ** .5);
@@ -263,13 +275,26 @@ export async function createExposure(renderer, canvas) {
    * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the subject depth.
    * The lens focuses there unless a fixed distance in metres, `focusM`, is specified.
    * Light spreads inside the materials in `skins`, which takes a second set of frames.
+   * With `stage` the camera sees the cast shadow as well as the person.
    * With `iso` the picture is finished as a camera of that sensitivity does. `seed` picks its noise.
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1, focusM,
-    pose, exposure = 1, skins = [], bounce = 0, search, iso, seed = 0}) {
+    pose, exposure = 1, stage = false, skins = [], bounce = 0, search, iso, seed = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
-    const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
+    // Each sky point can project a complete silhouette on the wall. Use
+    // its full source power from kindle in a body view, and give each
+    // hemisphere at least the same eight samples as a panel.
+    const allocate = weight => share([...lamps.map(l => l.lux), sky.lux * weight], count);
+    let frames = allocate(1.6);
+    if (stage && sky.lux) {
+      const wide = allocate(4);
+      // When both allocations hit the sky minimum, leave the panels
+      // their full share. Otherwise let the sky take more of the budget.
+      if (wide.at(-1) >= 16) frames = wide;
+      frames[lamps.length] = Math.max(16, 2 * Math.ceil(frames.at(-1) / 2));
+    }
+    const shadows = Array(frames.length).fill(null);
     const background = scene.background, black = new T.Color(0);
     const home = new T.Vector3(), across = new T.Vector3(), up = new T.Vector3();
     const eye = spread(4), lamp = spread(2), instant = spread(1);
@@ -519,7 +544,13 @@ export async function createExposure(renderer, canvas) {
         if (!mine) continue;
         const source = lamps[k], [w, h] = source ? source.half : [];
         const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
-        size(1.4 * Math.sqrt(solid / (mine * Math.PI)), source);
+        const angular = Math.sqrt(solid / (mine * Math.PI));
+        if (stage) {
+          // The strand pass revisits exactly the same lights.
+          shadows[k] ??= shadowRadius(angular, radius, spot.shadow.mapSize.x, pitch * distance);
+          spot.shadow.radius = shadows[k];
+        }
+        size(1.4 * angular, source);
         for (let j = 0; j < mine; j++, n++) {
           const [s, t] = source ? lamp(j) : skyPoint(j, mine);
           kindle(source, s, t);
@@ -556,6 +587,7 @@ export async function createExposure(renderer, canvas) {
       });
     } finally {
       spot.shadow.bias = BIAS;
+      spot.shadow.radius = 1;
       for (const [m, saved] of glossy) {
         m.roughness = saved.roughness;
         if (saved.clearcoatRoughness !== undefined) m.clearcoatRoughness = saved.clearcoatRoughness;
@@ -593,7 +625,7 @@ export async function createExposure(renderer, canvas) {
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
     await renderer.waitForGPU();
-    return {frames, reflected, camera: taken, white, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
+    return {frames, shadowRadiiTexels: stage ? shadows : undefined, reflected, camera: taken, white, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
   /** The light in the last photograph before lens, sensor and tone curve: red, green, blue and a zero for each pixel.

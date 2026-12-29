@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,lens,focusM,black,room,rough,veil,sheer}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,lens,focusM,black,room,rough,veil,sheer,stage}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -109,7 +109,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,lens,focusM,
+  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,stage,lamps,sky,count,pose,bounce,search,lens,focusM,
     skins:skin==='spread'?[material]:[]};
   const source=material.roughnessMap;
   const restored=()=>{
@@ -494,6 +494,40 @@ try {
     const measured=reach(.95)-reach(.6),expected=500*width*(chord(.95)-chord(.6));
     if(size===1)record(`fade below an edge ${h*1000} mm up, from 60 to 95 percent, mm`,measured,expected,.1*expected);
     else assert(Math.abs(measured-expected)>.1*expected,'a smaller lamp passed as the full one');
+  }
+
+  {
+    // Compare the same samples of a wide lamp on a bare floor. The
+    // elevated edge would project distinct steps beyond the subject.
+    const edgeStudy={boxes:[{size:[.12,.002,.26],at:[-.06,.179,0]}],
+      lamps:[{...lamp,half:[.56,.56]}],sky:dark,count:16,span:.5,radius:.25};
+    const steps=await page.evaluate(row,edgeStudy);
+    const soft=await page.evaluate(row,{...edgeStudy,stage:true});
+    const reference=await page.evaluate(row,{...edgeStudy,count:512});
+    assert.equal(steps.taken.shadowRadiiTexels,undefined);
+    assert(soft.taken.shadowRadiiTexels[0]>1);
+    assert.deepEqual(steps.taken.frames,soft.taken.frames);
+    // From just beyond the plate to beyond the longest shadow, ask
+    // how much of each step in the light is absent from the reference.
+    const stepsOff=({light})=>Math.hypot(...light.slice(263,414).map((v,i)=>
+      v-light[i+262]-(reference.light[i+263]-reference.light[i+262])));
+    const plain=stepsOff(steps);
+    assert(plain>0,'no edge to compare');
+    record('steps under a wide lamp relative to unfiltered samples',stepsOff(soft)/plain,0,.9);
+    const low=await page.evaluate(row,{...edgeStudy,lamps:[],count:17,sky:{...dark,lux:1},stage:true});
+    assert.equal(low.taken.frames[0],18);
+    const tiny=await page.evaluate(row,{...edgeStudy,count:16,sky:{...dark,lux:.1},stage:true});
+    assert.deepEqual(tiny.taken.frames,[11,16]);
+    assert(low.taken.shadowRadiiTexels[0]>soft.taken.shadowRadiiTexels[0]);
+    const range=await page.evaluate(async()=>{
+      const {shadowRadius}=await import('/exposure.mjs');
+      return [[.1,1e-4],[.002,.004],[.1,.004],[.2,.004],[1,.05]]
+        .map(([angle,metres])=>shadowRadius(angle,1,2048,metres));
+    });
+    assert.equal(range[0],1);
+    assert.equal(range[1],1);
+    assert(range[3]>range[2]&&range[2]>1);
+    assert.equal(range[4],12);
   }
 
   // The light behind a sliding edge rises evenly over the distance that it covers.

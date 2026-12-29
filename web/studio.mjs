@@ -399,6 +399,7 @@ async function boot() {
     const aim=headFrame?new T.Vector3(...headFrame.aim):photo?bounds.center.clone().add(travel(time)):undefined;
     throughEyes?.(camera);
     const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:subject,focusM,
+      stage:whole&&keys.every(k=>(k.view??'body')==='body'),
       pose:open?s=>{const focus=focusing(keys,time+s*open);throughEyes?.(camera);return focus;}:undefined,
       // Each picture of a film has noise of its own, and always the same.
       aim,radius:reachM*1.05,seed:Math.round(time*1e5)}):undefined;
