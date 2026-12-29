@@ -2,7 +2,68 @@
 // where they land. A photograph then puts a small matte lamp at each place (Keller, Instant Radiosity, 1997).
 import * as T from 'three/webgpu';
 
-const GROUP = 128;
+const GROUP = 16;
+
+/** Intersect the ray with the three slabs of a box before the closest hit so far. */
+function intersects(bounds, offset, origin, inverse, far) {
+  let near = 0;
+  for (let a = 0; a < 3; a++) {
+    const lo = bounds[offset + a] - origin[a], hi = bounds[offset + 3 + a] - origin[a];
+    const inv = inverse[a];
+    if (!Number.isFinite(inv)) {
+      if (lo > 0 || hi < 0) return false;
+      continue;
+    }
+    const s = lo * inv, t = hi * inv;
+    near = Math.max(near, Math.min(s, t));
+    far = Math.min(far, Math.max(s, t));
+    if (near > far) return false;
+  }
+  return true;
+}
+
+/**
+ * Vertices are already ordered along strips of skin. Box consecutive triangles, then
+ * their neighbours. A miss skips a whole branch, a tie still goes to the earlier face.
+ * Boxes are in visit order. For a leaf, the link stores the first index as -1 - i.
+ */
+function tree(at, index) {
+  const count = Math.ceil(index.length / (3 * GROUP));
+  // Each internal box has at least two children.
+  const boxes = new Float32Array(12 * count), links = new Int32Array(2 * count);
+  let size = 0;
+  function box(begin, end) {
+    const node = size++, offset = 6 * node;
+    if (end - begin === 1) {
+      const first = 3 * GROUP * begin, stop = Math.min(first + 3 * GROUP, index.length);
+      links[node] = -1 - first;
+      for (let a = 0; a < 3; a++) {
+        let low = Infinity, high = -Infinity;
+        for (let i = first; i < stop; i++) {
+          const v = at[3 * index[i] + a];
+          if (v < low) low = v;
+          if (v > high) high = v;
+        }
+        boxes[offset + a] = low - 1e-6;
+        boxes[offset + 3 + a] = high + 1e-6;
+      }
+      return;
+    }
+    const step = Math.ceil((end - begin) / 4);
+    for (let b = begin; b < end; b += step) {
+      const child = 6 * size;
+      box(b, Math.min(b + step, end));
+      for (let a = 0; a < 3; a++) {
+        const low = boxes[child + a], high = boxes[child + a + 3];
+        if (b === begin || low < boxes[offset + a]) boxes[offset + a] = low;
+        if (b === begin || high > boxes[offset + a + 3]) boxes[offset + a + 3] = high;
+      }
+    }
+    links[node] = size;
+  }
+  if (count) box(0, count);
+  return {boxes, links, size};
+}
 
 /** Average colour of a texture, in linear light. */
 function average(map) {
@@ -37,38 +98,25 @@ export function createTracer(scene) {
     const {position, color} = mesh.geometry.attributes, at = new Float32Array(3 * position.count);
     for (let i = 0; i < position.count; i++) mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld).toArray(at, 3 * i);
     const index = mesh.geometry.index?.array ?? Uint32Array.from({length: position.count}, (_, i) => i);
-    // Neighbours in the list are mostly neighbours on the skin, so a box around each group sorts out most of them.
-    const boxes = new Float32Array(6 * Math.ceil(index.length / 3 / GROUP));
-    for (let b = 0; 6 * b < boxes.length; b++) {
-      for (let a = 0; a < 3; a++) {
-        let low = Infinity, high = -Infinity;
-        for (let i = 3 * GROUP * b; i < Math.min(index.length, 3 * GROUP * (b + 1)); i++) {
-          const v = at[3 * index[i] + a];
-          if (v < low) low = v;
-          if (v > high) high = v;
-        }
-        boxes[6 * b + a] = low - 1e-6;
-        boxes[6 * b + 3 + a] = high + 1e-6;
-      }
-    }
     const map = average(m.map), tint = m.color.toArray().map((v, k) => v * map[k]);
-    parts.push({at, index, boxes, tint, color: m.vertexColors ? color : null, both: m.side === T.DoubleSide});
+    parts.push({at, index, ...tree(at, index), tint, color: m.vertexColors ? color : null, both: m.side === T.DoubleSide});
   });
 
   return function cast(from, along) {
     const o = from.toArray(), d = along.toArray(), over = d.map(v => 1 / v);
     let best = Infinity, hit = null;
     for (const part of parts) {
-      const {at, index, boxes, both} = part;
-      for (let b = 0; 6 * b < boxes.length; b++) {
-        let near = 0, far = best;
-        for (let a = 0; a < 3; a++) {
-          const s = (boxes[6 * b + a] - o[a]) * over[a], t = (boxes[6 * b + 3 + a] - o[a]) * over[a];
-          near = Math.max(near, Math.min(s, t));
-          far = Math.min(far, Math.max(s, t));
+      const {at, index, boxes, links, size, both} = part;
+      for (let b = 0; b < size;) {
+        const link = links[b];
+        if (!intersects(boxes, 6 * b, o, over, best)) {
+          b = link < 0 ? b + 1 : link;
+          continue;
         }
-        if (!(near <= far)) continue;
-        for (let i = 3 * GROUP * b; i < Math.min(index.length, 3 * GROUP * (b + 1)); i += 3) {
+        b++;
+        if (link >= 0) continue;
+        const first = -1 - link, stop = Math.min(first + 3 * GROUP, index.length);
+        for (let i = first; i < stop; i += 3) {
           const A = 3 * index[i], B = 3 * index[i + 1], C = 3 * index[i + 2];
           const ux = at[B] - at[A], uy = at[B + 1] - at[A + 1], uz = at[B + 2] - at[A + 2];
           const vx = at[C] - at[A], vy = at[C + 1] - at[A + 1], vz = at[C + 2] - at[A + 2];

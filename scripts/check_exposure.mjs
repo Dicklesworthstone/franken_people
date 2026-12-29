@@ -310,6 +310,42 @@ try {
   const dark={lux:0,above:0xffffff,below:0xffffff},lamp={at:[0,1,1e-4],half:[.15,.15],round:true,lux:1,color:0xffffff};
   const centre=l=>l.slice(252,260).reduce((a,b)=>a+b)/8;
 
+  // A folded sheet with more than one level of boxes, an equal-distance
+  // tie and a nearer flap at the end of the index. Trace from both sides.
+  const traced=await page.evaluate(async()=>{
+    const T=await import('three/webgpu'),{createTracer}=await import('/bounce.mjs');
+    const grid=33*17,points=[],colors=[];
+    for(let i=0;i<grid+2;i++){
+      const k=i%grid,x=k%33/32,y=Math.floor(k/33)/32,z=i===grid+1 ? .25 : 0;
+      points.push(x,y,z, x+1/64,y,z, x,y+1/64,z);
+      colors.push(...(i<grid?[1,0,0,0,1,0,0,0,1]:Array(9).fill(1)));
+    }
+    return [false,true].map(indexed=>{
+      const sheet=new T.BufferGeometry();
+      sheet.setAttribute('position',new T.Float32BufferAttribute(points,3));
+      sheet.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+      if(indexed)sheet.setIndex(Array.from({length:points.length/3},(_,i)=>3*(grid+1-Math.floor(i/3))+i%3));
+      const mesh=new T.Mesh(sheet,new T.MeshStandardMaterial({vertexColors:true,side:indexed?T.DoubleSide:T.FrontSide}));
+      mesh.receiveShadow=true;
+      mesh.position.x=-.5;
+      const scene=new T.Scene();
+      scene.add(mesh);
+      const cast=createTracer(scene),v=(...xyz)=>new T.Vector3(...xyz);
+      let seen=0;
+      for(let k=0;k<grid;k++){
+        const x=k%33/32-.5,y=Math.floor(k/33)/32,o=v(x+1/256,y+1/128,1);
+        const hit=cast(o,v(0,-0,-1)),back=cast(v(o.x,o.y,-1),v(0,0,1));
+        const white=k===1||indexed&&k===0;
+        if(hit?.distance!==(k===1 ? .75 : 1)||hit.share.join()!==(white?'1,1,1':'0.25,0.25,0.5')||
+           hit.normal.z!==1||cast(v(x+1/64,y+1/64,1),v(0,0,-1))||
+           (indexed?back?.distance!==1||back.normal.z!==-1:back!==null))throw Error('wrong first face at '+k);
+        seen++;
+      }
+      return seen;
+    });
+  });
+  assert.deepEqual(traced,[561,561]);
+
   // The shadow pass crops wide cones. Use the same angular falloff
   // when deciding which reflected lamps can illuminate a receiver.
   const trials=await page.evaluate(async()=>{
