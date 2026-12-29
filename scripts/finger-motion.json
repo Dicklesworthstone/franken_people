@@ -1,0 +1,160 @@
+{
+  "keys": [
+    {
+      "time_s": 0,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 76,
+          "left.shoulder": 16,
+          "left.elbow": 23,
+          "left.pronate": -21,
+          "left.thumb_lift": 12,
+          "left.thumb_across": 5,
+          "left.thumb": 11,
+          "left.index": 8,
+          "left.middle": 11,
+          "left.ring": 14,
+          "left.little": 17,
+          "right.abduct": 76,
+          "right.shoulder": 16,
+          "right.elbow": 23,
+          "right.pronate": -21,
+          "right.thumb_lift": 12,
+          "right.thumb_across": 5,
+          "right.thumb": 11,
+          "right.index": 8,
+          "right.middle": 11,
+          "right.ring": 14,
+          "right.little": 17
+        }
+      }
+    },
+    {
+      "time_s": 0.6,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 84,
+          "left.shoulder": 23,
+          "left.elbow": 41,
+          "left.pronate": 22,
+          "left.thumb_lift": 21,
+          "left.thumb_across": 18,
+          "left.thumb": 24,
+          "left.index": 32,
+          "left.middle": 42,
+          "left.ring": 45,
+          "left.little": 53,
+          "left.wrist": 6,
+          "right.abduct": 84,
+          "right.shoulder": 23,
+          "right.elbow": 41,
+          "right.pronate": 22,
+          "right.thumb_lift": 21,
+          "right.thumb_across": 18,
+          "right.thumb": 24,
+          "right.index": 32,
+          "right.middle": 42,
+          "right.ring": 45,
+          "right.little": 53,
+          "right.wrist": 6
+        }
+      }
+    },
+    {
+      "time_s": 1.2,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 71,
+          "left.shoulder": 26,
+          "left.elbow": 53,
+          "left.pronate": 43,
+          "left.thumb_lift": 32,
+          "left.thumb_across": 27,
+          "left.thumb": 41,
+          "left.index": 59,
+          "left.middle": 63,
+          "left.ring": 62,
+          "left.little": 57,
+          "left.wrist": 4,
+          "right.abduct": 71,
+          "right.shoulder": 26,
+          "right.elbow": 53,
+          "right.pronate": 43,
+          "right.thumb_lift": 32,
+          "right.thumb_across": 27,
+          "right.thumb": 41,
+          "right.index": 59,
+          "right.middle": 63,
+          "right.ring": 62,
+          "right.little": 57,
+          "right.wrist": 4
+        }
+      }
+    },
+    {
+      "time_s": 1.8,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 84,
+          "left.shoulder": 23,
+          "left.elbow": 41,
+          "left.pronate": 22,
+          "left.thumb_lift": 21,
+          "left.thumb_across": 18,
+          "left.thumb": 24,
+          "left.index": 32,
+          "left.middle": 42,
+          "left.ring": 45,
+          "left.little": 53,
+          "left.wrist": 6,
+          "right.abduct": 84,
+          "right.shoulder": 23,
+          "right.elbow": 41,
+          "right.pronate": 22,
+          "right.thumb_lift": 21,
+          "right.thumb_across": 18,
+          "right.thumb": 24,
+          "right.index": 32,
+          "right.middle": 42,
+          "right.ring": 45,
+          "right.little": 53,
+          "right.wrist": 6
+        }
+      }
+    },
+    {
+      "time_s": 2.4,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 76,
+          "left.shoulder": 16,
+          "left.elbow": 23,
+          "left.pronate": -21,
+          "left.thumb_lift": 12,
+          "left.thumb_across": 5,
+          "left.thumb": 11,
+          "left.index": 8,
+          "left.middle": 11,
+          "left.ring": 14,
+          "left.little": 17,
+          "right.abduct": 76,
+          "right.shoulder": 16,
+          "right.elbow": 23,
+          "right.pronate": -21,
+          "right.thumb_lift": 12,
+          "right.thumb_across": 5,
+          "right.thumb": 11,
+          "right.index": 8,
+          "right.middle": 11,
+          "right.ring": 14,
+          "right.little": 17
+        }
+      }
+    }
+  ]
+}

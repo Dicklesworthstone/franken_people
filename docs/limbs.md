@@ -73,6 +73,37 @@ window light, 64 samples and 32 bounce samples. Read the active renderer
 settings in each `capture.json` and inspect the images and movies before
 judging the shape.
 
+## Inspect a grip
+
+The forearm can move while a finger stays straight. Follow the joint rotations
+and the skin separately. [This clip](../scripts/finger-motion.json) closes
+and opens both hands in 2.4 seconds.
+
+```sh
+people animate "34y man 5ft 11in 185lb 12% body fat long legs" \
+  --clip scripts/finger-motion.json --fps 8 --detail person --hair none -o grip.glb
+blender -b --factory-startup --disable-autoexec --python-exit-code 4 \
+  -P scripts/check_fingers.py -- grip.glb
+node scripts/studio.mjs grip.glb --capture out/grip \
+  --shots hand:-22:48:0,hand:-20:-55:0,hand:0:3:1.2,hand:-10:-60:1.2 \
+  --light portrait --photo 96 --bounce 32 --camera 125 --width 758 --height 648
+```
+
+[The reader](../scripts/check_fingers.py) measures the fitted rest mesh in
+millimetres. For each digit it cuts across the middle segment, then at 56%
+and 90% of the distance from the last joint to the end. Each diameter pair
+gives the transverse width first and the thickness second. It reports nail
+width, length and area on the same mesh. The thumb's first segment begins
+in the palm.
+
+At every exported key and midpoint, the reader checks the hands and nails
+for crossings of nonadjacent triangles. It checks the first web against
+the rest normals carried by the skin weights. Compare the largest angle
+between adjacent faces near each bend and the area ratios with the rest
+measurements and the pictures. These values describe shape. They give no
+bound between samples and say nothing about force or how firmly the thumb
+presses a fingertip. The pinch tests measure that gap separately.
+
 ## Body versions 12 and 13
 
 These are measurements on the exported standing meshes. At 60% of each
