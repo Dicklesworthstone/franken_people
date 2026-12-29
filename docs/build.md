@@ -315,6 +315,17 @@ python3 scripts/take.py target/release/people out/takes/new --beside out/takes/o
 python3 scripts/test_take.py out/takes/new
 ```
 
+For a numbered photographic film, check the PNGs and the encoded timeline together. Give the expected frame rate and duration independently. Use even dimensions so that encoding preserves the frame. Each optional rectangle is `name=x,y,width,height` in pixels from the top left.
+
+```sh
+python3 -B scripts/check_film.py out/turn --fps 24 --seconds 10 --region eyes=97,178,210,82
+node scripts/check_velocity.mjs
+```
+
+The reader checks each time, shutter interval, pass report and PNG hash and decodes the video in order. Consecutive duplicate pictures fail in either stream. For a deliberate hold use `--static`, which instead requires less than one 8-bit level RMS change between successive PNGs over the frame and in each requested region. Run `python3 -B scripts/test_film.py` for the controls.
+
+The JSON gives elapsed seconds and colour change per frame. To help find flicker, it compares each interior picture with the mean of its two neighbours. `fixed_y8` measures that residual in 8-bit luma levels at the same pixels. `residual_y8` follows the local contrast in 8 by 8 blocks up to seven pixels per axis per frame. `block_y8` averages each block before measuring the error. A region includes blocks whose centres lie in it. Check `endpoints_y8` for disagreement between the two neighbours and inspect the indicated frames. Occlusion, acceleration and changing light can all give large residuals. The block offsets estimate motion from the pictures. The separate velocity test reads the live renderer's motion texture for a skinned patch rotating about an elbow and compares the displacement with the projected rotation in pixels.
+
 [`take.py`](../scripts/take.py) films the same ten seconds with any version of the program: a woman turns her head to the camera, moves her weight, walks three steps, and shows her face and a hand. Each picture sums 64 frames as a still does, which took 13 minutes on a busy M-series Mac. `--photo 0` films with the live renderer in about two minutes, but with stripes in the hair and blotches in the shadows, so judge only motion by it. `beside.mp4` shows the earlier take on the left. The run fails when a part is missing, a frame is dropped or repeated, shadows, room light or skin scattering did not run, a foot slides, or the same program gives other pictures than before. The script only finds such faults. Whether the person looks right is for you to see. The report also names what the program cannot do yet. [`test_take.py`](../scripts/test_take.py) plants these faults in the report and pictures of a take.
 
 ## WebAssembly
