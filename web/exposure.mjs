@@ -46,6 +46,17 @@ export function spread(dimensions) {
   return n => Array.from({length: dimensions}, (_, d) => (0.5 + (n + 1) * g ** -(d + 1)) % 1);
 }
 
+// Uniform solid angle requires uniform height. A step close to three
+// quarters of a turn leaves four bright spokes at portrait sample counts.
+// Use a golden turn between bands. Visit the two poles in pairs, reversing
+// each second pair so neither shutter time (also golden) nor pixel parity
+// chooses the azimuth or hemisphere. An odd last frame gets the equator.
+export function skyPoint(j, count) {
+  const pair = Math.floor(j / 2);
+  const band = (j + pair) % 2 ? count - 1 - pair : pair;
+  return [(.5 + band * ((Math.sqrt(5) - 1) / 2)) % 1, (band + .5) / count];
+}
+
 /** Evenly spread points on a disc of radius one. */
 export function disc(u, v) {
   const r = Math.sqrt(u), a = 2 * Math.PI * v;
@@ -345,7 +356,7 @@ export async function createExposure(renderer, canvas) {
       for (let i = 0; i < plain; i++) await expose(i, 1 / plain, [[colour, coats.colour], [place, coats.place], [facing, coats.facing]]);
       renderer.toneMappingExposure = 1 / HEADROOM;
     }
-    /** Put the lamp at one point of a source. A sky has no source and its points climb from bottom to top. */
+    /** Put the lamp at one point of a source. Sky points use the same two coordinates for turn and height. */
     function kindle(source, s, t) {
       if (source) {
         const centre = new T.Vector3(...source.at), back = centre.clone().normalize();
@@ -509,8 +520,8 @@ export async function createExposure(renderer, canvas) {
         const solid = source ? (source.round ? Math.PI : 4) * w * h / new T.Vector3(...source.at).lengthSq() : 4 * Math.PI;
         size(1.4 * Math.sqrt(solid / (mine * Math.PI)), source);
         for (let j = 0; j < mine; j++, n++) {
-          const [s, t] = lamp(j);
-          kindle(source, s, source ? t : (j + .5) / mine);
+          const [s, t] = source ? lamp(j) : skyPoint(j, mine);
+          kindle(source, s, t);
           await draw(n, HEADROOM / mine);
         }
       }

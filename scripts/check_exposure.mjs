@@ -374,6 +374,37 @@ try {
     record('total lamp share, '+name,a+b,1,1e-9);
   }
 
+  // A uniform unit sky gives unit illuminance to a matte patch whatever
+  // its tilt. Check oblique and vertical receivers as well as level ones.
+  const skies=await page.evaluate(async()=>{
+    const {skyPoint,spread}=await import('/exposure.mjs');
+    const shutter=spread(1);
+    return [8,23,32,41,128].map(n=>Array.from({length:n},(_,j)=>[...skyPoint(j,n),...shutter(j)]));
+  });
+  for(const points of skies){
+    const n=points.length;
+    const bands=points.map(([,v])=>v).sort((a,b)=>a-b);
+    assert.deepEqual(bands,Array.from({length:n},(_,i)=>(i+.5)/n));
+    const rays=points.map(([u,v])=>{
+      const y=1-2*v,r=Math.sqrt(1-y*y),a=2*Math.PI*u;
+      return [r*Math.cos(a),y,r*Math.sin(a)];
+    });
+    if(n<32)continue;
+    let worst=0;
+    for(let i=0;i<24;i++)for(let k=0;k<=16;k++){
+      const azimuth=i*Math.PI/12,slope=k*Math.PI/16;
+      const x=Math.sin(slope)*Math.cos(azimuth),z=Math.sin(slope)*Math.sin(azimuth),y=Math.cos(slope);
+      const light=rays.reduce((sum,[a,b,c])=>sum+Math.max(0,x*a+y*b+z*c),0)*4/n;
+      worst=Math.max(worst,Math.abs(light-1));
+    }
+    record('worst tilted sky error with '+n+' rays',worst,0,1.5/n);
+    // Correlation of direction with time across an open shutter. A
+    // golden sweep in frame order would track the shutter around the face.
+    const moment=[0,0,0];
+    rays.forEach((ray,j)=>ray.forEach((d,k)=>moment[k]+=d*(points[j][2]-.5)));
+    assert(Math.hypot(...moment)*6/n<.4,'sky direction follows shutter time');
+  }
+
   // A matte surface returns albedo/pi of the light that falls on it, from a lamp or from the sky.
   let shot=await page.evaluate(row,{boxes:[],lamps:[lamp],sky:dark,count:128,span:.1});
   const open=shot.albedo/Math.PI;
