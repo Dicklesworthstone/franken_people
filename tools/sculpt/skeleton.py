@@ -136,10 +136,22 @@ def above(p, corners):
     return min(beside(p,u,v) for u,v in ((a,b),(b,c),(c,a)))
 
 
-def thumb_bones(p, amount):
+def thumb_bones(p, amount, *, web=False):
     t=thumb_station(p)
-    knuckle=between(t,THUMB[1]-.17,THUMB[1]+.15)
-    end=between(t,THUMB[2]-.10,THUMB[2]+.10)
+    if web:
+        # The web meets the side of the thumb toward the index finger.
+        # Carry that side farther on the first ray while it folds into
+        # the palm. Let the pad side turn earlier round the knuckle.
+        inside=p[1]-finger_point(0,t)[1]
+        offset=between(inside,-6.,13.)
+        station=t-.125*offset
+        knuckle=between(station,THUMB[1]-.17,THUMB[1]+.255)
+        # The web has much less leverage at the last joint. Ease
+        # the turn across the whole pad, even on a short thumb.
+        end=between(t-.025*offset,THUMB[2]-.14,THUMB[2]+.14)
+    else:
+        knuckle=between(t,THUMB[1]-.17,THUMB[1]+.15)
+        end=between(t,THUMB[2]-.10,THUMB[2]+.10)
     return {55:amount*(1-knuckle),56:amount*knuckle*(1-end),57:amount*knuckle*end}
 
 
@@ -267,9 +279,17 @@ def _influence(tag,p,lip):
             rest=(1-follow)/max(1e-12,row[54]+row[66]+row[70])
             return {a+j:v for j,v in {**thumb_bones(q,follow),
                                       **{j:row[j]*rest for j in (54,66,70)}}.items()}
-        # Overlap adjacent phalanx fields at the palmar crease.
-        pip=between(t,.284,.658)
-        dip=between(t,.606,.89)
+        # Skin on the inside has less distance to travel in flexion.
+        # Share the compression over more of the pad, preserving the
+        # shorter transition over the back of each joint.
+        pad=between(abs(x)-finger_point(i,t)[0],2.,-7.)
+        def curl(start,end):
+            # Flatten the peak rate at the hinge, keeping zero slope at
+            # each boundary and the same midpoint between phalanges.
+            u=min(1.,max(0.,(t-start)/(end-start)))
+            return u*u*(3.-2*u)+2.64*pad*(u*(1.-u))**2*(1.-2*u)
+        pip=curl(.284-.046*pad,.658+.069*pad)
+        dip=curl(.606-.027*pad,.89+.037*pad)
         base=between(t,-.19,.14)
         root=k-1 if i>2 else a+54
         return {root:1-base, k:base*(1-pip), k+1:base*pip*(1-dip), k+2:base*pip*dip}

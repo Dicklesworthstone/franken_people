@@ -9,7 +9,7 @@ use crate::{
 use serde::Serialize;
 
 pub(crate) const DENSITY: f64 = 980.;
-pub const MODEL_VERSION: &str = "frankenpeople.body/16";
+pub const MODEL_VERSION: &str = "frankenpeople.body/17";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Joint {

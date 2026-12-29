@@ -122,7 +122,7 @@
       "source": "7ecdd20efdf954e83921e7ca92f6340773d4e3895ef5293f02af733ee45bf068"
     },
     "hands": {
-      "obj": "498c91d5e7258b2ddadbb9e9ee760cabc385c7f436da3fa27f3596e7e129e6e9",
+      "obj": "399535d6690f107bedf8cb086709ceb6c68aa8b262895dbb1ebd547e339bb356",
       "parts": {
         "arm_L": [
           9840,
@@ -135,13 +135,13 @@
           1
         ],
         "digit0_L": [
-          2400,
-          2354,
+          1920,
+          1874,
           1
         ],
         "digit0_R": [
-          2400,
-          2354,
+          1920,
+          1874,
           1
         ],
         "digit1_L": [
@@ -184,6 +184,16 @@
           3266,
           1
         ],
+        "saddle_L": [
+          1248,
+          1246,
+          1
+        ],
+        "saddle_R": [
+          1248,
+          1246,
+          1
+        ],
         "shoulder_L": [
           4960,
           4958,
@@ -195,7 +205,7 @@
           1
         ]
       },
-      "source": "670dfba2d5a8073ae27f38cdde239c22ea0b8e97082b0e3f9fa7cf7791c42999"
+      "source": "0c67f8a3cd5076765b3e1ce05dc5e83787030fb02ec2222b120a8804feba2c22"
     },
     "male": {
       "obj": "a8b79780eb9df90c5ac6c03ac566ea196cfb7429a4fc8406ee5f9a934cb6c48b",
@@ -275,7 +285,7 @@
   "joints": 107,
   "length_unit": "micrometre",
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "c6bebf082cbbdc763f65206bdb4fdf39a8a99e310e3dd3c4a837f9a2dd3a8399",
-  "triangles": 325704,
-  "vertices": 162854
+  "sha256": "43b77d859be4a50b3b3aa36fa29b4fd758cf13bf083efb3eb62c9e8e1334f496",
+  "triangles": 326280,
+  "vertices": 163142
 }

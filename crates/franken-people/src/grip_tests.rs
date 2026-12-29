@@ -112,44 +112,48 @@ fn turned_over(b: &Body, frame: &Frame, side: Side) -> usize {
 
 #[test]
 fn the_web_of_the_thumb_does_not_turn_over() {
-    let side = Side::Left;
     for desc in PEOPLE {
         let b = fit(desc);
         let base = Pose::preset("stand").unwrap();
-        for pinch in Pinch::ALL {
-            let frame = b.pose(&b.pinch(&base, side, pinch).unwrap()).unwrap();
-            assert_eq!(turned_over(&b, &frame, side), 0, "{desc} {pinch:?}");
-        }
-        // Sweep, lift and curl of the thumb: flat, around a cylinder, and the ends of its
-        // range. A thumb that curls flat onto the palm is left out. The skin would have to
-        // crumple there, and 47 triangles of the woman's hand turn over.
-        for [across, lift, curl] in [
-            [0., 0., 0.],
-            [22., 26., 32.],
-            [-17., 0., 0.],
-            [-17., 0., 80.],
-            [-17., 38., 0.],
-            [-17., 38., 80.],
-            [0., 0., 80.],
-            [36., 0., 0.],
-            [36., 38., 0.],
-            [36., 38., 80.],
-        ] {
-            let mut p = base.clone();
-            for (key, angle) in [
-                ("thumb_across", across),
-                ("thumb_lift", lift),
-                ("thumb", curl),
-            ] {
-                p.set(&format!("left.{key}"), angle).unwrap();
+        for (side, hand) in [(Side::Left, "left"), (Side::Right, "right")] {
+            for pinch in Pinch::ALL {
+                let frame = b.pose(&b.pinch(&base, side, pinch).unwrap()).unwrap();
+                assert_eq!(turned_over(&b, &frame, side), 0, "{desc} {hand} {pinch:?}");
             }
-            let n = turned_over(&b, &b.pose(&p).unwrap(), side);
-            assert_eq!(n, 0, "{desc} {across} {lift} {curl}");
+            // Sweep, lift and curl include a flat curl against the palm.
+            // The first web used to fold inside out in that last pose.
+            for [across, lift, curl] in [
+                [0., 0., 0.],
+                [22., 26., 32.],
+                [-17., 0., 0.],
+                [-17., 0., 80.],
+                [-17., 38., 0.],
+                [-17., 38., 80.],
+                [0., 0., 80.],
+                [36., 0., 0.],
+                [36., 38., 0.],
+                [36., 38., 80.],
+                [36., 0., 80.],
+                [-17., -4., 80.],
+                [0., -4., 80.],
+                [36., -4., 80.],
+            ] {
+                let mut p = base.clone();
+                for (key, angle) in [
+                    ("thumb_across", across),
+                    ("thumb_lift", lift),
+                    ("thumb", curl),
+                ] {
+                    p.set(&format!("{hand}.{key}"), angle).unwrap();
+                }
+                let n = turned_over(&b, &b.pose(&p).unwrap(), side);
+                assert_eq!(n, 0, "{desc} {hand} {across} {lift} {curl}");
+            }
+            // The count notices a thumb that goes twice as far as its joint allows.
+            let mut far = base.clone();
+            far.angles_deg.insert(format!("{hand}.thumb_across"), 80.);
+            assert!(turned_over(&b, &b.articulate(&far).unwrap(), side) > 0);
         }
-        // The count notices a thumb that goes twice as far as its joint allows.
-        let mut far = base.clone();
-        far.angles_deg.insert("left.thumb_across".into(), 80.);
-        assert!(turned_over(&b, &b.articulate(&far).unwrap(), side) > 0);
     }
 }
 

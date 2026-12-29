@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import json
 from sculpt.engine import Studio, between, digest
-from sculpt.skeleton import ELBOW, SHOULDER, above, beside, finger_point, joints, thumb_station
+from sculpt.skeleton import ELBOW, SHOULDER, above, beside, finger_point, joints, thumb_bones, thumb_station
 from sculpt.trunk import trunk, leg, trunk_legs
 from sculpt.extremities import arm_parts, hands, foot_parts, feet
 from sculpt.temple import skull_parts, attach_head
@@ -127,6 +127,75 @@ def webs(tag,point):
                        for a,b in zip(knuckles,knuckles[1:])))
 
 
+def thumb_web(body):
+    """Ease the pull on the saddle in millimetres of the resting hand.
+
+    The rows converge in the first web. An equal vote per vertex gives
+    the short inside arc far more say than the long arc round the ball
+    of the thumb. Give a patch a share in proportion to its area. Read
+    all the old weights before applying any of the new ones.
+    """
+    from sculpt.join import area2
+    radius=21.
+    centre=(425.,-54.,855.)
+    reach=34.
+    active=[]
+    for i,(tag,p) in enumerate(zip(body.tags,body.points,strict=True)):
+        if tag=='arm' or tag.startswith('digit'):
+            distance=dist((abs(p[0]),*p[1:]),centre)
+            if distance<reach+radius:
+                active.append((i,p,between(distance,reach,20.)))
+    area={i:0. for i,_,_ in active}
+    for tri in body.tris:
+        if any(i in area for i in tri):
+            piece=area2(*(body.points[i] for i in tri))/6
+            for i in tri:
+                if i in area:area[i]+=piece
+    changes={}
+    for right in (False,True):
+        points=[(i,p,w) for i,p,w in active if (p[0]<0)==right]
+        for i,p,share in points:
+            if share<=0:continue
+            total=0.
+            row={}
+            for j,q,_ in points:
+                d=dist(p,q)/radius
+                if d>=1:continue
+                amount=area[j]*(1-d*d)**3
+                total+=amount
+                for k,w in body.weights[j].items():
+                    row[k]=row.get(k,0.)+amount*w
+            for k in row:row[k]*=share/total
+            for k,w in body.weights[i].items():row[k]=row.get(k,0.)+(1-share)*w
+            # Ease the share going to the thumb without spreading its
+            # knuckle and tip rotations over the palm. Resolve that
+            # share again on the same axis as the free part of the digit.
+            first=81 if right else 55
+            owned=sum(row.get(k,0.) for k in range(first,first+3))
+            q=(abs(p[0]),*p[1:])
+            for j,w in thumb_bones(q,owned,web=True).items():
+                k=first+j-55
+                row[k]=row.get(k,0.)*(1-share)+w*share
+            # At the first web the wrist carries the palm. Let the
+            # pull from the far fingers fade before it can displace
+            # one of the thumb's joints in the four compact slots.
+            for k in sorted(row):
+                if k>=first+5:
+                    carry=row[k]*share
+                    row[k]-=carry
+                    row[first-1]=row.get(first-1,0.)+carry
+            # Where the two blends overlap, transfer their common
+            # part to the middle joint. Keep the total thumb share.
+            common=min(row[first],row[first+2])
+            row[first]-=common
+            row[first+1]+=2*common
+            row[first+2]-=common
+            top=sorted(row.items(),key=lambda it:(-it[1],it[0]))[:4]
+            total=sum(w for _,w in top)
+            changes[i]={k:w/total for k,w in top if w>0.}
+    for i,row in changes.items():body.weights[i]=row
+
+
 def construct(studio):
     body=Shell()
     parts=studio.run("torso",dict(trunk=trunk(),thigh_shank_L=leg(1),thigh_shank_R=leg(-1)))
@@ -148,6 +217,7 @@ def construct(studio):
     body.spread(palm,60,near=True,keep=4)
     # Where two digits part, the skin has to fold without crossing itself.
     body.spread(webs,120,near=True,keep=4)
+    thumb_web(body)
     return body,forms.build(studio,parts,arms)
 
 

@@ -6,9 +6,9 @@ use std::{
     sync::OnceLock,
 };
 
-pub const BASIS_SHA256: &str = "c6bebf082cbbdc763f65206bdb4fdf39a8a99e310e3dd3c4a837f9a2dd3a8399";
-pub const VERTICES: usize = 162854;
-pub const FACES: usize = 325704;
+pub const BASIS_SHA256: &str = "43b77d859be4a50b3b3aa36fa29b4fd758cf13bf083efb3eb62c9e8e1334f496";
+pub const VERTICES: usize = 163142;
+pub const FACES: usize = 326280;
 pub const JOINTS: usize = 107;
 const PACK: &[u8] = include_bytes!("../../../assets/body.fpsolid");
 

@@ -1,6 +1,6 @@
 """Original upper limbs, digit webs, heels, arches and toes."""
-from math import sin,cos,pi,sqrt
-from .engine import stations, loft, bell, profile, between, power, sheet
+from math import dist,sin,cos,pi,sqrt
+from .engine import mix, stations, loft, bell, profile, between, power, sheet
 from .skeleton import DIGITS, WRIST, RAYS, THUMB, hand_point, finger_point
 
 # Axial offset from ground, transverse centre, sagittal centre, half widths.
@@ -40,7 +40,7 @@ def palm(y,z):
     return dorsal,thenar+outer+cup+pads-line
 
 
-def arm(sign):
+def arm_rings(sign):
     rings=[]
     for z in AZ:
         x0,y0,rx,ry=profile(ARM,z)
@@ -62,7 +62,11 @@ def arm(sign):
                 x+=sign*(dorsal if s>0 else -volar)*s*s*between(z,956,920)
             row.append((x,y))
         rings.append((z,row))
-    return loft(rings)
+    return rings
+
+
+def arm(sign):
+    return loft(arm_rings(sign))
 
 
 # Each row has a lateral, anterior/posterior and medial (x,z) guide
@@ -94,7 +98,7 @@ def deltoid(sign):
     return sheet(grid,AN,PLY)
 
 
-def nail(d,k,transverse,dorsal,length):
+def nail(d,k,transverse,dorsal,length,*,finger=False):
     """Dorsal relief of a nail, its paired folds and distal margin.
 
     The plate and pulp share the same closed skin. d runs proximally
@@ -108,6 +112,14 @@ def nail(d,k,transverse,dorsal,length):
     proximal=length-.57*a*a
     width=between(a,edge+.12,edge-.085)
     extent=between(t,distal-.09,distal+.08)*between(t,proximal+.10,proximal-.07)
+    if finger:
+        # The proximal fold overlaps the base of the plate. A narrow
+        # trough and a tall bead here made a step across every digit.
+        plate=(.095+.092*a*a-.068*between(t,.52,1.24))*extent*width
+        fold=(.044*bell(a,edge+.139,.115)-.036*bell(a,edge,.106))*extent
+        cuticle=(.027*bell(t,proximal+.129,.126)-.029*bell(t,proximal,.098))*width
+        free=.045*bell(t,distal,.09)*width
+        return k*dorsal*between(t,0.,.16)*(plate+fold+cuticle-free)
     plate=(.112+.11*a*a-.071*between(t,.48,1.1))*extent*width
     fold=(.059*bell(a,edge+.125,.099)-.061*bell(a,edge,.078))*extent
     cuticle=(.054*bell(t,proximal+.095,.10)-.055*bell(t,proximal,.059))*width
@@ -115,12 +127,12 @@ def nail(d,k,transverse,dorsal,length):
     return k*dorsal*between(t,0.,.16)*(plate+fold+cuticle-free)
 
 
-def digit(i, sign):
+def digit_rings(i, sign):
     n=DN
     k=[12.4,10.0,10.1,9.45,8.25][i]
     base=finger_point(i,0)
     end=finger_point(i,1)
-    limit=857 if i==0 else 834
+    limit=844 if i==0 else 834
     rings=[]
     for z in stations((end[2],.52),(end[2]+19,1.32),(limit,0)):
         t=(z-base[2])/(end[2]-base[2])
@@ -131,9 +143,20 @@ def digit(i, sign):
         d=z-end[2]
         # Each phalanx narrows between its joints.
         near,far=THUMB[1:3] if i==0 else (.48,.76)
-        f=(1-.178*t-.067*bell(t,.26,.13)+.049*bell(t,near-.01,.075)
-           -.061*bell(t,(near+far)/2,.11)+.037*bell(t,far-.003,.051))
-        f*=sqrt(max(.015,1-max(0,1-d/(.87*k))**2))
+        # The middle phalanx keeps more width than the pad beyond it.
+        # The little finger narrows earlier than its neighbours.
+        taper=(.142,.196,.183,.209,.226)[i]
+        width=(.99,1.016,1.033,1.021,.993)[i]
+        shaft=1.-taper*t-.036*bell(t,.28,.16)
+        shaft-=.021*bell(t,(near+far)/2,.14)
+        first=bell(t,near-.009,.082)
+        last=bell(t,far-.014,.069)
+        side=width*(shaft+.048*first+.026*last)
+        back=shaft+.021*first+.012*last
+        # A longer distal arc turns over the end of the nail. The soft
+        # pad stays fuller than the sides and flattens across its centre.
+        cap=sqrt(max(.015,1.-max(0.,1.-d/(1.14*k))**2.25))
+        tip=sqrt(max(.015,1.-max(0.,1.-d/(.96*k))**2.16))
         row=[]
         for j in range(n):
             a=2*pi*j/n
@@ -143,28 +166,103 @@ def digit(i, sign):
             c,s=(.28,-.96) if i==0 else (1.,0.)
             outward=sign*u*c+v*s
             across=-sign*u*s+v*c
-            plate=nail(d,k,across,outward,1.51 if i else 1.32)
+            plate=nail(d,k,across,outward,1.51 if i else 1.32,finger=True)
             knuckle=crease=0.
-            for joint,width in ((near,.075),(far,.047)):
+            bow=across**2
+            for joint,extent,peak in ((near,.091,1.06),(far,.066,.69)):
                 q=t-joint
-                knuckle+=1.35*bell(q,-.008,width)*bell(across,0.,.68)
-                knuckle-=.63*bell(q,.022+.014*across**2,.014)
-                crease+=1.37*bell(q,.018*across**2,.019)
-                crease+=.57*bell(q,.036+.018*across**2,.017)
-            pad=(1.03*bell(t,.32,.14)+.94*bell(t,(near+far)/2,.09)
-                 +1.37*bell(d,.81*k,.58*k))*between(d,0.,.45*k)
-            relief=(knuckle*max(0,outward)**2-(pad-crease)*min(0,outward)**2+plate)
-            x=sign*x0+u*k*f+sign*c*relief
-            y=y0+v*k*.924*f+s*relief
+                knuckle+=peak*bell(q,-.008,extent)*bell(across,0.,.75)
+                knuckle-=.25*bell(q,.025+.011*bow,.023)
+                # Two shallow furrows mark each hinge. A deep notch
+                # closes against itself when the finger curls.
+                crease+=.59*bell(q,.015*bow,.033)
+                crease+=.24*bell(q,.049+.017*bow,.026)
+            taper_end=between(d,0.,.53*k)
+            pad=(.98*bell(t,.30,.16)+.76*bell(t,(near+far)/2,.11)
+                 +1.03*bell(d,.83*k,.65*k))*taper_end
+            # Flatten the pad over its contact arc. The extensor tendon
+            # lifts the centre of the dorsal surface between the joints.
+            pad+=.67*bell(t,.885,.11)*bow*taper_end
+            knuckle+=.32*bell(across,0.,.263)*bell(t,.42,.27)
+            radius=cap*side
+            depth=tip*back
+            relief=(k*outward*(depth-radius)+knuckle*max(0,outward)**2
+                    -(pad-crease)*min(0,outward)**2+plate)
+            x=sign*x0+u*k*radius+sign*c*relief
+            y=y0+v*k*.924*radius+s*relief
             row.append((x,y))
         rings.append((z,row))
-    return loft(rings)
+    return rings
+
+
+def digit(i,sign):
+    return loft(digit_rings(i,sign))
+
+
+def thumb_port_for(sign):
+    return round(AN*(.65 if sign==1 else .85)),AN//10,AZ.index(854),AZ.index(904)
+
+
+def saddle(sign,fan,thumb):
+    """Turn the root of the thumb into the heel of the palm.
+
+    The web reaches the index finger in a short arc. Over the ball of
+    the thumb the same rows run all the way to the root at the wrist.
+    The far end follows the four sides of the opening in the palm.
+    """
+    port,half,low,high=thumb_port_for(1)
+    width=2*half
+    height=high-low
+
+    def on_hand(k):
+        k%=2*(height+width)
+        if k<width:
+            i,j=low,port+half-k
+            way=(.29,0.,-1.)
+        elif k<width+height:
+            i,j=low+k-width,port-half
+            way=(0.,1.,0.)
+        elif k<2*width+height:
+            i,j=high,port-half+k-width-height
+            way=(-.16,0.,1.)
+        else:
+            i,j=high-(k-2*width-height),port+half
+            way=(1.,0.,0.)
+        z,row=fan[i]
+        return (*row[j],z),way
+
+    def sample(j,t):
+        # At the bottom follow the free thumb. Turn down into the web
+        # and out over the metacarpal fan at the other end.
+        if sign<0:j=(DN//2-j)%DN
+        a=(*thumb[1][j],thumb[0])
+        k=j*2*(width+height)/DN+2
+        b=mix(on_hand(int(k))[0],on_hand(int(k)+1)[0],k%1)
+        way=[sum(on_hand(round(k)+i)[1][h] for i in range(-3,4))/7 for h in range(3)]
+        reach=dist(a,b)
+        u=(0.,.48,.88)
+        x,y,z=[v+(w-v)*(.5*between(t,0.,1.)+.5*t)+reach*t*(1-t)*(.49*(1-t)*m-.23*t*n)
+               for v,w,m,n in zip(a,b,u,way,strict=True)]
+        return (sign*x,y,z)
+    steps=14
+    rows=[[sample(j,i/steps) for j in range(DN)] for i in range(steps+1)]
+    # Fair the inside of the fan while keeping each boundary fixed.
+    for _ in range(60):
+        def move(i,j):
+            along=mix(rows[i-1][j],rows[i+1][j],.5)
+            across=mix(rows[i][j-1],rows[i][(j+1)%DN],.5)
+            return mix(rows[i][j],mix(across,along,.57),.83)
+        rows[1:-1]=[[move(i,j) for j in range(DN)] for i in range(1,steps)]
+    return sheet([p for row in rows[1:-1] for p in row],DN,PLY)
 
 
 def arm_parts():
+    fan=arm_rings(1)
+    thumb=digit_rings(0,1)[-1]
     pieces={}
     for sign,side in [(1,'L'),(-1,'R')]:
         pieces['arm_'+side]=arm(sign)
+        pieces['saddle_'+side]=saddle(sign,fan,thumb)
         pieces['shoulder_'+side]=deltoid(sign)
         for i in range(5):pieces[f'digit{i}_{side}']=digit(i,sign)
     return pieces
@@ -172,16 +270,16 @@ def arm_parts():
 
 def hands(shell,parts,holes):
     for sign,side,port in zip([1,-1],['L','R'],holes):
-        thumb_port=round(AN*(.65 if sign==1 else .85))
-        half=AN//10
-        low,high=AZ.index(854),AZ.index(904)
+        thumb_port,half,low,high=thumb_port_for(sign)
         tube=shell.patch(parts['arm_'+side],AN,'arm',holes=[(low,high,thumb_port-half,2*half)])
         cap=shell.band(parts['shoulder_'+side],AN,'arm',PLY)
         shell.join(cap[-1][0],port)
         shell.join(tube[-1][0],cap[0][0])
         rows=[shell.patch(parts[f'digit{i}_{side}'],DN,'digit'+str(i),bottom=True)[-1]
               for i in range(5)]
-        shell.join(rows[0][0],tube[high][thumb_port])
+        root=shell.band(parts['saddle_'+side],DN,'arm',PLY)
+        shell.join(rows[0][0],root[0][0])
+        shell.join(root[-1][0],tube[high][thumb_port])
         for a,b in zip(rows[1:],rows[2:]):
             shell.web(a,b,DN//4,DN*3//4,DN//8)
         shell.join(tube[0][0],rows[1][0])
