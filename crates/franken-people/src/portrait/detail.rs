@@ -375,6 +375,50 @@ pub(super) fn strand(root: Point, way: Point, out: Point, long: f64, bend: f64, 
     smooth(away, wide * (1. - 0.4 * t * t), 0.25 * wide)
 }
 
+/// A body hair is usually much narrower than a texel. Spread its
+/// cross-section with a unit-area quadratic B-spline. For parallel
+/// rows their shares sum to the same width at any sub-texel offset.
+fn fibre_sample(distance: f64, pitch: f64, width: f64) -> f64 {
+    let x = distance.abs() / pitch;
+    let weight = if x < 0.5 {
+        0.75 - x * x
+    } else {
+        0.5 * (1.5 - x).max(0.).powi(2)
+    };
+    width * weight / pitch
+}
+
+/// The hair leaves the root along `way`, then bends across the local
+/// tangent plane. Project twice onto its changing tangent. Measuring
+/// across the original axis alone thins the more curved tips.
+fn body_strand(
+    root: Point,
+    way: Point,
+    out: Point,
+    long: f64,
+    bend: f64,
+    pitch: f64,
+    width: f64,
+) -> f64 {
+    let x = -dot(root, way);
+    let reach = 1.5 * pitch;
+    if x < -reach || x > long + reach {
+        return 0.;
+    }
+    let y = -dot(root, cross(out, way));
+    if y < bend.min(0.) - reach || y > bend.max(0.) + reach {
+        return 0.;
+    }
+    let mut t = (x / long).clamp(0., 1.);
+    for _ in 0..2 {
+        let slope = 2. * t * bend;
+        let step = long * (x - t * long) + slope * (y - bend * t * t);
+        t = (t + step / (long * long + slope * slope)).clamp(0., 1.);
+    }
+    let distance = (x - long * t).hypot(y - bend * t * t);
+    fibre_sample(distance, pitch, width * (1. - 0.79 * t * t))
+}
+
 /// How far the border of a spot strays, in millimetres. Two fields at an angle hide the grid that
 /// either of them is made on.
 pub(super) fn ragged([x, y, z]: Point) -> f64 {
@@ -842,6 +886,7 @@ impl Detail {
         };
         let share = share * self.hairy * (1. - bare);
         if share > 0.02 {
+            let pitch = BODY_TEXEL * (1. - 0.5 * hand);
             let turn = wander(0.03, 700.) * (1. - 0.68 * hand);
             let way = [
                 p[0].signum() * (way[0] + 0.5 * turn),
@@ -863,11 +908,11 @@ impl Detail {
                         let way = unit(std::array::from_fn(|k| way[k] + lean * aside[k]));
                         let long = long * (0.45 + 0.55 * r[0]);
                         let bend = (5. - 3.7 * hand) * ((41. * r[1]).fract() - 0.5);
-                        // The hair is thinner than a texel, so it covers a part of it.
-                        let shown =
-                            cover * (0.36 + 0.3 * r[0]) * strand(root, way, out, long, bend, 0.19);
+                        let width = cover * (0.056 + 0.055 * r[0]);
+                        let shown = body_strand(root, way, out, long, bend, pitch, width);
                         let kind = self.grey(r[1]);
-                        ink[kind] = f64::max(ink[kind], shown);
+                        // The next fibre covers a share of the skin still visible.
+                        ink[kind] += (1. - ink[kind]) * shown;
                     },
                 );
             }
@@ -1052,6 +1097,56 @@ mod tests {
                 mean.iter().all(|c| (0.9..1.03).contains(c)),
                 "{who} {mean:?}"
             );
+        }
+    }
+
+    #[test]
+    fn body_hair_keeps_its_width_as_it_crosses_texel_rows() {
+        for pitch in [BODY_TEXEL, 0.5 * BODY_TEXEL] {
+            for width in [0.041, 0.087, 0.11] {
+                for i in 0..=64 {
+                    let offset = f64::from(i) / 64.;
+                    let area = (-2..=3)
+                        .map(|j| {
+                            fibre_sample((f64::from(j) - offset) * pitch, pitch, width) * pitch
+                        })
+                        .sum::<f64>();
+                    assert!(
+                        (area - width).abs() < 1e-12,
+                        "{pitch} {width} {offset} {area}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_curved_hair_tapers_and_ends_in_both_skin_charts() {
+        for pitch in [BODY_TEXEL, 0.5 * BODY_TEXEL] {
+            let mark = |x, y, bend| {
+                body_strand(
+                    [x, y, 0.],
+                    [1., 0., 0.],
+                    [0., 0., 1.],
+                    8.,
+                    bend,
+                    pitch,
+                    0.085,
+                )
+            };
+            for bend in [-2., 0., 2.] {
+                let mut prior = 1.;
+                for i in 0..=32 {
+                    let t = f64::from(i) / 32.;
+                    let c = mark(-8. * t, -bend * t * t, bend);
+                    let expected = 0.75 * 0.085 * (1. - 0.79 * t * t) / pitch;
+                    assert!(c > 0. && c < prior && (c - expected).abs() < 1e-12);
+                    prior = c;
+                }
+                assert_eq!(mark(2. * pitch, 0., bend), 0.);
+                assert_eq!(mark(-8. - 2. * pitch, -bend, bend), 0.);
+                assert_eq!(mark(-4., bend.signum() * 4., bend), 0.);
+            }
         }
     }
 
