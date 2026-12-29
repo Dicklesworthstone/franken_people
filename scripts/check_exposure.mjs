@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,black,room,rough,veil,sheer}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,lens,focusM,black,room,rough,veil,sheer}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -96,7 +96,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     scene.add(ball);
   }
   // A black sheet on the ground whose edge slides across the middle while the shutter is open.
-  const sheet=slide&&new T.Mesh(new T.BoxGeometry(.2,.0002,.2),new T.MeshBasicMaterial({color:0}));
+  const sheet=slide!==undefined&&new T.Mesh(new T.BoxGeometry(.2,.0002,.2),new T.MeshBasicMaterial({color:0}));
   if(sheet)scene.add(sheet);
   // Plant the old fault after the lamp has been set, right before each draw.
   const pose=sheet?s=>{sheet.position.set((s-.5)*slide-.1,.0001,0);return 1;}:
@@ -109,7 +109,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,
+  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,lamps,sky,count,pose,bounce,search,lens,focusM,
     skins:skin==='spread'?[material]:[]};
   const source=material.roughnessMap;
   const restored=()=>{
@@ -468,6 +468,21 @@ try {
   shot=await page.evaluate(row,{boxes:[],lamps:[lamp],sky:dark,count:512,span:.04,slide});
   const lit=shot.light.slice(-40).reduce((a,b)=>a+b)/40,first=level=>shot.light.findIndex(v=>v>=level*lit)*40/512;
   record('blur of an edge that slides 20 mm, from 10 to 90 percent, mm',first(.9)-first(.1),16,.4);
+
+  // Hold the same edge 1 m from the camera throughout the shutter.
+  // Its circle of confusion at that depth has diameter D |1 - z/f|.
+  // The light comes from a circular pupil, so the same chord law applies.
+  for(const [diameter,focusM] of [[7,.5],[2.4,.5],[7,2],[7,1]]){
+    const span=.02;
+    const {light}=await page.evaluate(row,{boxes:[],lamps:[lamp],sky:dark,count:512,
+      span,slide:0,lens:diameter*.0005,focusM});
+    const bright=light.slice(-40).reduce((a,b)=>a+b)/40;
+    const at=fraction=>light.findIndex(v=>v>=fraction*bright)*span*1000/light.length;
+    const width=diameter*Math.abs(1-1/focusM)*chord(.9);
+    record(`fixed edge at 1 m, ${diameter} mm pupil, ${focusM} m focus, 10 to 90 percent, mm`,
+      at(.9)-at(.1),width,.16);
+    record(`centre of the edge, ${diameter} mm pupil, ${focusM} m focus, mm`,at(.5),span*500,.08);
+  }
 
   // The middle of a slot as deep as it is wide sees the sine of its half angle of an even sky.
   const wall=.05,gap=.01,z=.2;

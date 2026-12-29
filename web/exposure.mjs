@@ -259,13 +259,14 @@ export async function createExposure(renderer, canvas) {
    * `aim` and `radius` bound everything that casts a shadow, `reach` everything that is lit.
    * Lamps are {at, half, lux, color, round}: centre from `aim` and half extents in metres, facing `aim`,
    * and the light they give there. The sky is {lux, above, below}: the light on level ground and
-   * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` its focus.
-   * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the focus.
+   * the colours over and under the horizon. `lens` is the radius of the aperture, `distance` the subject depth.
+   * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the subject depth.
+   * The lens focuses there unless a fixed distance in metres, `focusM`, is specified.
    * Light spreads inside the materials in `skins`, which takes a second set of frames.
    * With `iso` the picture is finished as a camera of that sensitivity does. `seed` picks its noise.
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
-  async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1,
+  async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1, focusM,
     pose, exposure = 1, skins = [], bounce = 0, search, iso, seed = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     const frames = share([...lamps.map(l => l.lux), sky.lux * 1.6], count);
@@ -289,7 +290,7 @@ export async function createExposure(renderer, canvas) {
       home.copy(camera.position);
       across.setFromMatrixColumn(camera.matrixWorld, 0);
       up.setFromMatrixColumn(camera.matrixWorld, 1);
-      const pixels = height / (2 * distance * Math.tan(camera.fov * Math.PI / 360));
+      const pixels = height / (2 * (focusM ?? distance) * Math.tan(camera.fov * Math.PI / 360));
       const [a, b, e, f] = eye(n), [u, v] = disc(e, f);
       camera.position.copy(home).addScaledVector(across, u * lens).addScaledVector(up, v * lens);
       // Shift the picture so that whatever is in focus stays put, then by part of a pixel. The GPU shades hair

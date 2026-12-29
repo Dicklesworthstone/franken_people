@@ -15,7 +15,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   capture:{type:'string'},shots:{type:'string'},width:{type:'string'},height:{type:'string'},'match-head':{type:'string'},
   'record-gain':{type:'boolean'},linear:{type:'boolean'},'cornea-key':{type:'boolean'},'live-sampling':{type:'boolean'},'hide-scalp-hair':{type:'boolean'},
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
-  'flat-iris':{type:'boolean'},
+  'flat-iris':{type:'boolean'},'aperture-mm':{type:'string'},'focus-m':{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
   staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
@@ -27,6 +27,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('Hand, thumb and fingertip views accept .L or .R, for example thumb.R:0:0:0.45. The default is left.');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
+  console.log('--aperture-mm 2.4 sets the lens opening diameter (default 7 mm). --focus-m 0.35 fixes focus at that distance from the lens in metres. With --photo. Omit the distance to follow the subject.');
   console.log('--camera auto finishes a photograph as a lens and a sensor do, with glare, darker corners and noise, at the sensitivity that suits the light. --camera 1600 sets one. Leave it out to look for faults.');
   console.log('--linear also saves the light before tone mapping as a float32 RGBA file beside each still.');
   console.log('--match-head FIRST/capture.json with --capture NEW_DIR repeats head stills at time zero or a head film made with --shutter 0. Keep the original portrait PNGs beside the JSON.');
@@ -64,6 +65,14 @@ if(opt.linear && (!opt.capture || !opt.photo || opt.film))throw Error('--linear 
 if(opt['cornea-key'] && (!opt.linear || opt.clay || opt.bounce!=='0' ||
   !opt.shots?.split(',').every(s=>s.split(':')[0]==='iris')))
   throw Error('--cornea-key needs --linear, --bounce 0 and iris shots on the original materials');
+const lensOptions=new URLSearchParams();
+for(const key of ['aperture-mm','focus-m']){
+  if(opt[key]===undefined)continue;
+  const value=Number(opt[key]);
+  if(!opt.photo || !(value>0 && Number.isFinite(value) && Number.isFinite(1/value)))
+    throw Error('--'+key+' takes a positive finite number and needs --photo');
+  lensOptions.set(key,String(value));
+}
 if(opt.bounce!==undefined && !(opt.photo && Number.isInteger(+opt.bounce) && +opt.bounce>=0 && +opt.bounce<=16384))throw Error('--bounce takes 0 to 16384 frames and needs --photo');
 if(opt.camera!==undefined && !(opt.photo && !opt.clay && !opt['cornea-key'] && (opt.camera==='auto' || +opt.camera>=25 && +opt.camera<=409600)))
   throw Error('--camera takes auto or a sensitivity from 25 to 409600. It needs --photo and the original materials');
@@ -158,6 +167,7 @@ function encode({fps,count},folder){
   return {command,video:'film.mp4'};
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
+  (lensOptions.size?'&'+lensOptions:'')+
   (opt['cornea-key']?'&cornea-key':'')+
   (opt['flat-iris']?'&flat-iris':'')+
   (opt['live-sampling']?'&live-sampling':'')+

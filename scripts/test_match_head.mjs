@@ -21,7 +21,7 @@ const source={warnings:[],viewport:{width:640,height:608},hashes:{'/person':'c'.
 const plan=headPlan(source);
 assert.deepEqual(plan.options,{shots:'head',light:'portrait',width:'640',height:'608',photo:'64',bounce:'16'});
 assert.deepEqual(plan.views,source.shots.map(x=>x.shot));
-assert.deepEqual(plan.frames[1],{nearM:.8,farM:1.6,sharpM:1.16,aim:[0,1.51,0],reachM:.28});
+assert.deepEqual(plan.frames[1],{nearM:.8,farM:1.6,lensRadiusM:.0035,sharpM:1.16,aim:[0,1.51,0],reachM:.28});
 assert.deepEqual(plan.reference,{heightM:.31,modelSha256:'c'.repeat(64)});
 const candidate=structuredClone(source.shots[1].result);
 candidate.height+=.000302;
@@ -50,6 +50,10 @@ reject(s=>{s.shot.fov=25},/head shot/);
 reject(s=>{s.shot.open=1},/head shot/);
 reject(s=>{s.result.height+=.001},/inconsistent/);
 reject(s=>{s.result.photograph.aim[0]+=.0001},/inconsistent/);
+reject(s=>{s.result.photograph.lensRadiusM=.0012},/inconsistent/);
+reject(s=>{s.result.photograph.lensRadiusM=0},/exposure/);
+reject(s=>{s.result.optical.subjectM=0},/optical/);
+reject(s=>{s.result.optical.subjectM=1.2},/focus mode/);
 reject(s=>{s.result.photograph.bounce=12},/inconsistent/);
 reject(s=>{s.result.headClipping=undefined},/clipping/);
 reject(s=>{s.result.headClipping.farM=1.1},/clipping/);
@@ -93,6 +97,23 @@ for(const [i,entry]of movie.shots.entries()){
   assert.equal(frame.time,entry.shot.time);
   filmPlan.check(i,{...entry.result,height:.312});
 }
+// A fixed lens follows the camera, even when the subject changes distance.
+const manual=structuredClone(movie);
+for(const {result:r} of manual.shots){
+  r.optical.subjectM=r.optical.sharp;
+  r.optical.sharp=1.15;
+  r.photograph.lensRadiusM=.0012;
+}
+const manualPlan=headPlan(manual);
+for(const [i,frame] of manualPlan.frames.entries()){
+  assert.equal(frame.sharpM,1.15);
+  assert.equal(frame.subjectM,movie.shots[i].result.optical.sharp);
+  assert.equal(frame.lensRadiusM,.0012);
+  manualPlan.check(i,manual.shots[i].result);
+  assert.throws(()=>manualPlan.check(i,movie.shots[i].result),/exposure/);
+}
+manual.shots[1].result.optical.sharp+=.01;
+assert.throws(()=>headPlan(manual),/fixed distance/);
 const fixed=structuredClone(movie);
 fixed.film.keys.pop();
 headPlan(fixed).checkFilm(fixed.film,.5);
@@ -115,10 +136,10 @@ for(const damage of [
 }
 
 const options={'match-head':'first/capture.json',capture:'second',preset:'studio',stage:'on'};
-for(const extra of [{film:'10'},{photo:'512'},{width:'640'},{turn:'90'},{shots:'body'},{clay:true},{'allow-missing':true}]){
+for(const extra of [{'focus-m':'.95'},{'aperture-mm':'7'},{film:'10'},{photo:'512'},{width:'640'},{turn:'90'},{shots:'body'},{clay:true},{'allow-missing':true}]){
   await assert.rejects(matchHead({...options,...extra},'head.glb'),/use MODEL/);
 }
 await assert.rejects(matchHead(options,'head.obj'),/use MODEL/);
 // The test program itself is a readable file but cannot be a JSON receipt.
 await assert.rejects(matchHead({...options,'match-head':process.argv[1]},'head.glb'),/invalid capture JSON/);
-console.log('ok matched portrait stills and zero-shutter films, separate measured heights, rejected controls and option conflicts');
+console.log('ok matched portrait stills and zero-shutter films, fixed and automatic focus, separate measured heights, rejected controls and option conflicts');

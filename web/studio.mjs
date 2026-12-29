@@ -386,12 +386,19 @@ async function boot() {
     // measured height and camera of this model even when reusing the first rig.
     const {c,fov,roll,from:{view='body'}}=place(keys,time,headFrame);
     // A long exposure may move the camera. Record its pose at the frame time.
-    const position=camera.position.toArray(),sharp=headFrame?.sharpM??(photo?focusing(keys,time):undefined);
-    // The aperture of a 50 mm lens at f/7 on a head. A camera farther away blurs less by itself.
-    const lens=.0035,reachM=headFrame?.reachM??bounds?.radius;
+    const position=camera.position.toArray();
+    // Keep the illuminated surface at the subject even when the lens
+    // is focused elsewhere. A matched take can have different geometry.
+    const subject=headFrame?.subjectM??headFrame?.sharpM??(photo?focusing(keys,time):undefined);
+    const focusM=headFrame?.subjectM!==undefined?headFrame.sharpM:q('focus-m',undefined);
+    const sharp=focusM??subject;
+    // The command specifies a diameter in mm. The renderer samples a disc in metres.
+    const lens=headFrame?.lensRadiusM??q('aperture-mm',7)*.0005,reachM=headFrame?.reachM??bounds?.radius;
+    if(photo&&![lens,sharp].every(x=>x>0&&Number.isFinite(x)&&Number.isFinite(1/x)))
+      throw Error('Expected a positive lens radius and focus distance');
     const aim=headFrame?new T.Vector3(...headFrame.aim):photo?bounds.center.clone().add(travel(time)):undefined;
     throughEyes?.(camera);
-    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:sharp,
+    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:subject,focusM,
       pose:open?s=>{const focus=focusing(keys,time+s*open);throughEyes?.(camera);return focus;}:undefined,
       // Each picture of a film has noise of its own, and always the same.
       aim,radius:reachM*1.05,seed:Math.round(time*1e5)}):undefined;
@@ -420,6 +427,7 @@ async function boot() {
       sampling:{mode:liveSampling?'live':'output',width:canvas.width,height:canvas.height,settle:photo?0:settle},
       clay:clay?{color:clay.color.getHexString(),roughness:clay.roughness,hidden}:null,
       optical:{mm,focus:c.toArray(),sharp,position,fov,roll,
+        subjectM:focusM===undefined?undefined:subject,
         // Column-major, in exported Y-up space. A still exposure can
         // jitter the camera, so only report the direct camera here.
         tracking:!photo&&handJoints[view]&&targets[view]&&keys.every(k=>k.view===view)?

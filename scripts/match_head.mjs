@@ -33,7 +33,7 @@ function lightingOf(r,time){
     p.sky&&r.lights?.length&&Number.isInteger(p.count)&&p.count>=16&&p.count<=16384&&
     Number.isInteger(p.bounce)&&p.bounce>=0&&p.bounce<=16384,'invalid exposure or light bounds');
   const c=r.optical;
-  need(positive(c?.mm)&&positive(c.sharp)&&vector(c.focus)&&vector(c.position)&&
+  need(positive(c?.mm)&&positive(c.sharp)&&(c.subjectM===undefined||positive(c.subjectM))&&vector(c.focus)&&vector(c.position)&&
     positive(c.fov)&&c.fov>=1&&c.fov<=120&&Number.isFinite(c.roll),'invalid optical settings');
   const planes=r.headClipping;
   need(positive(planes?.nearM)&&positive(planes.farM)&&planes.nearM<c.sharp&&c.sharp<planes.farM,
@@ -76,7 +76,7 @@ export function headPlan(record){
     'missing source model or invalid viewport');
   const views=film?filmKeys(film,shots.length):[],frames=[];
   const first=shots[0]?.result,lighting=lightingOf(first,film?film.start:0);
-  const {count,bounce,aim,reachM}=first.photograph;
+  const {count,bounce,aim,reachM,lensRadiusM}=first.photograph;
   const options={shots:'head',light:'portrait',width:String(viewport.width),height:String(viewport.height),
     photo:String(count),bounce:String(bounce)};
   if(film)Object.assign(options,{film:String(film.fps),shutter:'0'});
@@ -95,7 +95,11 @@ export function headPlan(record){
       views.push(spec);
     }
     const {nearM,farM}=result.headClipping;
-    const frame={nearM,farM,aim,reachM,sharpM:result.optical.sharp};
+    const {sharp,subjectM}=result.optical;
+    need((subjectM===undefined)===(first.optical.subjectM===undefined)&&
+      (subjectM===undefined||sharp===first.optical.sharp),'inconsistent focus mode or fixed distance at '+file);
+    const frame={nearM,farM,aim,reachM,lensRadiusM,sharpM:sharp};
+    if(subjectM!==undefined)frame.subjectM=subjectM;
     if(film)frame.time=time;
     frames.push(frame);
   }
