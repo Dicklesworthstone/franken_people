@@ -310,6 +310,39 @@ try {
   const dark={lux:0,above:0xffffff,below:0xffffff},lamp={at:[0,1,1e-4],half:[.15,.15],round:true,lux:1,color:0xffffff};
   const centre=l=>l.slice(252,260).reduce((a,b)=>a+b)/8;
 
+  // A low view used to see over the studio wall behind an outstretched hand.
+  // Follow a walk too, including a camera outside looking through the ceiling.
+  const field=await page.evaluate(async()=>{
+    const T=await import('three/webgpu'),{stage}=await import('/scene.mjs');
+    let count=0,holes=0;
+    for(const path of [new T.Vector3(),new T.Vector3(3,0,4)]){
+      const height=1.68,centre=new T.Vector3(.24,1.3,-.3),floor=.02;
+      const wall=stage(new T.Scene(),centre,floor,height,path,0);
+      if(!wall.receiveShadow||wall.castShadow)throw Error('stage changed shadow roles');
+      for(const at of [0,.5,1]){
+        const palm=centre.clone().addScaledVector(path,at);
+        palm.x+=.41;
+        for(const elevation of [42,55,60,75,89,90]){
+          const a=elevation*Math.PI/180;
+          for(let i=0;i<16;i++){
+            const u=2*Math.PI*i/16;
+            const up=new T.Vector3(Math.sin(u)*Math.cos(a),Math.sin(a),Math.cos(u)*Math.cos(a));
+            const hit=new T.Raycaster(palm,up).intersectObject(wall)[0];
+            count++;
+            if(!hit||hit.face.normal.dot(up)>=0)holes++;
+          }
+        }
+        const above=palm.clone();
+        above.y+=4*height;
+        const ground=new T.Raycaster(above,new T.Vector3(0,-1,0)).intersectObject(wall)[0];
+        if(!ground||Math.abs(ground.point.y-floor)>1e-6)throw Error('near side obscures the walk');
+      }
+    }
+    return {count,holes};
+  });
+  assert.equal(field.count,576);
+  record('rays above the subject missing the backdrop',field.holes,0,0);
+
   // A folded sheet with more than one level of boxes, an equal-distance
   // tie and a nearer flap at the end of the index. Trace from both sides.
   const traced=await page.evaluate(async()=>{

@@ -304,7 +304,15 @@ export function stage(scene,{x,z},floor,height,path,glow=0x1d2123) {
     const a=i*Math.PI/20;
     profile.push([reach-bend+bend*Math.sin(a),bend-bend*Math.cos(a),-Math.sin(a),Math.cos(a)]);
   }
-  profile.push([reach,2.4*height,-1,0]);
+  // A low camera aimed at a palm or chin can look over the top of
+  // the wall. Roll the wall over the length of the walk. Like the
+  // floor, the ceiling is visible only from inside and casts no shadow.
+  const top=2.4*height;
+  for(let i=0;i<=10;i++){
+    const a=i*Math.PI/20;
+    profile.push([reach-bend+bend*Math.cos(a),top+bend*Math.sin(a),-Math.cos(a),-Math.sin(a)]);
+  }
+  for(const r of [.5,.25,0])profile.push([r*reach,top+bend,0,-1]);
   const forward=path.lengthSq()>0?path.clone().normalize():new T.Vector3(0,0,1);
   const start=Math.atan2(forward.x,forward.z)-Math.PI/2;
   const position=[],normal=[],index=[];
