@@ -39,7 +39,8 @@ fn materials(hair: f64, glow: Point) -> Value {
     json!([
         {"name":"Epidermis","pbrMetallicRoughness":{"baseColorTexture":{"index":2,"texCoord":1},
           "metallicRoughnessTexture":{"index":0},"metallicFactor":0.,"roughnessFactor":1.},
-          "normalTexture":{"index":3,"texCoord":1,"scale":0.76},
+          // The relief holds the true slope of the skin's heights, so it is drawn at full scale.
+          "normalTexture":{"index":3,"texCoord":1},
           // The alpha of the relief scales the specular reflectance by region. See `atlas::GLOSS_TOP`.
           "extensions":{"KHR_materials_ior":{"ior":1.397},"KHR_materials_specular":{
             "specularTexture":{"index":3,"texCoord":1},"specularColorFactor":[atlas::GLOSS_TOP, atlas::GLOSS_TOP, atlas::GLOSS_TOP]}},

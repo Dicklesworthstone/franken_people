@@ -87,7 +87,8 @@ impl Visage {
             mut height,
         } = skin.ground(p, out, 1.15, FACE_TEXEL, 0.);
         height *= 0.75;
-        // Pores are widest beside the nose. They hold shade and a little oil.
+        // Pores are widest beside the nose. They show by the shade in them, not by pigment: blood and
+        // melanin there drew red-brown specks.
         let oily = (nose + 0.75 * cheek + 0.55 * chin + 0.4 * forehead).min(1.);
         let field = skin.field;
         near(
@@ -100,8 +101,7 @@ impl Visage {
                 let wide = (0.13 + 0.13 * r[0]) * (0.75 + 0.5 * oily);
                 let c = self.pores * plain * (0.25 + 0.75 * oily) * bell(length(e), 0., wide);
                 height -= 0.06 * c;
-                melanin += 0.16 * c;
-                blood += 0.12 * c;
+                melanin += 0.05 * c;
             },
         );
         near(p, out, 0.6, field.wrapping_add(12), 1., |e, r| {
@@ -118,9 +118,12 @@ impl Visage {
         let sun = front * (0.35 + 0.5 * (cheek + nose).min(1.) + 0.3 * forehead) * plain;
         let ragged = ragged(p);
         let drift = smooth(wander(0.05, 77.), -0.7, 0.5);
+        // Freckles gather across the nose and the tops of the cheeks and thin out over the forehead.
+        // Most are faint and a few dark. Spread evenly and equally dark they read as a pattern.
+        let bridge = front * (0.05 + 0.95 * (cheek + nose).min(1.) + 0.12 * forehead) * plain;
         spots(p, 3.4, field, |d, r| {
-            if r[0] < 0.8 * skin.freckles * sun * (0.3 + drift) {
-                melanin += (0.1 + 0.3 * r[1]) * edge(d + ragged, 0.4 + 0.75 * r[2], 0.4);
+            if r[0] < 0.9 * skin.freckles * bridge * (0.3 + drift) {
+                melanin += (0.04 + 0.36 * r[1] * r[1]) * edge(d + ragged, 0.4 + 0.75 * r[2], 0.4);
             }
         });
         if skin.age > 0.1 {

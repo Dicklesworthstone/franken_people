@@ -247,7 +247,8 @@ pub(super) const BODY_TEXEL: f64 = 0.38;
 /// larger, uneven fields: one net of equal grooves reads as the scales of a reptile. Langer's lines run
 /// level round the trunk and the limbs. Cells grow long along them and the boundaries that follow them
 /// run deeper. A line narrower than a texel of `texel` millimetres widens to it and grows shallower by
-/// the same share, so that the sheet keeps its shade without aliasing.
+/// the same share, so that the sheet keeps its shade without aliasing. The deepest crossing stays under
+/// 100 µm, the deepest primary lines of skin (docs/references.md, Relief of the skin).
 pub(super) fn furrows(p: Point, out: Point, cell: f64, texel: f64, field: i32) -> f64 {
     let level = cross([0., 0., 1.], out);
     let lean = length(level);
@@ -281,7 +282,7 @@ pub(super) fn furrows(p: Point, out: Point, cell: f64, texel: f64, field: i32) -
         let w = 0.11 * size;
         depth += share * keep * lined * (0.55 * line(0.42 * w) + 0.45 * line(w));
     }
-    0.026 * depth
+    0.04 * depth
 }
 
 /// The two seeds nearest a point, one in each cube of `cell` millimetres and anywhere in it but its
