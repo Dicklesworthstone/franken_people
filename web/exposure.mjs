@@ -115,8 +115,45 @@ function oil(map, factor) {
   };
 }
 
+/** Time the whole exposure on the device clock. The span includes
+ * intervals when the queue waits for the CPU, e.g. tracing reflected rays.
+ * Two markers suffice no matter how many separate draws the lamps need. */
+export function exposureClock(device) {
+  if (!device.features.has('timestamp-query')) return null;
+  const querySet = device.createQuerySet({type: 'timestamp', count: 2});
+  const resolved = device.createBuffer({size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC});
+  const read = device.createBuffer({size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});
+  // Metal drops compute passes with no dispatch, including their timestamps.
+  const marker = device.createComputePipeline({layout: 'auto', compute: {
+    module: device.createShaderModule({code: '@compute @workgroup_size(1) fn mark() {}'}), entryPoint: 'mark'}});
+  function stamp(encoder, index) {
+    const pass = encoder.beginComputePass({timestampWrites: {querySet, endOfPassWriteIndex: index}});
+    pass.setPipeline(marker);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+  }
+  return {
+    begin(encoder) {
+      stamp(encoder, 0);
+    },
+    async end() {
+      const encoder = device.createCommandEncoder();
+      stamp(encoder, 1);
+      encoder.resolveQuerySet(querySet, 0, 2, resolved, 0);
+      encoder.copyBufferToBuffer(resolved, 0, read, 0, 16);
+      device.queue.submit([encoder.finish()]);
+      await read.mapAsync(GPUMapMode.READ);
+      try {
+        const [start, stop] = new BigUint64Array(read.getMappedRange());
+        return start && stop >= start ? Number(stop - start) / 1e6 : undefined;
+      } finally { read.unmap(); }
+    },
+  };
+}
+
 export async function createExposure(renderer, canvas) {
   const device = renderer._device, format = navigator.gpu.getPreferredCanvasFormat();
+  const clock = exposureClock(device);
   const screen = document.createElement('canvas'), context = screen.getContext('webgpu');
   screen.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
   canvas.after(screen);
@@ -237,6 +274,7 @@ export async function createExposure(renderer, canvas) {
         {buffer}, {buffer: info}, image.createView()].map((resource, binding) => ({binding, resource}))})]));
     }
     const encoder = device.createCommandEncoder();
+    clock?.begin(encoder);
     for (const buffer of groups.keys()) encoder.clearBuffer(buffer);
     device.queue.submit([encoder.finish()]);
   }
@@ -275,12 +313,14 @@ export async function createExposure(renderer, canvas) {
    * `pose(s)` puts scene and camera where they are at moment s of an open shutter, from 0 to 1, and returns the subject depth.
    * The lens focuses there unless a fixed distance in metres, `focusM`, is specified.
    * Light spreads inside the materials in `skins`, which takes a second set of frames.
+   * `lamps` stand at mid-exposure. `sweep` is their travel in radians over the shutter.
+   * Reflected light uses one pose and one lamp rig at mid-exposure.
    * With `stage` the camera sees the cast shadow as well as the person.
    * With `iso` the picture is finished as a camera of that sensitivity does. `seed` picks its noise.
    * `bounce` more frames hold light that has been reflected once. Each has a lamp where a ray from one of the others landed.
    */
   async function photograph({scene, camera, aim, radius, reach = radius, lamps, sky, count, lens = 0, distance = 1, focusM,
-    pose, exposure = 1, stage = false, skins = [], bounce = 0, search, iso, seed = 0}) {
+    pose, exposure = 1, stage = false, sweep = 0, skins = [], bounce = 0, search, iso, seed = 0}) {
     const began = performance.now(), width = canvas.width - 1, height = canvas.height - 2;
     // Each sky point can project a complete silhouette on the wall. Use
     // its full source power from kindle in a body view, and give each
@@ -294,6 +334,8 @@ export async function createExposure(renderer, canvas) {
       if (wide.at(-1) >= 16) frames = wide;
       frames[lamps.length] = Math.max(16, 2 * Math.ceil(frames.at(-1) / 2));
     }
+    let draws = 0;
+    const shadowPitchM = frames.map(() => null);
     const shadows = Array(frames.length).fill(null);
     const background = scene.background, black = new T.Color(0);
     const home = new T.Vector3(), across = new T.Vector3(), up = new T.Vector3();
@@ -341,6 +383,7 @@ export async function createExposure(renderer, canvas) {
         // those of its animation loop. Without this, many lamps in a row would share the cone of the first.
         renderer._nodes.nodeFrame.update();
         await renderer.renderAsync(what, camera);
+        draws++;
         device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: ['store', 'ways'].includes(through) ? image : frame, colorSpace: 'srgb'},
           [width, height]);
         if (buffer) run(add, buffer, weight);
@@ -383,9 +426,11 @@ export async function createExposure(renderer, canvas) {
       renderer.toneMappingExposure = 1 / HEADROOM;
     }
     /** Put the lamp at one point of a source. Sky points use the same two coordinates for turn and height. */
-    function kindle(source, s, t) {
+    function kindle(source, s, t, angle = 0) {
       if (source) {
-        const centre = new T.Vector3(...source.at), back = centre.clone().normalize();
+        const centre = new T.Vector3(...source.at);
+        if (angle) centre.applyAxisAngle(T.Object3D.DEFAULT_UP, angle);
+        const back = centre.clone().normalize();
         const side = new T.Vector3(0, 1, 0).cross(back).normalize(), top = back.clone().cross(side);
         const [x, y] = source.round ? disc(s, t) : [2 * s - 1, 2 * t - 1];
         spot.position.copy(aim).add(centre).addScaledVector(side, x * source.half[0]).addScaledVector(top, y * source.half[1]);
@@ -553,7 +598,13 @@ export async function createExposure(renderer, canvas) {
         size(1.4 * angular, source);
         for (let j = 0; j < mine; j++, n++) {
           const [s, t] = source ? lamp(j) : skyPoint(j, mine);
-          kindle(source, s, t);
+          kindle(source, s, t, sweep ? (instant(n)[0] - .5) * sweep : 0);
+          // Linear pitch of a direct shadow map at the plane of the
+          // target. The lamp samples can be at different distances.
+          const step = 2 * spot.position.distanceTo(aim) * Math.tan(spot.angle * spot.shadow.focus) / spot.shadow.mapSize.x;
+          const range = shadowPitchM[k] ??= [step, step];
+          range[0] = Math.min(range[0], step);
+          range[1] = Math.max(range[1], step);
           await draw(n, HEADROOM / mine);
         }
       }
@@ -624,8 +675,10 @@ export async function createExposure(renderer, canvas) {
     run(show, taken ? colour : sum, exposure, white);
 
     output.render({source: image, target: context.getCurrentTexture(), exposure});
+    const gpuSpanMs = await clock?.end();
     await renderer.waitForGPU();
-    return {frames, shadowRadiiTexels: stage ? shadows : undefined, reflected, camera: taken, white, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
+    return {frames, draws, gpuSpanMs, shadowPitchM, shadowMapSize: spot.shadow.mapSize.x,
+      shadowRadiiTexels: stage ? shadows : undefined, reflected, camera: taken, white, spread: own.map(({m}) => m.name), seconds: (performance.now() - began) / 1000};
   }
 
   /** The light in the last photograph before lens, sensor and tone curve: red, green, blue and a zero for each pixel.

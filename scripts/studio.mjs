@@ -17,7 +17,7 @@ const {values:opt,positionals:args}=parseArgs({allowPositionals:true,options:{
   'body-focus-z-m':{type:'string'},'body-midline':{type:'boolean'},clay:{type:'boolean'},'true-hair':{type:'boolean'},
   'flat-iris':{type:'boolean'},'aperture-mm':{type:'string'},'focus-m':{type:'string'},
   preset:{type:'string',default:'studio'},forward:{type:'boolean'},help:{type:'boolean'},
-  staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
+  staging:{type:'string'},photo:{type:'string'},bounce:{type:'string'},turn:{type:'string'},'turn-rate':{type:'string'},film:{type:'string'},shutter:{type:'string'},camera:{type:'string'},light:{type:'string'},stage:{type:'string',default:'on'},forms:{type:'string'},pair:{type:'string'},'allow-missing':{type:'boolean'}
 }});
 const editing=opt.forms!==undefined;
 if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots : !args.length || opt.capture && args.length!==1 || opt.pair!==undefined)) {
@@ -38,6 +38,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
   console.log('--flat-iris keeps the exported eye map fixed to compare with the view through the cornea.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
+  console.log('--turn-rate DEG_PER_S rotates the lamps from --turn as scene time advances, including the open shutter. Requires --photo.');
   console.log('--film 24 [--shutter 180] saves the motion at 24 frames per second. Each shot is a place for the camera at its time in seconds. One shot runs to the end of the clip.');
   console.log('A whole body stands in a lit studio with a floor. --stage off leaves a plain background.');
   console.log('--body-focus-z-m=Z reuses a body capture’s focus depth in glTF metres before root travel.');
@@ -84,6 +85,8 @@ if(opt['hide-scalp-hair'] && (!opt.capture || opt.photo || opt.clay || opt['true
   throw Error('--hide-scalp-hair needs --capture on a live head with the original materials and separate fine hair');
 if(opt['true-hair'] && (opt.photo || opt.clay || editing))throw Error('--true-hair is for live pictures. A photograph always draws hair at its true width');
 if(opt.turn!==undefined && !(opt.photo && Number.isFinite(+opt.turn)))throw Error('--turn takes degrees and needs --photo');
+if(opt['turn-rate']!==undefined && (!opt.photo || !opt['turn-rate'].trim() ||
+    !Number.isFinite(+opt['turn-rate'])))throw Error('--turn-rate takes degrees per second and needs --photo');
 if(opt.film!==undefined && (!opt.capture || !(+opt.film>=1 && +opt.film<=240)))throw Error('Expected --film with 1 to 240 frames per second and --capture');
 if(opt.shutter!==undefined && !(opt.film && opt.photo && +opt.shutter>=0 && +opt.shutter<=360))throw Error('--shutter takes 0 to 360 degrees and needs --film and --photo');
 opt.staging??=editing||opt.photo?'none':'full';
@@ -168,13 +171,14 @@ function encode({fps,count},folder){
 }
 const url='http://127.0.0.1:'+server.address().port+'/?preset='+opt.preset+
   (lensOptions.size?'&'+lensOptions:'')+
+  (opt['turn-rate']!==undefined?'&turn-rate='+encodeURIComponent(opt['turn-rate']):'')+
   (opt['cornea-key']?'&cornea-key':'')+
   (opt['flat-iris']?'&flat-iris':'')+
   (opt['live-sampling']?'&live-sampling':'')+
   (opt['hide-scalp-hair']?'&hide-scalp-hair':'')+
   (opt['true-hair']?'&true-hair':'')+
   (opt.clay?'&clay':'')+
-  '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+(opt.turn??0)+(opt.camera?'&camera='+(opt.camera==='auto'?0:+opt.camera):''):'')+(opt.pair?'&pair='+opt.pair:'')
+  '&staging='+opt.staging+(opt.light?'&light='+opt.light:'')+'&stage='+opt.stage+(opt.forward?'&forward':'')+(opt.photo?'&photo='+opt.photo+'&bounce='+(opt.bounce??Math.min(16384,Math.ceil(opt.photo*(opt.film?.5:2))))+'&turn='+encodeURIComponent(opt.turn??0)+(opt.camera?'&camera='+(opt.camera==='auto'?0:+opt.camera):''):'')+(opt.pair?'&pair='+opt.pair:'')
   +(opt.capture&&opt.shots?'&view='+encodeURIComponent(opt.shots.split(/[,:]/,1)[0]):'')
   +(editing||opt.capture?'':'&live='+encodeURIComponent(args.map(a=>path.basename(a).replace(/\.\w+$/,'')).join('/')));
 if (!opt.capture)console.log(url);

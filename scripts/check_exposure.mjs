@@ -20,7 +20,7 @@ await writeFile(stub,'# coordinates in metres\nv 0 0 0\nv .1 0 0\nv 0 .1 .1\nf 1
 const server=spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),stub],{stdio:['ignore','pipe','inherit']});
 
 /** Runs in the page. Photograph boxes on level ground from straight above and return one row of light. */
-async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,lens,focusM,black,room,rough,veil,sheer,stage}) {
+async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radius=.15,bounce=0,search,lens,focusM,black,room,rough,veil,sheer,stage,sweep}) {
   const T=await import('three/webgpu');
   const {createStudio}=await import('/scene.mjs');
   const {createExposure}=await import('/exposure.mjs');
@@ -109,7 +109,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
   const {photograph,read,resize,bare}=await createExposure(renderer,canvas);
   resize(size,size);
   if(finish==='bare'||skin||wet)bare(scene);
-  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,stage,lamps,sky,count,pose,bounce,search,lens,focusM,
+  const setup={scene,camera,aim:new T.Vector3(),radius,reach:1.5,stage,sweep,lamps,sky,count,pose,bounce,search,lens,focusM,
     skins:skin==='spread'?[material]:[]};
   const source=material.roughnessMap;
   const restored=()=>{
@@ -137,7 +137,7 @@ async function row({boxes,lamps,sky,count,span,finish,slide,skin,paint,wet,radiu
     throw Error('The photograph changed the surface of the wet ball');
   if(errors.length)throw Error(errors.join('\n'));
   const [red,green,blue]=[0,1,2].map(c=>Array.from({length:size},(_,i)=>light[4*(size/2*size+i)+c]));
-  return {taken,albedo:material.color.g,light:green,red,blue};
+  return {taken,timed:renderer._device.features.has('timestamp-query'),albedo:material.color.g,light:green,red,blue};
 }
 
 /** Runs in the page. How much light one hair sends to the eye, summed over lamps in every direction, for eyes at some slants
@@ -504,6 +504,22 @@ try {
     const steps=await page.evaluate(row,edgeStudy);
     const soft=await page.evaluate(row,{...edgeStudy,stage:true});
     const reference=await page.evaluate(row,{...edgeStudy,count:512});
+    // A sample is not a draw count when skin or hair needs another pass.
+    // Check a whole long exposure and a setup with no sky.
+    assert.equal(reference.taken.draws,512);
+    if(reference.timed)assert(reference.taken.gpuSpanMs>0);
+    else assert.equal(reference.taken.gpuSpanMs,undefined);
+    const untimed=await page.evaluate(async()=>{
+      const {exposureClock}=await import('/exposure.mjs');
+      return exposureClock({features:new Set()})===null;
+    });
+    assert(untimed);
+    assert.equal(steps.taken.shadowMapSize,2048);
+    assert.equal(steps.taken.shadowPitchM[1],null);
+    const [near,far]=steps.taken.shadowPitchM[0];
+    assert(near>0&&near<far);
+    // A 250 mm radius subtends the largest angle at the nearest point of this disc.
+    assert(far<=2*Math.tan(1.02*Math.asin(.25))/2048);
     assert.equal(steps.taken.shadowRadiiTexels,undefined);
     assert(soft.taken.shadowRadiiTexels[0]>1);
     assert.deepEqual(steps.taken.frames,soft.taken.frames);
@@ -516,6 +532,8 @@ try {
     record('steps under a wide lamp relative to unfiltered samples',stepsOff(soft)/plain,0,.9);
     const low=await page.evaluate(row,{...edgeStudy,lamps:[],count:17,sky:{...dark,lux:1},stage:true});
     assert.equal(low.taken.frames[0],18);
+    const pitch=24*Math.tan(1.02*Math.asin(.25/12))/2048;
+    for(const step of low.taken.shadowPitchM[0])assert(Math.abs(step-pitch)<1e-12);
     const tiny=await page.evaluate(row,{...edgeStudy,count:16,sky:{...dark,lux:.1},stage:true});
     assert.deepEqual(tiny.taken.frames,[11,16]);
     assert(low.taken.shadowRadiiTexels[0]>soft.taken.shadowRadiiTexels[0]);
@@ -528,6 +546,29 @@ try {
     assert.equal(range[1],1);
     assert(range[3]>range[2]&&range[2]>1);
     assert.equal(range[4],12);
+  }
+
+  // The lamp moves on an arc about a horizontal plate. The edge
+  // projects to x = -r sin(angle) h/(y-h) on the floor. Compare the
+  // fraction of the shutter spent in daylight at three positions.
+  {
+    const h=.11, y=.9, r=.55, sweep=.8, span=.084;
+    const arc={boxes:[{size:[.12,.001,.23],at:[-.06,h-.0005,.01]}],
+      lamps:[{...lamp,at:[0,y,r],half:[.0001,.0001]}],sky:dark,count:128,radius:.24,span};
+    const moving=await page.evaluate(row,{...arc,sweep});
+    const frozen=await page.evaluate(row,arc);
+    const reach=r*Math.sin(.5*sweep)*h/(y-h);
+    const error=({light})=>{
+      const lit=light.slice(-40).reduce((s,x)=>s+x)/40;
+      return Math.max(...[.21,.53,.79].map(f=>{
+        const i=Math.floor((.5+reach*f/span)*light.length);
+        const x=((i+.5)/light.length-.5)*span;
+        const expected=.5+Math.asin(x*(y-h)/(h*r))/sweep;
+        return Math.abs(light[i]/lit-expected);
+      }));
+    };
+    record('turning lamp, fraction of shutter in light',error(moving),0,.05);
+    assert(error(frozen)>.25,'a still lamp passed for a moving lamp');
   }
 
   // The light behind a sliding edge rises evenly over the distance that it covers.

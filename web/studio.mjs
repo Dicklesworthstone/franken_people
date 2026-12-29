@@ -253,6 +253,7 @@ async function boot() {
   };
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
+  const turn=q('turn',0),rate=q('turn-rate',0);
   const whole=height>=.6&&options.get('stage')!=='off';
   let backdrop,bounds,still;
   if(photo){
@@ -260,7 +261,7 @@ async function boot() {
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
-    still={...rig(setup,whole?1.5*height:1,q('turn',0)),count:photo,bounce:q('bounce',0),
+    still={...rig(setup,whole?1.5*height:1,turn),count:photo,bounce:q('bounce',0),
       iso:options.has('camera')?q('camera',0)||SENSITIVITY[setup]:undefined,reach:whole?3*height+path.length():undefined};
     if(corneaKey){
       if(corneas!==2 || clay || still.bounce)throw Error('The key diagnostic needs both corneas and no bounce');
@@ -398,7 +399,14 @@ async function boot() {
       throw Error('Expected a positive lens radius and focus distance');
     const aim=headFrame?new T.Vector3(...headFrame.aim):photo?bounds.center.clone().add(travel(time)):undefined;
     throughEyes?.(camera);
-    const taken=photo?await exposing.photograph({...still,scene,camera,skins:[...skins],lens,distance:subject,focusM,
+    // Record the centre of the shutter. Direct lighting follows the
+    // same shutter samples as the lens, pose and camera. The sky stays put.
+    const mid=turn+rate*(time+.5*open),sweep=rate*open;
+    if(photo&&rate){
+      if(![mid,sweep].every(Number.isFinite))throw Error('Lamp travel exceeds numeric range');
+      lights=rig(setup,whole?1.5*height:1,mid%360).lamps.slice(0,still.lamps.length);
+    }
+    const taken=photo?await exposing.photograph({...still,lamps:lights,sweep:sweep*(Math.PI/180),scene,camera,skins:[...skins],lens,distance:subject,focusM,
       stage:whole&&keys.every(k=>(k.view??'body')==='body'),
       pose:open?s=>{const focus=focusing(keys,time+s*open);throughEyes?.(camera);return focus;}:undefined,
       // Each picture of a film has noise of its own, and always the same.
@@ -418,6 +426,7 @@ async function boot() {
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
         lensRadiusM:lens,reachM,aim:aim.toArray(),stage:whole,
+        ...(rate?{turnDeg:mid,turnRateDegS:rate,sweepDeg:sweep}:{}),
         camera:taken.camera,diagnostic:corneaKey?'cornea-key':undefined}:undefined,
       // Which version of brows and lashes a live picture shows, and the width of a pixel at the eyes in metres.
       fineHair:thinHair,hiddenScalpStrands,
@@ -459,7 +468,7 @@ async function boot() {
     if(photo){
       button('Back to live',()=>{
         const next=paused(opening);
-        for(const key of ['photo','bounce','turn','liveStaging'])next.delete(key);
+        for(const key of ['photo','bounce','turn','turn-rate','liveStaging'])next.delete(key);
         next.set('staging',options.get('liveStaging')||'full');
         location.replace('?'+next);
       });
