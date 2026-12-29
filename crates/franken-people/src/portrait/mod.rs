@@ -17,7 +17,7 @@ mod visage;
 mod wet;
 
 use crate::{
-    Body, Error, JOINTS, Point, Result, Sample,
+    Body, Error, JOINTS, Point, Result, Sample, Side,
     gltf::{Buffer, animation, joint_nodes, validate_samples},
 };
 pub use pack::PORTRAIT_SHA256;
@@ -206,7 +206,7 @@ impl Body {
         let mut textures = Vec::new();
         let mut maps = vec![
             ("Oil", micro::oil()?),
-            ("Iris and sclera", micro::iris(self)?),
+            ("Left iris and sclera", micro::iris(self, Side::Left)?),
             ("Face colour", colour),
             ("Face relief", relief),
         ];
@@ -215,6 +215,9 @@ impl Body {
             debug_assert_eq!(maps.len(), person::SHEET);
             maps.extend([("Body colour", colour), ("Body relief", relief)]);
         }
+        // Keep the existing body and face sheets in their original slots.
+        let right_chart = maps.len();
+        maps.push(("Right iris and sclera", micro::iris(self, Side::Right)?));
         for (name, map) in maps {
             let view = b.blob(&map);
             textures.push(json!({"sampler":0,"source":images.len()}));
@@ -247,6 +250,19 @@ impl Body {
                     on_sheet(person::SHEET + 1);
                 debug_assert_eq!(list.len(), person::SKIN);
                 list.push(skin);
+            }
+        }
+        // Both globes keep the same 32 mm coordinates, optics and rigid
+        // joints. Only the colour chart differs. Add the second material
+        // after any nails or body skin so their indices stay put.
+        let list = doc["materials"].as_array_mut().unwrap();
+        let mut iris = list[pigment::Surface::Globe.material()].clone();
+        iris["pbrMetallicRoughness"]["baseColorTexture"]["index"] = json!(right_chart);
+        let right = list.len();
+        list.push(iris);
+        for mesh in doc["meshes"].as_array_mut().unwrap() {
+            if mesh["name"] == "globe_R" {
+                mesh["primitives"][0]["material"] = json!(right);
             }
         }
         if let Some(clip) = clip {

@@ -629,6 +629,41 @@ mod tests {
         serde_json::from_slice(&glb[20..20 + length]).unwrap()
     }
 
+    /// The two globes have the same optics but a different chart.
+    /// Follow the references all the way to the embedded PNG bytes.
+    fn check_eyes(doc: &Value, glb: &[u8]) {
+        let bytes = 28 + u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let mut charts = Vec::new();
+        let mut finishes = Vec::new();
+        for side in ["L", "R"] {
+            let name = format!("globe_{side}");
+            let mesh = doc["meshes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["name"] == name)
+                .unwrap();
+            let material = mesh["primitives"][0]["material"].as_u64().unwrap() as usize;
+            let mut film = doc["materials"][material].clone();
+            assert_eq!(film["name"], "Corneal film and sclera");
+            let paint = film["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+                .take()
+                .as_u64()
+                .unwrap() as usize;
+            let image = doc["textures"][paint]["source"].as_u64().unwrap() as usize;
+            let view = doc["images"][image]["bufferView"].as_u64().unwrap() as usize;
+            let buffer = &doc["bufferViews"][view];
+            let start = bytes + buffer["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let count = buffer["byteLength"].as_u64().unwrap() as usize;
+            let png = &glb[start..start + count];
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            charts.push(png);
+            finishes.push(film);
+        }
+        assert_eq!(finishes[0], finishes[1]);
+        assert!(charts[0] != charts[1], "both eyes have the same markings");
+    }
+
     #[test]
     fn a_young_body_keeps_the_matte_study_surface() {
         for (text, name) in [
@@ -651,8 +686,9 @@ mod tests {
             assert_eq!(on_sheet, painted);
             assert_eq!(
                 doc["images"].as_array().unwrap().len(),
-                if painted { 6 } else { 4 }
+                if painted { 7 } else { 5 }
             );
+            check_eyes(&doc, &glb);
             let nails = doc["meshes"][1]["name"] == "nails";
             assert_eq!(nails, painted);
             let list = doc["materials"].as_array().unwrap();

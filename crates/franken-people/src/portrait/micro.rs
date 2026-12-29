@@ -1,6 +1,6 @@
 //! Original, periodic microrelief in millimetres and iris fibre coordinates.
 //! No sampled images or external files. All colours written to PNG use sRGB.
-use crate::{Error, Point, Result, Tone, shape::smooth};
+use crate::{Error, Point, Result, Side, Tone, shape::smooth};
 use std::f64::consts::{PI, TAU};
 
 fn hash(x: i32, y: i32) -> u32 {
@@ -235,27 +235,35 @@ impl Eye {
         let tone = 0.85
             + 0.15 * wave(turn * 13. + 0.5 * r, s + 96, 13)
             + 0.08 * wave(turn * 5. - 0.3 * r, s + 97, 5);
-        let stroma = (0.3 + 0.85 * fibre + 0.3 * wreath - 0.25 * furrow)
+        // Coarser bundles span the valleys between fine fibres. A few
+        // are missing beyond a crypt. Vary their length independently
+        // of the pigment near the pupil.
+        let bundle = self.fibres(turn + 0.69 * wander, r, rho, 59, 0.137, s + 110);
+        let open_work = (0.73 + 0.27 * wave(turn * 49. + r * 0.28, s + 118, 49)) * bundle;
+        let stroma = (0.218 + 0.97 * fibre + 0.34 * wreath + 0.49 * open_work - 0.23 * furrow)
             * tone
             * (1. - 0.6 * crypt)
             // The iris darkens towards its root, the limbal ring.
-            * (1. - 0.35 * smooth(r, ROOT - 1.5, ROOT - 0.1))
+            * (1. - 0.46 * smooth(r, ROOT - 1.29, ROOT - 0.08))
             * (1. - 0.5 * ruff);
         let st = (2.4 * stroma).clamp(0., 2.2);
         // A blue iris has little melanin and scatters. Melanin browns it, most of all near the
         // pupil, so even a blue eye can be amber there.
         let near = smooth(rho, collarette + 0.12, collarette - 0.08);
         let p = self.pigment;
-        let m = (p + 0.75 * near * (1. - p) * (0.55 + 0.45 * wave(turn * 17., s + 92, 17)))
-            .clamp(0., 1.);
+        let sector = wave(turn * 12. + 0.12 * r, s + 119, 12);
+        let m = (p
+            + 0.57 * sector * (1. - p) * p
+            + 0.88 * near * (1. - p) * (0.54 + 0.46 * wave(turn * 17., s + 92, 17)))
+        .clamp(0., 1.);
         let blue = [0.016 + 0.068 * st, 0.022 + 0.088 * st, 0.03 + 0.104 * st];
-        let amber = [0.03 + 0.115 * st, 0.019 + 0.072 * st, 0.01 + 0.032 * st];
+        let amber = [0.031 + 0.134 * st, 0.02 + 0.086 * st, 0.008 + 0.021 * st];
         let brown = [0.018 + 0.075 * st, 0.011 + 0.037 * st, 0.006 + 0.015 * st];
         let iris: Point = std::array::from_fn(|c| {
             blue[c] * (1. - m) + amber[c] * m * (1. - p) + brown[c] * m * p
         });
         let open = smooth(
-            r + 0.03 * wave(turn * 60., s + 93, 60),
+            r + 0.038 * wave(turn * 8., s + 120, 8) + 0.021 * wave(turn * 60., s + 93, 60),
             PUPIL - 0.03,
             PUPIL + 0.05,
         );
@@ -270,15 +278,25 @@ impl Eye {
         // Warm off-white, grey where it thins at the limbus, pinker towards the corners that the
         // lids leave open.
         let side = (TAU * turn).cos().abs();
-        let grey = 1. - 0.38 * (-(r - ROOT).max(0.) / 1.6).exp();
-        let pink = smooth(r, 8., 15.) * (0.4 + 0.6 * side);
+        let grey =
+            1. - (0.42 + 0.05 * wave(turn * 23., s + 121, 23)) * (-(r - ROOT).max(0.) / 1.36).exp();
+        // Faint radial variation in the white. Both the pigment and the
+        // branching vessels remain attached to the moving globe. Leave
+        // the shadow of the eyelid and glints to the actual light.
+        let cloud = wave(turn * 57. + r * 0.31, s + 122, 57);
+        let blush = wave(turn * 14. + r * 0.26, s + 123, 14);
+        let pink = smooth(r, 6.4, 13.2) * (0.4 + 0.6 * side) * (1. + 0.23 * blush);
         let sclera: Point = std::array::from_fn(|c| {
-            [0.6, 0.545, 0.5][c] * grey * (1. - pink * [0.02, 0.16, 0.18][c]) * (-sigma[c]).exp()
+            [0.46, 0.414, 0.38][c]
+                * grey
+                * (1. + 0.028 * cloud)
+                * (1. - pink * [0.038, 0.24, 0.27][c])
+                * (-sigma[c]).exp()
         });
         let wide = (TAU * turn).sin().abs();
         let limbus = ROOT + 0.06 * wave(turn * 6., s + 94, 6) + 0.05 * wave(turn * 17., s + 95, 17)
             - 0.1 * wide;
-        let blend = smooth(r, limbus - 0.25, limbus + 0.35 + 0.15 * wide);
+        let blend = smooth(r, limbus - 0.34, limbus + 0.44 + 0.16 * wide);
         let colour = if blend < 1. {
             crate::math::mix(self.iris(x, y), sclera, blend)
         } else {
@@ -409,8 +427,23 @@ fn eye_pigment(body: &crate::Body) -> f64 {
     mix(least, most, grain(body.person().request.face as i32, 4021))
 }
 
-pub(super) fn iris(body: &crate::Body) -> Result<Vec<u8>> {
-    let seed = body.person().request.face as i32;
+/// Both eyes share the person's pigment. Each has its own fibres,
+/// crypts and conjunctival vessels, unchanged by pose or lighting.
+/// Reserve room for the separate noise fields within signed indices.
+fn eye_seed(face: u32, side: Side) -> i32 {
+    // Each chart consumes a range of offsets for separate noise
+    // fields. Two consecutive seeds would reuse many of those fields
+    // on opposite sides, e.g. a valley in one eye as a fibre in the other.
+    let seed = ((hash(face as i32, 5009) >> 3) * 2) as i32;
+    if side == Side::Left {
+        seed
+    } else {
+        seed ^ (1 << 29)
+    }
+}
+
+pub(super) fn iris(body: &crate::Body, side: Side) -> Result<Vec<u8>> {
+    let seed = eye_seed(body.person().request.face, side);
     let eye = Eye::new(eye_pigment(body), seed);
     let n = IRIS_EDGE;
     let sigma = vessels(n, seed + 100);
@@ -549,6 +582,36 @@ mod tests {
             }
         }
         assert!(sides > 3. * poles && sides > 0., "{sides} {poles}");
+    }
+
+    #[test]
+    fn two_irises_keep_their_own_fibres_and_vessels() {
+        for face in [0, 7, 14, u32::MAX] {
+            let [left, right] = [Side::Left, Side::Right].map(|s| eye_seed(face, s));
+            assert!(left.abs_diff(right) > 256);
+            assert_eq!(left, eye_seed(face, Side::Left));
+            let sample = |s| {
+                let eye = Eye::new(0.45, s);
+                (0..256)
+                    .map(|i| {
+                        let (y, x) = (TAU * f64::from(i) / 256.).sin_cos();
+                        eye.at(4.15 * x, 4.15 * y, [0.; 3])
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let a = sample(left);
+            assert_eq!(a, sample(left));
+            let changed = a
+                .iter()
+                .zip(sample(right))
+                .filter(|(x, y)| **x != *y)
+                .count();
+            assert!(changed > 220, "face {face}, {changed} samples differ");
+            let vessels_at = |s| vessels(128, s + 100);
+            let a = vessels_at(left);
+            assert_eq!(a, vessels_at(left));
+            assert!(a != vessels_at(right));
+        }
     }
 
     #[test]
