@@ -386,6 +386,29 @@ mod tests {
     }
 
     #[test]
+    fn both_thumb_metacarpals_stay_under_the_skin_as_the_thumb_lifts() {
+        let atlas = Atlas::open(PACK).unwrap();
+        let b = body("28y woman 188cm 55kg 18% body fat");
+        let bones = Bones {
+            atlas: &atlas,
+            fit: Registration::new(&b),
+        };
+        for pose in ["stand", "squat", "seated", "drive"] {
+            let frame = b.pose(&Pose::preset(pose).unwrap()).unwrap();
+            let skin = b.collider(&frame).unwrap();
+            for (side, _) in SIDES {
+                let (e, mesh) = bones.part("METACARPAL_1", side);
+                let bound = bones.fit.bind(e, &mesh);
+                let points = bones.fit.pose(&bound, &frame).unwrap();
+                let report = skin.containment(&points, points.len()).unwrap();
+                assert_eq!(report.tested, mesh.vertices.len());
+                assert_eq!(report.ambiguous, 0, "{pose} {side} {report:?}");
+                assert_eq!(report.outside, 0, "{pose} {side} {report:?}");
+            }
+        }
+    }
+
+    #[test]
     fn every_site_lies_on_the_bone_that_it_guards() {
         let atlas = Atlas::open(PACK).unwrap();
         for (joint, p) in super::SITES {

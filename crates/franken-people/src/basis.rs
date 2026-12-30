@@ -6,7 +6,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const BASIS_SHA256: &str = "43b77d859be4a50b3b3aa36fa29b4fd758cf13bf083efb3eb62c9e8e1334f496";
+pub const BASIS_SHA256: &str = "8a061b2d3306d56631f5a66f67ba70fdb46b22a48ba2f34552a4402b77ac9283";
 pub const VERTICES: usize = 163142;
 pub const FACES: usize = 326280;
 pub const JOINTS: usize = 107;

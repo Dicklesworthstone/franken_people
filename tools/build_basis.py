@@ -196,6 +196,34 @@ def thumb_web(body):
     for i,row in changes.items():body.weights[i]=row
 
 
+def carry_thumb(body):
+    """Seat the skin of the first ray on the moving metacarpal.
+
+    Spreading over the web also gives the wrist a share on the outer
+    side of the thumb knuckle. Leaving it there draws the skin through
+    the bone when the thumb lifts. Return that share to the first bone
+    on this side, easing out toward the index, back and free digit.
+    """
+    for p,row in zip(body.points,body.weights,strict=True):
+        first=81 if p[0]<0 else 55
+        wrist=first-1
+        # Taper off while the palm still has a share of both joints.
+        # Keep a four-link row on the free digit and at the first web.
+        if row.get(wrist,0.)<=0 or row.get(first,0.)<=0:continue
+        q=(abs(p[0]),*p[1:])
+        t=thumb_station(q)
+        if not -.32<t<.64:continue
+        centre=finger_point(0,t)
+        x,y=q[0]-centre[0],q[1]-centre[1]
+        across=between(y,18.,-3.)*between(x,8.,-7.)
+        along=between(t,-.32,.21)*between(t,.64,.44)
+        share=row[wrist]*along*across*between(dist((x,y),(0.,0.)),28.,10.)
+        share*=between(row[first],0.,.18)
+        if share>0:
+            row[wrist]-=share
+            row[first]+=share
+
+
 def construct(studio):
     body=Shell()
     parts=studio.run("torso",dict(trunk=trunk(),thigh_shank_L=leg(1),thigh_shank_R=leg(-1)))
@@ -218,6 +246,7 @@ def construct(studio):
     # Where two digits part, the skin has to fold without crossing itself.
     body.spread(webs,120,near=True,keep=4)
     thumb_web(body)
+    carry_thumb(body)
     return body,forms.build(studio,parts,arms)
 
 
