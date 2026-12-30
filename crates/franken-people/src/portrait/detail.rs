@@ -1,6 +1,7 @@
 //! What the skin below the neck shows between a pore and a hand's breadth: veins, creases, moles,
 //! freckles and patches of blood. Everything is placed in the rest frame, in millimetres.
 use super::{
+    areola::Chest,
     atlas::Mark,
     hair::Growth,
     limbs::{digit, knuckles},
@@ -445,6 +446,12 @@ pub(super) struct Detail {
     /// Colour of hairs against the skin, and of the grey ones among them.
     fibre: [Point; 2],
     grey: f64,
+    /// The nipples and areolae of an adult.
+    nipples: Chest,
+    /// How dense pubic hair grows, and how far it climbs towards the navel.
+    pubic: f64,
+    trail: f64,
+    cleft: f64,
 }
 
 /// Extra blood near the surface and in veins, extra pigment, and height in millimetres.
@@ -513,6 +520,37 @@ fn wrist_hair(y: f64, z: f64, side: f64) -> (f64, f64, f64) {
     (share, 9. - 5.3 * wrist, 1. - 0.43 * wrist)
 }
 
+/// How much of a rest point lies in the pubic hair, at `q` on the left, facing `out`. `side` is
+/// above zero where the skin faces away from the middle. Its upper border lies about 3 cm above the
+/// pubic symphysis, and level in women. `trail` raises it towards the navel.
+fn pubic_patch(
+    [x, _, z]: Point,
+    out: Point,
+    side: f64,
+    trail: f64,
+    wander: &impl Fn(f64, f64) -> f64,
+) -> f64 {
+    if !(800.0..1115.).contains(&z) || x > 140. || out[1] > 0.35 {
+        return 0.;
+    }
+    let x = x + 5. * wander(0.06, 910.);
+    let z = z + 5. * wander(0.05, 920.);
+    // The rest surface turns under between the thighs at 862 mm. Below the mons the hair runs on down
+    // the outer lips or round the root of the penis and thins out under the crotch.
+    let top = 952. + trail * 38. * smooth(x, 55., 0.);
+    let wide = 16. + 0.62 * (z - 862.).max(0.) + 10. * trail;
+    let mons =
+        smooth(x, wide + 9., wide - 9.) * smooth(z, top + 7., top - 11.) * smooth(z, 826., 858.);
+    // Sparser on the inner thighs, close to the fold.
+    let thigh = smooth(z, 805., 856.)
+        * smooth(z, 870., 860.)
+        * smooth(x, 70., 35.)
+        * smooth(side, 0.4, -0.3);
+    // A narrow line up to the navel.
+    let line = trail * bell(x, 0., 11.) * smooth(z, top - 5., top + 5.) * smooth(z, 1108., 1080.);
+    (mons.powf(1.4) + 0.3 * thigh + 0.7 * line).min(1.)
+}
+
 impl Detail {
     pub(super) fn new(body: &Body) -> Self {
         let r = &body.person().request;
@@ -548,6 +586,10 @@ impl Detail {
             moles: 0.25 + 0.75 * own(5),
             veins: (0.3 + 0.7 * lean) * (0.5 + 0.5 * male) + 0.35 * age,
             age,
+            nipples: Chest::new(body, face),
+            pubic: smooth(r.age_years, 13., 18.) * (0.7 + 0.3 * own(8)),
+            trail: male * own(9),
+            cleft: (1. - male) * smooth(r.age_years, 13., 18.),
         }
     }
 
@@ -599,8 +641,19 @@ impl Detail {
         usize::from((97. * r).fract() < self.grey)
     }
 
-    /// The skin at a rest point whose surface faces `out`.
+    /// The skin at a rest point whose surface faces `out`, away from the nipples.
+    #[cfg(test)]
     pub(super) fn at(&self, p: Point, out: Point) -> Mark {
+        self.marked(p, out, (Ground::default(), 0.))
+    }
+
+    /// The same at a point that lies at `own` on the person's own surface, which places the nipples.
+    pub(super) fn on(&self, p: Point, out: Point, own: Point) -> Mark {
+        self.marked(p, out, self.nipples.at(own, BODY_TEXEL))
+    }
+
+    /// `nipple` holds what the nipples add, and how much of the place they cover, where no hair grows.
+    fn marked(&self, p: Point, out: Point, (nipple, hairless): (Ground, f64)) -> Mark {
         // Marks of the body fade towards the head, which brings its own.
         let below = smooth(p[2], 1534., 1490.);
         if below == 0. {
@@ -884,9 +937,18 @@ impl Detail {
         } else {
             (0., [0., 0., -1.], 1.)
         };
-        let share = share * self.hairy * (1. - bare);
-        if share > 0.02 {
-            let pitch = BODY_TEXEL * (1. - 0.5 * hand);
+        let share = share * self.hairy * (1. - bare) * (1. - hairless);
+        // `cell` holds one root in each of its cubes and layers, and `curl` bends the hairs more.
+        let pitch = BODY_TEXEL * (1. - 0.5 * hand);
+        let mut draw = |share: f64,
+                        way: Point,
+                        long: f64,
+                        (cell, layers): (f64, i32),
+                        curl: f64,
+                        cover: f64| {
+            if share <= 0.02 {
+                return;
+            }
             let turn = wander(0.03, 700.) * (1. - 0.68 * hand);
             let way = [
                 p[0].signum() * (way[0] + 0.5 * turn),
@@ -895,11 +957,11 @@ impl Detail {
             ];
             let way = unit(sub(way, mul(out, dot(way, out))));
             let aside = cross(out, way);
-            for layer in 0..8 {
+            for layer in 0..layers {
                 near(
                     p,
                     out,
-                    10.,
+                    cell,
                     field_of(self.field, layer),
                     share,
                     |root, r| {
@@ -907,7 +969,7 @@ impl Detail {
                         let lean = 0.9 * ((13. * r[1]).fract() - 0.5);
                         let way = unit(std::array::from_fn(|k| way[k] + lean * aside[k]));
                         let long = long * (0.45 + 0.55 * r[0]);
-                        let bend = (5. - 3.7 * hand) * ((41. * r[1]).fract() - 0.5);
+                        let bend = curl * (5. - 3.7 * hand) * ((41. * r[1]).fract() - 0.5);
                         let width = cover * (0.056 + 0.055 * r[0]);
                         let shown = body_strand(root, way, out, long, bend, pitch, width);
                         let kind = self.grey(r[1]);
@@ -916,12 +978,23 @@ impl Detail {
                     },
                 );
             }
-        }
+        };
+        draw(share, way, long, (10., 8), 1., cover);
+        // Adults of both sexes grow coarse, curled hair over the mons pubis, in a triangle whose
+        // sides follow the folds of the groin. It spreads onto the inner thighs, and in many men up
+        // towards the navel.
+        let pubic = self.pubic * (1. - hairless) * pubic_patch(q, out, side, self.trail, &wander);
+        draw(pubic, [-0.35, 0., -1.], 13., (6., 14), 3.2, 1.5);
+        melanin += 0.14 * pubic.min(1.);
+        // In women the cleft between the labia shows below the mons.
+        let cleft = self.cleft * bell(x, 0., 1.5) * smooth(z, 892., 878.) * smooth(z, 838., 850.);
+        height -= 1.2 * cleft;
+        melanin += 0.3 * cleft;
         let mark = self.mark(Ground {
-            blood: ground.blood + below * blood,
+            blood: ground.blood + below * blood + nipple.blood,
             deep: below * deep,
-            melanin: ground.melanin + below * melanin,
-            height: ground.height + below * height,
+            melanin: ground.melanin + below * melanin + nipple.melanin,
+            height: ground.height + below * height + nipple.height,
         });
         self.under_hair(mark, ink.map(|i| below * i))
     }
@@ -1147,6 +1220,37 @@ mod tests {
                 assert_eq!(mark(-8. - 2. * pitch, -bend, bend), 0.);
                 assert_eq!(mark(-4., bend.signum() * 4., bend), 0.);
             }
+        }
+    }
+
+    #[test]
+    fn adults_grow_pubic_hair_and_children_none() {
+        // Every point of the rest surface over the mons, not every seventh, and its normal.
+        let basis = crate::basis::Basis::get().unwrap();
+        let points: Vec<_> = basis.points.iter().map(|&p| mul(p, 1000.)).collect();
+        let out = normals(&points, &basis.faces);
+        let mons: Vec<_> = points
+            .into_iter()
+            .zip(out)
+            .filter(|(p, out)| p[0].abs() < 30. && (905.0..940.).contains(&p[2]) && out[1] < -0.5)
+            .collect();
+        assert!(mons.len() > 20, "{}", mons.len());
+        let light = |d: &Detail| {
+            let sum: f64 = mons.iter().map(|(p, out)| d.at(*p, *out).colour[1]).sum();
+            sum / mons.len() as f64
+        };
+        for who in [
+            "30y woman 165cm 60kg",
+            "30y man 178cm 78kg",
+            "60y woman 160cm 70kg",
+        ] {
+            let mut d = person(who, Tone::Light);
+            let with = light(&d);
+            d.pubic = 0.;
+            assert!(with < 0.95 * light(&d), "{who} {with}");
+        }
+        for who in ["10y girl 140cm 33kg", "8y boy 128cm 26kg"] {
+            assert_eq!(person(who, Tone::Light).pubic, 0., "{who}");
         }
     }
 

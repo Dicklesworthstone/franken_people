@@ -1,5 +1,6 @@
 //! Close-up study of the same neutral Sculta head, with original PBR maps.
 //! Mouth, eye, ear and eyelid motion remain subject to separate validation.
+mod areola;
 mod atlas;
 mod detail;
 mod express;

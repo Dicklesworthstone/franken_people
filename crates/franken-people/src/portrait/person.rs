@@ -343,8 +343,8 @@ impl Weld {
             material = SKIN;
             let detail = Detail::new(body);
             let out = normals(&rest, &self.faces);
-            images = Some(sheet.paint(own, &rest, &out, &[], &self.faces, |p, n, _| {
-                detail.at(p, n)
+            images = Some(sheet.paint(own, &rest, &out, own, &self.faces, |p, n, at| {
+                detail.on(p, n, at)
             })?);
         }
         let indices: Vec<u8> = faces
