@@ -418,6 +418,13 @@ async function check(url) {
     const report = JSON.parse(await download('record',name+'.json'));
     assert(report.scene.rust.enabled && report.scene.rust.initialized && report.scene.rust.wasmCalls>0);
     assert(report.scene.adapter && report.scene.visual.name==='studio');
+    const {setup,lights,sky,exposure} = report.scene;
+    assert.equal(setup,'window');
+    assert.equal(report.scene.plaster,0xbcbcbc);
+    assert.equal(report.scene.backdrop,0x0e1216);
+    assert.equal(lights.length,2);
+    assert(sky.above!==sky.below && sky.intensity>0 && sky.intensity<lights[0][1]);
+    assert(exposure>0 && lights[0][1]*exposure<1,'check the window key against studio exposure');
     return report;
   }
   await page.goto(url.href);

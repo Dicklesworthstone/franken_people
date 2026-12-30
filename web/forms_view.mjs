@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeTargets, targetWeights } from './morphs.mjs';
-import { createStudio, illuminate, journey } from './scene.mjs';
+import { createStudio, illuminate, journey, surround } from './scene.mjs';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const rad = Math.PI/180;
@@ -43,9 +43,17 @@ export async function createView(canvas, onError, onTime) {
   const options = new URLSearchParams(location.search);
   const {renderer, device, preset} = await createStudio(canvas, options, onError);
   const scene = new T.Scene();
-  scene.background = new T.Color(0x28383f);
+  scene.background = new T.Color(preset==='studio' ? 0x0e1216 : 0x28383f);
   const setup = options.get('light') || 'window';
-  const lights = illuminate(scene, setup, 1.63);
+  // The shared studio exposure assumes the balanced lamps and sky.
+  // This view has no floor or wall to light the underside of the model.
+  const studio = preset==='studio';
+  const lights = illuminate(scene, setup, 1.63, studio);
+  if (studio) surround(scene,setup,false);
+  const sky = scene.children.find(node=>node.isHemisphereLight);
+  // Neutral plaster reflects half the incident light in linear RGB.
+  // Tint only the loaded study mesh. Downloads reuse the original bytes.
+  const plaster = studio ? 0xbcbcbc : null;
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.05, 14);
   const loader = new GLTFLoader();
   const guides = document.getElementById('guides');
@@ -207,7 +215,11 @@ export async function createView(canvas, onError, onTime) {
         const model = await loader.parseAsync(bytes.buffer,'');
         const root = model.scene;
         const clip = model.animations[0];
-        root.traverse(node => { if (node.isSkinnedMesh) mergeTargets(node,clip); });
+        root.traverse(node => {
+          if (!node.isSkinnedMesh) return;
+          mergeTargets(node,clip);
+          if (plaster!==null) node.material.color.setHex(plaster);
+        });
         const mixer = clip && new T.AnimationMixer(root);
         const playback = mixer?.clipAction(clip).setLoop(T.LoopOnce,1).play();
         if (playback) playback.clampWhenFinished = true;
@@ -373,6 +385,8 @@ export async function createView(canvas, onError, onTime) {
         if (n.isSkinnedMesh) weights.push(targetWeights(n));
       });
       return {preset,setup,lights,revision:T.REVISION,adapter:device.adapterInfo?.architecture,
+        exposure:renderer.toneMappingExposure,plaster,backdrop:scene.background.getHex(),
+        sky:{above:sky.color.getHex(),below:sky.groundColor.getHex(),intensity:sky.intensity},
         visual:info.visualPreset, rust:info.rustCore, frame:renderer.info.render.frame,
         camera:{yaw,pitch,span_m:span,position_m:camera.position.toArray(),width,height,zoom},
         position,duration,weights,
