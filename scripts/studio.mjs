@@ -143,7 +143,10 @@ const server=http.createServer(async(req,res)=>{
     const key=new URL(req.url,'http://127.0.0.1').pathname;
     const file=await resolveResource(key);
     const data=await readFile(file);
-    hashes.set(key,sha(data));
+    const digest=sha(data);
+    // A replacement camera must see the same person, renderer and shaders.
+    if(opt.capture && hashes.has(key) && hashes.get(key)!==digest)throw Error('Capture input changed');
+    hashes.set(key,digest);
     res.writeHead(200,{'Content-Type':types[path.extname(file).toLowerCase()],'Cache-Control':'no-store',
        'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff',
        'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' data: blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"});
@@ -190,18 +193,23 @@ else {
     const viewport={width:Number(opt.width??960),height:Number(opt.height??960)};
     const output=path.resolve(opt.capture);
     await mkdir(output,{recursive:false});
-    browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
-    const page=await browser.newPage({viewport,deviceScaleFactor:1});
     const meter=opt['record-gain']?await import('./record_gain.mjs'):null;
-    if(meter)await page.addInitScript(meter.watchMeter,new URL(url).origin);
     const warnings=[];
-    page.on('pageerror',err=>{warnings.push(err.message);console.error(err.message);});
-    page.on('response',r=>{if (r.status()>=400)console.error(r.status(),new URL(r.url()).pathname);});
-    page.on('console',msg=>{if(['warning','error'].includes(msg.type())){warnings.push(msg.text());console.error(msg.text().slice(0,600));}});
-    await page.goto(url,{waitUntil:'domcontentloaded'});
-    await page.waitForFunction(()=>window.study || window.studyError,null,{timeout:opt.photo?300000:45000});
-    const error=await page.evaluate(()=>window.studyError);
-    if(error)throw Error(error);
+    async function startCamera(){
+      browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--enable-features=WebGPU','--no-first-run','--mute-audio']});
+      const page=await browser.newPage({viewport,deviceScaleFactor:1});
+      if(meter)await page.addInitScript(meter.watchMeter,new URL(url).origin);
+      page.on('pageerror',err=>{warnings.push(err.message);console.error(err.message);});
+      page.on('response',r=>{if (r.status()>=400)console.error(r.status(),new URL(r.url()).pathname);});
+      page.on('console',msg=>{if(['warning','error'].includes(msg.type())){warnings.push(msg.text());console.error(msg.text().slice(0,600));}});
+      await page.goto(url,{waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>window.study || window.studyError,null,{timeout:opt.photo?300000:45000});
+      const error=await page.evaluate(()=>window.studyError);
+      if(error)throw Error(error);
+      return page;
+    }
+    let page=await startCamera();
+    const version=browser.version();
     const shots=[],views=matched?.views??(opt.shots??(opt.film?'body':'body,face,face:45,face:90')).split(',').map(spec=>{
       const [view,a,e,t,s,f,r,...extra]=spec.split(':');
       const shot={view,azimuth:Number(a??0),elevation:Number(e??0),time:Number(t??0),
@@ -224,9 +232,32 @@ else {
       matched?.checkFilm(film,duration);
       frames=Array.from({length:count},(_,i)=>({keys:views,time:start+i/fps,open:(film.shutter??0)/360/fps}));
     }
+    const expose=i=>page.evaluate(p=>window.study.shot(p),
+      matched?{...frames[i],headFrame:matched.frames[i]}:frames[i]);
     for (const [i,shot] of frames.entries()){
-      const request=matched?{...shot,headFrame:matched.frames[i]}:shot;
-      const result=await page.evaluate(p=>window.study.shot(p),request);
+      let result;
+      try{
+        result=await expose(i);
+      }catch(error){
+        // Summed film frames have absolute timestamps and deterministic seeds.
+        // Live rendering can depend on the previous frame, so never restart it.
+        if(!film || !opt.photo || !i || (film.recoveries?.length??0)>=3 ||
+           !/\b(?:GPU_CANVAS|ANIMATION_OUTPUT)_DEVICE_LOST\b/.test(error.message))throw error;
+        const previous=shots[i-1];
+        const loss={frame:i,time:shot.time,reason:error.message,repeat:previous.file,sha256:previous.sha256};
+        await writeFile(path.join(output,'device-loss-'+i+'.json'),JSON.stringify(loss,null,2)+'\n',{flag:'wx'});
+        console.error('GPU lost at frame '+i+'. Checking the preceding frame on a new device.',error.message);
+        await browser.close();
+        page=await startCamera();
+        if(browser.version()!==version)throw Error('Browser changed during the film');
+        const repeat=await expose(i-1);
+        matched?.check(i-1,repeat);
+        if(repeat.adapter!==previous.result.adapter || repeat.executed.missing.length ||
+           sha(await page.screenshot())!==previous.sha256)
+          throw Error('Could not reproduce '+previous.file+' after device loss');
+        (film.recoveries??=[]).push(loss);
+        result=await expose(i);
+      }
       matched?.check(i,result);
       const file=film?String(shots.length).padStart(5,'0')+'.png':String(shots.length).padStart(3,'0')+'-'+shot.view+'.png';
       const bytes=await page.screenshot({path:path.join(output,file)});
@@ -248,15 +279,17 @@ else {
         linear={file:file.slice(0,-4)+'.rgba32f',format:'rgba32float-le',sha256:sha(raw)};
         await writeFile(path.join(output,linear.file),raw,{flag:'wx'});
       }
-      if(film)delete shot.keys;
+      // Keep the original request intact for a possible repeat.
+      const saved={...shot};
+      if(film)delete saved.keys;
       // Read after the PNG, before the camera or pose can change for the next frame.
       const exposureMeter=meter?meter.meterReading(result,await page.evaluate(()=>window.readStudioMeter())):undefined;
-      shots.push({file,sha256:sha(bytes),shot,result,linear,exposureMeter});
+      shots.push({file,sha256:sha(bytes),shot:saved,result,linear,exposureMeter});
       if(!film||shots.length%24===1)console.log(file,bytes.length,result.height,result.adapter,result.requested?.name);
       if(result.executed.missing.length)console.error(file+': did not run: '+result.executed.missing.join(', '));
     }
     if(film)Object.assign(film,encode(film,output));
-    const record={version:browser.version(),viewport,hashes:Object.fromEntries(hashes),warnings,film,shots,
+    const record={version,viewport,hashes:Object.fromEntries(hashes),warnings,film,shots,
       matchedHead:matched?.reference};
     await writeFile(path.join(output,'capture.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
     if(!opt['allow-missing'] && shots.some(s=>s.result.executed.missing.length))process.exitCode=1;

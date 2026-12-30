@@ -130,6 +130,14 @@ def check_manifest(record, fps, seconds):
     need(film["video"] == "film.mp4", "missing video")
     need(isinstance(film["shutter"], (float, int)) and 0 <= film["shutter"] <= 360,
          "expected a photograph with a valid shutter angle")
+    last = 0
+    for loss in film.get("recoveries", []):
+        i = loss["frame"]
+        need(type(i) is int and last < i < count, "bad restart frame")
+        need(loss["time"] == shots[i]["shot"]["time"]
+             and loss["repeat"] == shots[i-1]["file"] and loss["sha256"] == shots[i-1]["sha256"]
+             and "_DEVICE_LOST" in loss["reason"], f"inconsistent restart at {i}")
+        last = i
     for i, shot in enumerate(shots):
         r = shot["result"]
         need(shot["file"] == f"{i:05d}.png", f"missing frame {i}")
@@ -159,6 +167,10 @@ def study(directory, fps, seconds, specs, static):
     raw = (directory / "capture.json").read_bytes()
     record = json.loads(raw)
     check_manifest(record, fps, seconds)
+    restarts = record["film"].get("recoveries", [])
+    for loss in restarts:
+        receipt = directory / f"device-loss-{loss['frame']}.json"
+        need(json.loads(receipt.read_bytes()) == loss, f"inconsistent device log {receipt}")
     width, height = (record["viewport"][k] for k in ("width", "height"))
     need(width >= 8 and height >= 8 and not (width % 2 or height % 2), "expected an even, uncropped frame")
     size, count = (width, height), len(record["shots"])
@@ -200,7 +212,7 @@ def study(directory, fps, seconds, specs, static):
     return dict(directory=str(directory), fps=fps, seconds=seconds, static=static, count=count,
                 manifest_sha256=sha256(raw).hexdigest(), video_sha256=sha256(path.read_bytes()).hexdigest(),
                 render_s=statistics([r["render_s"] for r in frames], start=0), regions=summary,
-                frames=frames, failures=failures, passed=not failures)
+                frames=frames, recoveries=restarts, failures=failures, passed=not failures)
 
 
 def main():

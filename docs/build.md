@@ -306,6 +306,8 @@ node scripts/studio.mjs out/check/walk.glb --photo 256 --film 24 --shutter 180 -
 
 With `--photo` the person and the camera move while the shutter is open, 180 degrees or half a frame by default, so fast hands and feet blur as they do on film. The lamps keep their distance from the person. With 96 frames per picture faint copies of the person remained in the shadow on the wall. 256 is a good start for a whole body. The same command gives the same frames, and `capture.json` records the time and digest of each with the ffmpeg command. The run fails if the video does not hold every frame. Without `--photo`, `--film` records the live renderer.
 
+If the GPU device is lost during a `--photo` film, the studio records the failed frame and error in `device-loss-N.json`. It opens a fresh browser, checks the input files and renders the **preceding** frame again. Its PNG must match byte for byte before the studio retries the lost frame. The repeat stays out of the film. Check `film.recoveries` in `capture.json` for these interruptions. A loss on the first image, another loss during the retry or a fourth interruption stops the take. Live rendering uses history across frames and always stops on device loss.
+
 While the camera moves closer, whatever both views show stays in the picture.
 
 ### The same take after every change

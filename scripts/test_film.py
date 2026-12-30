@@ -72,6 +72,23 @@ class Film(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_manifest(value, 10, .5)
 
+    def test_recovery_repeats_the_immediately_preceding_frame(self):
+        value = recorded()
+        for i, shot in enumerate(value["shots"]):
+            shot["sha256"] = f"{i:064x}"
+        good = dict(frame=3, time=3.3, reason="GPU_CANVAS_DEVICE_LOST",
+                    repeat="00002.png", sha256=value["shots"][2]["sha256"])
+        value["film"]["recoveries"] = [good]
+        check_manifest(value, 10, .5)
+        for entries in ([good, good], [dict(good, frame=0)], [dict(good, frame=5)],
+                        [dict(good, time=3.2)], [dict(good, repeat="00003.png")],
+                        [dict(good, sha256=value["shots"][1]["sha256"])],
+                        [dict(good, reason="missing surface")]):
+            with self.subTest(recoveries=entries):
+                value["film"]["recoveries"] = entries
+                with self.assertRaises(ValueError):
+                    check_manifest(value, 10, .5)
+
     def test_repeated_video_or_original_fails_independently(self):
         old = dict(original="one", video="two")
         for key in old:
