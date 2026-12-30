@@ -118,7 +118,7 @@ impl Fan {
 /// Use staggered roots across the bank. At the temple the outer lip
 /// turns under the shelf when shut, so start farther from the fold.
 fn row_offset(span: f64, upper: bool, u: f64, dice: &mut Dice) -> f64 {
-    let place = if upper { 0.0365 } else { 0.034 };
+    let place = if upper { 0.040 } else { 0.034 };
     let stagger = match dice.next() {
         x if x < 0.28 => -0.006,
         x if x < 0.79 => 0.,
@@ -127,19 +127,50 @@ fn row_offset(span: f64, upper: bool, u: f64, dice: &mut Dice) -> f64 {
     span * (place + stagger + 0.005 * dice.swing() + 0.009 * smooth(u, 0.62, 0.92))
 }
 
+// The two lids share the same section convention in tools/sculpt/ocular.py.
+const RING: usize = 10;
+
+pub(super) fn centreline(at: &[Point]) -> Vec<Point> {
+    let (rings, tail) = at.as_chunks::<RING>();
+    debug_assert!(tail.is_empty());
+    debug_assert_eq!(rings.len(), 60);
+    rings
+        .iter()
+        .map(|row| mul(row.iter().copied().fold([0.; 3], add), 1. / RING as f64))
+        .collect()
+}
+
+/// Where the arched strip of follicles turns into sparse vellus hair.
+/// Measure along the fitted upper bank, since cheek, brow and lid do
+/// not widen together. Long fibres can grow beyond either end.
+pub(super) fn brow_bed(upper: &[Point], root: Point) -> f64 {
+    let first = upper[0];
+    let last = upper[upper.len() - 1];
+    let side = (last[0] - first[0]).signum();
+    let width = side * (last[0] - first[0]);
+    let x = side * (root[0] - first[0]) / width;
+    let extent = smooth(x, -0.48, -0.32) * smooth(x, 1.47, 1.18);
+    if extent == 0. {
+        return 0.;
+    }
+    let i = upper.partition_point(|p| side * (p[0] - root[0]) < 0.);
+    let bank = if i == 0 {
+        first[2]
+    } else if i == upper.len() {
+        last[2]
+    } else {
+        let [a, b] = [upper[i - 1], upper[i]];
+        let t = (root[0] - a[0]) / (b[0] - a[0]);
+        a[2] + t * (b[2] - a[2])
+    };
+    let rise = (root[2] - bank) / width;
+    extent * smooth(rise, 0.18, 0.41) * smooth(rise, 0.99, 0.87)
+}
+
 impl Groomer<'_> {
     pub(super) fn lashes(&mut self, film: &Part, at: &[Point], upper: bool) {
-        // tools/sculpt/ocular.py sweeps ten points at each of sixty
-        // stations. The two margins and the two sides have separate seeds.
-        const RING: usize = 10;
         const ROWS: usize = 6;
-        let (rings, tail) = at.as_chunks::<RING>();
-        debug_assert!(tail.is_empty());
-        debug_assert_eq!(rings.len(), 60);
-        let centre: Vec<_> = rings
-            .iter()
-            .map(|row| mul(row.iter().copied().fold([0.; 3], add), 1. / RING as f64))
-            .collect();
+        let centre = centreline(at);
         let side = film.rest_mm[0][0].signum();
         let up = if upper { 1. } else { -1. };
         let count = if upper { 118 } else { 64 };
@@ -168,29 +199,47 @@ impl Groomer<'_> {
             // short shafts lose the shared curl and fill out the roots.
             let young = dice.next() < if upper { 0.20 } else { 0.32 };
             let span = if upper {
-                3.24 + 4.84 * smooth(u, 0.026, 0.58)
+                3.24 + 4.57 * smooth(u, 0.026, 0.58)
             } else {
-                1.93 + 1.69 * smooth(u, 0.06, 0.57)
-            } * dice.between(0.78, 1.12)
+                1.92 + 2.21 * smooth(u, 0.06, 0.57)
+            } * dice.between(0.74, 1.14)
                 * tuft.reach
                 * if young { dice.between(0.51, 0.71) } else { 1. }
                 * (1. - 0.38 * smooth(u, 0.73, 1.))
                 * self.scale;
             let temple = smooth(u, 0.57, 1.);
-            let fan = side * (1.18 * (u - 0.31) + 0.45 * temple + 0.076 * dice.swing() + tuft.rake);
-            let slope = if upper { -0.25 } else { -0.26 } + 0.11 * dice.swing();
-            let curl = if upper { 0.57 - 0.18 * temple } else { -0.18 }
-                + 0.105 * dice.swing()
-                + if young { 0. } else { tuft.curl };
+            // Sweep along the tangent rather than bending a straight
+            // shaft at its tip. Neighbours share pitch and direction.
+            let fan = side * (1.24 * (u - 0.37) + 0.40 * temple + 0.11 * dice.swing() + tuft.rake);
+            let axis = unit([fan, -1., 0.]);
+            // The upper shafts clear the rim then arch towards the
+            // temple. The lower shafts turn down later and less evenly.
+            let slope = if upper {
+                -0.027 + 0.026 * temple
+            } else {
+                -0.30
+            } + 0.163 * dice.swing();
+            let turn = if upper { 0.45 - 0.16 * temple } else { -0.59 }
+                + (if upper { 0.28 } else { 0.38 }) * dice.swing()
+                + if young { 0. } else { 1.47 * tuft.curl };
+            // A slight lateral bow keeps neighbouring shafts from
+            // lying exactly on the shared direction of the fan.
+            let bow =
+                0.086 * span * (2. * crate::portrait::micro::grain(i as i32, seed as i32) - 1.);
             let gather = (tuft.centre - u) * width_mm * (1. - tuft.gather);
-            let first = mul(unit([fan, -1., slope]), span);
+            let step = span / (ROWS - 1) as f64;
             let mut path = [root; ROWS];
+            let mut at = root;
             let mut previous = root[1];
             for (k, p) in path.iter_mut().enumerate().skip(1) {
                 let s = k as f64 / (ROWS - 1) as f64;
-                *p = add(root, mul(first, s));
-                p[2] += curl * span * s * s * (0.78 + 0.22 * s);
-                p[0] += side * (0.16 * temple * span + 0.86 * gather) * s * s;
+                let half = (k as f64 - 0.5) / (ROWS - 1) as f64;
+                let (upward, ahead) = (slope + turn * half * (1.28 - 0.28 * half)).sin_cos();
+                at = add(at, mul(axis, step * ahead));
+                at[2] += upward * step;
+                *p = at;
+                p[0] += side
+                    * ((0.107 * temple * span + 0.73 * gather) * s * s + bow * 4. * s * (1. - s));
                 if let Some(front) = self.lids.front(*p) {
                     p[1] = p[1].min(front - 0.32 * self.scale);
                 }
@@ -200,10 +249,15 @@ impl Groomer<'_> {
             // A radial scalp normal can line up with a lash and reverse
             // its ribbon. Use a stable direction across the lid instead.
             let facing = [0.64 * dice.swing(), -0.28, -up];
-            let width = if upper { 0.161 } else { 0.081 } * if young { 0.68 } else { 1. };
-            // Lashes look darker than the hair on the head and turn grey much later. How much
-            // darker is an estimate.
-            let colour = mul(self.growth.colour, dice.between(0.09, 0.23));
+            let width = if upper { 0.072 } else { 0.052 } * if young { 0.63 } else { 1. };
+            // Keep the pigment draws independent of placement and curl.
+            let base = mul(self.growth.colour, dice.between(0.16, 0.35));
+            let mut pigment = Dice::new(seed ^ 0xC5E7 ^ (u64::from(i) << 3));
+            let colour = if pigment.next() < self.growth.lash_grey {
+                super::linear([153., 148., 141.])
+            } else {
+                base
+            };
             let look = Look {
                 width: width * dice.between(0.69, 1.13) * (1. - 0.24 * temple) * self.scale,
                 taper: 0.084,
@@ -227,6 +281,28 @@ impl Groomer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brow_bed_follows_the_fitted_arc_on_both_sides() {
+        for side in [-1., 1.] {
+            let surface = |x: f64, h: f64| [side * x, -80., 1650. + h];
+            let rim = [
+                surface(21., 0.),
+                surface(26., 3.),
+                surface(32., 4.),
+                surface(41., 1.),
+            ];
+            let bed = |x, h| brow_bed(&rim, surface(x, h));
+            assert_eq!(bed(13., 12.), bed(13., 15.));
+            assert!(bed(14., 13.) > bed(13., 13.) && bed(13., 13.) > 0.);
+            assert!(bed(45., 15.) > bed(49., 15.) && bed(49., 15.) > 0.);
+            assert_eq!(bed(29., 15.), 1.);
+            assert!(bed(29., 22.) > 0. && bed(29., 22.) < 1.);
+            for (x, h) in [(11., 13.), (51., 14.), (29., 23.5), (29., 4.), (45., 21.)] {
+                assert_eq!(bed(x, h), 0.);
+            }
+        }
+    }
 
     #[test]
     fn neighbouring_fans_keep_their_root_order_and_stay_on_the_fitted_bank() {

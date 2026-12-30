@@ -317,7 +317,7 @@ impl Skin {
         }
         let scatter = noise(x * 0.53, v * 0.84, 2048);
         let d = v - brow_line(x, self.arch, self.rise) - scatter * 0.59;
-        let radius = 1.77 + 2.05 * bell(r, 23., 16.) + 1.62 * bell(r, 39., 13.);
+        let radius = 1.16 + 2.18 * bell(r, 23., 15.) + 1.46 * bell(r, 38., 11.);
         // At the inner end fibres rise steeply. Their slope decreases
         // continuously across the arch, then falls towards the temple.
         let curve = v + 0.0204 * (r - 35.7).powi(2);
@@ -325,8 +325,8 @@ impl Skin {
         let root = 0.80 + 0.24 * field + 0.13 * scatter;
         let breadth = bell(d, 0., radius * (1. - 0.27 * self.arch - 0.18 * self.young))
             * (0.83 + 0.17 * bell(d, -1.36, 2.44));
-        let length = smooth(r + 0.56 * d, 10.8, 18.7) * smooth(r, 57.7, 44.4);
-        (root * breadth * length * (1.05 - 0.22 * self.age - 0.44 * self.young)).clamp(0., 0.91)
+        let length = smooth(r + 0.33 * d, 13.2, 20.1) * smooth(r, 52.1, 40.5);
+        (root * breadth * length * (0.86 - 0.19 * self.age - 0.38 * self.young)).clamp(0., 0.91)
     }
 
     pub(super) fn at(&self, kind: Surface, [x, y, z]: Point, mark: Landmark) -> Point {

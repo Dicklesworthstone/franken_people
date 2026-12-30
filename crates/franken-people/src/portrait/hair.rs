@@ -136,6 +136,8 @@ pub(super) struct Growth {
     pub(super) style: Hair,
     pub(super) colour: Point,
     pub(super) grey: f64,
+    brow_grey: f64,
+    lash_grey: f64,
     // Keep the tiny follicle groups with this face across changes of
     // age, hairstyle, pigmentation, lighting and expression.
     follicles: u64,
@@ -152,6 +154,8 @@ impl Growth {
         let r = &b.person().request;
         let look = b.appearance();
         let male = r.sex == Sex::Male;
+        let follicles = (u64::from(r.face) << 32) ^ (u64::from(male) << 31);
+        let (brow_grey, lash_grey) = orbital_grey(r.age_years, follicles);
         let style = match look.hair {
             Hair::Auto if male => Hair::Crop,
             Hair::Auto => Hair::Bob,
@@ -168,7 +172,9 @@ impl Growth {
             style,
             colour: linear(mul(shade, 1. + 0.16 * child)),
             grey: smooth(r.age_years, 36., 82.),
-            follicles: (u64::from(r.face) << 32) ^ (u64::from(male) << 31),
+            brow_grey,
+            lash_grey,
+            follicles,
             arch: brow_lift(b),
             rise: brow_rise(b),
             recession: if male {
@@ -342,8 +348,12 @@ impl Growth {
     /// Colour of one drawn strand of a width in millimetres. Greying turns whole hairs. A strand
     /// on the scalp stands for about ten of them side by side, so it holds some of each kind.
     fn strand(&self, dice: &mut Dice, width: f64) -> Point {
+        self.pigment(dice, width, self.grey)
+    }
+
+    fn pigment(&self, dice: &mut Dice, width: f64, grey: f64) -> Point {
         let hairs = (width / HAIR_MM).round().max(1.) as i32;
-        let share = f64::from(count_of(hairs, self.grey, dice.next())) / f64::from(hairs);
+        let share = f64::from(count_of(hairs, grey, dice.next())) / f64::from(hairs);
         let warm = 1. + 0.10 * dice.swing();
         let light = dice.between(0.72, 1.32);
         let own = [
@@ -357,6 +367,18 @@ impl Growth {
             share,
         )
     }
+}
+
+/// Chances per shaft, shared by the two sides. Many older people
+/// retain dark brows and even more keep dark lashes (PMID 24448310,
+/// Tables 4 and 5). These ramps are artistic choices, not an age
+/// estimator. A fixed rank keeps each face on its own path.
+fn orbital_grey(years: f64, follicles: u64) -> (f64, f64) {
+    let brow = 0.49 * smooth(years, 30., 86.) - Dice::new(follicles ^ 0xB802).next();
+    let lash = 0.18 * smooth(years, 48., 86.) - Dice::new(follicles ^ 0x1A52).next();
+    let scattered = 0.018 * smooth(brow, 0., 0.22);
+    let silver = 0.88 * smooth(brow, 0.20, 0.36).powi(2);
+    (scattered + silver, 0.022 * smooth(lash, 0., 0.114))
 }
 
 /// Usual thickness of a hair on the head.
@@ -1722,33 +1744,42 @@ impl Groomer<'_> {
     fn brow(&mut self, r: &Root, dice: &mut Dice) {
         let side = r.rest[0].signum();
         let (u, off) = self.growth.brow_position(r.rest);
-        let inner = smooth(u, 0.32, 0.);
-        let outer = smooth(u, 0.49, 0.96);
-        let bank = (off / 3.7).clamp(-1., 1.);
-        let wisps = noise(r.rest[0] / 3.9, r.rest[2] / 3.2, 2048);
+        let inner = smooth(u, 0.37, -0.06);
+        let outer = smooth(u, 0.51, 0.99);
+        let bank = (off / 3.8).clamp(-1., 1.);
+        // Keep a loose family of shafts together for a few millimetres.
+        // The lower rows climb into the upper ones then comb outwards.
+        let group = noise(r.rest[0] / 2.76, r.rest[2] / 2.23, 2048);
         let angle =
-            0.19 + 1.15 * inner - 0.62 * outer - 0.63 * bank + 0.26 * dice.swing() + 0.19 * wisps;
-        let run = (4.3 + 3.45 * bell(u, 0.42, 0.34))
+            0.22 + 1.05 * inner - 0.46 * outer - 0.69 * bank + 0.29 * dice.swing() + 0.29 * group;
+        let curl = 0.34 + 0.61 * inner - 0.23 * bank + 0.22 * dice.swing();
+        let run = (4.94 + 2.77 * bell(u, 0.48, 0.39) + 0.86 * outer)
             * (1. - 0.19 * self.growth.child)
-            * dice.between(0.67, 1.12)
+            * dice.between(0.63, 1.14)
             * self.scale;
-        let lift = dice.between(0.47, 0.94) * self.scale;
+        let lift = dice.between(0.31, 0.84) * self.scale;
         let mut path = [r.at; 5];
         path[0][1] += 0.13 * self.scale;
+        let mut along = r.at;
         for (k, point) in path.iter_mut().enumerate().skip(1) {
             let s = k as f64 / 4.;
-            let (dz, dx) = (angle - s * (0.15 + 0.42 * inner)).sin_cos();
-            point[0] += side * run * s * dx;
-            point[2] += run * s * dz;
+            let (dz, dx) = (angle - (s - 0.125) * curl).sin_cos();
+            along[0] += side * run * 0.25 * dx;
+            along[2] += run * 0.25 * dz;
+            *point = along;
             let Some(front) = self.lids.front(*point) else {
                 return;
             };
             point[1] = front - (0.31 * self.scale + lift * s * (2.6 - 2.4 * s));
         }
-        let colour = mul(self.growth.strand(dice, HAIR_MM), dice.between(0.56, 1.12));
+        let chance = self.growth.brow_grey;
+        let colour = mul(
+            self.growth.pigment(dice, HAIR_MM, chance),
+            dice.between(0.56, 1.12),
+        );
         let look = Look {
-            width: dice.between(0.096, 0.15) * self.scale,
-            taper: 0.21,
+            width: dice.between(0.068, 0.126) * self.scale,
+            taper: 0.155,
             root: mul(colour, 0.68),
             tip: mul(colour, 1.26),
             twist: 0.,
@@ -1766,7 +1797,7 @@ impl Growth {
     /// Fraction along the brow and offset in mm from its rest line.
     fn brow_position(&self, [x, _, z]: Point) -> (f64, f64) {
         (
-            (x.abs() - 11.) / 43.,
+            (x.abs() - 13.6) / 36.7,
             z - 1688.3 - brow_line(x, self.arch, self.rise),
         )
     }
@@ -1777,7 +1808,7 @@ impl Growth {
             return 0.;
         }
         let half = (4.18 - 2.66 * smooth(u, 0.4, 1.)) * (1. - 0.24 * self.arch - 0.12 * self.child);
-        let extent = smooth(u, -0.04, 0.22) * smooth(u, 1.04, 0.75);
+        let extent = smooth(u, -0.04, 0.15) * smooth(u, 1.04, 0.82);
         let bank = smooth(
             (off - 0.44 * noise(7. * u, p[0].signum(), 2048)).abs(),
             half + 1.18,
@@ -1947,8 +1978,20 @@ fn grow(body: &Body, parts: &[Part], growth: &Growth) -> Option<(Ribbons, Sway)>
             g.fringe(&r, &mut dice);
         }
     }
-    for (r, mut dice) in g.roots(&skin, &ns, 0xB203, |p| growth.brow_density(p)) {
-        g.brow(&r, &mut dice);
+    let banks: Vec<_> = parts
+        .iter()
+        .filter(|p| is(p, "film"))
+        .map(|p| lids::centreline(&fitted(body, p)))
+        .collect();
+    for (r, mut dice) in g.roots(&skin, &ns, 0xB203 ^ growth.follicles, |p| {
+        growth.brow_density(p)
+    }) {
+        let Some(upper) = banks.iter().find(|u| u[0][0] * r.at[0] > 0.) else {
+            continue;
+        };
+        if dice.next() < lids::brow_bed(upper, r.at) {
+            g.brow(&r, &mut dice);
+        }
     }
     for part in parts {
         let upper = is(part, "film");
@@ -3002,6 +3045,28 @@ mod tests {
         assert!(woman.at == deep.at && woman.faces == deep.faces);
         assert!(woman.colour != deep.colour);
         assert!(adult.at != woman.at);
+    }
+
+    #[test]
+    fn brow_and_lash_pigment_have_their_own_clocks() {
+        let mut dark = 0;
+        let mut mixed = 0;
+        let mut silver = 0;
+        let mut pale_lashes = 0;
+        for face in 0_u64..512 {
+            let seed = face << 32;
+            assert_eq!(orbital_grey(24., seed), (0., 0.));
+            let (b, l) = orbital_grey(68., seed);
+            let (old_b, old_l) = orbital_grey(83., seed);
+            assert!((0. ..=old_b).contains(&b) && old_b <= 1.);
+            assert!((0. ..=old_l).contains(&l) && old_l < 0.05);
+            dark += i32::from(b == 0.);
+            mixed += i32::from(b > 0. && b < 0.5);
+            silver += i32::from(b >= 0.5);
+            pale_lashes += i32::from(l > 0.);
+        }
+        assert!(dark > mixed && mixed > silver && silver > 0);
+        assert!(pale_lashes > 0 && pale_lashes < mixed);
     }
 
     #[test]
