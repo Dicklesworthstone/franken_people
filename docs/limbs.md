@@ -73,6 +73,29 @@ window light, 64 samples and 32 bounce samples. Read the active renderer
 settings in each `capture.json` and inspect the images and movies before
 judging the shape.
 
+## Hands and thighs during a walk
+
+Use the untextured walking mesh to tell a hand crossing the silhouette from a hand entering the leg. Start with an empty output path.
+
+```bash
+python3 -B scripts/study_walk.py --people target/release/people out/walks
+python3 -B scripts/check_walk.py --between out/walks/*-{slow,level,fast}.glb
+```
+
+The study exports six adults at Froude numbers 0.095, 0.184 and 0.299. Each speed uses the leg length of that fit. The CLI logs, GLBs and controls stay with `clearance.jsonl`. Each of its 18 lines contains all 253 keys over 3.6 seconds at 70 Hz. The command also checks a 10 mm intrusion planted on both hands.
+
+- `sites_m` gives signed distances in metres from a palm centre and five tips to the nearest trunk or leg triangle. The sign uses the outward normals of the closest faces. The site indices belong to this mesh and stay fixed through the clip.
+- `distance_m` uses whole triangles, including their edges and interiors. Each hand patch includes the fingers and wrist. The two leg patches extend down to the ankles. The faces joining them across the midline form a continuous strip. Check `seam_contacts` for intersections of the strip with faces that share no vertex.
+- The second command follows the skin between keys with the [swing check](../scripts/check_swing.py). It reports numerical bounds on the disjoint patches, using a 5 mm search radius for hands and 1 mm for legs. A missing upper bound means the search found no sample inside that radius. An unresolved interval gives a zero lower bound and fails. The bounds use floating point without directed rounding. The signed sites and joining strip are checked at keys only.
+
+For a visual check, film `man-level.glb` and `woman-level.glb` at both 0° and 35°. A hand passing in front of a leg from one angle can be well clear of it in the other.
+
+```bash
+node scripts/studio.mjs out/walks/man-level.glb --capture out/walk-front \
+  --shots body:0:3:0:1.01:24 --clay --light softbox --photo 96 --bounce 16 \
+  --width 360 --height 432 --film 24 --shutter 180 --aperture-mm 7
+```
+
 ## Inspect a grip
 
 The forearm can move while a finger stays straight. Follow the joint rotations

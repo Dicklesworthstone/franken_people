@@ -658,6 +658,8 @@ mod tests {
             "26y woman 165cm 60kg",
             "40y woman 160cm 92kg",
             "8y boy 128cm 26kg",
+            "24y woman 150cm 50kg",
+            "70y woman 158cm 62kg",
         ] {
             let b = Body::fit(&parse(desc).unwrap()).unwrap();
             let (clip, gait) = Clip::walk(&b, None, 2., 60).unwrap();
@@ -671,31 +673,37 @@ mod tests {
                 let skin = b.skin_frame(&frame).unwrap();
                 for side in [Side::Left, Side::Right] {
                     let s = side.sign();
-                    let tip = side.arm() + 7;
+                    let wrist = side.arm() + 4;
+                    // Include palm, metacarpals and all five digits through the
+                    // little fingertip. The exact triangle distances in exported
+                    // walks are checked separately by scripts/check_walk.py.
+                    let hand = wrist..=wrist + 19;
                     let legs = ..41;
                     let hip = frame.heads()[0][0];
                     // The outermost point of the thigh in each cell of 4 mm, seen from the side.
                     let cell = |v: &Point| [v[1], v[2]].map(|x| (x / 0.004).floor() as i64);
                     let mut wall = std::collections::BTreeMap::new();
-                    let mut thumb = vec![];
+                    let mut points = vec![];
+                    let mut thumb = 0;
                     for (v, row) in skin.iter().zip(b.skin()) {
                         let joint = usize::from(row.joints[0]);
-                        if joint == tip {
-                            thumb.push(v);
+                        if hand.contains(&joint) {
+                            points.push(v);
+                            thumb += usize::from(joint == wrist + 3);
                         } else if legs.contains(&joint) && s * (v[0] - hip) > 0. {
                             let far = wall.entry(cell(v)).or_insert(f64::NEG_INFINITY);
                             *far = far.max(s * v[0]);
                         }
                     }
-                    assert!(thumb.len() > 100);
-                    for v in thumb {
+                    assert!(thumb > 100);
+                    for v in points {
                         if let Some(far) = wall.get(&cell(v)) {
                             least = least.min(s * v[0] - far);
                         }
                     }
                 }
             }
-            assert!(least > 0.005, "{desc} {least}");
+            assert!(least.is_finite() && least > 0.005, "{desc} {least}");
         }
     }
 
