@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Run on the four_weights.glb from study_sites.py, or on a walking or squatting whole person. Compare the draws that
- * the studio makes of a surface that is too large for one with a separate, unmodified load of the same animation. */
+ * the studio makes with a separate, unmodified load of the same animation. Expect a split unless --single is
+ * explicit. A detailed body with fewer active corrections may fit even when the four-weight control does not. */
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
@@ -8,8 +9,9 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
-const input=process.argv[2];
-if(!input)throw Error('node scripts/check_surface.mjs PATH/TO/four_weights.glb or PERSON_WALK.glb');
+const [input,mode,...extra]=process.argv.slice(2);
+if(!input||extra.length||(mode!==undefined&&mode!=='--single'))
+  throw Error('node scripts/check_surface.mjs PATH/TO/ANIMATION.glb [--single]');
 const sha256=createHash('sha256').update(await readFile(input)).digest('hex');
 const {chromium}=createRequire(new URL('../out/vis/package.json',import.meta.url))('playwright-core');
 const server=spawn(process.execPath,[fileURLToPath(new URL('studio.mjs',import.meta.url)),input],
@@ -29,7 +31,7 @@ try{
   const page=await browser.newPage({viewport:{width:704,height:620}});
   await page.goto(url.href);
   await page.waitForFunction(()=>window.studyError||window.study,null,{timeout:90000});
-  const result=await page.evaluate(async expected=>{
+  const result=await page.evaluate(async ({expected,single})=>{
     if(window.studyError)throw Error(window.studyError);
     const check=(ok,message)=>{if(!ok)throw Error(message);};
     const T=await import('three/webgpu');
@@ -48,19 +50,30 @@ try{
       m.scene.traverse(o=>{if(o.isSkinnedMesh)draws.push(o);});
       return draws;
     };
-    const layout=splitInspection(model),name=layout?.[0].mesh;
-    check(layout?.length>1 && layout.every(d=>d.mesh===name),'expected one surface too large for one draw');
-    // The largest surface is cut and every other mesh stays as it was.
-    const source=meshes(original).find(m=>m.name===name),full=source.geometry;
+    const body=m=>meshes(m).find(o=>m.parser.associations.get(o)?.meshes===0);
+    const source=body(original),copy=body(model);
+    check(source && copy && source.name===copy.name,'missing animated body');
+    const {name,geometry:full}=source,before=copy.geometry;
+    const inspect=()=>inspectThreeDeformation(source,{three:T,sourceAttributeCallbacks:false});
+    const large=()=>{
+      try{inspect();return false;}
+      catch(error){if(error.code!=='THREE_DEFORMATION_LIMIT')throw error;return true;}
+    };
+    check(large()!==single,single?'expected one draw':'expected one surface too large for one draw');
+    const layout=splitInspection(model);
+    if(single)check(!layout && copy.geometry===before,'changed a surface that fits in one draw');
+    else check(layout?.length>1 && layout.every(d=>d.mesh===name),'expected the body to be split');
     const draws=meshes(model).filter(m=>m.name===name||m.name.startsWith(name+'_part'));
-    check(draws.length===layout.length && meshes(model).length===meshes(original).length+layout.length-1,'lost a draw');
+    check(draws.length===(layout?.length??1) && meshes(model).length===meshes(original).length+draws.length-1,'lost a draw');
+    const identity=single?Uint32Array.from({length:full.attributes.position.count},(_,i)=>i):null;
+    const mapping=g=>single?{firstTriangle:0,sourceVertices:identity}:g.userData.surface;
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     check(same(layout,window.study.first.surfaceDraws),'studio loaded another layout');
     const streams=g=>[...Object.values(g.attributes),...Object.values(g.morphAttributes).flat()];
     const references=streams(full),seen=new Uint8Array(full.attributes.position.count);
     let components=0,indices=0;
     for(const draw of draws){
-      const g=draw.geometry,{firstTriangle,sourceVertices:ids}=g.userData.surface;
+      const g=draw.geometry,{firstTriangle,sourceVertices:ids}=mapping(g);
       check(firstTriangle*3===indices && g.index.count%3===0,'triangle range');
       for(let i=0;i<g.index.count;i++)
         check(ids[g.index.getX(i)]===full.index.getX(indices++),'changed source corner');
@@ -81,7 +94,8 @@ try{
       }
     }
     check(indices===full.index.count && seen.every(n=>n===1||n===2),'incomplete surface');
-    const clip=original.animations[0],track=clip.tracks.find(t=>t.name.endsWith('.morphTargetInfluences'));
+    const clip=original.animations[0],track=clip.tracks.find(t=>t.name===name+'.morphTargetInfluences');
+    check(track,'body has no shape animation');
     const times=Array.from(track.times);
     check(times.length>1,'static control');
     const seeks=times.flatMap((t,i)=>i?[(times[i-1]+t)/2,t]:[t]);
@@ -100,7 +114,7 @@ try{
       for(const seek of players)seek(t);
       for(const draw of draws){
         check(same(draw.morphTargetInfluences,source.morphTargetInfluences),'lost a shape key');
-        const ids=draw.geometry.userData.surface.sourceVertices;
+        const ids=mapping(draw.geometry).sourceVertices;
         for(let i=0;i<ids.length;i++){
           source.getVertexPosition(ids[i],a).applyMatrix4(source.matrixWorld);
           draw.getVertexPosition(i,b).applyMatrix4(draw.matrixWorld);
@@ -124,23 +138,24 @@ try{
       }
       throw Error('admitted damaged mesh');
     }
-    full.setDrawRange(3,full.index.count-3);
-    reject(/complete indexed fitted surface/);
-    full.setDrawRange(0,Infinity);
+    if(!single){
+      full.setDrawRange(3,full.index.count-3);
+      reject(/complete indexed fitted surface/);
+      full.setDrawRange(0,Infinity);
+    }
     full.morphAttributes.normal.pop();
     reject(/matching targets/);
     full.morphAttributes.position.pop();
-    const large=()=>{
-      try{inspectThreeDeformation(source,{three:T,sourceAttributeCallbacks:false});return false;}
-      catch(error){return error.code==='THREE_DEFORMATION_LIMIT';}
-    };
-    while(large())for(const list of Object.values(full.morphAttributes))list.pop();
+    while(large()){
+      check(full.morphAttributes.position.length,'base geometry exceeds the draw budget');
+      for(const list of Object.values(full.morphAttributes))list.pop();
+    }
     const count=meshes(original).length;
     check(!splitInspection(original) && meshes(original).length===count &&
       source.geometry===full,'changed a surface that fits in one draw');
-    return {layout,indices,components,shared:seen.filter(n=>n===2).length,keys:times.length,
+    return {draws:draws.length,layout,indices,components,shared:seen.filter(n=>n===2).length,keys:times.length,
       seeks:seeks.length,positions,executed,refused};
-  },sha256);
+  },{expected:sha256,single:mode==='--single'});
   console.log(JSON.stringify({input,sha256,...result}));
 }finally{
   await browser?.close();
