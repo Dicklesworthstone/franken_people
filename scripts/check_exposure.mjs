@@ -408,6 +408,51 @@ try {
   });
   assert.deepEqual(traced,[561,561]);
 
+  // Two independently lit patches. Importance selection leaves three
+  // lamps on one and only one on the other. The retained patches are
+  // wide enough to cap the irradiance even at this 12 mm distance.
+  const bounce=await page.evaluate(async()=>{
+    const T=await import('three/webgpu');
+    const {createTracer,choose}=await import('/bounce.mjs');
+    const {receivers}=await import('/exposure.mjs');
+    const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshStandardMaterial());
+    plane.receiveShadow=true;
+    const cast=createTracer(plane);
+    const camera=new T.PerspectiveCamera(40,1,.01,4);
+    camera.position.z=1;
+    camera.updateMatrixWorld();
+    const sample=()=>receivers(camera,cast).map(hit=>hit.point);
+    const nominal=sample();
+    camera.setViewOffset(704,704,37,-18,705,706);
+    const shifted=sample();
+    const sides=[-.02,.02];
+    const lamps=[.01,.02,.03,.99,.01,.99,.99,.99].map((keep,i)=>({
+      at:{x:sides[i>>2],y:0,z:.012},normal:{x:0,y:0,z:-1},color:[1,.5,.1],
+      beam:[.8,.9],halfWidth:.01,limit:.01,keep
+    }));
+    const seen=Array.from({length:128},(_,i)=>({
+      point:{x:sides[i%2],y:0,z:0},normal:{x:0,y:0,z:1}
+    }));
+    const sparse=choose(lamps,seen,4),full=choose(lamps,seen,8);
+    return {samples:nominal.length,shift:Math.max(...nominal.map((p,i)=>p.distanceTo(shifted[i]))),
+      sparse,full,empty:choose([],seen,4),dark:choose(lamps,[],4)};
+  });
+  assert.equal(bounce.samples,2048);
+  record('reflected receivers after lens offset, m',bounce.shift,0,1e-12);
+  assert.deepEqual(bounce.sparse.map(p=>p.index),[0,1,2,4]);
+  assert(bounce.full.length===8&&bounce.full.every(p=>p.odds===1&&p.tint.every(c=>c===1)));
+  assert.deepEqual(bounce.empty,[]);
+  assert(bounce.dark.every(p=>p.tint.every(c=>c===1)));
+  for(let c=0;c<3;c++){
+    const light=[0,0];
+    for(const {index,odds,tint} of bounce.sparse){
+      const radius=Math.max(.012,.01/Math.sqrt(odds));
+      light[index>>2]+=tint[c]/odds*(.012/radius)**2/4;
+    }
+    record('mean power on the two patches, channel '+c,(light[0]+light[1])/2,1,1e-10);
+    record('local error on the two patches, channel '+c,Math.max(...light.map(x=>Math.abs(1-x))),0,.1);
+  }
+
   // The shadow pass crops wide cones. Use the same angular falloff
   // when deciding which reflected lamps can illuminate a receiver.
   const trials=await page.evaluate(async()=>{

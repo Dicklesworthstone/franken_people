@@ -151,19 +151,20 @@ export function createTracer(scene) {
  * Choose which of many places get a lamp. Most rays land on floor and wall, far from the skin that the picture shows.
  * There a few lamps do, but close to it each one draws its own edge. So a place comes up as often as it adds to the
  * error of the picture, judged at the points in `seen`, and carries the light of those left out for it.
- * That leaves the mean as it was (Talbot and others, Importance Resampling for Global Illumination, 2005).
+ * The starting estimate is importance resampling (Talbot and others, 2005). Then fit those lamps to the
+ * sampled receivers before occlusion. This last step trades unbiasedness for a less noisy approximation.
  *
  * Every place has {at, normal, color, limit, keep}: its light in red, green and blue, the distance below which it grows
- * no brighter, and a number from 0 to 1 that stays with its ray. Optional `beam` holds the cosines at the outer and
+ * no brighter, and a number from 0 to 1 that stays with its ray. Optional `halfWidth` is the radius of the
+ * patch before imposing that minimum distance. Optional `beam` holds the cosines at the outer and
  * inner edge of the projected cone. Keeping the number with the ray helps a lamp stay put as a film moves on
  * a little. Returns {index, odds, tint} for about `count` of them. Divide the light by the odds and multiply it by the
- * tint. By chance the lamps would come out a few percent too bright, too dark or too red as a whole. The tint gives
- * them together the light that all places send to the points in `seen`.
+ * tint. Correct each colour for its total contribution to the sampled points, relative to the light at each point.
  */
 export function choose(places, seen, count) {
   const bright = places.map(p => Math.max(...p.color));
-  const given = (i, {point, normal: facing}) => {
-    const {at, normal, limit, beam} = places[i], light = bright[i];
+  const given = (i, {point, normal: facing}, limit = places[i].limit) => {
+    const {at, normal, beam} = places[i], light = bright[i];
     const x = point.x - at.x, y = point.y - at.y, z = point.z - at.z, square = x * x + y * y + z * z;
     const out = x * normal.x + y * normal.y + z * normal.z, into = -(x * facing.x + y * facing.y + z * facing.z);
     if (out <= 0 || into <= 0) return 0;
@@ -180,14 +181,32 @@ export function choose(places, seen, count) {
   };
   // The eye sees ratios. So an error counts against the light that its point gets from all places.
   const total = list => list.reduce((a, b) => a + b, 0);
-  const shares = places.map(() => new Float64Array(seen.length));
-  seen.forEach((p, k) => {
-    const got = places.map((_, i) => given(i, p)), lit = total(got);
-    if (lit) got.forEach((v, i) => { shares[i][k] = v / lit; });
-  });
-  const pull = shares.map(row => Math.hypot(...row)), near = total(pull) || 1, all = total(bright) || 1;
+  // Sum each lamp’s fraction of the light at the visible points. Keep a
+  // column and the totals instead of a dense places × points matrix.
+  const worth = new Float64Array(places.length), square = new Float64Array(places.length);
+  const light = new Float64Array(seen.length), got = new Float64Array(places.length);
+  for (let k = 0; k < seen.length; k++) {
+    let lit = 0;
+    for (let i = 0; i < places.length; i++) {
+      got[i] = given(i, seen[k]);
+      lit += got[i];
+    }
+    if (!lit) continue;
+    light[k] = lit;
+    for (let i = 0; i < places.length; i++) {
+      const r = got[i] / lit;
+      worth[i] += r;
+      square[i] += r * got[i];
+    }
+  }
+  // A broad fill and a small bright spot can have the same average
+  // share. Give equal weight to that share and to the lamp's norm
+  // across points, weighted by the inverse of the local illumination.
+  const strength = square.map(Math.sqrt), normSum = total(strength) || 1;
+  const near = total(worth) || 1, all = total(bright) || 1;
   // The points are only samples. So a fifth of the lamps goes by light alone.
-  const wish = places.map((_, i) => .8 * pull[i] / near + .2 * bright[i] / all);
+  const wish = places.map((_, i) => .4 * (worth[i] / near + strength[i] / normSum)
+    + .2 * bright[i] / all);
   // Nothing can come up more often than always. Share what that leaves over among the rest.
   let scale = places.length > count ? count : Infinity;
   for (let i = 0; i < 50 && scale < Infinity; i++) {
@@ -197,12 +216,60 @@ export function choose(places, seen, count) {
   }
   const kept = places.map((p, index) => ({index, odds: scale < Infinity ? Math.min(1, scale * wish[index]) : 1}))
     .filter(({index, odds}) => places[index].keep < odds);
-  const worth = shares.map(total);
+  // The proposal alone gives the right light on average across many
+  // draws. Fit this particular draw to the light seen by the camera.
+  // A rare lamp represents a larger patch once retained. Use that
+  // patch's larger near limit for the estimate too. Keep one row per
+  // lamp when they fit in 2 MiB, otherwise regenerate the same rows.
+  const power = kept.map(() => 1);
+  const covered = kept.map(({index, odds}) => worth[index] / odds);
+  if (count < places.length && kept.length && seen.length) {
+    const row = new Float64Array(seen.length), residual = new Float64Array(seen.length).fill(-1);
+    const store = kept.length * row.byteLength <= 2 * 1024 * 1024;
+    const fill = ({index, odds}) => {
+      const {limit, halfWidth = 0} = places[index];
+      const reach = Math.max(limit, halfWidth / Math.sqrt(odds));
+      for (let k = 0; k < row.length; k++) {
+        row[k] = light[k] ? given(index, seen[k], reach) / light[k] / odds : 0;
+      }
+      return row;
+    };
+    const basis = kept.map((lamp, i) => {
+      fill(lamp);
+      let norm = 0;
+      covered[i] = 0;
+      for (let k = 0; k < row.length; k++) {
+        residual[k] += row[k];
+        covered[i] += row[k];
+        norm += row[k] * row[k];
+      }
+      return {cache: store ? row.slice() : null, norm};
+    });
+    // Bounded coordinate descent on squared relative error. Penalize
+    // departures from the sampled power, particularly for a lamp which
+    // may be serving a surface we did not happen to sample.
+    for (let sweep = 0; sweep < 6; sweep++) {
+      for (let i = 0; i < kept.length; i++) {
+        const {cache, norm} = basis[i];
+        if (!norm) continue;
+        const field = cache ?? fill(kept[i]);
+        const penalty = .02 * norm + .01;
+        let slope = penalty * (power[i] - 1);
+        for (let k = 0; k < field.length; k++) slope += field[k] * residual[k];
+        const next = Math.min(3, Math.max(.1, power[i] - slope / (norm + penalty)));
+        for (let k = 0; k < field.length; k++) residual[k] += (next - power[i]) * field[k];
+        power[i] = next;
+      }
+    }
+  }
   const tint = [0, 1, 2].map(c => {
-    const send = i => bright[i] && worth[i] * places[i].color[c] / bright[i];
-    return total(places.map((_, i) => send(i))) / total(kept.map(({index, odds}) => send(index) / odds)) || 1;
+    const hue = i => bright[i] && places[i].color[c] / bright[i];
+    const aimed = total(places.map((_, i) => worth[i] * hue(i)));
+    const sent = total(kept.map(({index}, i) => power[i] * covered[i] * hue(index)));
+    const factor = aimed / sent;
+    return Number.isFinite(factor) ? factor : 1;
   });
-  return kept.map(k => ({...k, tint: tint.map(v => Number.isFinite(v) ? v : 1)}));
+  return kept.map((k, i) => ({...k, tint: tint.map(v => v * power[i])}));
 }
 
 // A lamp with a hard edge would draw that edge on whatever it lights. So its light fades from an angle with cosine c

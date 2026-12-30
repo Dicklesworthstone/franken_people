@@ -57,6 +57,21 @@ export function skyPoint(j, count) {
   return [(.5 + band * ((Math.sqrt(5) - 1) / 2)) % 1, (band + .5) / count];
 }
 
+/** Probe the visible surface from the centre of the lens. The last direct
+ * frame left a subpixel, pixel-block and aperture offset in the projection, even
+ * though its camera position was restored. Sampling with that offset makes
+ * the reflected lamps depend on how many direct frames were drawn. */
+export function receivers(camera, cast) {
+  camera.clearViewOffset();
+  const seen = [], glance = spread(2);
+  for (let i = 0; i < 2048; i++) {
+    const [x, y] = glance(i), to = new T.Vector3(2 * x - 1, 2 * y - 1, .5).unproject(camera);
+    const hit = cast(camera.position, to.sub(camera.position).normalize());
+    if (hit) seen.push(hit);
+  }
+  return seen;
+}
+
 /** Evenly spread points on a disc of radius one. */
 export function disc(u, v) {
   const r = Math.sqrt(u), a = 2 * Math.PI * v;
@@ -500,15 +515,11 @@ export async function createExposure(renderer, canvas) {
         landed.push({at, normal: hit.normal, color, power, beam: projectedCone(edge), piece, keep, ahead: [turn, s]});
       }
       // Ask what the picture shows, and give most lamps to the places that matter there.
-      const seen = [], glance = spread(2);
-      for (let i = 0; i < 1024; i++) {
-        const [x, y] = glance(i), to = new T.Vector3(2 * x - 1, 2 * y - 1, .5).unproject(camera);
-        const hit = cast(camera.position, to.sub(camera.position).normalize());
-        if (hit) seen.push(hit);
-      }
-      const reached = piece => Math.max(.003, .5 * Math.sqrt(piece / rays));
+      const seen = receivers(camera, cast);
+      const halfWidth = piece => .5 * Math.sqrt(piece / rays);
+      const reached = piece => Math.max(.003, halfWidth(piece));
       const kept = choose(landed.map(l => ({at: l.at, normal: l.normal, color: l.color.map(c => l.power * c),
-        limit: reached(l.piece), keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
+        halfWidth: halfWidth(l.piece), limit: reached(l.piece), keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
         const l = landed[index], hue = l.color.map((c, i) => c * tint[i]);
         // The renderer takes no colour above 1.
         const top = Math.max(...hue) || 1;
