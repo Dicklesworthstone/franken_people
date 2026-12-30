@@ -994,6 +994,9 @@ impl Detail {
                             0.
                         };
                         let phase = std::f64::consts::TAU * (29. * r[0]).fract();
+                        // And swings by its own amount. All at full swing, every hair drew the
+                        // same Z.
+                        let kink = kink * (0.45 + 0.8 * (67. * r[1]).fract());
                         let curve = [bend, kink, waves, phase];
                         let shown = body_strand(root, way, out, long, curve, pitch, width);
                         let kind = self.grey(r[1]);
@@ -1006,8 +1009,9 @@ impl Detail {
         draw(share, way, long, (10., 8), (1., [0., 0.]), cover);
         // Adults of both sexes grow coarse, curled hair over the mons pubis, in a triangle whose
         // sides follow the folds of the groin. It spreads onto the inner thighs, and in many men up
-        // towards the navel. Each hair kinks from side to side, 2.4 mm each way about every 8 mm,
-        // and fewer, coarser hairs leave skin showing between them: combed straight they read as fur.
+        // towards the navel. Each hair kinks from side to side, 1.1 to 3 mm each way about every
+        // 8 mm, and fewer, coarser hairs leave skin showing between them: combed straight they read
+        // as fur.
         let pubic = self.pubic * (1. - hairless) * pubic_patch(q, out, side, self.trail, &wander);
         draw(pubic, [-0.35, 0., -1.], 13., (6., 9), (2.5, [2.4, 8.]), 2.);
         melanin += 0.14 * pubic.min(1.);
