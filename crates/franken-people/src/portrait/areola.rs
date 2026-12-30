@@ -316,9 +316,12 @@ impl Chest {
                 + 0.025 * patches(seed, 0.9);
             let r = (u / rx).hypot(w / ry) / wobble;
             let areola = smooth(r, 1.22, 0.78);
-            let d = u.hypot(w);
+            // No nipple is quite round.
+            let d = u.hypot(w) / (1. + 0.07 * patches(seed, 0.35));
             let n = s.size.nipple;
             let nipple = smooth(d, 1.1 * n, 0.85 * n);
+            // Its colour runs out into the areola. Ending where its side is steepest, it outlined a bead.
+            let tint = smooth(d, 1.45 * n, 0.55 * n);
             // A column that widens to its base, with a rounded top, on a low mound. Its sides slope gently,
             // because steep ones drawn only in the light look like a bead stuck on the skin.
             let column = smooth(d, 1.6 * n, 0.3 * n) * (0.9 + 0.1 * smooth(d, 0.8 * n, 0.));
@@ -335,7 +338,7 @@ impl Chest {
                 * (0.35 * patches(seed, 0.5) + 0.12 * patches(seed, 1.8)
                     - 0.8 * crease
                     - 0.5 * furrows(seed, s.out, 0.7, texel, self.field.wrapping_add(62)));
-            let mut blood = 0.1 * areola + 0.16 * nipple;
+            let mut blood = 0.1 * areola + 0.16 * tint;
             for &[gu, gw, radius] in &s.glands {
                 let k = (u - gu).hypot(w - gw) / radius;
                 let raised = smooth(k, 1.25, 0.15);
@@ -345,7 +348,7 @@ impl Chest {
             // Brown more than red, unevenly, and a little lighter towards the border.
             let mottle = 0.8 + 0.25 * patches(seed, 0.45) + 0.1 * patches(seed, 1.6);
             let fade = 0.85 + 0.15 * smooth(r, 1., 0.35);
-            g.melanin += s.dark * mottle * (0.55 * areola * fade + 0.2 * nipple);
+            g.melanin += s.dark * mottle * (0.55 * areola * fade + 0.2 * tint);
             g.blood += blood;
             g.height += height;
             bare = f64::max(bare, nipple);

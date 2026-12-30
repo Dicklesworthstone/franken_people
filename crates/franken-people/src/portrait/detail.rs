@@ -389,15 +389,16 @@ fn fibre_sample(distance: f64, pitch: f64, width: f64) -> f64 {
     width * weight / pitch
 }
 
-/// The hair leaves the root along `way`, then bends across the local
-/// tangent plane. Project twice onto its changing tangent. Measuring
-/// across the original axis alone thins the more curved tips.
+/// The hair leaves the root along `way`, then bends `bend` millimetres across the local tangent
+/// plane by its tip. A kinked hair also swings from side to side, `amplitude` millimetres each way,
+/// `waves` times along its length, starting at `phase`. Project onto its changing tangent, twice or,
+/// for a kinked hair, three times. Measuring across the original axis alone thins the more curved tips.
 fn body_strand(
     root: Point,
     way: Point,
     out: Point,
     long: f64,
-    bend: f64,
+    [bend, amplitude, waves, phase]: [f64; 4],
     pitch: f64,
     width: f64,
 ) -> f64 {
@@ -407,16 +408,20 @@ fn body_strand(
         return 0.;
     }
     let y = -dot(root, cross(out, way));
-    if y < bend.min(0.) - reach || y > bend.max(0.) + reach {
+    // A kink can carry the hair twice its amplitude to one side of the root.
+    let swing = 2. * amplitude;
+    if y < bend.min(0.) - swing - reach || y > bend.max(0.) + swing + reach {
         return 0.;
     }
+    let turn = std::f64::consts::TAU * waves;
+    let across = |t: f64| bend * t * t + amplitude * ((turn * t + phase).sin() - phase.sin());
     let mut t = (x / long).clamp(0., 1.);
-    for _ in 0..2 {
-        let slope = 2. * t * bend;
-        let step = long * (x - t * long) + slope * (y - bend * t * t);
+    for _ in 0..if amplitude > 0. { 3 } else { 2 } {
+        let slope = 2. * t * bend + amplitude * turn * (turn * t + phase).cos();
+        let step = long * (x - t * long) + slope * (y - across(t));
         t = (t + step / (long * long + slope * slope)).clamp(0., 1.);
     }
-    let distance = (x - long * t).hypot(y - bend * t * t);
+    let distance = (x - long * t).hypot(y - across(t));
     fibre_sample(distance, pitch, width * (1. - 0.79 * t * t))
 }
 
@@ -533,22 +538,24 @@ fn pubic_patch(
     if !(800.0..1115.).contains(&z) || x > 140. || out[1] > 0.35 {
         return 0.;
     }
+    // The border wanders, finely and over a few centimetres, so that it reads as no line at all.
     let x = x + 5. * wander(0.06, 910.);
-    let z = z + 5. * wander(0.05, 920.);
+    let z = z + 5. * wander(0.05, 920.) + 7. * wander(0.022, 930.);
     // The rest surface turns under between the thighs at 862 mm. Below the mons the hair runs on down
     // the outer lips or round the root of the penis and thins out under the crotch.
     let top = 952. + trail * 38. * smooth(x, 55., 0.);
     let wide = 16. + 0.62 * (z - 862.).max(0.) + 10. * trail;
+    // It thins out over two or three centimetres at the top and the sides.
     let mons =
-        smooth(x, wide + 9., wide - 9.) * smooth(z, top + 7., top - 11.) * smooth(z, 826., 858.);
-    // Sparser on the inner thighs, close to the fold.
+        smooth(x, wide + 13., wide - 11.) * smooth(z, top + 12., top - 16.) * smooth(z, 826., 858.);
+    // Sparse on the inner thighs, close to the fold. Denser, it stands apart from the triangle.
     let thigh = smooth(z, 805., 856.)
         * smooth(z, 870., 860.)
-        * smooth(x, 70., 35.)
+        * smooth(x, 64., 30.)
         * smooth(side, 0.4, -0.3);
     // A narrow line up to the navel.
     let line = trail * bell(x, 0., 11.) * smooth(z, top - 5., top + 5.) * smooth(z, 1108., 1080.);
-    (mons.powf(1.4) + 0.3 * thigh + 0.7 * line).min(1.)
+    (mons.powf(1.4) + 0.15 * thigh + 0.7 * line).min(1.)
 }
 
 impl Detail {
@@ -944,7 +951,7 @@ impl Detail {
                         way: Point,
                         long: f64,
                         (cell, layers): (f64, i32),
-                        curl: f64,
+                        (curl, [kink, wavelength]): (f64, [f64; 2]),
                         cover: f64| {
             if share <= 0.02 {
                 return;
@@ -971,7 +978,15 @@ impl Detail {
                         let long = long * (0.45 + 0.55 * r[0]);
                         let bend = curl * (5. - 3.7 * hand) * ((41. * r[1]).fract() - 0.5);
                         let width = cover * (0.056 + 0.055 * r[0]);
-                        let shown = body_strand(root, way, out, long, bend, pitch, width);
+                        // A kinked hair waves at a length and from a start of its own.
+                        let waves = if wavelength > 0. {
+                            long / (wavelength * (0.7 + 0.6 * (53. * r[0]).fract()))
+                        } else {
+                            0.
+                        };
+                        let phase = std::f64::consts::TAU * (29. * r[0]).fract();
+                        let curve = [bend, kink, waves, phase];
+                        let shown = body_strand(root, way, out, long, curve, pitch, width);
                         let kind = self.grey(r[1]);
                         // The next fibre covers a share of the skin still visible.
                         ink[kind] += (1. - ink[kind]) * shown;
@@ -979,12 +994,13 @@ impl Detail {
                 );
             }
         };
-        draw(share, way, long, (10., 8), 1., cover);
+        draw(share, way, long, (10., 8), (1., [0., 0.]), cover);
         // Adults of both sexes grow coarse, curled hair over the mons pubis, in a triangle whose
         // sides follow the folds of the groin. It spreads onto the inner thighs, and in many men up
-        // towards the navel.
+        // towards the navel. Each hair kinks from side to side, 2.4 mm each way about every 8 mm,
+        // and fewer, coarser hairs leave skin showing between them: combed straight they read as fur.
         let pubic = self.pubic * (1. - hairless) * pubic_patch(q, out, side, self.trail, &wander);
-        draw(pubic, [-0.35, 0., -1.], 13., (6., 14), 3.2, 1.5);
+        draw(pubic, [-0.35, 0., -1.], 13., (6., 9), (2.5, [2.4, 8.]), 2.);
         melanin += 0.14 * pubic.min(1.);
         // In women the cleft between the labia shows below the mons.
         let cleft = self.cleft * bell(x, 0., 1.5) * smooth(z, 892., 878.) * smooth(z, 838., 850.);
@@ -1202,7 +1218,7 @@ mod tests {
                     [1., 0., 0.],
                     [0., 0., 1.],
                     8.,
-                    bend,
+                    [bend, 0., 0., 0.],
                     pitch,
                     0.085,
                 )
