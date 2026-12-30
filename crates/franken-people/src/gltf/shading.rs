@@ -6,8 +6,8 @@ use crate::{
     Body, Frame, JOINTS, Point, Side, Support,
     basis::Region,
     flexion::{
-        BREATH, ELBOW, FLANK, NAMES, REACH, elbow_reference, flank_reference, knee_knots,
-        reach_reference,
+        BREATH, COLLAR, ELBOW, FLANK, NAMES, REACH, ROLL, TURN, elbow_reference, flank_reference,
+        knee_knots, reach_reference, rolled,
     },
     math::{Q, add, axis, cross, dot, mul, normals, rot, sub, unit},
     rig::{TRUNK, inverse},
@@ -161,25 +161,93 @@ impl Body {
             }
         }
 
-        for (key, first) in (REACH..BREATH[0]).step_by(2).enumerate() {
+        // Measure the turn at the inner end of the clavicle first.
+        // A forward reach also drives that turn. Keep only the additional
+        // normal change in the arm channel.
+        for (k, first) in (REACH..FLANK).step_by(2).enumerate() {
+            let arm = [first, first + 1];
+            let collar = [COLLAR + 2 * k, COLLAR + 2 * k + 1];
+            if !used(arm) && !used(collar) {
+                continue;
+            }
+            let reference = |lift: bool| {
+                let mut local = vec![Q::identity(); JOINTS];
+                for side in [Side::Left, Side::Right] {
+                    let (back, upper) = reach_reference(self, side, k);
+                    local[side.arm() - 2] = inverse(back);
+                    if lift {
+                        local[side.arm()] = upper;
+                    }
+                }
+                let frame = self.forward(local, Support::Free, [0.; 3]);
+                self.normal_delta(&frame, &rest)
+            };
+            let inner = reference(false);
+            if used(collar) {
+                split(collar, &inner, false);
+            }
+            if used(arm) {
+                let mut extra = reference(true);
+                for (n, base) in extra.iter_mut().zip(inner) {
+                    *n = sub(*n, base);
+                }
+                split(arm, &extra, false);
+            }
+        }
+        for first in std::iter::once(FLANK).chain((ELBOW..ROLL).step_by(2)) {
             let pair = [first, first + 1];
             if used(pair) {
                 let mut local = vec![Q::identity(); JOINTS];
                 for side in [Side::Left, Side::Right] {
-                    if let Some(key) = first.checked_sub(ELBOW) {
-                        local[side.arm() + 2] = elbow_reference(self, side, key / 2);
-                        continue;
-                    }
-                    let (rest, upper) = if first == FLANK {
-                        flank_reference(self, side)
+                    if first == FLANK {
+                        let (back, upper) = flank_reference(self, side);
+                        local[side.arm() - 2] = inverse(back);
+                        local[side.arm()] = upper;
                     } else {
-                        reach_reference(self, side, key)
-                    };
-                    local[side.arm() - 2] = inverse(rest);
-                    local[side.arm()] = upper;
+                        local[side.arm() + 2] = elbow_reference(self, side, (first - ELBOW) / 2);
+                    }
                 }
                 let frame = self.forward(local, Support::Free, [0.; 3]);
                 split(pair, &self.normal_delta(&frame, &rest), false);
+            }
+        }
+
+        // The bend already supplies the normals for the neutral arm.
+        // Add only what the two forearm joints change when the palm
+        // turns. Subtract the same bend with zero turn, even in the
+        // straight arm, whose bind pose has a small bend of its own.
+        for (station, start) in (ROLL..BREATH[0]).step_by(6).enumerate() {
+            let bent = |degrees| {
+                let mut local = vec![Q::identity(); JOINTS];
+                for side in [Side::Left, Side::Right] {
+                    let joint = side.arm() + 2;
+                    local[joint..joint + 2].copy_from_slice(&rolled(self, side, station, degrees));
+                }
+                let pose = self.forward(local, Support::Free, [0.; 3]);
+                self.normal_delta(&pose, &rest)
+            };
+            let arc = [start + 4, start + 5];
+            let mut neutral = None;
+            let mut correction = used(arc).then(|| vec![[0.; 3]; rest.len()]);
+            for (i, turn) in TURN.into_iter().enumerate() {
+                let first = start + 2 * i;
+                let pair = [first, first + 1];
+                if used(pair) || correction.is_some() {
+                    let base = neutral.get_or_insert_with(|| bent(0.));
+                    let mut normals = bent(turn);
+                    for (d, &n) in normals.iter_mut().zip(base.iter()) {
+                        *d = sub(*d, n);
+                    }
+                    if let Some(field) = &mut correction {
+                        for (value, &n) in field.iter_mut().zip(&normals) {
+                            *value = sub(*value, mul(n, 0.5));
+                        }
+                    }
+                    split(pair, &normals, false);
+                }
+            }
+            if let Some(field) = correction {
+                split(arc, &field, false);
             }
         }
 
@@ -211,7 +279,7 @@ mod tests {
         for preset in ["squat", "violin"] {
             let frame = body.pose(&crate::Pose::preset(preset).unwrap()).unwrap();
             let weights = body.envelope_weights(&frame);
-            let active: Vec<_> = (0..NAMES.len()).filter(|&i| weights[i] > 0.).collect();
+            let active: Vec<_> = (0..NAMES.len()).filter(|&i| weights[i] != 0.).collect();
             let mut shading = body.rest_normals();
             body.normal_targets(&active, |i, field| {
                 for (n, &d) in shading.iter_mut().zip(field) {
@@ -234,6 +302,35 @@ mod tests {
                 sides[usize::from(body.basis.points[i][0] < 0.)] += 1;
             }
             assert!(sides.iter().all(|&n| n > 1000));
+        }
+    }
+
+    #[test]
+    fn a_forward_reach_adds_the_clavicle_normal_once() {
+        let body = Body::fit(&parse(EXAMPLE_CHILD).unwrap()).unwrap();
+        let rest = body.rest_normals();
+        let mut local = vec![Q::identity(); JOINTS];
+        for side in [Side::Left, Side::Right] {
+            let (back, upper) = reach_reference(&body, side, 1);
+            local[side.arm() - 2] = inverse(back);
+            local[side.arm()] = upper;
+        }
+        let frame = body.forward(local, Support::Free, [0.; 3]);
+        let full = body.normal_delta(&frame, &rest);
+        let mut combined = vec![[0.; 3]; full.len()];
+        let mut count = 0;
+        body.normal_targets(
+            &[REACH + 2, REACH + 3, COLLAR + 2, COLLAR + 3],
+            |_, field| {
+                count += 1;
+                for (n, &d) in combined.iter_mut().zip(field) {
+                    *n = add(*n, d);
+                }
+            },
+        );
+        assert_eq!(count, 4);
+        for (a, b) in combined.into_iter().zip(full) {
+            assert!(dist(a, b) < 1e-8);
         }
     }
 

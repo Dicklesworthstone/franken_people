@@ -56,6 +56,28 @@ pub(super) fn weights(body: &Body, frame: &Frame, joint: usize) -> [f64; REACH.l
     std::array::from_fn(|k| knots[k] - knots.get(k + 1).unwrap_or(&0.))
 }
 
+/// The clavicle can rise without forward flexion. Measure the slope of
+/// its local transverse axis so limb twist and spinal posture drop out.
+pub(super) fn collar_weights(frame: &Frame, side: Side) -> [f64; REACH.len()] {
+    let [x, y, z] = rot(frame.local[side.arm() - 2], [side.sign(), 0., 0.]);
+    let tilt = z.atan2(x.hypot(y)).to_degrees();
+    // Leave the small ride of the shoulder in quiet breathing alone.
+    let mut previous = 2.5;
+    let knots = REACH.map(|lift| {
+        let (angle, _) = collar(lift.hypot(OUT_DEG));
+        let weight = if tilt <= previous + 1e-12 {
+            0.
+        } else if tilt >= angle - 1e-12 {
+            1.
+        } else {
+            (tilt - previous) / (angle - previous)
+        };
+        previous = angle;
+        weight
+    });
+    std::array::from_fn(|k| knots[k] - knots.get(k + 1).unwrap_or(&0.))
+}
+
 /// The shift before skinning that becomes `shift` after it. `columns` hold the blended turn.
 fn pull_back([a, b, c]: [Point; 3], shift: Point) -> Point {
     let det = dot(a, cross(b, c));
@@ -82,7 +104,7 @@ pub(super) struct Sample {
     pub(super) point: Point,
     /// Parts of the skin that the collarbone and the arm hold.
     clavicle: f64,
-    held: f64,
+    pub(super) held: f64,
 }
 
 impl Sample {
@@ -96,10 +118,21 @@ impl Sample {
 
     /// A point that stays, but for the share that takes a turn about the origin.
     pub(super) fn between(index: usize, p: Point, (turn, share): (Q, f64), point: Point) -> Self {
+        Self::blend(index, p, share, |v| mix(v, rot(turn, v), share), point)
+    }
+
+    /// A linear combination of rotations about the same joint.
+    pub(super) fn blend(
+        index: usize,
+        p: Point,
+        share: f64,
+        transform: impl Fn(Point) -> Point,
+        point: Point,
+    ) -> Self {
         Self {
             index,
-            columns: BASIS.map(|v| mix(v, rot(turn, v), share)),
-            blended: mix(p, rot(turn, p), share),
+            columns: BASIS.map(&transform),
+            blended: transform(p),
             point,
             clavicle: 0.,
             held: share,
@@ -253,6 +286,70 @@ fn squeezed(samples: &[Sample], rings: &[Vec<Link>], from: f64, to: f64) -> Vec<
     widen(rate.collect(), rings)
 }
 
+/// Average a displacement or normal with its one-ring neighbours.
+/// Read the previous pass throughout, independent of traversal order.
+fn soften(
+    mut values: Vec<Point>,
+    rings: &[Vec<Link>],
+    inner: &[usize],
+    passes: usize,
+) -> Vec<Point> {
+    let mut old = values.clone();
+    for _ in 0..passes {
+        std::mem::swap(&mut old, &mut values);
+        for &i in inner {
+            let near = rings[i]
+                .iter()
+                .fold([0.; 3], |sum, &(j, part, _)| add(sum, mul(old[j], part)));
+            values[i] = mul(add(old[i], near), 0.5);
+        }
+    }
+    values
+}
+
+/// Keep skin over the shoulder girdle as the clavicle turns against the trunk.
+/// `point` locates the patch on the drawn body. Measure its motion in fitted
+/// metres relative to the clavicle, including where the arm has no weight.
+fn girdle_shift(point: Point, held: f64, delta: Point, axis: Point, size: f64) -> Point {
+    let distance = crate::atlas::shoulder_distance(point);
+    let normal = dot(delta, axis);
+    let cap = 0.018 * size;
+    let shift = if normal > 0. {
+        // Blending cuts across the turn. Replace the lost cover at the
+        // shallow landmarks, tapering into the arm and the chest.
+        // On short upper arms the same turn draws a larger fraction of
+        // the upper back along with the shoulder. Widen the supported
+        // strip in the drawn coordinates as the arm shortens.
+        let fringe = 0.005 * smooth(size, 0.9, 0.6);
+        let support = smooth(distance - fringe, 0.049, 0.026) * smooth(held, 0.46, 0.12);
+        support * (cap * (1.25 * normal / cap).tanh())
+    } else {
+        // Where the same blend pushed the skin *out*, let the surrounding
+        // tissue yield. Leave the bony ridge and the arm itself alone.
+        let give = smooth(distance, 0.14, 0.025)
+            * smooth(held, 0.45, 0.07)
+            * smooth(distance, 0.040, 0.055);
+        give * (cap * (normal / cap).tanh())
+    };
+    // Skin slides over the ridge between nape and shoulder. Let it
+    // follow a third of the clavicle's motion there, including the
+    // tangential part. Fade out at the spine, neck and shoulder cap.
+    let [x, y, z] = point;
+    let ridge = smooth(y, -0.008, 0.024)
+        * smooth(z, 1.428, 1.485)
+        * smooth(z, 1.59, 1.544)
+        * smooth(x.abs(), 0.035, 0.077)
+        * smooth(x.abs(), 0.171, 0.13)
+        * smooth(held, 0.26, 0.02);
+    mix(mul(axis, shift), delta, ridge / 3.)
+}
+
+#[derive(Clone, Copy)]
+enum Support {
+    Collar,
+    Arm,
+}
+
 /// Skin around a joint at a reference position.
 pub(super) struct Patch {
     pub(super) samples: Vec<Sample>,
@@ -373,15 +470,8 @@ impl Patch {
         let inner: Vec<_> = (0..count).filter(|&i| !rings[i].is_empty()).collect();
         let mut done = vec![0.; count];
         for _ in 0..5 {
-            let mut out = outward(&faces, count, |i| self.samples[i].point);
-            for _ in 0..6 {
-                let last = out.clone();
-                for &i in &inner {
-                    let near = (rings[i].iter())
-                        .fold([0.; 3], |sum, &(j, part, _)| add(sum, mul(last[j], part)));
-                    out[i] = mul(add(last[i], near), 0.5);
-                }
-            }
+            let normal = outward(&faces, count, |i| self.samples[i].point);
+            let mut out = soften(normal, &rings, &inner, 6);
             let mut lift = vec![0.; count];
             for &i in &inner {
                 out[i] = unit(out[i]);
@@ -408,6 +498,81 @@ impl Patch {
         }
     }
 
+    fn cover(&mut self, body: &Body, side: Side, support: Support) {
+        let rest = Bone::at_rest(body, side);
+        let shoulder = body.joints[side.arm()].head_m;
+        let bound: Vec<_> = self
+            .samples
+            .iter()
+            .map(|s| sub(body.vertices[s.index], shoulder))
+            .collect();
+        let reach = 0.36 * rest.size;
+        let (rings, faces) = self.links(body, |s| dist(body.vertices[s.index], shoulder) < reach);
+        let inner: Vec<_> = (0..self.samples.len())
+            .filter(|&i| !rings[i].is_empty())
+            .collect();
+        let count = self.samples.len();
+        // A single face normal can change direction sharply along the
+        // clavicle. Use the bisector of smoothed rest and posed normals.
+        let rest_out = soften(outward(&faces, count, |i| bound[i]), &rings, &inner, 4);
+        let now_out = soften(
+            outward(&faces, count, |i| self.samples[i].point),
+            &rings,
+            &inner,
+            6,
+        );
+        let mut correction = vec![[0.; 3]; count];
+        for &i in &inner {
+            let s = &self.samples[i];
+            let axis = unit(add(unit(rest_out[i]), unit(now_out[i])));
+            correction[i] = girdle_shift(
+                body.basis.points[s.index],
+                s.held,
+                sub(bound[i], s.point),
+                axis,
+                rest.size,
+            );
+        }
+        let correction = soften(correction, &rings, &inner, 4);
+        for &i in &inner {
+            let s = &mut self.samples[i];
+            let [x, _, z] = body.basis.points[s.index];
+            // Blend the two supports after diffusion, so neither the
+            // arm nor the midline takes a step at the edge of its field.
+            let blend = smooth(x.abs(), 0.05, 0.082);
+            let share = match support {
+                Support::Collar => 1. - blend,
+                Support::Arm => blend,
+            };
+            let fade = smooth(z, 1.558, 1.518) * smooth(x.abs(), 0., 0.024) * smooth(z, 1.28, 1.39);
+            let c = correction[i];
+            let n = unit(now_out[i]);
+            // Keep the head of the humerus covered even where the skin
+            // over the scapula gives inward. Taper the deltoid into the
+            // crease and down the upper arm in proportion to arm length.
+            let inward = dot(c, n).min(0.);
+            let retained = smooth(s.held, 0.04, 0.5);
+            let c = sub(c, mul(n, retained * inward));
+            let radius = length(bound[i]) / rest.size;
+            let pad = smooth(radius, 0.12, 0.04) * retained * 0.00715 * rest.size;
+            let fold = match support {
+                Support::Collar => 0.,
+                // A short arm carries the crease close to the joint.
+                Support::Arm => {
+                    smooth(rest.size, 0.85, 0.55)
+                        * 0.0035
+                        * rest.size
+                        * smooth(s.held, 0., 0.19)
+                        * smooth(radius, 0.12, 0.052)
+                }
+            };
+            s.point = add(
+                s.point,
+                mul(add(mul(c, fade), mul(n, pad * fade + fold)), share),
+            );
+        }
+    }
+
     pub(super) fn finish(self, rows: &mut Vec<(u32, Point)>) {
         for s in self.samples {
             let shift = sub(s.point, s.blended);
@@ -416,6 +581,19 @@ impl Patch {
             }
         }
     }
+}
+
+/// The medial portion rides on the collar alone. Fit it in a pose
+/// where the arm stays fixed relative to that bone.
+pub(super) fn fit_collar(body: &Body, key: usize) -> Pair {
+    let mut pair = Pair::default();
+    for (side, rows) in [Side::Left, Side::Right].into_iter().zip(&mut pair.0) {
+        let (rest, _) = reference(body, side, key);
+        let mut patch = Patch::new(body, side, (rest, Q::identity()));
+        patch.cover(body, side, Support::Collar);
+        patch.finish(rows);
+    }
+    pair
 }
 
 pub(super) fn fit(body: &Body, key: usize) -> Pair {
@@ -442,6 +620,7 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
         settle(&mut patch.samples, &rings, &faces, Settle::Fill);
         settle(&mut patch.samples, &rings, &faces, Settle::Even);
         patch.raise(body, side, relative);
+        patch.cover(body, side, Support::Arm);
         patch.finish(rows);
     }
     pair

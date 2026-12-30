@@ -1,6 +1,6 @@
 //! Bending the elbow. Blending two positions of the skin draws the joint in, so that the head of
 //! the radius comes out in the crease, and at a full bend forearm and upper arm cut through each
-//! other. At three angles let the skin turn about the hinge instead, keep each half of the arm on
+//! other. At five angles let the skin turn about the hinge instead, keep each half of the arm on
 //! its side of the plane that halves the bend, and let squeezed skin spread along the arm. Then
 //! the arm widens where the bend presses flesh out of it, until it has its volume back.
 use super::{
@@ -17,7 +17,7 @@ use crate::{
 
 /// Bends at which the skin is fitted, and the one from which it follows them, in degrees. The arm is drawn with a
 /// bend of 7. When this began at 20, an arm hanging at 17 lost up to 6 percent of its section above the elbow.
-pub(super) const BEND: [f64; 3] = [70., 110., 145.];
+pub(super) const BEND: [f64; 5] = [28., 70., 110., 128., 145.];
 const START: f64 = 8.;
 /// The skin this far from the hinge can move, in metres on a body of 1.8 m.
 const REACH: f64 = 0.26;
@@ -38,6 +38,18 @@ const WIDEST: f64 = 1.4;
 
 /// Area that a surface has in a plane through the origin.
 pub(super) fn section(faces: impl Iterator<Item = [Point; 3]>, way: Point) -> f64 {
+    area(faces, way, None)
+}
+
+/// Two arms of a deep bend can appear in a single closed section. Cut
+/// at the plane halfway between them. Its intersection with the section
+/// is a straight line. Taking the area about a point on that line makes
+/// the straight closing segment contribute exactly zero.
+fn area(
+    faces: impl Iterator<Item = [Point; 3]>,
+    way: Point,
+    crease: Option<(Point, Point)>,
+) -> f64 {
     let mut twice = 0.;
     for p in faces {
         let d = p.map(|v| dot(v, way));
@@ -47,11 +59,38 @@ pub(super) fn section(faces: impl Iterator<Item = [Point; 3]>, way: Point) -> f6
                 ends[usize::from(d[i] > 0.)] = Some(mix(p[i], p[j], d[i] / (d[i] - d[j])));
             }
         }
-        if let [Some(a), Some(b)] = ends {
-            twice += dot(cross(a, b), way);
+        let [Some(mut a), Some(mut b)] = ends else {
+            continue;
+        };
+        if let Some((axis, origin)) = crease {
+            a = sub(a, origin);
+            b = sub(b, origin);
+            let (x, y) = (dot(a, axis), dot(b, axis));
+            if x < 0. && y < 0. {
+                continue;
+            }
+            if x < 0. || y < 0. {
+                let edge = mix(a, b, x / (x - y));
+                if x < 0. {
+                    a = edge;
+                } else {
+                    b = edge;
+                }
+            }
         }
+        twice += dot(cross(a, b), way);
     }
     0.5 * twice.abs()
+}
+
+/// Coordinates relative to the cutting plane's centre on the bone.
+fn partition(way: Point, other: Point, station: f64) -> Option<(Point, Point)> {
+    let cosine = dot(way, other);
+    if cosine <= -0.9 {
+        return None;
+    }
+    let toward = sub(other, mul(way, cosine));
+    Some((sub(way, other), mul(toward, station / (1. + cosine))))
 }
 
 /// The bend between upper arm and forearm. Turning the palm does not change it.
@@ -76,21 +115,24 @@ pub(super) fn weights(body: &Body, frame: &Frame, joint: usize) -> [f64; BEND.le
             (bend - previous) / (angle - previous)
         };
         previous = angle;
-        // What blending cuts off grows faster than the angle.
-        if angle == BEND[0] { t.powf(1.3) } else { t }
+        t
     });
     std::array::from_fn(|k| knots[k] - knots.get(k + 1).unwrap_or(&0.))
 }
 
 /// The turn of the elbow joint for one of the fitted bends, with the palm facing the thigh.
 pub(crate) fn reference(body: &Body, side: Side, key: usize) -> Q {
+    hinge(body, side, BEND[key])
+}
+
+fn hinge(body: &Body, side: Side, angle: f64) -> Q {
     let joint = side.arm();
     let lower = arc(direction(body, joint), DOWN);
     let fore = rot(lower, direction(body, joint + 2));
     let straight = compose(arc(fore, DOWN), lower);
     compose(
         inverse(lower),
-        compose(axis([1., 0., 0.], -BEND[key]), straight),
+        compose(axis([1., 0., 0.], -angle), straight),
     )
 }
 
@@ -172,16 +214,28 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
                 patch.samples[i].point = part(i, add(p, mul(step, ease)));
             }
         }
+        // At the last part of the bend the point of the ulna
+        // reaches the crease. Carry both banks away from it together.
+        let fold = 0.018 * size * smooth(angle, 90., 145.);
+        for (s, &along) in patch.samples.iter_mut().zip(&along) {
+            let bearing = dot(s.point, inward) / size;
+            let cover = smooth(bearing, -0.012, 0.02) * smooth(along.abs(), 0.085, 0.009);
+            s.point = add(s.point, mul(inward, fold * cover));
+        }
         // Each half of the arm with a little of the other, and its bone when straight and bent.
-        let halves = [(-1., straight, fore), (1., up, up)].map(|(half, rest, bent)| {
+        let halves = [-1., 1.].map(|half| {
             let own = |f: &&[usize; 3]| f.iter().all(|&i| half * along[i] > -0.025);
-            let own: Vec<_> = faces.iter().filter(own).copied().collect();
-            (own, rest, bent)
+            faces.iter().filter(own).copied().collect::<Vec<_>>()
         });
         let areas = |bent: bool, points: &[Point]| -> [f64; SECTIONS] {
             std::array::from_fn(|k| {
-                let (own, rest, now) = &halves[usize::from(k > MIDDLE)];
-                let way = if bent { *now } else { *rest };
+                let arm = usize::from(k > MIDDLE);
+                let own = &halves[arm];
+                let way = if bent {
+                    [fore, up][arm]
+                } else {
+                    [straight, up][arm]
+                };
                 let at = mul(way, STEP * k.abs_diff(MIDDLE) as f64 * size);
                 section(own.iter().map(|f| f.map(|i| sub(points[i], at))), way)
             })
@@ -193,7 +247,7 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
                 .map(|[a, b, c]| dot(a, cross(b, c)) / 6.)
                 .sum()
         };
-        let slim: Vec<_> = patch.samples.iter().map(|s| s.point).collect();
+        let mut slim: Vec<_> = patch.samples.iter().map(|s| s.point).collect();
         for _ in 0..2 {
             let now: Vec<_> = patch.samples.iter().map(|s| s.point).collect();
             let now = areas(true, &now);
@@ -225,12 +279,35 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
                 s.point = add(s.point, mul(spin, ease * aside));
             }
         }
-        // All of this went along the hinge, so the volume grows in step with the share taken.
-        let broad: Vec<_> = patch.samples.iter().map(|s| s.point).collect();
+        // An oblique slice through the bind pose is not a section
+        // through a straight arm. Set both candidate profiles against
+        // the latter before deciding how much of the bulk to restore.
+        let zero = hinge(body, side, 0.);
+        let line: Vec<_> = patch
+            .samples
+            .iter()
+            .zip(&rest)
+            .map(|(s, &p)| mix(p, rot(zero, p), s.held))
+            .collect();
+        let mut broad: Vec<_> = patch.samples.iter().map(|s| s.point).collect();
+        for profile in [&mut slim, &mut broad] {
+            match_sections(
+                profile,
+                &along,
+                &faces,
+                &line,
+                [rot(zero, straight), up],
+                [fore, up],
+                size,
+            );
+        }
         let [least, most] = [&slim, &broad].map(|p| bulk(p));
-        let share = ((bulk(&rest) - least) / (most - least).max(1e-9)).clamp(0., 1.);
-        for (s, slim) in patch.samples.iter_mut().zip(slim) {
-            s.point = add(slim, mul(sub(s.point, slim), share));
+        // At full bend a little of the volume is lost again between
+        // reference turns and in the taper back to the unmodified arm.
+        let aim = bulk(&rest) * (1. + 0.008 * smooth(angle, 105., 138.));
+        let share = ((aim - least) / (most - least).max(1e-9)).clamp(0., 1.);
+        for ((s, a), b) in patch.samples.iter_mut().zip(slim).zip(broad) {
+            s.point = mix(a, b, share);
         }
         for (s, along) in patch.samples.iter_mut().zip(along) {
             let shift = mul(sub(s.point, s.blended), smooth(along.abs(), 0.25, 0.19));
@@ -241,10 +318,260 @@ pub(super) fn fit(body: &Body, key: usize) -> Pair {
     pair
 }
 
+/// Fit against a straight arm. A plane 60 mm from the hinge cuts
+/// different parts of an adult and a child. Measure both that plane
+/// and the corresponding plane on a person of 1.8 m. Keep the crease
+/// still and return flesh to the back and sides, with a smooth transition
+/// between the two measurements when their planes are close together.
+fn match_sections(
+    points: &mut [Point],
+    along: &[f64],
+    faces: &[[usize; 3]],
+    straight: &[Point],
+    before: [Point; 2],
+    after: [Point; 2],
+    size: f64,
+) {
+    let stations = [0.06 * size, 0.06];
+    let areas = |points: &[Point], axes: [Point; 2]| {
+        [0, 1].map(|arm| {
+            let axis = axes[arm];
+            stations.map(|d| {
+                let at = mul(axis, d);
+                area(
+                    faces.iter().map(|f| f.map(|i| sub(points[i], at))),
+                    axis,
+                    partition(axis, axes[1 - arm], d),
+                )
+            })
+        })
+    };
+    let full = areas(straight, before);
+    let [fore, up] = after;
+    let across = unit(cross(up, fore));
+    let inward = unit(add(up, fore));
+    let towards = after.map(|axis| unit(sub(inward, mul(axis, dot(inward, axis)))));
+    let centre = 0.5 * (stations[0] + stations[1]);
+    let extent = (stations[1] - stations[0]).abs().max(0.014 * size);
+    let slope = if size == 1. {
+        0.
+    } else {
+        (1. - size).signum() / extent
+    };
+    // Leave a little room for the arm turning between stations.
+    for _ in 0..6 {
+        let now = areas(points, after);
+        let short = [0, 1].map(|arm| {
+            [0, 1].map(|i| (0.99 * full[arm][i] / now[arm][i].max(1e-9) - 1.).clamp(-0.15, 0.34))
+        });
+        for (p, &along) in points.iter_mut().zip(along) {
+            let arm = usize::from(along > 0.);
+            let at = dot(*p, after[arm]);
+            let pad = stations.map(|x| smooth((at - x).abs() / size, 0.053, 0.005));
+            let ease = pad[0].max(pad[1])
+                * smooth(along.abs(), 0.004, 0.030)
+                * smooth(along.abs(), 0.193, 0.145);
+            let t = (0.5 + (at - centre) * slope).clamp(0., 1.);
+            let change = (1. - t) * short[arm][0] + t * short[arm][1];
+            // Share 42% across the hinge. The rest moves only half
+            // the circumference, the surface facing away from the fold.
+            let side = dot(*p, across);
+            let back = dot(*p, towards[arm]).min(0.);
+            let correction = add(
+                mul(across, 0.42 * side),
+                mul(towards[arm], 2. * 0.58 * back),
+            );
+            *p = add(*p, mul(correction, ease * change * 0.62));
+        }
+    }
+}
+
+/// The turn shared by the two forearm joints, in degrees. The first
+/// joint also carries the bend, so read the second. Equivalent
+/// quaternions q and -q give exactly the same signed turn.
+fn roll(body: &Body, frame: &Frame, joint: usize) -> f64 {
+    let q = frame.local[joint + 3];
+    let along = dot(direction(body, joint + 2), [q.x, q.y, q.z]) * q.w.signum();
+    2. * along.atan2(q.w.abs()).to_degrees()
+}
+
+/// The near-straight arm, then indices into BEND. The last two
+/// stations let the point of the elbow stay put as the crease folds.
+pub(super) const ROLL: [Option<usize>; 4] = [None, Some(1), Some(3), Some(4)];
+const HALF: f64 = 40.;
+pub(crate) const TURN: [f64; 2] = [-HALF, HALF];
+pub(super) const TURNS: usize = 2 * ROLL.len();
+pub(super) const CHANNELS: usize = 3 * ROLL.len();
+
+fn roll_angle(station: usize) -> f64 {
+    ROLL[station].map_or(0., |k| BEND[k])
+}
+
+/// The two end poses contain both swing (sin) and shortening (1 - cos).
+/// Between them the swing grows faster. Apply the turn on its own side
+/// and undo the excess shortening with a third channel, minus the mean
+/// of the two end poses. The three coefficients stay in [0,1] even in
+/// a viewer which cannot extrapolate beyond a morph target.
+/// A small turn, up to that of the hanging arm, needs no correction.
+pub(super) fn rolls(body: &Body, frame: &Frame, joint: usize) -> [f64; CHANNELS] {
+    let mut weights = [0.; CHANNELS];
+    let turn = roll(body, frame, joint);
+    if turn.abs() <= 6. + 1e-9 {
+        return weights;
+    }
+    let end = HALF.to_radians();
+    let angle = turn.clamp(-HALF, HALF).to_radians();
+    let scale = smooth(turn.abs(), 6., 14.);
+    let even = (1. - angle.cos()) / (1. - end.cos()) * scale;
+    let odd = angle.sin() / end.sin() * scale;
+    let bend = bend(body, frame, joint);
+    let mut prior = 0.;
+    for station in 1..ROLL.len() {
+        let next = roll_angle(station);
+        if bend <= next + 1e-9 || station == ROLL.len() - 1 {
+            let t = ((bend - prior) / (next - prior)).clamp(0., 1.);
+            for (k, part) in [(station - 1, 1. - t), (station, t)] {
+                for (i, arc) in [-odd, odd, odd.abs() - even].into_iter().enumerate() {
+                    let w = arc * part;
+                    if w > 1e-10 {
+                        weights[3 * k + i] = w;
+                    }
+                }
+            }
+            break;
+        }
+        prior = next;
+    }
+    weights
+}
+
+/// A bend with a turn of the palm. These are the same two joint
+/// rotations that the skin uses, in the bind frame of each arm.
+pub(crate) fn rolled(body: &Body, side: Side, station: usize, turn: f64) -> [Q; 2] {
+    let base = hinge(body, side, roll_angle(station));
+    let half = axis(direction(body, side.arm() + 2), turn);
+    [compose(base, half), half]
+}
+
+/// The skin over the elbow moves much less than the shaft. Work out
+/// what displacement before skinning will let the skin follow the
+/// bend at the hinge and take up the turn farther down the forearm.
+/// Fit just the difference from the same bend without the turn.
+pub(super) fn unroll(body: &Body, key: usize, neutral: Option<&Pair>) -> Pair {
+    // Through a full bend the banks can meet more than 120 mm from
+    // the hinge. Ease into the shaft's full turn beyond that contact.
+    const LENGTH_M: f64 = 0.165;
+    let station = key / 2;
+    let twist = TURN[key % 2];
+    let mut result = Pair::default();
+    for (which, side) in [Side::Left, Side::Right].into_iter().enumerate() {
+        let j = side.arm();
+        let elbow = body.joints[j + 2].head_m;
+        let size = dist(body.joints[j].head_m, elbow) / LENGTH;
+        let up = mul(direction(body, j), -1.);
+        let way = direction(body, j + 2);
+        let base = hinge(body, side, roll_angle(station));
+        let [full, half] = rolled(body, side, station, twist);
+        let mut rest = body.vertices.to_vec();
+        if let Some(pair) = neutral {
+            pair.apply(&mut rest, which, 1.);
+        }
+        let patch = Patch::gather(body, |i, row| {
+            if body.basis.regions[i] != Region::Arm || body.basis.points[i][0] * side.sign() <= 0. {
+                return None;
+            }
+            let r = sub(body.vertices[i], elbow);
+            let distance = dot(r, up).abs() / size;
+            if length(r) > 0.24 * size || distance >= LENGTH_M {
+                return None;
+            }
+            let forearm = Sample::part(row, j + 2..j + 24);
+            if forearm < 1e-6 {
+                return None;
+            }
+            let distal = Sample::part(row, j + 3..j + 24) / forearm;
+            let combine = |p: Point| mix(p, rot(full, mix(p, rot(half, p), distal)), forearm);
+            let p = sub(rest[i], elbow);
+            let fixed = 0.96 * smooth(distance, LENGTH_M, 0.32 * LENGTH_M);
+            let bent = compose(base, axis(way, twist * (1. + distal) * (1. - fixed)));
+            let fade = smooth(distance, LENGTH_M, 0.72 * LENGTH_M);
+            let target = mix(combine(p), mix(p, rot(bent, p), forearm), fade);
+            Some(Sample::blend(i, p, forearm, combine, target))
+        });
+        patch.finish(&mut result.0[which]);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Pose, math::normals, parse};
+
+    #[test]
+    fn a_section_closes_across_the_crease_even_when_the_cut_is_off_centre() {
+        // Open tube with a 120 x 40 mm rectangular section. Only
+        // part of it belongs to this side of the fold. The closing
+        // segment on the crease must count towards its area.
+        let rim = [[-0.03, -0.02], [0.09, -0.02], [0.09, 0.02], [-0.03, 0.02]];
+        let mut faces = Vec::new();
+        for i in 0..4 {
+            let [x, y] = rim[i];
+            let [u, v] = rim[(i + 1) % 4];
+            let a = [x, y, -0.01];
+            let b = [u, v, 0.01];
+            faces.extend([[a, [u, v, -0.01], b], [a, b, [x, y, 0.01]]]);
+        }
+        let way = [0., 0., 1.];
+        let cut = |other| area(faces.iter().copied(), way, partition(way, other, 0.06));
+        assert!((cut([0., 0., -1.]) - 0.0048).abs() < 1e-12);
+        // The two bisectors cut at x = 60 mm and 30 mm respectively.
+        assert!((cut([1., 0., 0.]) - 0.0036).abs() < 1e-12);
+        assert!((cut([0.8, 0., 0.6]) - 0.0024).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_partial_roll_follows_the_arc_on_both_sides_of_every_knot() {
+        let body = Body::fit(&parse("26y woman 165cm 60kg").unwrap()).unwrap();
+        let joint = Side::Left.arm();
+        let end = HALF.to_radians();
+        for bend in [0., 35., 70., 98., 128., 136., 145.] {
+            for turn in [-75_f64, -40., -12., 0., 40., 80.] {
+                let mut p = Pose::preset("stand").unwrap();
+                p.edit(&format!("left.elbow={bend}")).unwrap();
+                p.edit(&format!("left.pronate={turn}")).unwrap();
+                let mut frame = body.pose(&p).unwrap();
+                let w = rolls(&body, &frame, joint);
+                assert!(w.iter().all(|x| (0.0..=1.).contains(x)));
+                assert_eq!(rolls(&body, &frame, Side::Right.arm()), [0.; CHANNELS]);
+                if turn.abs() <= 12. {
+                    assert_eq!(w, [0.; CHANNELS]);
+                } else {
+                    let angle = (0.5 * turn).to_radians();
+                    let mut swing = 0.;
+                    let mut loss = 0.;
+                    let mut moment = 0.;
+                    let (stations, rest) = w.as_chunks::<3>();
+                    assert!(rest.is_empty());
+                    for (k, &[negative, positive, arc]) in stations.iter().enumerate() {
+                        assert_eq!(negative * positive, 0.);
+                        let step = (positive - negative) * end.sin();
+                        swing += step;
+                        loss += (positive + negative - arc) * (1. - end.cos());
+                        moment += roll_angle(k) * step;
+                    }
+                    assert!((swing - angle.sin()).abs() < 1e-9);
+                    assert!((loss - (1. - angle.cos())).abs() < 1e-9);
+                    assert!((moment - bend * swing).abs() < 1e-8);
+                }
+                for k in [joint + 2, joint + 3] {
+                    let q = frame.local[k];
+                    frame.local[k] = Q::new(-q.x, -q.y, -q.z, -q.w);
+                    assert_eq!(rolls(&body, &frame, joint), w);
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_the_bend_drives_the_fields() {
@@ -256,8 +583,8 @@ mod tests {
             }
             weights(&b, &b.pose(&p).unwrap(), Side::Left.arm())
         };
-        assert_eq!(weights(&b, &b.bind_frame(), 50), [0.; 3]);
-        assert_eq!(at(&["left.elbow=8"]), [0.; 3]);
+        assert_eq!(weights(&b, &b.bind_frame(), 50), [0.; BEND.len()]);
+        assert_eq!(at(&["left.elbow=8"]), [0.; BEND.len()]);
         assert!(at(&[])[0] > 0.);
         for (key, angle) in BEND.into_iter().enumerate() {
             let w = at(&[&format!("left.elbow={angle}")]);
@@ -267,7 +594,7 @@ mod tests {
                 "left.shoulder=60",
                 "left.arm_twist=30",
             ]);
-            for k in 0..3 {
+            for k in 0..BEND.len() {
                 assert!(
                     (w[k] - f64::from(k == key)).abs() < 1e-6,
                     "{angle} {k} {w:?}"

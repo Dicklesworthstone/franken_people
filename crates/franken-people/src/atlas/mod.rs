@@ -11,6 +11,7 @@ mod export;
 mod hip_tests;
 mod limb;
 mod transfer;
+pub(crate) use limb::shoulder_distance;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
 pub const ATLAS_SHA256: &str = "3ec8459325c1b871209d849771ccc1478c27cb7c895745d072eea6086afe3e8b";

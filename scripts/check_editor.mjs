@@ -24,7 +24,9 @@ const server = spawn(process.execPath,[path.join(root,'scripts/studio.mjs'),'--f
   {stdio:['ignore','pipe','inherit']});
 /** The shape corrections of a squat with the arms held forward, in the order of the export. */
 const bends=['Hip.L','Knee.L','Hip.R','Knee.R','Fold.L','Fold.R','Groin.L','Groin.R','Reach.L','Reach.R',
-  'Elbow.L','Elbow.R','Crook.L','Crook.R'];
+  'Lift.L','Lift.R','Collar.L','Collar.R','Shrug.L','Shrug.R','Rise.L','Rise.R',
+  'StraightRollNeg.R','StraightRollPos.L','StraightRollArc.L','StraightRollArc.R',
+  'ElbowRollNeg.R','ElbowRollPos.L','ElbowRollArc.L','ElbowRollArc.R'];
 let browser;
 
 // Read the vertices of one closed polygon. Browser path lengths use float
@@ -578,9 +580,22 @@ async function check(url) {
   for (const row of mid.scene.weights) {
     assert.equal(row.length,bends.length);
     assert(row.slice(0,4).every(x=>x>0));
-    assert(row.slice(4,10).every(x=>x>0 && x<=1));
-    // The squat bends the elbows to 110 degrees, where the second elbow target takes over.
-    assert(row.slice(10).every((x,i)=>Math.abs(x-[0,0,1,1][i])<1e-6));
+    assert(row.every(x=>x>=0 && x<=1));
+    assert(row.slice(4,8).every(x=>x>0));
+    // At the bottom both arms reach forward 110 degrees, between the
+    // 100 and 126 degree fits. The collarbones rise with the arm.
+    const lift=(110-100)/(126-100);
+    const shrug=(Math.hypot(110,8)-Math.hypot(100,6))/(Math.hypot(126,6)-Math.hypot(100,6));
+    // Each elbow is bent just 8 degrees. Its bend correction is zero,
+    // but the palm turns 78 degrees, shared between two forearm joints.
+    const rad=Math.PI/180;
+    const swing=Math.sin(39*rad)/Math.sin(40*rad);
+    const arc=swing-(1-Math.cos(39*rad))/(1-Math.cos(40*rad));
+    const roll=t=>[swing*t,swing*t,arc*t,arc*t];
+    const expected=[1-lift,1-lift,lift,lift,1-shrug,1-shrug,shrug,shrug,0,0,
+      ...roll(1-8/70),...roll(8/70)];
+    assert.equal(row.slice(8).length,expected.length);
+    row.slice(8).forEach((w,i)=>assert(Math.abs(w-expected[i])<1e-6,bends[8+i]));
   }
   await page.locator('#inspect').evaluate(node=>node.scrollTo(0,0));
   await capture('squat');

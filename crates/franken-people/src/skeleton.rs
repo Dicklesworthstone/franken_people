@@ -224,7 +224,7 @@ mod tests {
                     let points = fit.bind(e, &atlas.mesh(&e.id).unwrap());
                     // Only a few points of these reach the skin, so none may be skipped.
                     let budget = match e.id.trim_end_matches(['L', 'R']) {
-                        "FEMUR_" | "HIP_BONE_" => points.len(),
+                        "FEMUR_" | "HIP_BONE_" | "SCAPULA_" | "CLAVICLE_" => points.len(),
                         _ => 600,
                     };
                     let c = skin
@@ -252,6 +252,55 @@ mod tests {
                 s.spawn(move || check(desc));
             }
         });
+    }
+
+    #[test]
+    fn the_shoulder_girdle_stays_covered_in_a_forward_reach() {
+        let atlas = Atlas::open(PACK).unwrap();
+        // Thin cover on the adult clavicle, a broad shoulder on the
+        // heavier build and a proportionally large blade during growth.
+        for desc in [
+            "28y man 178cm 78kg 8% body fat",
+            "28y man 178cm 130kg",
+            "3y girl 95cm 11kg",
+        ] {
+            let b = body(desc);
+            let fit = Registration::new(&b);
+            let bones = [
+                "CLAVICLE_L",
+                "CLAVICLE_R",
+                "SCAPULA_L",
+                "SCAPULA_R",
+                "HUMERUS_L",
+                "HUMERUS_R",
+            ]
+            .map(|id| {
+                let bone = atlas.elements().iter().find(|e| e.id == id).unwrap();
+                (id, fit.bind(bone, &atlas.mesh(id).unwrap()))
+            });
+            for lift in [90., 110., 135., 150.] {
+                let mut pose = Pose::preset("stand").unwrap();
+                for side in ["left", "right"] {
+                    for (name, angle) in [
+                        ("shoulder", lift),
+                        ("abduct", 8.),
+                        ("elbow", 8.),
+                        ("pronate", 78.),
+                    ] {
+                        pose.set(&format!("{side}.{name}"), angle).unwrap();
+                    }
+                }
+                let frame = b.pose(&pose).unwrap();
+                let skin = b.collider(&frame).unwrap();
+                for (id, bone) in &bones {
+                    let points = fit.pose(bone, &frame).unwrap();
+                    let c = skin.containment(&points, points.len()).unwrap();
+                    assert_eq!(c.tested, points.len());
+                    assert_eq!(c.ambiguous, 0);
+                    assert_eq!(c.outside, 0, "{desc} {lift} {id} {c:?}");
+                }
+            }
+        }
     }
 
     #[test]

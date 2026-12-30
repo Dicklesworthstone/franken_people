@@ -64,6 +64,21 @@ const SITES: [(usize, Point); 28] = [
     (56, [0.424, -0.0656, 0.8529]),
 ];
 
+/// Distance in the drawn body to the shallow part of either shoulder
+/// bone. Use the same landmarks that carry the rest fit.
+pub(crate) fn shoulder_distance([x, y, z]: Point) -> f64 {
+    let p = [x.abs(), y, z];
+    SITES
+        .iter()
+        .filter(|(k, _)| *k == FIRST || *k == FIRST + 1)
+        .map(|&(_, site)| {
+            let d = sub(p, site);
+            dot(d, d)
+        })
+        .fold(f64::INFINITY, f64::min)
+        .sqrt()
+}
+
 #[derive(Clone, Copy)]
 struct Limb {
     rest: Point,

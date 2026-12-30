@@ -76,7 +76,7 @@ impl Body {
             .map(|s| self.envelope_weights(&s.frame))
             .collect();
         let active: Vec<_> = (0..NAMES.len())
-            .filter(|&i| frames.iter().any(|f| f[i] > 0.))
+            .filter(|&i| frames.iter().any(|f| f[i] != 0.))
             .collect();
         if active.is_empty() {
             return;
@@ -203,6 +203,41 @@ mod tests {
     fn document(glb: &[u8]) -> Value {
         let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
         serde_json::from_slice(&glb[20..20 + length]).unwrap()
+    }
+
+    #[test]
+    fn a_partial_turn_has_bounded_weights_and_an_arc_correction() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let mut pose = Pose::default();
+        for side in ["left", "right"] {
+            pose.set(&format!("{side}.abduct"), 15.).unwrap();
+        }
+        pose.set("left.pronate", 40.).unwrap();
+        let frame = body.pose(&pose).unwrap();
+        let single = document(&body.posed_glb(&frame).unwrap());
+        let mesh = &single["meshes"][0];
+        let targets = &mesh["primitives"][0]["targets"];
+        let names = &mesh["extras"]["targetNames"];
+        assert_eq!(names, &json!(["StraightRollPos.L", "StraightRollArc.L"]));
+        let turn = 20_f64.to_radians();
+        let swing = turn.sin() / (2. * turn).sin();
+        let shrink = (1. - turn.cos()) / (1. - (2. * turn).cos());
+        for (i, expected) in [swing, swing - shrink].into_iter().enumerate() {
+            let weight = mesh["weights"][i].as_f64().unwrap();
+            assert!((0.0..=1.0).contains(&weight));
+            assert!((weight - expected).abs() < 1e-6);
+        }
+        for i in 0..2 {
+            for field in ["POSITION", "NORMAL"] {
+                let index = targets[i][field].as_u64().unwrap() as usize;
+                assert!(
+                    single["accessors"][index]["sparse"]["count"]
+                        .as_u64()
+                        .unwrap()
+                        > 1
+                );
+            }
+        }
     }
 
     #[test]

@@ -16,28 +16,85 @@ mod flank;
 mod hip;
 mod knee;
 mod shoulder;
-pub(crate) use elbow::reference as elbow_reference;
+pub(crate) use elbow::{TURN, reference as elbow_reference, rolled};
 pub(crate) use flank::reference as flank_reference;
 use knee::Knees;
 pub(crate) use knee::{knots as knee_knots, weights as knee_weights};
 pub(crate) use shoulder::reference as reach_reference;
 
-pub(crate) const NAMES: [&str; 26] = [
-    "Hip.L", "Knee.L", "Hip.R", "Knee.R", "Fold.L", "Fold.R", "Deep.L", "Deep.R", "Groin.L",
-    "Groin.R", "Reach.L", "Reach.R", "Lift.L", "Lift.R", "High.L", "High.R", "Flank.L", "Flank.R",
-    "Elbow.L", "Elbow.R", "Crook.L", "Crook.R", "Clasp.L", "Clasp.R", "Ribs", "Belly",
+pub(crate) const NAMES: [&str; BREATH[1] + 1] = [
+    "Hip.L",
+    "Knee.L",
+    "Hip.R",
+    "Knee.R",
+    "Fold.L",
+    "Fold.R",
+    "Deep.L",
+    "Deep.R",
+    "Groin.L",
+    "Groin.R",
+    "Reach.L",
+    "Reach.R",
+    "Lift.L",
+    "Lift.R",
+    "High.L",
+    "High.R",
+    "Flank.L",
+    "Flank.R",
+    "Collar.L",
+    "Collar.R",
+    "Shrug.L",
+    "Shrug.R",
+    "Overhead.L",
+    "Overhead.R",
+    "Rise.L",
+    "Rise.R",
+    "Elbow.L",
+    "Elbow.R",
+    "Crook.L",
+    "Crook.R",
+    "Close.L",
+    "Close.R",
+    "Clasp.L",
+    "Clasp.R",
+    "StraightRollNeg.L",
+    "StraightRollNeg.R",
+    "StraightRollPos.L",
+    "StraightRollPos.R",
+    "StraightRollArc.L",
+    "StraightRollArc.R",
+    "ElbowRollNeg.L",
+    "ElbowRollNeg.R",
+    "ElbowRollPos.L",
+    "ElbowRollPos.R",
+    "ElbowRollArc.L",
+    "ElbowRollArc.R",
+    "CloseRollNeg.L",
+    "CloseRollNeg.R",
+    "CloseRollPos.L",
+    "CloseRollPos.R",
+    "CloseRollArc.L",
+    "CloseRollArc.R",
+    "ClaspRollNeg.L",
+    "ClaspRollNeg.R",
+    "ClaspRollPos.L",
+    "ClaspRollPos.R",
+    "ClaspRollArc.L",
+    "ClaspRollArc.R",
+    "Ribs",
+    "Belly",
 ];
 /// Channels whose weight is a volume of air in litres.
-pub(crate) const BREATH: [usize; 2] = [
-    ELBOW + 2 * elbow::BEND.len(),
-    ELBOW + 2 * elbow::BEND.len() + 1,
-];
+pub(crate) const BREATH: [usize; 2] = [ROLL + 2 * elbow::CHANNELS, ROLL + 2 * elbow::CHANNELS + 1];
 pub(crate) type Channels = [f64; NAMES.len()];
 /// The first shoulder channel. Two follow for each elevation, then those of an arm at the flank
-/// and two for each bend of the elbow.
+/// and two per clavicle elevation and per elbow bend.
 pub(crate) const REACH: usize = 10;
 pub(crate) const FLANK: usize = REACH + 2 * shoulder::REACH.len();
-pub(crate) const ELBOW: usize = FLANK + 2;
+pub(crate) const COLLAR: usize = FLANK + 2;
+pub(crate) const ELBOW: usize = COLLAR + 2 * shoulder::REACH.len();
+/// Each roll station carries both directions and an arc correction, left then right.
+pub(crate) const ROLL: usize = ELBOW + 2 * elbow::BEND.len();
 
 /// Bind-space fields for this fit. A stationary model pays for none of them.
 #[derive(Default)]
@@ -46,7 +103,9 @@ pub(crate) struct Bends {
     hips: OnceLock<Pair>,
     shoulders: [OnceLock<Pair>; shoulder::REACH.len()],
     flanks: OnceLock<Pair>,
+    collars: [OnceLock<Pair>; shoulder::REACH.len()],
     elbows: [OnceLock<Pair>; elbow::BEND.len()],
+    rolls: [OnceLock<Pair>; elbow::TURNS],
     breath: OnceLock<Pair>,
 }
 
@@ -191,9 +250,20 @@ impl Body {
                 output[REACH + 2 * k + side] = weight;
             }
             output[FLANK + side] = flank::weight(self, frame, 50 + side * 26);
+            let collar =
+                shoulder::collar_weights(frame, [crate::Side::Left, crate::Side::Right][side]);
+            for (k, weight) in collar.into_iter().enumerate() {
+                output[COLLAR + 2 * k + side] = weight;
+            }
             let bend = elbow::weights(self, frame, 50 + side * 26);
             for (k, weight) in bend.into_iter().enumerate() {
                 output[ELBOW + 2 * k + side] = weight;
+            }
+            for (k, weight) in elbow::rolls(self, frame, 50 + side * 26)
+                .into_iter()
+                .enumerate()
+            {
+                output[ROLL + 2 * k + side] = weight;
             }
         }
         for (channel, litres) in BREATH.into_iter().zip(breath::weights(frame.breath_l)) {
@@ -229,6 +299,13 @@ impl Body {
                     shoulders.apply(out.to_mut(), side, reach);
                 }
             }
+            for (key, cache) in self.bends.collars.iter().enumerate() {
+                let rise = weights[COLLAR + 2 * key + side];
+                if rise != 0. {
+                    let collars = cache.get_or_init(|| shoulder::fit_collar(self, key));
+                    collars.apply(out.to_mut(), side, rise);
+                }
+            }
             let hang = weights[FLANK + side];
             if hang != 0. {
                 let flanks = self.bends.flanks.get_or_init(|| flank::fit(self));
@@ -239,6 +316,21 @@ impl Body {
                 if bend != 0. {
                     let elbows = cache.get_or_init(|| elbow::fit(self, key));
                     elbows.apply(out.to_mut(), side, bend);
+                }
+            }
+            for (k, cache) in self.bends.rolls.iter().enumerate() {
+                // Subtract the mean of the two turns for the arc correction.
+                // Only the export needs a separate field for that mean.
+                let start = ROLL + 6 * (k / 2) + side;
+                let weight = weights[start + 2 * (k % 2)] - 0.5 * weights[start + 4];
+                if weight != 0. {
+                    let roll = cache.get_or_init(|| {
+                        let neutral = elbow::ROLL[k / 2].map(|key| {
+                            self.bends.elbows[key].get_or_init(|| elbow::fit(self, key))
+                        });
+                        elbow::unroll(self, k, neutral)
+                    });
+                    roll.apply(out.to_mut(), side, weight);
                 }
             }
         }
@@ -300,7 +392,7 @@ mod tests {
         p.set("left.elbow", 0.).unwrap();
         p.set("right.elbow", 105.).unwrap();
         let bent = weights(&p);
-        assert!(bent[ELBOW..BREATH[0]].iter().any(|&w| w > 0.));
+        assert!(bent[ELBOW..ROLL].iter().any(|&w| w > 0.));
         assert_eq!(bent[BREATH[0]..], [0., 0.]);
         p.breath_l = 0.5;
         let both = weights(&p);
@@ -311,6 +403,45 @@ mod tests {
         let air = weights(&p);
         assert_eq!(both[BREATH[0]..], air[BREATH[0]..]);
         assert!(air[ELBOW..BREATH[0]].iter().all(|&w| w == 0.));
+    }
+
+    #[test]
+    fn a_rising_clavicle_carries_its_own_side_of_the_chest() {
+        let body = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        for (offset, side) in [crate::Side::Left, crate::Side::Right]
+            .into_iter()
+            .enumerate()
+        {
+            let mut frame = body.bind_frame();
+            let pivot = side.arm() - 2;
+            for key in 0..shoulder::REACH.len() {
+                let (back, upper) = reach_reference(&body, side, key);
+                frame.local[pivot] = crate::rig::inverse(back);
+                frame.local[side.arm()] = Q::identity();
+                let raised = body.envelope_weights(&frame);
+                let channel = COLLAR + 2 * key + offset;
+                assert_eq!(raised[channel], 1.);
+                assert!(raised[REACH..FLANK].iter().all(|&w| w == 0.));
+                let mut test = [0.; NAMES.len()];
+                test[channel] = 1.;
+                let inner = body.envelope_bind(test);
+                let mut chest = 0;
+                for (i, p) in inner.iter().enumerate() {
+                    if *p != body.vertices[i] {
+                        let [x, _, z] = body.basis.points[i];
+                        assert!(
+                            x * side.sign() > 0. && x.abs() < 0.082 && (1.28..1.558).contains(&z)
+                        );
+                        chest += usize::from(x.abs() < 0.05);
+                    }
+                }
+                assert!(chest > 0);
+                frame.local[side.arm()] = upper;
+                let reaching = body.envelope_weights(&frame);
+                assert_eq!(raised[COLLAR..ELBOW], reaching[COLLAR..ELBOW]);
+                assert!(reaching[REACH + 2 * key + offset] > 0.99);
+            }
+        }
     }
 
     #[test]
@@ -378,7 +509,7 @@ mod tests {
                 assert!(limb > 0 && torso > 0);
             }
             // A bent elbow moves skin of its own arm and nothing else.
-            for index in [ELBOW + 1, ELBOW + 3, ELBOW + 5] {
+            for index in (ELBOW + 1..ROLL).step_by(2) {
                 let mut isolated = [0.; NAMES.len()];
                 isolated[index] = 1.;
                 let bent = b.envelope_bind(isolated);
