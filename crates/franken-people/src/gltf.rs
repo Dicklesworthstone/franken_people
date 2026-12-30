@@ -2,6 +2,7 @@
 use crate::{Body, Error, Frame, JOINTS, MAX_SAMPLES, Point, Result, Sample, math::Q};
 use serde_json::{Value, json};
 mod flexion;
+mod hold;
 mod shading;
 mod support;
 mod weights;
@@ -179,7 +180,34 @@ impl Body {
         samples: &[Sample],
         weights: Weights,
     ) -> Result<(Vec<u8>, Option<Value>)> {
+        self.export_body(samples, weights, None)
+    }
+
+    /// Request a fixed two-sole hold on the packed surface. Check the entire
+    /// delivered path before returning bytes. This only checks geometry.
+    pub fn glb_with_verified_soles(
+        &self,
+        samples: &[Sample],
+        weights: Weights,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<(Vec<u8>, Option<Value>)> {
+        self.export_body(samples, weights, Some(&mut checkpoint))
+    }
+
+    fn export_body(
+        &self,
+        samples: &[Sample],
+        weights: Weights,
+        verify: Option<&mut dyn FnMut() -> Result<()>>,
+    ) -> Result<(Vec<u8>, Option<Value>)> {
         validate_samples(self, samples)?;
+        if verify.is_some() && samples.len() < 2 {
+            return Err(Error::new(
+                "invalid_clip",
+                "A sole hold requires at least one playback interval",
+                "Export a motion with at least two keys.",
+            ));
+        }
         let mut data = Buffer::default();
         let mut attributes = json!({});
         attributes["POSITION"] =
@@ -233,15 +261,22 @@ impl Body {
             "meshes":meshes,"materials":materials
         });
         crate::add_playback(&mut doc["asset"]["extras"], samples)?;
-        let motion = if samples.len() > 1 {
+        if samples.len() > 1 {
             doc["animations"] = json!([animation(&mut data, samples)]);
-            let report = support::measure(self, samples, weights);
+        }
+        self.write_flexion(&mut data, &mut doc, samples);
+        let motion = if samples.len() > 1 {
+            let mut report = support::measure(self, samples, weights);
+            report["delivery"] = if let Some(checkpoint) = verify {
+                hold::verify(self, &data, &doc, samples, weights, checkpoint)?
+            } else {
+                json!({"status":"unverified"})
+            };
             doc["asset"]["extras"]["soleMotion"] = report.clone();
             Some(report)
         } else {
             None
         };
-        self.write_flexion(&mut data, &mut doc, samples);
         Ok((data.pack(doc)?, motion))
     }
 }

@@ -9,7 +9,7 @@ use crate::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-const BAND_M: f64 = 0.004;
+pub(super) const BAND_M: f64 = 0.004;
 
 struct Site {
     rest: Point,
