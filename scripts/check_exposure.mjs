@@ -313,7 +313,7 @@ try {
   // A low view used to see over the studio wall behind an outstretched hand.
   // Follow a walk too, including a camera outside looking through the ceiling.
   const field=await page.evaluate(async()=>{
-    const T=await import('three/webgpu'),{stage}=await import('/scene.mjs');
+    const T=await import('three/webgpu'),{stage,stageDepth}=await import('/scene.mjs');
     let count=0,holes=0;
     for(const path of [new T.Vector3(),new T.Vector3(3,0,4)]){
       const height=1.68,centre=new T.Vector3(.24,1.3,-.3),floor=.02;
@@ -338,9 +338,38 @@ try {
         if(!ground||Math.abs(ground.point.y-floor)>1e-6)throw Error('near side obscures the walk');
       }
     }
-    return {count,holes};
+    // Body view at 1.32 s. At this angle the end of the wall curves
+    // past its depth on a 5 by 5 grid. The visual pipeline treats
+    // everything in the last 0.5% of camera depth as sky.
+    const h=1.756,path=new T.Vector3(.027,0,3.176),centre=new T.Vector3(0,h/2,0);
+    const wall=stage(new T.Scene(),centre,0,h,path,0);
+    const camera=new T.PerspectiveCamera(26,1280/860,.1,20);
+    const aim=centre.clone().addScaledVector(path,1.32/2.5);
+    camera.position.setFromSphericalCoords(1.13*1.09*h*.5/Math.tan(13*Math.PI/180),
+      86*Math.PI/180,25*Math.PI/180).add(aim);
+    camera.lookAt(aim);
+    camera.updateMatrixWorld();
+    const sample=(x,y)=>{
+      const ray=new T.Raycaster();
+      ray.setFromCamera(new T.Vector2(x,y),camera);
+      const {point}=ray.intersectObject(wall)[0];
+      return -point.applyMatrix4(camera.matrixWorldInverse).z;
+    };
+    let sparse=0;
+    for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++)sparse=Math.max(sparse,sample(i/2,j/2));
+    const patch=sample(805/640-1,1-416/430),depth=stageDepth(wall,camera);
+    // Exact maximum at a viewport corner with no vertex in the frame.
+    // Depth on this triangle is 2+(x+y)/4. At right and top x=y=depth.
+    const face=new T.BufferGeometry();
+    face.setAttribute('position',new T.Float32BufferAttribute([-10,-10,3,25,-10,-5.75,-10,25,-5.75],3));
+    face.setIndex([0,1,2]);
+    const corner=stageDepth(new T.Mesh(face),new T.PerspectiveCamera(90,1,.1,3));
+    return {count,holes,patch,sparse,depth,corner};
   });
   assert.equal(field.count,576);
+  assert(field.patch>.995*1.02*field.sparse,'sparse control did not reproduce the sky patch');
+  record('wall beyond the fitted depth, metres',Math.max(0,field.patch-field.depth),0,1e-8);
+  record('wall clipped at a viewport corner, metres',field.corner,4,1e-8);
   record('rays above the subject missing the backdrop',field.holes,0,0);
 
   // A folded sheet with more than one level of boxes, an equal-distance

@@ -340,3 +340,46 @@ export function stage(scene,{x,z},floor,height,path,glow=0x1d2123) {
   scene.add(mesh);
   return mesh;
 }
+
+/** Farthest visible point of the indexed studio wall in camera metres.
+ * A few rays miss the far side of a bend. Bounding the entire room instead
+ * would spend the shadow range on parts of the walk outside a close-up.
+ * Clip against the four sides only. The far plane itself is what we seek.
+ * In a perspective projection w is depth, before the homogeneous divide.
+ */
+export function stageDepth(mesh,camera) {
+  const matrix=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    .multiply(mesh.matrixWorld);
+  const {attributes:{position},index}=mesh.geometry;
+  const points=[];
+  let far=0;
+  for(let i=0;i<position.count;i++){
+    const p=new T.Vector4(position.getX(i),position.getY(i),position.getZ(i),1).applyMatrix4(matrix);
+    if(p.w>far&&Math.abs(p.x)<=p.w&&Math.abs(p.y)<=p.w)far=p.w;
+    points.push(p);
+  }
+  // A maximum can also fall on a clipped edge or at a viewport corner
+  // inside a triangle. Only cut faces which can still extend the range.
+  for(let i=0;i<index.count;i+=3){
+    const a=points[index.getX(i)],b=points[index.getX(i+1)],c=points[index.getX(i+2)];
+    if(Math.max(a.w,b.w,c.w)<=far)continue;
+    let polygon=[a,b,c];
+    for(const side of SIDES){
+      if(!polygon.length)break;
+      const inside=[];
+      let from=polygon.at(-1),d=side(from);
+      for(const to of polygon){
+        const e=side(to);
+        if((d<0)!==(e<0))inside.push(new T.Vector4().lerpVectors(from,to,d/(d-e)));
+        if(e>=0)inside.push(to);
+        from=to;
+        d=e;
+      }
+      polygon=inside;
+    }
+    for(const p of polygon)far=Math.max(far,p.w);
+  }
+  return far;
+}
+
+const SIDES=[p=>p.w+p.x,p=>p.w-p.x,p=>p.w+p.y,p=>p.w-p.y];

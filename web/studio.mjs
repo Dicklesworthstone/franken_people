@@ -6,7 +6,7 @@ import { createExposure } from '/exposure.mjs';
 import { SENSITIVITY } from '/camera.mjs';
 import { corneas as bindEyes, opticsInfo } from '/cornea.mjs';
 import { bothSides, fineHair, strands } from '/fine_hair.mjs';
-import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, surround } from '/scene.mjs';
+import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, stageDepth, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
 const status = document.querySelector('#status');
@@ -339,16 +339,12 @@ async function boot() {
     camera.rotateZ(at.roll*Math.PI/180);
     camera.updateProjectionMatrix();
     if(backdrop){
-      // End the range where the backdrop does, which depends on where the camera looks.
+      // FrankenThreeD treats the last 0.5% of this range as sky. Keep
+      // the full visible wall, including bends between the corners, in
+      // front of that band. Retain the margin for jitter and lens blur.
       camera.updateMatrixWorld();
-      const ray=new T.Raycaster(),ahead=camera.getWorldDirection(new T.Vector3());
-      let far=0;
-      for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
-        ray.setFromCamera(new T.Vector2(i/2,j/2),camera);
-        const hit=ray.intersectObject(backdrop)[0];
-        far=Math.max(far,hit?hit.point.sub(camera.position).dot(ahead):camera.far);
-      }
-      camera.far=1.02*far;
+      const depth=stageDepth(backdrop,camera);
+      if(depth>camera.near)camera.far=1.02*depth;
       camera.updateProjectionMatrix();
     }
     return Object.assign(at,{from,to,s});
@@ -590,6 +586,10 @@ async function boot() {
         clock.value=shown.time.toFixed(2)+' s';
       }
       frames++;
+      // The opening shot reads its timers. Playback also allocates a
+      // query per draw. Resolve in batches before the pool fills, off
+      // the animation path so the next frame need not wait for a readback.
+      if(frames%120===0)renderer.resolveTimestampsAsync('render').catch(error=>errors.push(error.message));
       requestAnimationFrame(next);
     }
     const next=now=>draw(now).catch(error=>{
