@@ -700,11 +700,12 @@ impl Detail {
         };
         let (mut blood, mut deep, mut melanin, mut height) = (0., 0., 0., 0.);
 
-        // Veins. Small shifts make them wander, and each person's differ.
+        // Veins. Small shifts make them wander, and each person's differ. They bend in long, smooth
+        // curves: a shift of 1.6 mm every centimetre or so drew them as lightning.
         let wander = |k: f64, at: f64| patches([seed[0] + at, seed[1], seed[2] - at], k);
         let bend = [
-            5.5 * wander(0.028, 40.) + 1.6 * wander(0.09, 11.),
-            6. * wander(0.026, 170.) + 1.6 * wander(0.085, 23.),
+            5.5 * wander(0.028, 40.) + 0.5 * wander(0.09, 11.),
+            6. * wander(0.026, 170.) + 0.5 * wander(0.085, 23.),
         ];
         let mut vein = |d: f64, width: f64, size: f64| {
             // They dip and surface along their way.
@@ -835,11 +836,13 @@ impl Detail {
                     size * inside,
                 );
             }
+            // The creases in front of a straight elbow are shallow folds. As deep and narrow as
+            // those of the wrist, and red with the blood in them, they read as scratches.
             let front = bell(turn, -18., 48.);
-            for (h, size) in [(1170., 0.8), (1178., 0.45), (1163., 0.3)] {
+            for (h, size) in [(1170., 0.4), (1178., 0.22), (1163., 0.15)] {
                 cut(
                     z - h + 0.12 * (turn + 18.) * mm + 2. * jag,
-                    0.6,
+                    1.1,
                     size * front,
                 );
             }
