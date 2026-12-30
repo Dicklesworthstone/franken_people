@@ -3,6 +3,7 @@
 use crate::{Error, Point, Result, digest, math::bounds};
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit as inflate;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 mod column;
 mod export;
@@ -17,6 +18,8 @@ pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
 pub const ELEMENT_COUNT: usize = 345;
+/// Exact length of the pinned anatomy pack, including its index.
+pub const ATLAS_BYTES: usize = 5_742_488;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {
@@ -55,7 +58,8 @@ struct Index {
 pub struct Atlas<'a> {
     index: Index,
     by_id: BTreeMap<String, usize>,
-    bytes: &'a [u8],
+    bytes: Cow<'a, [u8]>,
+    payload: usize,
 }
 #[derive(Debug, Clone)]
 pub struct Mesh {
@@ -94,9 +98,24 @@ impl Element {
     }
 }
 
+impl Atlas<'static> {
+    /// Take the original buffer with its verified index. Keep mesh blocks
+    /// compressed until requested, just as for a borrowed pack.
+    pub fn open_owned(data: Vec<u8>) -> Result<Self> {
+        Self::parse(Cow::Owned(data))
+    }
+}
+
 impl<'a> Atlas<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 5742488 || !data.starts_with(b"SCLANAT2") || digest(data) != ATLAS_SHA256 {
+        Self::parse(Cow::Borrowed(data))
+    }
+
+    fn parse(data: Cow<'a, [u8]>) -> Result<Self> {
+        if data.len() != ATLAS_BYTES
+            || !data.starts_with(b"SCLANAT2")
+            || digest(&data) != ATLAS_SHA256
+        {
             return Err(bad());
         }
         let n = u32::from_le_bytes(data[8..12].try_into().map_err(|_| bad())?) as usize;
@@ -138,7 +157,8 @@ impl<'a> Atlas<'a> {
         Ok(Self {
             index,
             by_id,
-            bytes,
+            payload: data.len() - bytes.len(),
+            bytes: data,
         })
     }
     pub fn elements(&self) -> &[Element] {
@@ -247,7 +267,8 @@ impl<'a> Atlas<'a> {
         let p = self.element(id)?;
         let n = p.vertices;
         let len = n * 12 + p.triangles * 6;
-        let block = inflate(&self.bytes[p.offset..p.offset + p.length], len).map_err(|_| bad())?;
+        let start = self.payload + p.offset;
+        let block = inflate(&self.bytes[start..start + p.length], len).map_err(|_| bad())?;
         if block.len() != len {
             return Err(bad());
         }
@@ -294,6 +315,26 @@ mod tests {
     use super::*;
     use crate::{Body, EXAMPLE_ADULT, EXAMPLE_CHILD, Pose, math::*, parse};
     const PACK: &[u8] = include_bytes!("../../../../assets/anatomy.fpsolid");
+
+    #[test]
+    fn owned_pack_keeps_the_original_buffer_and_decodes_the_same_meshes() {
+        let borrowed = Atlas::open(PACK).unwrap();
+        let bytes = PACK.to_vec();
+        let start = bytes.as_ptr();
+        let owned = Atlas::open_owned(bytes).unwrap();
+        assert_eq!(owned.bytes.as_ptr(), start);
+        for index in [0, ELEMENT_COUNT / 2, ELEMENT_COUNT - 1, 0] {
+            let key = &borrowed.elements()[index].id;
+            let a = borrowed.mesh(key).unwrap();
+            let b = owned.mesh(key).unwrap();
+            assert_eq!(a.vertices, b.vertices);
+            assert_eq!(a.triangles, b.triangles);
+        }
+        let mut changed = PACK.to_vec();
+        changed[ATLAS_BYTES - 1] ^= 1;
+        assert!(Atlas::open_owned(changed).is_err());
+        assert!(Atlas::open_owned(vec![0; ATLAS_BYTES + 1]).is_err());
+    }
 
     #[test]
     fn trusted_bounds_names_and_groups() {
