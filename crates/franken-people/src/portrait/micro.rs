@@ -277,7 +277,12 @@ impl Eye {
         .clamp(0., 1.);
         let blue = [0.016 + 0.068 * st, 0.022 + 0.088 * st, 0.03 + 0.104 * st];
         let amber = [0.031 + 0.134 * st, 0.02 + 0.086 * st, 0.008 + 0.021 * st];
+        // Dense pigment absorbs light scattered back by the fibres.
+        // Attenuate their brown component in linear light, before the
+        // pupil, the white and the separate corneal reflection.
         let brown = [0.018 + 0.075 * st, 0.011 + 0.037 * st, 0.006 + 0.015 * st];
+        let transmission = 1. - 0.68 * smooth(p, 0.6, 1.);
+        let brown = brown.map(|value| value * transmission);
         let iris: Point = std::array::from_fn(|c| {
             blue[c] * (1. - m) + amber[c] * m * (1. - p) + brown[c] * m * p
         });
@@ -586,6 +591,40 @@ mod tests {
             }
         }
         assert!(round > 3. * out, "round {round} out {out}");
+    }
+
+    #[test]
+    fn dense_pigment_darkens_the_iris_without_hiding_the_fibres() {
+        for seed in [0, 3, 9] {
+            let amber = Eye::new(0.6, seed);
+            let pupil = luma(amber.iris(0., 0.));
+            let ring = |eye: &Eye| {
+                (0..360)
+                    .map(|k| {
+                        let (s, c) = (TAU * f64::from(k) / 360.).sin_cos();
+                        luma(eye.iris(4.2 * c, 4.2 * s))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let mean = |sample: &[f64]| sample.iter().sum::<f64>() / sample.len() as f64;
+            let light = mean(&ring(&amber));
+            for pigment in [0.94, 1.] {
+                let eye = Eye::new(pigment, seed);
+                let fibres = ring(&eye);
+                let dark = mean(&fibres);
+                // Appearance targets in linear light for this material.
+                assert!(
+                    dark < 0.5 * light && dark > 2. * pupil,
+                    "{seed} {dark} {light}"
+                );
+                let spread =
+                    fibres.iter().map(|v| (v - dark).abs()).sum::<f64>() / fibres.len() as f64;
+                assert!(spread > 0.1 * dark, "{seed} {dark} {spread}");
+                for x in [0., -10.5, 10.5] {
+                    assert_eq!(eye.at(x, 0., [0.; 3]), amber.at(x, 0., [0.; 3]));
+                }
+            }
+        }
     }
 
     #[test]
