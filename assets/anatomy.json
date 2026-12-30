@@ -1,5 +1,5 @@
 {
-  "bytes": 5742324,
+  "bytes": 5742156,
   "groups": 35,
   "jobs": {
     "foot0": {
@@ -1593,7 +1593,7 @@
       "source": "9eedc9f4e0cfdbe52d98d407fd64ef0eb7550b1efa60a956ff02c4a2aa4beaf2"
     },
     "upper0": {
-      "obj": "5b2cdb044eceef21f46983fc49af706bfc584193b833556881a495398bf67edb",
+      "obj": "d998150e59fe4726d16c0aa334328f624ea9a61e9977d709dc816e8bd2bfe377",
       "parts": {
         "CLAVICLE_L": [
           952,
@@ -1606,13 +1606,13 @@
           1
         ],
         "HUMERUS_L": [
-          4764,
-          7508,
+          4711,
+          7404,
           1
         ],
         "HUMERUS_R": [
-          4765,
-          7510,
+          4712,
+          7406,
           1
         ],
         "RADIUS_L": [
@@ -1646,10 +1646,10 @@
           1
         ]
       },
-      "source": "d4f84a80c40ae56a7a6ba557c7c70bb7f18d78a39bdae93ce6a704b88dc5b4c0"
+      "source": "0a0a5357470f141f60eef49a2277b6379fcf252529b27eced22f713d08daa16c"
     },
     "upper0_skin": {
-      "obj": "67e7ebf637260a12078cd5950df573b63d7c0d33d1e429e09316898a15ffe870",
+      "obj": "eb37a3d9b0626c4002954f37959b64956024437e1e4eac18fc31e3a3d9d21914",
       "parts": {
         "CLAVICLE_L": [
           2342,
@@ -1662,13 +1662,13 @@
           1
         ],
         "HUMERUS_L": [
-          7416,
           7414,
+          7412,
           1
         ],
         "HUMERUS_R": [
-          7420,
           7418,
+          7416,
           1
         ],
         "RADIUS_L": [
@@ -1702,7 +1702,7 @@
           1
         ]
       },
-      "source": "234e0d04c95f7c3933eb27827605f5ba3a18acc4f0be899770dca0b33bd32f6f"
+      "source": "f0e5a0525e9a8cab0593b897502626281c0d16a559ac135c3fabe0104ce1ebb1"
     },
     "vertebra0": {
       "obj": "b46edb487c65289a8f01981af27e8bd3eede228c13decf1d1ba6e15251858934",
@@ -2239,7 +2239,7 @@
   },
   "parts": 345,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "794da960034a61e41fc9c1edc77585d77c36454df3da9a09c169fb21896fda6b",
-  "triangles": 778050,
-  "vertices": 389573
+  "sha256": "3ec8459325c1b871209d849771ccc1478c27cb7c895745d072eea6086afe3e8b",
+  "triangles": 778042,
+  "vertices": 389569
 }

@@ -13,13 +13,13 @@ mod limb;
 mod transfer;
 pub use transfer::{Binding, METHOD, Registration, RegistrationReport};
 
-pub const ATLAS_SHA256: &str = "794da960034a61e41fc9c1edc77585d77c36454df3da9a09c169fb21896fda6b";
+pub const ATLAS_SHA256: &str = "3ec8459325c1b871209d849771ccc1478c27cb7c895745d072eea6086afe3e8b";
 pub const CREDIT: &str = "Original FrankenPeople solids authored with Sculta";
 pub const SOURCE: &str = "https://github.com/Dicklesworthstone/franken_people";
 pub const LICENSE: &str = "MIT with OpenAI/Anthropic Rider (see LICENSE)";
 pub const ELEMENT_COUNT: usize = 345;
 /// Exact length of the pinned anatomy pack, including its index.
-pub const ATLAS_BYTES: usize = 5_742_324;
+pub const ATLAS_BYTES: usize = 5_742_156;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Element {

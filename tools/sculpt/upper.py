@@ -112,7 +112,7 @@ def humerus(s):
     # The coronoid process enters the anterior fossa a little medial
     # to the centre of the trochlea at the end of flexion. Leave the
     # bridge of bone to the olecranon fossa intact.
-    solid=cut(solid,oval((-7*s,19.6,15),(16.2,13,13),28),oval((-9.6*s,-3.6,17.4),(13.4,9.05,10),28),
+    solid=cut(solid,oval((-8.6*s,19.5,12.5),(16.2,13.1,15.5),28),oval((-11.6*s,-3.6,17.4),(14.25,9.2,10),28),
               oval((12.5*s,-4.4,18.4),(11,8,9),28))
     return put(solid,ELBOW,UPPER,s)
 
