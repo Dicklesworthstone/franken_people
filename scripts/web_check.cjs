@@ -1,6 +1,13 @@
 // Exercise the public JS binding and pass the actual emitted bytes to Khronos glTF Validator.
+const {createHash}=require('node:crypto');
+const {spawnSync}=require('node:child_process');
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const [modulePath,validatorPath,...motions]=process.argv.slice(2);
+const option=motions.indexOf('--native');
+const trailing=option<0?[]:motions.splice(option);
+if(trailing.length)assert(trailing.length===3,'append --native PEOPLE NEW_DIRECTORY');
+const native=trailing[1],folder=native&&path.resolve(trailing[2]);
 const fp=require(path.resolve(modulePath));
 const validator=validatorPath?require(path.resolve(validatorPath)):require('gltf-validator');
 const atlas=fs.readFileSync(path.resolve(__dirname,'../assets/anatomy.fpsolid'));
@@ -41,11 +48,146 @@ async function warnings(model,person,fit,motion){
     assert.throws(()=>replay({...saved,basis_sha256:'0'.repeat(64)}),/model_mismatch/);
     assert.throws(()=>replay({...clip,note:'é'.repeat(1001)}),/2000|2,000/);
 }
+// Compare the fitted surface in metres, before skinning. Native and
+// Wasm builds can round differently even for the same input document.
+function surface(bytes,fit){
+    const file=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    assert.equal(file.toString('ascii',0,4),'glTF');
+    assert.equal(file.readUInt32LE(4),2);
+    assert.equal(file.readUInt32LE(8),file.length);
+    const end=20+file.readUInt32LE(12);
+    const doc=JSON.parse(file.toString('utf8',20,end));
+    assert.equal(end+8+file.readUInt32LE(end),file.length);
+    assert.equal(doc.asset.extras.shapeBasis,fit.basis_sha256);
+    assert.equal(doc.meshes.length,1);
+    assert.equal(doc.meshes[0].primitives.length,1);
+    const mesh=doc.meshes[0].primitives[0];
+    function block(i,type,component,count,size){
+        const a=doc.accessors[i],view=doc.bufferViews[a.bufferView];
+        assert.deepEqual([a.type,a.componentType,a.count],[type,component,count]);
+        assert(!a.sparse&&!view.byteStride&&view.buffer===0);
+        const begin=end+8+(view.byteOffset??0)+(a.byteOffset??0);
+        const result=file.subarray(begin,begin+size*count);
+        assert.equal(result.length,size*count);
+        return result;
+    }
+    const indices=block(mesh.indices,'SCALAR',5125,3*fit.triangles,4);
+    const positions=block(mesh.attributes.POSITION,'VEC3',5126,fit.vertices,12);
+    return {indices,positions,program:doc.asset.extras.program};
+}
+
+function nativeCheck(folder,i,desc,model,bytes){
+    const save=(ext,b)=>fs.writeFileSync(path.join(folder,i+ext),b,{flag:'wx'});
+    const target=path.join(folder,i+'.glb');
+    const argv=['create',desc,'--json','-o',target];
+    const p=spawnSync(native,argv,{timeout:240000,maxBuffer:4*1024*1024});
+    if(p.error)throw p.error;
+    save('.json',p.stdout);
+    save('.err',p.stderr);
+    save('.command.json',JSON.stringify({native,argv,status:p.status,signal:p.signal}));
+    assert.equal(p.status,0,p.stderr.toString());
+    const response=JSON.parse(p.stdout);
+    assert.equal(response.schema,'frankenpeople.cli/1');
+    assert(response.ok&&response.data.artifact.published);
+    const cli=response.data;
+    const {person,fit,schema}=JSON.parse(model.inspect());
+    assert.equal(schema,'frankenpeople.inspect/1');
+    assert.equal(cli.person.id,person.id);
+    assert.deepEqual(Object.keys(cli.fit).sort(),Object.keys(fit).sort());
+    for(const field of ['model','basis_sha256','vertices','triangles','joints']){
+        assert.equal(cli.fit[field],fit[field],field);
+    }
+    const held=fp.Model.from_json(p.stdout);
+    try{assert.equal(held.inspect(),model.inspect());}finally{held.free();}
+    const glb=fs.readFileSync(target);
+    assert.equal(hash(glb),cli.artifact.sha256);
+    const a=surface(glb,fit),b=surface(bytes,fit);
+    assert(a.indices.equals(b.indices),'different index buffers');
+    let maxM=0,low=Infinity,high=-Infinity;
+    for(let k=0;k<a.positions.length;k+=4){
+        const x=a.positions.readFloatLE(k),y=b.positions.readFloatLE(k);
+        maxM=Math.max(maxM,Math.abs(x-y));
+        if(k%12===4){low=Math.min(low,y);high=Math.max(high,y);}
+    }
+    const measured={max_coordinate_m:maxM,height_span_error_m:Math.abs(high-low-fit.height_m),
+        height_residual_difference_m:Math.abs(cli.fit.height_error_m-fit.height_error_m),
+        mass_residual_difference_kg:Math.abs(cli.fit.mass_error_kg-fit.mass_error_kg)};
+    // One micrometre for positions stored as binary32. Compare the
+    // binary64 fit residuals with the model's height and mass limits.
+    const limits={max_coordinate_m:1e-6,height_span_error_m:1e-6,
+        height_residual_difference_m:1e-10,mass_residual_difference_kg:1e-6};
+    const report={id:person.id,model:fit.model,basis:fit.basis_sha256,vertices:fit.vertices,
+        triangles:fit.triangles,joints:fit.joints,indices_sha256:hash(a.indices),node:process.version,
+        native:a.program,wasm:b.program,glb_sha256:[hash(glb),hash(bytes)],measured,limits};
+    save('.comparison.json',JSON.stringify(report,null,2));
+    for(const key of Object.keys(limits))assert(measured[key]<=limits[key],key);
+}
+
+function rejects(call,code){
+    assert.throws(call,reason=>{
+        const {ok,error}=JSON.parse(reason);
+        assert.equal(ok,false);
+        assert.equal(error.code,code);
+        assert(error.message&&error.hint);
+        return true;
+    });
+}
+
+function openAtlas(options){
+    assert.equal(options.anatomy.bytes,atlas.length);
+    assert.equal(options.anatomy.sha256,hash(atlas));
+    assert.equal(options.limits.input_bytes,1<<20);
+    rejects(()=>new fp.Anatomy(atlas.subarray(1)),'asset');
+    rejects(()=>new fp.Anatomy(new Uint8Array(atlas.length+1)),'asset');
+    rejects(()=>fp.Model.from_json(Uint8Array.of(255)),'invalid_json');
+    rejects(()=>fp.Model.from_json(new Uint8Array(options.limits.input_bytes+1)),'too_large');
+    const local=Uint8Array.from(atlas);
+    const library=new fp.Anatomy(local);
+    local[local.length-1]^=1;
+    rejects(()=>new fp.Anatomy(local),'asset');
+    // The admitted bytes must survive mutation of the caller's entire buffer.
+    local.fill(0);
+    return library;
+}
+
+function checkReuse(library,model){
+    const {person,fit}=JSON.parse(model.inspect());
+    const saved={schema:'frankenpeople.subject/1',request:person.request,
+        model:fit.model,basis_sha256:fit.basis_sha256};
+    const restore=doc=>fp.Model.from_json(Buffer.from(JSON.stringify(doc)));
+    rejects(()=>restore({...saved,schema:'frankenpeople.subject/999'}),'invalid_request');
+    rejects(()=>restore({...saved,model:'frankenpeople.body/999'}),'model_mismatch');
+    rejects(()=>restore({...saved,basis_sha256:'0'.repeat(64)}),'model_mismatch');
+    const fresh=restore(saved);
+    try{
+        assert.equal(fresh.inspect(),model.inspect());
+        rejects(()=>model.anatomy(new Uint8Array(),'{}'),'usage');
+        rejects(()=>model.anatomy(new Uint8Array(),'{'),'invalid_json');
+        rejects(()=>library.glb(fresh,'{"file":"unavailable"}'),'usage');
+        rejects(()=>library.glb(fresh,'{"search":["unknown anatomy"]}'),'not_found');
+        rejects(()=>library.glb(fresh,' '.repeat((1<<20)+1)),'too_large');
+        for(const pose of ['stand','squat']){
+            const query=JSON.stringify({pose,search:['femur']});
+            const once=model.anatomy(atlas,query);
+            assert.deepEqual(library.glb(model,query),once);
+            assert.deepEqual(library.glb(fresh,query),once);
+        }
+    }finally{fresh.free();}
+}
+
 async function main(){
     const options=JSON.parse(fp.capabilities());
     assert.equal(options.basis_sha256,facts.sha256);
     assert.equal(options.limits.note_utf8_bytes,2000);
     assert(options.animation.includes('animate_portrait'));
+    if(folder)fs.mkdirSync(folder);
+    const library=openAtlas(options);
+    try{
+        await exercises(library);
+    }finally{library.free();}
+}
+
+async function exercises(library){
     // Optional motion documents written by people animate, including
     // playback of the clip saved by the separate, locked fp-mbd build.
     for(const file of motions){
@@ -66,8 +208,13 @@ async function main(){
             assert(Math.abs(fit.height_error_m)<1e-10 && Math.abs(fit.mass_error_kg)<1e-6);
             assert.throws(()=>model.pose('{"angles_deg":{"left.knee":-4}}'),/joint_limit/);
             assert.throws(()=>model.anatomy(atlas.subarray(1),'{"layers":["bone"]}'),/asset/);
+            checkReuse(library,model);
             if(i===0)await warnings(model,person,fit);
-            for(const pose of ['stand','piano'])await verify(model.pose(pose),i+'-'+pose);
+            for(const pose of ['stand','piano']){
+                const bytes=model.pose(pose);
+                await verify(bytes,i+'-'+pose);
+                if(folder&&pose==='stand')nativeCheck(folder,i,desc,model,bytes);
+            }
             for(const clip of ['plie','squat'])await verify(model.animate(clip,2.5,24),i+'-'+clip);
             await verify(model.anatomy(atlas,'{"layers":["all"],"overlay":true}'),i+'-layers');
         }finally{model.free();}

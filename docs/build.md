@@ -349,6 +349,43 @@ JS
 
 Use the matching wasm-bindgen CLI. For browser modules substitute `--target web` and initialize the generated module. The database stays out of the Wasm dependency graph. Load the separate atlas explicitly if the application needs it. The packs are original work. See [how they are built](../assets/README.md).
 
+### Reuse local model and anatomy bytes
+
+The following Node example reads a saved person and the separate atlas. In a browser, use `Uint8Array` views over the local buffers. Check the advertised sizes **before** passing bytes into Wasm. The generated bindings copy the input into linear memory before Rust can check its length.
+
+```js
+const { readFileSync } = require("node:fs")
+const { Model, Anatomy, capabilities } = require("./out/js/fp_wasm.js")
+const options = JSON.parse(capabilities())
+const saved = readFileSync("seated.json")
+const bytes = readFileSync("assets/anatomy.fpsolid")
+if (saved.byteLength > options.limits.input_bytes ||
+    bytes.byteLength !== options.anatomy.bytes) throw new Error("Unexpected input size")
+let body, atlas
+try {
+    body = Model.from_json(saved)
+    atlas = new Anatomy(bytes)
+    for (const pose of ["stand", "squat"]) {
+        const glb = atlas.glb(body, JSON.stringify({ search: ["femur"], pose }))
+        console.log(pose, glb.byteLength)
+    }
+} finally {
+    atlas?.free()
+    body?.free()
+}
+```
+
+`Model.from_json` accepts a UTF-8 JSON document. For a text description use `new Model(description)`. A single `Anatomy` verifies and holds the compressed pack across poses and people, decoding the requested meshes per call. The one-shot `body.anatomy(bytes, query)` still works.
+
+Compare the Node module with the native CLI using a new output directory and the path to Khronos glTF Validator.
+
+```bash
+node scripts/web_check.cjs out/js/fp_wasm.js "$GLTF_VALIDATOR" \
+    --native target/release/people out/wasm-compare
+```
+
+For two adults and two children this checks the document identity, fit fields and exact triangle indices. It allows one micrometre for binary32 bind positions and height span, 1e-10 m difference in the height residual and 1e-6 kg in the mass residual. The comparison files record the versions, basis, hashes, measured differences and limits. These checks cover the fitted surface. They do not establish anatomical accuracy or motion quality.
+
 ### Replay a saved pose
 
 Use the `seated.json` from the [quick start](../README.md#quick-start). The constructor fits the saved request and applies its appearance. Pass the pose separately when asking for joints or a GLB. Calling `body.pose("seated")` would use the preset and lose the right elbow edit.

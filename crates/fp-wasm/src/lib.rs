@@ -3,6 +3,7 @@
 
 mod mechanics;
 
+use franken_people::atlas::{ATLAS_BYTES, ATLAS_SHA256, Atlas};
 use franken_people::{Body, Clip, Document, Error, MAX_INPUT_BYTES, Pose, Result, Weights, parse};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -95,6 +96,15 @@ impl Model {
     #[wasm_bindgen(constructor)]
     pub fn new(input: &str) -> std::result::Result<Model, JsValue> {
         load(input).map(Self).map_err(wire)
+    }
+
+    /// Fit a local UTF-8 request or saved document. The same version,
+    /// identity and size checks apply as for the JSON string constructor.
+    pub fn from_json(bytes: &[u8]) -> std::result::Result<Model, JsValue> {
+        Document::from_json(bytes)
+            .and_then(|d| d.body())
+            .map(Self)
+            .map_err(wire)
     }
 
     pub fn inspect(&self) -> String {
@@ -210,10 +220,42 @@ impl Model {
         Ok(json!(hit).to_string())
     }
 
-    /// Read an optional, separately distributed atlas. The default Wasm binary
-    /// carries no atlas bytes. Query keys are layers, search, pose and overlay.
+    /// Open the separate atlas for one query. For repeated calls,
+    /// use a shared [Anatomy] across models and poses.
     pub fn anatomy(&self, atlas: &[u8], query: &str) -> std::result::Result<Vec<u8>, JsValue> {
-        use franken_people::{Sample, atlas::Atlas};
+        self.anatomy_glb(AtlasInput::Bytes(atlas), query)
+    }
+}
+
+/// A verified atlas independent of the fitted person. Release it with
+/// `free()` after the last export. Only selected mesh blocks are inflated.
+#[wasm_bindgen]
+pub struct Anatomy(Atlas<'static>);
+
+#[wasm_bindgen]
+impl Anatomy {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>) -> std::result::Result<Anatomy, JsValue> {
+        Atlas::open_owned(bytes).map(Self).map_err(wire)
+    }
+
+    pub fn glb(&self, model: &Model, query: &str) -> std::result::Result<Vec<u8>, JsValue> {
+        model.anatomy_glb(AtlasInput::Verified(&self.0), query)
+    }
+}
+
+enum AtlasInput<'a> {
+    Bytes(&'a [u8]),
+    Verified(&'a Atlas<'static>),
+}
+
+impl Model {
+    fn anatomy_glb(
+        &self,
+        atlas: AtlasInput<'_>,
+        query: &str,
+    ) -> std::result::Result<Vec<u8>, JsValue> {
+        use franken_people::Sample;
         limit(query).map_err(wire)?;
         let q = franken_people::json_input(query.as_bytes()).map_err(wire)?;
         let bad = || {
@@ -252,7 +294,15 @@ impl Model {
             Some(s) => s.as_bool().ok_or_else(bad)?,
             None => false,
         };
-        let a = Atlas::open(atlas).map_err(wire)?;
+        // Keep the one-shot API's query errors ahead of atlas validation.
+        let opened;
+        let a = match atlas {
+            AtlasInput::Bytes(bytes) => {
+                opened = Atlas::open(bytes).map_err(wire)?;
+                &opened
+            }
+            AtlasInput::Verified(a) => a,
+        };
         let parts = a.select(&layers, &terms).map_err(wire)?;
         let frame = self.frame(pose).map_err(wire)?;
         a.glb(
@@ -276,7 +326,8 @@ pub fn capabilities() -> String {
     json!({"schema":"frankenpeople.wasm/1","controls":franken_people::controls(),
         "poses":franken_people::POSES,"motions":franken_people::CLIPS,
         "animation":["animate","animate_portrait","animate_sites"],"sites":"frankenpeople.sites/1",
-        "limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES},
+        "limits":{"note_utf8_bytes":franken_people::MAX_NOTE_BYTES,"input_bytes":MAX_INPUT_BYTES},
+        "anatomy":{"bytes":ATLAS_BYTES,"sha256":ATLAS_SHA256},
         "reference_pose":"fitted_bind","section":{"plane":["origin_m","normal"],"units":"m"},
         "basis_sha256":franken_people::BASIS_SHA256,"formats":["glb","obj"],
         "program":franken_people::program()})
@@ -337,7 +388,10 @@ mod tests {
     fn bounded_inputs() {
         let b = load(franken_people::EXAMPLE_ADULT).unwrap();
         let encoded = serde_json::to_string(&b.person().request).unwrap();
-        assert_eq!(load(&encoded).unwrap().person(), b.person());
+        let text = Model(load(&encoded).unwrap());
+        let local = Model::from_json(encoded.as_bytes()).unwrap();
+        assert_eq!(local.0.person(), b.person());
+        assert_eq!(local.inspect(), text.inspect());
         assert!(load(&"a".repeat(MAX_INPUT_BYTES + 1)).is_err());
         assert!(posture("{\"unknown\":true}").is_err());
         assert!(motion(&b, "{}", 1., 24).is_err());
