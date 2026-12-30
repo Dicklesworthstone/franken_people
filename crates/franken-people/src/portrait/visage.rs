@@ -1,8 +1,10 @@
 //! What only the skin of a head shows: pores that differ from place to place, stubble, freckles,
 //! grooves in the lips and the lines that come with age. Everything is read in the rest frame in
 //! millimetres and painted on a sheet of its own.
+mod lines;
+
 use super::{
-    atlas::{Mark, Sheet},
+    atlas::{GLOSS_TOP, Mark, Sheet},
     detail::{BODY_TEXEL, Detail, FACE_TEXEL, Ground, bell, edge, near, ragged, spots, strand},
     hair::Growth,
     micro::{grain, patches},
@@ -15,6 +17,142 @@ use crate::{
     math::{dot, length, mul, normals, sub, unit},
     shape::smooth,
 };
+
+/// A shallow fold with the rounded bank alongside it, measured at a
+/// point of the rest surface. The same atlas follows the blink.
+#[derive(Debug, Default, PartialEq)]
+struct LidRelief {
+    depth: f64,
+    ridge: f64,
+    flush: f64,
+    vein: f64,
+    sheen: f64,
+}
+
+fn lid_relief([x, y, z]: Point, field: i32, age: f64) -> LidRelief {
+    let side = x.signum();
+    let u = x.abs() - 32.1;
+    let v = z - 1688.3;
+    let mut mark = LidRelief::default();
+    if !(-15.0..23.0).contains(&u) || v.abs() >= 14. || y >= -44. {
+        return mark;
+    }
+    let [top, bottom] = crate::expression::lid_margins(u, side);
+    let upper = v - top > bottom - v;
+    let h = if upper { v - top } else { bottom - v };
+    // Leave the moist lip, the recess behind it and the exposed white
+    // alone. Lashes have their own pigment and sit on the first bank.
+    let skin = smooth(y, -44., -69.)
+        * smooth(u, -15., -8.5)
+        * smooth(u, 23., 10.)
+        * smooth(h, 0.38, 1.14)
+        * smooth(h, 9., 5.4)
+        * smooth(v.abs(), 14., 10.);
+    if skin == 0. {
+        return mark;
+    }
+    let field = field.wrapping_add(if side > 0. { 531 } else { 913 });
+    let pick = |i| grain(i, field);
+    let irregular = |s: f64, k: f64, id| patches([s, 41. * pick(id), 2. * k], 1.);
+    let broken = |i| 0.052 + 0.948 * smooth(irregular(u * 0.44, h * 0.36, i), -0.32, 0.28);
+    let drift = 0.19 * irregular(0.31 * u, h * 0.23, 1) + 0.089 * irregular(1.37 * u, h * 0.9, 3);
+    let mut groove = |at: f64, width: f64, amount: f64| {
+        let delta = h - at - drift;
+        let depth = skin * amount;
+        mark.depth += depth * bell(delta, 0., width);
+        mark.ridge += depth * 0.37 * bell(delta, 0.31, 1.77 * width);
+    };
+    if upper {
+        // The hood follows the upper arc and drops into the nasal fold.
+        // A fine broken crease slips under the main fold near the temple.
+        let arc =
+            3.46 - 1.12 * bell(u, -9.6, 5.) + 0.38 * bell(u, 5.3, 5.) - 0.025 * u + 0.13 * side;
+        let open = smooth(u, -10., -4.5) * smooth(u, 14., 9.);
+        groove(
+            arc + 0.08,
+            0.36,
+            (0.15 + 0.185 * age) * open * (0.69 + 0.31 * broken(4)),
+        );
+        groove(
+            arc - 0.62 + 0.034 * u,
+            0.16,
+            (0.034 + 0.052 * age) * open * broken(5),
+        );
+        groove(
+            arc + 1.27 - 0.031 * u,
+            0.22,
+            (0.03 + 0.083 * age) * open * broken(6),
+        );
+    } else {
+        // Fine overlapping folds start under the lower margin. They
+        // separate under the pupil, then fan out over the cheek.
+        for i in 0..6 {
+            let run = f64::from(i);
+            let start = -13. + 13. * pick(i + 14);
+            let end = 4.7 + 11. * pick(i + 21);
+            let reach = smooth(u, start, start + 3.6) * smooth(u, end, end - 4.3);
+            let slope = 0.13 * (pick(i + 28) - 0.44);
+            let line = 1.21 + run * (0.65 + 0.4 * pick(i + 35)) + slope * u - 0.0048 * u * u
+                + 0.39 * irregular(u * 0.171, 0.72 * run, i + 42);
+            let size = 0.052 + 0.105 * age + 0.030 * pick(i + 49);
+            groove(
+                line,
+                0.19 + 0.096 * pick(i + 56),
+                size * broken(i + 63) * reach,
+            );
+        }
+    }
+    // Short, slanting folds cross the longer ones in the thin mobile
+    // skin. Use distance from a wandering contour rather than a regular
+    // grid. Space the two families differently and stagger their gaps.
+    let fine = skin * (if upper { 0.91 } else { 1. }) * (1.19 + 1.34 * age);
+    for (i, slant) in [(107, 0.48), (113, -0.74)] {
+        let line = irregular(u * 0.47 + slant * h, 1.29 * h - slant * u * 0.39, i);
+        let narrow = bell(line, 0., 0.285);
+        let amount = fine * broken(i + 1) * 0.052;
+        mark.depth += amount * narrow;
+        mark.ridge += amount * 0.49 * bell(line, 0.41, 0.30);
+    }
+    // Short ridges between fine branches. Use distance across the
+    // folds rather than head height so the grain turns with each lid.
+    // The two lengths and their directions vary across the roll.
+    let roll = h + 0.69 * drift;
+    let slant = 0.54 * irregular(u * 0.37, roll * 0.19, 122);
+    let long = irregular(1.45 * u + slant * roll, 2.36 * roll, 123);
+    let short = irregular(3.11 * u - 0.72 * roll, 1.37 * roll + 0.53 * u, 124);
+    let grain = (0.78 + 0.54 * age) * skin * (0.51 + 0.49 * broken(125));
+    let furrow =
+        bell(long + 0.28 * short, 0., 0.162).max(0.74 * bell(short - 0.27 * long, 0., 0.203));
+    mark.depth += 0.028 * grain * furrow;
+    mark.ridge += 0.023 * grain * (1. - furrow) * (0.85 + 0.15 * short);
+    // Isolated glossy patches under the lashes. The troughs interrupt
+    // the reflection, the banks pick it up again.
+    let oil = irregular(u * 1.91, h * 1.24, 83);
+    mark.sheen = skin * (0.39 * oil + 0.65 * broken(94) * bell(h, 1.61, 2.60)) + 1.52 * mark.ridge
+        - 1.84 * mark.depth;
+    // Scattered fine vessels, broken up by the thickness of the skin.
+    // Their colour comes through more readily over the lower roll.
+    let thin = skin * if upper { 0.60 } else { 1. };
+    let lace = bell(irregular(u * 0.38, h * 0.51, 77), 0., 0.115);
+    mark.flush = thin * (0.071 + 0.204 * lace * broken(79));
+    mark.vein = thin * 0.27 * broken(81) * bell(irregular(u * 0.19, h * 0.32, 87), 0., 0.14);
+    mark
+}
+
+// The margins, folds and fine vessels around each eye share a small,
+// closely sampled piece of the face sheet. Ease into the coarser skin
+// before reaching the cut. Keep the narrow browser charts together.
+const LID_SCALE: f64 = 2.06;
+const FACE_SCALE: f64 = 1.15;
+
+fn orbit_detail([x, y, z]: Point, edge: usize) -> f64 {
+    if edge < 2048 {
+        return 0.;
+    }
+    let u = x.abs() - 32.1;
+    let v = z - 1688.3;
+    smooth(u.abs(), 20.5, 15.5) * smooth(v.abs(), 15.25, 11.) * smooth(y, -45., -58.)
+}
 
 pub(super) struct Visage {
     skin: Detail,
@@ -45,7 +183,7 @@ impl Visage {
 
     /// The skin at a rest point whose surface faces `out`. `mark` holds the height above the line
     /// between the lips and the depth inside the mouth or nose.
-    fn at(&self, p: Point, out: Point, [d, recess, _]: Point) -> Mark {
+    fn at(&self, p: Point, out: Point, [d, recess, _]: Point, resolution: usize) -> Mark {
         let skin = &self.skin;
         let above = smooth(p[2], 1545., 1578.) * smooth(recess, 0.35, 0.05);
         let ground = skin.ground(p, out, 2.6, BODY_TEXEL, 0.);
@@ -80,13 +218,17 @@ impl Visage {
             .fold((0.2, 0.2), |(w, s), &(m, g)| (w + m, s + m * g));
         let wander = |k: f64, at: f64| patches([x + at, y, z - at], k);
 
+        let detail = orbit_detail(p, resolution);
+        // Use the same furrows across the join. Their filter width
+        // follows the physical pitch of the receiving sheet.
+        let pitch = FACE_TEXEL * (1. - detail * (1. - FACE_SCALE / LID_SCALE));
         let Ground {
             mut blood,
             mut deep,
             mut melanin,
             mut height,
-        } = skin.ground(p, out, 1.15, FACE_TEXEL, 0.);
-        height *= 0.75;
+        } = skin.ground(p, out, 1.15, pitch, 0.);
+        height *= 0.75 + 0.25 * detail;
         // Pores are widest beside the nose. They show by the shade in them, not by pigment: blood and
         // melanin there drew red-brown specks.
         let oily = (nose + 0.75 * cheek + 0.55 * chin + 0.4 * forehead).min(1.);
@@ -176,13 +318,6 @@ impl Visage {
             }
             blood += lip * (0.10 * wander(0.55, 140.) + 0.09 * wander(1.6, 97.));
         }
-        if lids > 0.02 {
-            // Skin that folds with every blink.
-            for a in [0.35, -0.35] {
-                let s = 0.8 * (a * u + 0.93 * v) + 0.6 * wander(0.19, 200. * a);
-                cut((s - s.round()).abs() / 0.8, 0.2, 0.07 * lids);
-            }
-        }
         if self.lines > 0. && front > 0. {
             let lines = self.lines * front;
             let broken = |at: f64| smooth(wander(0.07, at), -0.75, 0.1);
@@ -192,31 +327,37 @@ impl Visage {
                 let size = size * broken(71. * k) * bell(r, 0., 34.);
                 cut(v - line, 0.7, 0.7 * lines * size);
             }
-            // Lines fan out from the outer corner of the eye.
-            let (dx, dz) = (r - 46.5, z - 1687.5);
-            let far = dx.hypot(dz);
-            let fan = lines * smooth(far, 3., 9.) * smooth(far, 27., 14.);
-            if fan > 0. {
-                let angle = dz.atan2(dx).to_degrees();
-                for (a, size) in [(-42., 0.6), (-17., 1.), (8., 0.9), (31., 0.6)] {
-                    let off = f64::to_radians(angle - a);
-                    if off.abs() < 0.7 {
-                        cut(far * off.sin() + 0.8 * jag, 0.45, 0.65 * size * fan);
-                    }
-                }
-            }
-            for (h, size) in [(-10., 0.5), (-13.5, 0.6), (-17.5, 0.4)] {
-                let line = h + 0.013 * u * u - 0.05 * u + jag;
-                let size = size * bell(u, 2., 13.) * broken(9. * h);
-                cut(v - line, 0.45, 0.45 * lines * size);
-            }
-            let frown = r - 8.5 - 0.13 * (v - 10.) + 0.6 * jag;
-            cut(frown, 0.7, 0.5 * lines * bell(v, 13., 8.));
+
+            // Paired compressions above the bridge break into short
+            // satellite folds. Both lengths and pitches differ by side.
+            let id = if x < 0. { 341 } else { 349 };
+            let high = 10.3 + 6.1 * grain(id, field);
+            let frown = r
+                - 7.4
+                - 2.2 * grain(id + 1, field)
+                - (0.052 + 0.14 * grain(id + 2, field)) * (v - high)
+                + 0.56 * jag
+                + 0.26 * wander(0.41, 770.);
+            let varied = 0.33 + 0.67 * broken(54.);
+            let deep = lines * varied * bell(v, high, 8.4);
+            cut(frown, 0.62, 0.49 * deep);
+            cut(frown + 2.24 + 0.44 * wander(0.21, 300.), 0.28, 0.21 * deep);
             let above_lip = smooth(d, 3.5, 6.5) * smooth(d, 15., 9.) * smooth(r, 27., 16.);
             let s = 0.4 * x + 0.8 * wander(0.1, 610.) + 0.3 * wander(0.31, 20.);
             let size = self.late * above_lip * broken(8.) * smooth(wander(0.27, 44.), -0.6, 0.5);
             cut((s - s.round()).abs() / 0.42, 0.4, 0.4 * size);
         }
+        // Short creases can be visible on younger adult skin as well.
+        let maturity = self.lines + 0.21 * smooth(skin.age, 0., 0.4);
+        let broken = lines::folds(p, field, maturity);
+        height += broken.ridge - broken.depth;
+        crease += 3.1 * broken.depth;
+        let sheen = broken.ridge - 1.41 * broken.depth;
+        let relief = lid_relief(p, field, self.lines);
+        height += relief.ridge - relief.depth;
+        blood += relief.flush;
+        deep += relief.vein;
+        crease += 3.92 * relief.depth;
         blood += 0.2 * crease * (0.5 + 0.5 * skin.clear);
         melanin += 0.1 * crease;
 
@@ -258,8 +399,16 @@ impl Visage {
             height: fade(ground.height, height),
         });
         let mark = skin.under_hair(mark, ink.map(|i| above * i));
+        let base = sum / weight;
+        let contrast = sheen + relief.sheen + 0.12 * wander(2.2, 28.);
+        let room = if contrast >= 0. {
+            GLOSS_TOP - base
+        } else {
+            base
+        };
+        let gloss = base + room * (contrast / room.max(1e-6)).tanh();
         Mark {
-            gloss: fade(1., sum / weight),
+            gloss: fade(1., gloss),
             ..mark
         }
     }
@@ -274,13 +423,15 @@ impl Visage {
                 0
             } else if self.scalp && z > 1702. - 0.55 * y {
                 1
+            } else if orbit_detail([x, y, z], edge) > 0. {
+                4
             } else if y > -45. || x.abs() > 60. || z < 1574. {
                 2
             } else {
                 3
             }
         };
-        let fine = |part: u8| [0.25, 0.35, 0.7, 1.15][usize::from(part)];
+        let fine = |part: u8| [0.25, 0.35, 0.7, FACE_SCALE, LID_SCALE][usize::from(part)];
         Sheet::new(&head.rest_mm, &head.faces, part, fine, edge)
     }
 
@@ -304,7 +455,7 @@ impl Visage {
             &out,
             &marks,
             &head.faces,
-            |p, n, m| self.at(p, n, m),
+            |p, n, m| self.at(p, n, m, edge),
         )?;
         Ok((sheet, images))
     }
@@ -336,6 +487,7 @@ mod tests {
                     head.rest_mm[i],
                     out[i],
                     [head.landmarks[i].height_mm, 0., 0.],
+                    4096,
                 )
             })
             .collect();
@@ -344,6 +496,74 @@ mod tests {
         let light = mean(&|m| m.colour[1]);
         let varies = mean(&|m| (m.colour[1] - light).powi(2)).sqrt();
         [light, varies, -mean(&|m| m.height)]
+    }
+
+    #[test]
+    fn lid_folds_follow_the_dry_skin_and_deepen_with_age() {
+        for side in [-1., 1.] {
+            let mut depth = [0.; 2];
+            let mut varies = false;
+            for i in -20..=20 {
+                let u = f64::from(i) * 0.5;
+                let [upper, lower] = crate::expression::lid_margins(u, side);
+                let p = |v| [side * (32.1 + u), -73., 1688.3 + v];
+                for v in [upper, lower, 0.5 * (upper + lower)] {
+                    assert_eq!(lid_relief(p(v), 23, 1.), LidRelief::default());
+                }
+                for j in 0..=36 {
+                    let d = f64::from(j) * 0.2;
+                    for v in [upper + d, lower - d] {
+                        let point = p(v);
+                        let first = lid_relief(point, 23, 0.);
+                        let aged = lid_relief(point, 23, 1.);
+                        assert_eq!(first, lid_relief(point, 23, 0.));
+                        varies |= first != lid_relief(point, 71, 0.);
+                        assert!(first.depth <= aged.depth && aged.depth.is_finite());
+                        depth[0] += first.depth;
+                        depth[1] += aged.depth;
+                    }
+                }
+            }
+            assert!(varies && depth[0] > 0. && depth[1] > depth[0]);
+        }
+        for point in [[31., 52., 1680.], [67., -73., 1685.], [28., -69., 1640.]] {
+            assert_eq!(lid_relief(point, 23, 1.), LidRelief::default());
+        }
+    }
+
+    /// Count actual allocated texels, including tilted and curved triangles,
+    /// on dry skin inside both orbits and on the cheek for comparison.
+    #[test]
+    fn each_lid_gets_finer_texels_than_the_cheek() {
+        let (one, head) = (visage("30y man 180cm 75kg face 3"), head());
+        let sheet = one.sheet(head, true, 4096);
+        let mut sampled = [[0.; 2]; 3];
+        for (i, f) in head.faces.iter().enumerate() {
+            let [a, b, c] = f.map(|j| head.rest_mm[j as usize]);
+            let [x, y, z] = a;
+            if y > -55. || f.iter().any(|&j| head.landmarks[j as usize].recess > 0.01) {
+                continue;
+            }
+            let slot = if orbit_detail(a, 4096) == 1. {
+                usize::from(x > 0.)
+            } else if (24.0..45.).contains(&x.abs()) && (1640.0..1665.).contains(&z) {
+                2
+            } else {
+                continue;
+            };
+            let (piece, _) = sheet.piece(i);
+            let [[u, v], [s, t], [l, m]] = [a, b, c].map(|p| sheet.uv(piece, p));
+            sampled[slot][0] += length(crate::math::cross(sub(b, a), sub(c, a)));
+            sampled[slot][1] += ((s - u) * (m - v) - (t - v) * (l - u)).abs() * 4096. * 4096.;
+        }
+        let pitch = sampled.map(|[area, texels]| {
+            assert!(area > 100. && texels > 0.);
+            (area / texels).sqrt()
+        });
+        assert!(pitch[2] < FACE_TEXEL, "{pitch:?}");
+        for lid in &pitch[..2] {
+            assert!(*lid < 0.7 * pitch[2], "{pitch:?}");
+        }
     }
 
     /// An ear curls over itself, but each bit of its skin needs paint of its own.
@@ -369,7 +589,7 @@ mod tests {
                 1534. + 0.02 * f64::from(i),
             ];
             let out = [turn.sin(), -turn.cos(), 0.];
-            let (a, b) = (head.at(p, out, [-20., 0., 0.]), below.at(p, out));
+            let (a, b) = (head.at(p, out, [-20., 0., 0.], 4096), below.at(p, out));
             assert_eq!((a.colour, a.height), (b.colour, b.height), "{p:?}");
         }
     }
