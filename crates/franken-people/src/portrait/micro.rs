@@ -1,6 +1,6 @@
 //! Original, periodic microrelief in millimetres and iris fibre coordinates.
 //! No sampled images or external files. All colours written to PNG use sRGB.
-use crate::{Error, Point, Result, Side, Tone, shape::smooth};
+use crate::{Error, Point, Result, Sex, Side, Tone, shape::smooth};
 use std::f64::consts::{PI, TAU};
 
 fn hash(x: i32, y: i32) -> u32 {
@@ -177,16 +177,32 @@ impl Eye {
     /// Radial fibres. `u` counts them round the eye, and each one breaks and rejoins along its length.
     fn fibres(&self, u: f64, r: f64, rho: f64, count: i32, width: f64, seed: i32) -> f64 {
         let u = u * f64::from(count);
-        let k = (u.floor() as i32).rem_euclid(count);
-        let h = |s: i32| grain(k, seed + s);
-        let across = (u - u.floor() - 0.5) * TAU * r.max(0.5) / f64::from(count);
-        let start = h(1);
-        let gate = smooth(
-            wave(rho * (5. + 4. * start) + 13. * start, seed + 2, 1 << 20),
-            -0.35,
-            0.25,
-        );
-        bell(across, 0., width * (0.6 + 0.8 * h(0))) * gate * (0.55 + 0.45 * h(3))
+        let pitch = TAU * r.max(0.5) / f64::from(count);
+        let here = u.floor() as i32;
+        let mut light = 0.;
+        // A bundle can split across the edge of a sector. Follow the
+        // neighbouring strands too, including across the angular seam.
+        for i in here - 1..=here + 1 {
+            let k = i.rem_euclid(count);
+            let h = |s: i32| grain(k, seed + s);
+            let start = h(1);
+            let drift = 0.26 * (h(4) - 0.5) + 0.15 * (rho * (8. + 12. * h(6)) + TAU * h(5)).sin();
+            let across = (u - f64::from(i) - 0.5 - drift) * pitch;
+            let wide = (width * (0.5 + 0.83 * h(0))).min(0.56 * pitch);
+            if across.abs() >= 2. * wide {
+                continue;
+            }
+            let gate = smooth(
+                wave(rho * (3. + 4. * start) + 13. * start, seed + 2, 1 << 20),
+                -0.42,
+                0.32,
+            );
+            light += bell(across, 0., wide)
+                * smooth(across.abs() / wide, 2., 1.45)
+                * gate
+                * (0.42 + 0.58 * h(3));
+        }
+        light
     }
 
     /// Linear colour of the iris. Light fibres lie over a dark back that shows through the gaps.
@@ -203,13 +219,11 @@ impl Eye {
         let wander = 0.01 * wave(turn * 9. + 0.35 * r, s + 3, 9)
             + 0.004 * wave(turn * 37. - 1.4 * r, s + 4, 37);
         let u = turn + (0.35 + 0.65 * out) * wander + 0.004 * (TAU * turn * 3. + 1.3).sin() * rho;
-        let radial = 0.55 * self.fibres(u, r, rho, 150, 0.06, s + 10)
-            + 0.35 * self.fibres(u, r, rho, 290, 0.03, s + 20);
-        let fibre = if rho < collarette {
-            0.55 * self.fibres(u, r, rho, 420, 0.022, s + 30) + 0.45 * radial
-        } else {
-            radial
-        };
+        let braids = turn + 0.61 * wander + 0.0021 * wave(turn * 29. + 0.42 * r, s + 125, 29);
+        let radial = 0.59 * self.fibres(u, r, rho, 146, 0.056, s + 10)
+            + 0.51 * self.fibres(braids, r, rho, 278, 0.028, s + 20);
+        let fine = self.fibres(turn + 0.27 * wander, r, rho, 387, 0.021, s + 30);
+        let fibre = mix(0.58 * fine + 0.44 * radial, radial + 0.19 * fine, out);
         let crypt = self.crypts.iter().fold(0., |most: f64, c| {
             let d = [x - c.at[0], y - c.at[1]];
             let along = (d[0] * c.way[0] + d[1] * c.way[1]) / c.along;
@@ -226,7 +240,12 @@ impl Eye {
                     -0.1,
                     0.5,
                 );
-                arc * bell(rho + 0.015 * wave(turn * 31., s + 80 + j, 31), at, width)
+                arc * bell(
+                    rho + 0.013 * wave(turn * 21., s + 80 + j, 21)
+                        + 0.046 * wave(turn * 8., s + 84 + j, 8),
+                    at,
+                    width,
+                )
             })
             .sum();
         // The dark pigment of the back turns over the pupil margin as a ruff.
@@ -240,11 +259,11 @@ impl Eye {
         // of the pigment near the pupil.
         let bundle = self.fibres(turn + 0.69 * wander, r, rho, 59, 0.137, s + 110);
         let open_work = (0.73 + 0.27 * wave(turn * 49. + r * 0.28, s + 118, 49)) * bundle;
-        let stroma = (0.218 + 0.97 * fibre + 0.34 * wreath + 0.49 * open_work - 0.23 * furrow)
+        let stroma = (0.174 + 1.24 * fibre + 0.25 * wreath + 0.46 * open_work - 0.149 * furrow)
             * tone
             * (1. - 0.6 * crypt)
             // The iris darkens towards its root, the limbal ring.
-            * (1. - 0.46 * smooth(r, ROOT - 1.29, ROOT - 0.08))
+            * (1. - 0.55 * smooth(r, ROOT - 1.29, ROOT - 0.08))
             * (1. - 0.5 * ruff);
         let st = (2.4 * stroma).clamp(0., 2.2);
         // A blue iris has little melanin and scatters. Melanin browns it, most of all near the
@@ -296,7 +315,7 @@ impl Eye {
         let wide = (TAU * turn).sin().abs();
         let limbus = ROOT + 0.06 * wave(turn * 6., s + 94, 6) + 0.05 * wave(turn * 17., s + 95, 17)
             - 0.1 * wide;
-        let blend = smooth(r, limbus - 0.34, limbus + 0.44 + 0.16 * wide);
+        let blend = smooth(r, limbus - 0.25, limbus + 0.36 + 0.16 * wide);
         let colour = if blend < 1. {
             crate::math::mix(self.iris(x, y), sclera, blend)
         } else {
@@ -332,51 +351,72 @@ fn vessels(n: usize, seed: i32) -> Vec<Point> {
         weight: f64,
         steps: usize,
     ) {
+        // Grow by arc length. The same length along the globe covers fewer
+        // texels near a canthus than it does near the iris. A bend persists
+        // for several steps, with smaller excursions along it.
+        let mut bend = 0.;
         for _ in 0..steps {
-            // Wander, with a pull towards the limbus.
-            let towards = (-at[1]).atan2(-at[0]);
-            let turn = (towards - heading + PI).rem_euclid(TAU) - PI;
-            heading += draw.normal(0.22) + 0.1 * turn;
-            let next = [at[0] + 0.22 * heading.cos(), at[1] + 0.22 * heading.sin()];
+            let r = at[0].hypot(at[1]);
+            let toward = (-at[1]).atan2(-at[0]);
+            let turn = (toward - heading + PI).rem_euclid(TAU) - PI;
+            bend = 0.56 * bend + draw.normal(0.151);
+            heading += 0.12 * turn + bend;
+            let slip = heading - toward;
+            let radial = (1. - (r / 12.1).powi(2)).max(0.).sqrt() * slip.cos();
+            let across = slip.sin();
+            let next = [
+                at[0] + 0.095 * (at[1] * across - at[0] * radial) / r,
+                at[1] - 0.095 * (at[0] * across + at[1] * radial) / r,
+            ];
             if next[0].hypot(next[1]) < 6.4 || calibre < 0.012 {
                 break;
             }
             out.push((at, next, calibre, weight));
             at = next;
-            calibre *= 0.992;
-            if draw.uniform() < 0.06 {
-                let share = mix(0.3, 0.7, draw.uniform());
+            calibre *= 0.997;
+            if draw.uniform() < 0.039 {
+                let share = mix(0.53, 0.83, draw.uniform());
                 let side = if draw.uniform() < 0.5 { -1. } else { 1. };
-                let bend = side * mix(0.45, 0.8, draw.uniform());
+                let fork = side * mix(0.4, 0.92, draw.uniform());
                 let branch = calibre * (1. - share).cbrt();
-                grow(draw, out, at, heading + bend, branch, weight, steps * 3 / 5);
+                grow(draw, out, at, heading + fork, branch, weight, steps * 2 / 5);
+                heading -= (1. - share) * fork;
                 calibre *= share.cbrt();
             }
         }
     }
     let mut draw = Draw(0, seed);
     let mut segments = Vec::new();
-    for _ in 0..13 {
-        let side = if draw.uniform() < 0.5 { 0. } else { PI };
-        let angle = side + draw.normal(0.35);
-        let r = mix(13.5, 15.5, draw.uniform());
-        let deep = draw.uniform() < 0.35;
-        let (lo, hi, weight) = if deep {
-            (0.12, 0.2, 0.35)
-        } else {
-            (0.05, 0.09, 1.)
-        };
-        let calibre = mix(lo, hi, draw.uniform());
-        let start = [r * angle.cos(), r * angle.sin()];
-        grow(
-            &mut draw,
-            &mut segments,
-            start,
-            angle + PI,
-            calibre,
-            weight,
-            60,
-        );
+    // Start inside the projected silhouette of the 24.2 mm globe. Seed
+    // both corners separately. One feeder follows the open strip of
+    // conjunctiva, the others spread above and below it under the lids.
+    for side in [0., PI] {
+        for i in 0..9 {
+            let offset = if i == 0 {
+                draw.normal(0.065)
+            } else {
+                0.15 * (i as f64 - 4.5) + draw.normal(0.064)
+            };
+            let angle = side + offset;
+            let r = mix(11.35, 11.9, draw.uniform());
+            let (lo, hi, weight) = match i {
+                0 => (0.073, 0.104, 1.),
+                2 | 5 | 8 => (0.12, 0.2, 0.32),
+                _ => (0.048, 0.095, 0.86),
+            };
+            let calibre = mix(lo, hi, draw.uniform());
+            let start = [r * angle.cos(), r * angle.sin()];
+            let heading = angle + PI + draw.normal(0.23);
+            grow(
+                &mut draw,
+                &mut segments,
+                start,
+                heading,
+                calibre,
+                weight,
+                106,
+            );
+        }
     }
     // Blood absorbs green and blue most.
     let absorb = [0.14, 0.74, 0.69];
@@ -385,8 +425,10 @@ fn vessels(n: usize, seed: i32) -> Vec<Point> {
     let mut sigma = vec![[0.; 3]; n * n];
     for (a, b, calibre, weight) in segments {
         let reach = 3. * calibre + 0.1;
-        let width = (0.5 * calibre).max(0.6 * texel);
-        let strength = weight * calibre / calibre.max(1.2 * texel);
+        // Integrate fine branches over a texel, preserving optical depth.
+        let radius = 0.46 * calibre;
+        let width = radius.hypot(0.5 * texel);
+        let strength = weight * radius / width;
         let v = [b[0] - a[0], b[1] - a[1]];
         let length = v[0] * v[0] + v[1] * v[1];
         let (x0, x1) = (
@@ -405,7 +447,7 @@ fn vessels(n: usize, seed: i32) -> Vec<Point> {
                 ];
                 let t = (((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / length).clamp(0., 1.);
                 let d = (p[0] - a[0] - t * v[0]).hypot(p[1] - a[1] - t * v[1]) / width;
-                let value = strength * (-d * d).exp() * smooth(p[0].hypot(p[1]), 6.4, 8.5);
+                let value = strength * (-d * d).exp() * smooth(p[0].hypot(p[1]), 6.4, 7.45);
                 for (cell, k) in sigma[j * n + i].iter_mut().zip(absorb) {
                     *cell = f64::max(*cell, value * k);
                 }
@@ -420,7 +462,7 @@ fn vessels(n: usize, seed: i32) -> Vec<Point> {
 fn eye_pigment(body: &crate::Body) -> f64 {
     let (least, most) = match body.appearance().tone {
         Tone::Light => (0., 0.6),
-        Tone::Warm => (0.3, 1.),
+        Tone::Warm => (0.68, 1.),
         Tone::Brown => (0.86, 1.),
         Tone::Deep => (0.94, 1.),
     };
@@ -430,11 +472,17 @@ fn eye_pigment(body: &crate::Body) -> f64 {
 /// Both eyes share the person's pigment. Each has its own fibres,
 /// crypts and conjunctival vessels, unchanged by pose or lighting.
 /// Reserve room for the separate noise fields within signed indices.
-fn eye_seed(face: u32, side: Side) -> i32 {
+fn eye_seed(face: u32, family: Sex, side: Side) -> i32 {
     // Each chart consumes a range of offsets for separate noise
     // fields. Two consecutive seeds would reuse many of those fields
     // on opposite sides, e.g. a valley in one eye as a fibre in the other.
-    let seed = ((hash(face as i32, 5009) >> 3) * 2) as i32;
+    // Face numbers are local to a surface family. Keep the same
+    // iris through growth, a change of build or a change of pigment.
+    let field = match family {
+        Sex::Male => 5009,
+        Sex::Female => 5011,
+    };
+    let seed = ((hash(face as i32, field) >> 3) * 2) as i32;
     if side == Side::Left {
         seed
     } else {
@@ -443,7 +491,8 @@ fn eye_seed(face: u32, side: Side) -> i32 {
 }
 
 pub(super) fn iris(body: &crate::Body, side: Side) -> Result<Vec<u8>> {
-    let seed = eye_seed(body.person().request.face, side);
+    let request = &body.person().request;
+    let seed = eye_seed(request.face, request.sex, side);
     let eye = Eye::new(eye_pigment(body), seed);
     let n = IRIS_EDGE;
     let sigma = vessels(n, seed + 100);
@@ -585,11 +634,39 @@ mod tests {
     }
 
     #[test]
+    fn surface_vessels_reach_the_visible_white_on_both_sides() {
+        let n = 512;
+        for seed in [0, 17, 93] {
+            let sigma = vessels(n, seed);
+            for sign in [-1., 1.] {
+                let mut area = 0.;
+                for y in n / 2 - 32..n / 2 + 32 {
+                    for x in n / 2 + 112..n / 2 + 176 {
+                        let i = if sign < 0. { n - 1 - x } else { x };
+                        let [r, g, b] = sigma[y * n + i];
+                        assert!(r.is_finite() && g >= b && b >= r && r >= 0.);
+                        area += 1. - (-g).exp();
+                    }
+                }
+                assert!(
+                    area > 1.,
+                    "seed {seed} side {sign} integrated absorption {area}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn two_irises_keep_their_own_fibres_and_vessels() {
         for face in [0, 7, 14, u32::MAX] {
-            let [left, right] = [Side::Left, Side::Right].map(|s| eye_seed(face, s));
-            assert!(left.abs_diff(right) > 256);
-            assert_eq!(left, eye_seed(face, Side::Left));
+            let pair = |family| [Side::Left, Side::Right].map(|s| eye_seed(face, family, s));
+            let [left, right] = pair(Sex::Male);
+            let [other, mate] = pair(Sex::Female);
+            for (a, b) in [(left, right), (other, mate), (left, other), (right, mate)] {
+                assert!(a.abs_diff(b) > 256);
+            }
+            assert_eq!([left, right], pair(Sex::Male));
+            assert_eq!([other, mate], pair(Sex::Female));
             let sample = |s| {
                 let eye = Eye::new(0.45, s);
                 (0..256)
@@ -601,6 +678,7 @@ mod tests {
             };
             let a = sample(left);
             assert_eq!(a, sample(left));
+            assert!(a != sample(other));
             let changed = a
                 .iter()
                 .zip(sample(right))
@@ -611,6 +689,7 @@ mod tests {
             let a = vessels_at(left);
             assert_eq!(a, vessels_at(left));
             assert!(a != vessels_at(right));
+            assert!(a != vessels_at(other));
         }
     }
 
@@ -636,5 +715,6 @@ mod tests {
             across.fold(0., |sum, c| sum + c[0] - c[2])
         };
         assert!(warmth(0.) < 0. && warmth(1.) > 0.);
+        assert!(warmth(pigment(Tone::Warm, 1)) > 0.);
     }
 }
