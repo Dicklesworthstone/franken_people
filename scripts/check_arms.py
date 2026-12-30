@@ -2,6 +2,7 @@
 
 python3 scripts/check_arms.py target/release/people out/arms
 Requires NumPy, and Node for the skin. The folder must be new. Five people take ten poses each.
+Use --elbows for full forearm turns at five bends instead of the general arm check.
 Every file has to hold each bone once, closed and the right way out. Neighbouring bones may not
 cross, radius and ulna have to stay in touch at both ends, and no point may leave the skin. Then
 the script damages one good export in memory in six ways and requires each copy to be refused.
@@ -41,11 +42,16 @@ POSES = {
     "raised": both({"abduct": 90, "pronate": 30}, {"shoulder": 90, "elbow": 30}),
     "fist": both(FIST, {**FIST, "pronate": 40}),
 }
-# Faults that the first run on real exports found, with the item in the tracker that owns the repair.
-# In these poses the skin sinks into a bent joint and lays bones bare, or passes through itself, and two
-# bones of the thin woman and of the boy cross. The summary counts them. Once a listed fault is gone the check fails until its line is gone too.
-SKIN_FAULT = {"reach": "fp-tzw", "raised": "fp-tzw", "closed": "fp-qqio", "fist": "fp-fv1h"}
-CROSS_FAULT = {("thin", "closed"): "fp-qqio", ("thin", "fist"): "fp-fv1h", ("boy", "raised"): "fp-p342"}
+# Both palms at both limits on each side. Use the same bends as check_elbows.
+ELBOWS = {
+    f"bend-{angle}-L{left:+}-R{right:+}": both({"elbow": angle, "pronate": left}, {"elbow": angle, "pronate": right})
+    for angle in (0, 45, 90, 120, 145)
+    for left, right in ((-75, 80), (80, -75))
+}
+# Leave the remaining raised-arm and fist faults visible. A listed fault
+# must still occur on the exports, or the summary fails until it is removed.
+SKIN_FAULT = {"raised": "fp-tzw", "fist": "fp-fv1h"}
+CROSS_FAULT = {("thin", "fist"): "fp-fv1h"}
 FINGERS = range(2, 6)
 WRIST = ["SCAPHOID", "LUNATE", "TRIQUETRUM", "PISIFORM", "TRAPEZIUM", "TRAPEZOID", "CAPITATE", "HAMATE"]
 HAND = WRIST + [f"METACARPAL_{i}" for i in range(1, 6)] + [f"PROXIMAL_PHALANX_{i}" for i in range(1, 6)] + [
@@ -254,7 +260,8 @@ def check(bones, crossing=False):
     need(crossing or worst[0] > -CROSS_MM, f"{worst[1]} cross by {-worst[0]:.2f} mm")
     loose = max(touch, key=touch.get)
     need(touch[loose] < TOUCH_MM, f"{loose}: {touch[loose]:.2f} mm apart")
-    return {"pairs": tested, "closest_mm": round(worst[0], 2), "closest": worst[1],
+    return {"ulna_humerus_mm": {s: float(touch[f"ULNA_{s} on HUMERUS_{s}"]) for s in "LR"},
+            "pairs": tested, "closest_mm": round(worst[0], 2), "closest": worst[1],
             "loosest_mm": round(float(touch[loose]), 2), "loosest": loose}
 
 
@@ -273,32 +280,51 @@ def faults(bones):
     yield "a radius pushed into the ulna", swap(RADIUS_L=(r - .5 * axis, bones["RADIUS_L"][1]))
 
 
+def coverage(cover, bones, digest, status):
+    """Compare every ray count to the geometry reread by this process."""
+    need(cover["sha256"] == digest, "rays from a different file")
+    records = cover["records"]
+    need(cover["count"] == len(records) == len(bones) > 0, "missing bone measurements")
+    measured = {r["name"].split(" · ", 1)[0]: r["tested"] for r in records}
+    need(measured == {k: len(p) for k, (p, _) in bones.items()}, "wrong number of rays per bone")
+    for key in ("tested", "outside", "ambiguous", "overlapped"):
+        need(all(type(r[key]) is int and 0 <= r[key] <= r["tested"] for r in records)
+             and cover[key] == sum(r[key] for r in records), f"inconsistent {key} count")
+    need(all(r["overlapped"] <= r["ambiguous"] and r["ambiguous"] + r["outside"] <= r["tested"]
+             for r in records), "inconsistent ray classification")
+    need(status == int(bool(cover["outside"] or cover["ambiguous"])), "unexpected ray checker exit")
+
+
 def part(exe, folder, who, pose):
     out = folder / f"{who}-{pose}.glb"
-    preset, *angles = POSES[pose]
+    preset, *angles = ELBOWS[pose] if pose in ELBOWS else POSES[pose]
     select = [w for k in ("SHOULDER", "UPPER_ARM", "FOREARM", "WRIST", "HAND") for w in ("--search", k)]
-    run = subprocess.run([exe, "anatomy", PEOPLE[who], "--layer", "bone", *select, "--overlay", "--preset", preset,
-                          *(w for a in angles for w in ("--set", a)), "-o", out, "--json"],
-                         capture_output=True, text=True)
-    row = {"person": who, "pose": pose}
-    if run.returncode:
-        return {**row, "ok": False, "fault": "export failed: " + (run.stderr or run.stdout)[:300]}
-    skin = subprocess.run(["node", Path(__file__).with_name("check_registration.mjs"), "--arms", out],
-                          capture_output=True, text=True)
-    if not skin.stdout:
-        return {**row, "ok": False, "fault": "no answer about the skin: " + skin.stderr[:300]}
-    cover = json.loads(skin.stdout)
-    row |= {"undecided": cover["ambiguous"] - cover["overlapped"]} | {k: cover[k] for k in ("tested", "outside", "overlapped")}
-    listed = [t for t, known in (("skin", SKIN_FAULT.get(pose)), ("cross", CROSS_FAULT.get((who, pose)))) if known]
+    row = {"person": who, "pose": pose, "preset": preset, "request": PEOPLE[who],
+           "angles_deg": {k: float(v) for k, v in (s.split("=") for s in angles)}}
+    export = [str(exe), "anatomy", PEOPLE[who], "--layer", "bone", *select, "--overlay", "--preset", preset,
+              *(w for a in angles for w in ("--set", a)), "-o", str(out), "--json"]
+    inspect = ["node", str(Path(__file__).with_name("check_registration.mjs")), "--arms", str(out)]
+    row.update(export=export, inspect=inspect)
     try:
+        run = subprocess.run(export, capture_output=True, text=True, timeout=300)
+        row["export_exit"] = run.returncode
+        need(not run.returncode, "export failed: " + (run.stderr or run.stdout)[:300])
+        skin = subprocess.run(inspect, capture_output=True, text=True, timeout=300)
+        row["inspect_exit"] = skin.returncode
+        need(skin.stdout, "no answer about the skin: " + skin.stderr[:300])
+        cover = json.loads(skin.stdout)
         bones, row["sha256"] = read(out)
+        coverage(cover, bones, row["sha256"], skin.returncode)
+        row["undecided"] = cover["ambiguous"] - cover["overlapped"]
+        row.update({k: cover[k] for k in ("tested", "outside", "overlapped", "atlas_sha256")})
+        listed = [t for t, known in (("skin", SKIN_FAULT.get(pose)), ("cross", CROSS_FAULT.get((who, pose)))) if known]
         row |= check(bones, "cross" in listed)
         found = [t for t, wrong in (("skin", cover["outside"] + cover["overlapped"] > 0), ("cross", row["closest_mm"] <= -CROSS_MM)) if wrong]
         need("skin" not in found or "skin" in listed, f"{cover['outside']} points outside the skin and "
              f"{cover['overlapped']} where it overlaps itself, most of {cover['records'][0]['name']}")
         undecided = cover["ambiguous"] - cover["overlapped"]
         need(undecided <= UNDECIDED * cover["tested"], f"rays through the skin disagree about {undecided} points")
-    except Fault as fault:
+    except (Fault, OSError, subprocess.TimeoutExpired, ValueError, IndexError, KeyError, TypeError, struct.error) as fault:
         return {**row, "ok": False, "fault": str(fault)}
     return {**row, "ok": True, "known": found}
 
@@ -323,16 +349,19 @@ def main():
     parser.add_argument("people", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--elbows", action="store_true", help="five bends with the palms up and down")
     args = parser.parse_args()
     exe = args.people.resolve(strict=True)
     args.folder.mkdir(parents=True)
-    work = [(who, pose) for who in PEOPLE for pose in POSES]
+    poses = ELBOWS if args.elbows else POSES
+    work = [(who, pose) for who in PEOPLE for pose in poses]
     rows = []
     with ProcessPoolExecutor(args.jobs) as pool:
         for job in [pool.submit(part, exe, args.folder, *w) for w in work]:
             rows.append(job.result())
             print(json.dumps(rows[-1]), flush=True)
-    summary = {"files": len(rows), "passed": sum(r["ok"] for r in rows), "cross_mm": CROSS_MM, "touch_mm": TOUCH_MM,
+    summary = {"reader_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+               "files": len(rows), "passed": sum(r["ok"] for r in rows), "cross_mm": CROSS_MM, "touch_mm": TOUCH_MM,
                "program_sha256": hashlib.sha256(exe.read_bytes()).hexdigest()}
     good = next((r for r in rows if r["ok"] and not r["known"]), None)
     if good:
@@ -345,8 +374,9 @@ def main():
             known.setdefault(item, []).append(f"{r['person']}-{r['pose']} {kind}")
     seen = {r["pose"] for r in rows if "skin" in r.get("known", [])}
     seen |= {(r["person"], r["pose"]) for r in rows if "cross" in r.get("known", [])}
+    listed = [] if args.elbows else [*SKIN_FAULT, *CROSS_FAULT]
     summary |= {"known_faults": known, "clean": sum(r["ok"] and not r["known"] for r in rows),
-                "repaired_but_listed": [str(k) for k in [*SKIN_FAULT, *CROSS_FAULT] if k not in seen]}
+                "repaired_but_listed": [str(k) for k in listed if k not in seen]}
     summary["ok"] = (bool(good) and summary["passed"] == len(work) and not summary["damage_accepted"]
                      and not summary["repaired_but_listed"])
     print(json.dumps(summary))
