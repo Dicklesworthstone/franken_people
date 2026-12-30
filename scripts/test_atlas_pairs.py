@@ -27,7 +27,7 @@ FACE = [(0, 1, 2)]
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 # Independent BVH list on this exact input (list_atlas_pairs.py), sorted first within
 # pairs and then over pairs, encoded as compact JSON. A count can hide swaps.
-REFERENCE = "6542c5e9a7f0dd998b14911391503fb50c178c263ac0e924255f20b777b58c58"
+REFERENCE = "794da960034a61e41fc9c1edc77585d77c36454df3da9a09c169fb21896fda6b"
 PAIR_DIGEST = "7620fa289b95200025d2d5c57b65c8aeab161ee0b49f92dbfb7ebd6610ab8a4c"
 
 

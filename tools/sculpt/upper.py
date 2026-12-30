@@ -109,7 +109,10 @@ def humerus(s):
     solid=add(sections(place,40,5,shape),cap(top,BALL,HEAD,-8.5,s),spool(ELBOW_SPOOL,s),
               oval((-25.4*s,8.8,13),(8.4,6.2,9.6),24,(0,-24*s,0)),oval((22.6*s,8,12),(6,6.4,10.4),24),
               oval((11*s,6.4,9),(12,7,9.4),24),oval((-20*s,5.4,11),(7.5,6,8),24))
-    solid=cut(solid,oval((-7*s,19.6,15),(16.2,13,13),28),oval((-8*s,-3.6,17.4),(13.4,8,10),28),
+    # The coronoid process enters the anterior fossa a little medial
+    # to the centre of the trochlea at the end of flexion. Leave the
+    # bridge of bone to the olecranon fossa intact.
+    solid=cut(solid,oval((-7*s,19.6,15),(16.2,13,13),28),oval((-9.6*s,-3.6,17.4),(13.4,9.05,10),28),
               oval((12.5*s,-4.4,18.4),(11,8,9),28))
     return put(solid,ELBOW,UPPER,s)
 
