@@ -96,6 +96,73 @@ class MarginTests(unittest.TestCase):
             margin.metrics(inner, outer, inner, inner, 1.)
 
 
+def eye_planes(lower=5.6, chart_scale=1.):
+    """A flat iris between two lids, each with a 0.1 mm wet rim."""
+    def sheet(lo, hi, depth):
+        return np.array([[x, depth, z] for x in (-1., 1.) for z in (lo, hi)])
+
+    triangles = np.array([[0, 1, 2], [2, 1, 3]])
+    globe = np.vstack([sheet(-10, 10, 0.), [0., 0., 0.], [0., 20., 0.]])
+    uv = .5 + globe[:, [0, 2]] / (32. * chart_scale)
+    face = np.vstack([sheet(-10, 10, 2.), sheet(-10, -lower, -1.), sheet(3.7, 10, -1.)])
+    return {
+        "face": (face, np.vstack([triangles + i for i in (0, 4, 8)]), None),
+        "globe_L": (globe, triangles, uv),
+        "tear_L": (sheet(-lower-.1, -lower+.1, -2.), triangles, None),
+        "film_L": (sheet(3.6, 3.8, -2.), triangles, None),
+    }
+
+
+class RestingTests(unittest.TestCase):
+    def test_read_the_eyelids_and_the_transparent_rim_separately(self):
+        eye = margin.resting_eye(eye_planes(), "L")
+        self.assertTrue(eye["passed"])
+        self.assertAlmostEqual(eye["lower_mm"], 5.7)
+        self.assertAlmostEqual(eye["globe_lower_mm"], 5.6)
+        self.assertAlmostEqual(eye["upper_mm"], 3.79)
+        self.assertGreater(eye["overlap_chart_mm"], 0.)
+
+    def test_a_small_iris_can_show_white_inside_the_height_band(self):
+        eye = margin.resting_eye(eye_planes(chart_scale=.94), "L")
+        self.assertAlmostEqual(eye["lower_mm"], 5.7)
+        self.assertLess(eye["overlap_chart_mm"], 0.)
+        self.assertFalse(eye["passed"])
+
+    def test_a_large_iris_cannot_hide_a_bad_height(self):
+        for height in (5., 5.8):
+            eye = margin.resting_eye(eye_planes(height, 1.1), "L")
+            self.assertGreater(eye["overlap_chart_mm"], 0.)
+            self.assertFalse(eye["passed"])
+
+    def test_tilted_gaze_or_missing_pole_is_not_rest(self):
+        eye = eye_planes()
+        globe, _, uv = eye["globe_L"]
+        globe[-1, 0] = 2.
+        with self.assertRaisesRegex(Fault, "straight ahead"):
+            margin.resting_eye(eye, "L")
+        uv[-1, 0] = .6
+        with self.assertRaisesRegex(Fault, "poles"):
+            margin.resting_eye(eye, "L")
+
+    def test_incomplete_or_divided_column_fails(self):
+        for gap in (0, margin.HALF, margin.HALF + 4):
+            column = np.zeros(2 * margin.HALF + 1, dtype=bool)
+            column[10:-10] = True
+            column[gap] = not column[gap]
+            with self.assertRaises(Fault):
+                margin.interval(column)
+
+    def test_joint_order_and_rigid_parent_in_the_export(self):
+        root = dict(children=[0], translation=[2, 3, 4], rotation=[0, 1, 0, 0])
+        nodes = [dict(translation=[1, 2, 3]), root]
+        child, parent = margin.joint_frames(nodes, [0, 1])
+        np.testing.assert_array_equal(parent[:3, 3], [2, 3, 4])
+        np.testing.assert_array_equal(child[:3, 3], [1, 5, 1])
+        for defect in (dict(scale=[2., 1., 1.]), dict(rotation=[0, 0, 0, 0]), dict(children=[1])):
+            with self.assertRaises(Fault):
+                margin.joint_frames([defect, root], [0, 1])
+
+
 def summaries():
     rows = []
     for name, (request, tone) in study.SUBJECTS.items():
