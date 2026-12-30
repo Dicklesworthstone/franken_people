@@ -68,7 +68,7 @@ export async function createView(canvas, onError, onTime) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const views = document.querySelectorAll('[data-angle]');
   let rows = [], width = 1, height = 1, span = 2.32, pitch = 0, yaw = 0, zoom = 1;
-  let offsetX = 0, offsetY = 0, distance = 0, sweep = 0;
+  let offsetX = 0, offsetY = 0, distance = 0, spacing = 0, sweep = 0;
   let last = 0, frame = 0, dirty = false, rendering = false, dead = false;
   let duration = 0, playing = false, position = 0, pending;
   let presentation;
@@ -90,16 +90,29 @@ export async function createView(canvas, onError, onTime) {
   function compose() {
     const aspect = width / height;
     const maxHeight = Math.max(1.9,...rows.map(row => row.height));
-    const spacing = rows.length === 2 ? distance : 0;
-    span = Math.max(2.32, maxHeight*(height<420 ? 1.35 : 1.2), (spacing+Math.max(1.04, distance))/aspect)/zoom;
+    // Keep the whole reach in frame even at an oblique view. The
+    // hands occupy more room on one side of the body than the other.
+    const c = Math.cos(yaw*rad), s = Math.sin(yaw*rad);
+    let left = -distance/2, right = distance/2;
+    for (const row of rows) for (const hand of row.reach) {
+      const u = hand.x*c - hand.z*s;
+      // Allow for the end of the finger past the joint and a border.
+      const pad = .05*row.height;
+      left = Math.min(left,u-pad);
+      right = Math.max(right,u+pad);
+    }
+    spacing = rows.length === 2 ? right-left : 0;
+    const extent = spacing + right-left;
+    span = Math.max(2.32, maxHeight*(height<420 ? 1.35 : 1.2), extent/aspect)/zoom;
+    const centre = offsetX + (left+right)/2;
     const half = span/2;
     camera.left = -half*aspect;
     camera.right = half*aspect;
     camera.top = half;
     camera.bottom = -half;
     const level = maxHeight/2 + offsetY + (rows.length===2 ? .009 : .03)*span;
-    camera.position.set(offsetX,level+5*Math.sin(pitch*rad),5*Math.cos(pitch*rad));
-    camera.lookAt(offsetX,level,0);
+    camera.position.set(centre,level+5*Math.sin(pitch*rad),5*Math.cos(pitch*rad));
+    camera.lookAt(centre,level,0);
     camera.updateProjectionMatrix();
     for (const [index, row] of rows.entries()) {
       row.root.rotation.y = -yaw*rad;
@@ -200,7 +213,21 @@ export async function createView(canvas, onError, onTime) {
         if (playback) playback.clampWhenFinished = true;
         // A stride reaches outside the bounds that were measured in the bind pose.
         root.traverse(node => { if (node.isSkinnedMesh) node.frustumCulled = false; });
-        incoming.push({root, clip, mixer, action:playback, path:journey(clip), height:info.fit.height_m});
+        const row = {root, clip, mixer, action:playback, path:journey(clip), height:info.fit.height_m,
+          fingers:[], reach:[]};
+        incoming.push(row);
+        if (action==='pose/squat' || action==='clip/squat') {
+          // Both hands extend at the bottom. Measure that pose once,
+          // before the model is placed on its turntable. Reframing at
+          // each tick would make the view zoom in and out with the squat.
+          mixer?.setTime(clip.duration/2);
+          root.updateMatrixWorld();
+          root.traverse(n => {
+            if (n.name?.startsWith('finger')) row.fingers.push(n);
+          });
+          if (!row.fingers.length) throw Error('Missing finger joints in squat.');
+          row.reach = row.fingers.map(n => n.getWorldPosition(new T.Vector3()));
+        }
         if (action.startsWith('clip/') !== Boolean(clip)) throw Error('Missing or unexpected movement.');
         // Reuse the actual exported GLB. Evaluating the pose solver again at
         // a half step could silently reapply a planted-foot constraint.
@@ -350,7 +377,12 @@ export async function createView(canvas, onError, onTime) {
         camera:{yaw,pitch,span_m:span,position_m:camera.position.toArray(),width,height,zoom},
         position,duration,weights,
         travel_m:rows.map(row => duration ? row.path.length()*position/duration : 0),
-        slots_m:rows.map((_,index) => rows.length===2 ? (index ? distance/2 : -distance/2) : 0),
+        slots_m:rows.map((_,index) => index ? spacing/2 : -spacing/2),
+        finger_bounds_m:rows.map(row => {
+          if (!row.fingers.length) return null;
+          const x = row.fingers.map(n => n.getWorldPosition(new T.Vector3()).x);
+          return [Math.min(...x), Math.max(...x)];
+        }),
         pelvis_m:rows.map(row => row.root.getObjectByName('pelvis').getWorldPosition(new T.Vector3()).toArray())};
     },
     dispose() {

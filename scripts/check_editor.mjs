@@ -569,7 +569,20 @@ async function check(url) {
   assert.equal(await page.locator('#guides path').count(),0);
   await page.locator('#time').fill('1.25');
   await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
+  function handsInView({scene}) {
+    const {camera,slots_m:slots,finger_bounds_m:hands} = scene;
+    const half = camera.width * camera.span_m / (2*camera.height);
+    const centre = camera.position_m[0];
+    assert.equal(hands.length,slots.length);
+    assert.equal(camera.zoom,1);
+    for (const [i,[a,b]] of hands.entries()) {
+      assert(b>a && a>centre-half+.04 && b<centre+half-.04,
+        'The fingers of model '+i+' leave the comparison at '+camera.yaw+' degrees');
+    }
+    if (hands.length===2) assert(hands[0][1]<hands[1][0] && slots[0]<slots[1]);
+  }
   const mid = await inspect('squat');
+  handsInView(mid);
   assert(!('slice' in mid));
   assert(mid.models.every(m=>!('section' in m) && !('section_source' in m)));
   assert.equal(mid.fps,24);
@@ -635,6 +648,24 @@ async function check(url) {
   await page.waitForFunction(()=>document.querySelector('#preset').value==='loaded');
   await settle();
   assert.equal(sha(await download('export','reopened.glb')),sha(glb));
+  await page.click('[data-angle="90"]');
+  await page.locator('#time').fill('1.25');
+  await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
+  const side = await inspect('squat-side');
+  assert.equal(side.scene.position,1.25);
+  assert.equal(side.scene.camera.yaw,90);
+  handsInView(side);
+  await capture('squat-side');
+  await page.locator('#time').fill('0');
+  await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='0.00 s');
+  const start = await inspect('squat-start');
+  assert.equal(start.scene.position,0);
+  assert.notDeepEqual(start.scene.finger_bounds_m,side.scene.finger_bounds_m);
+  assert.deepEqual(start.scene.camera,side.scene.camera);
+  assert.deepEqual(start.scene.slots_m,side.scene.slots_m);
+  await page.selectOption('#action','pose/squat');
+  await settle();
+  handsInView(await inspect('squat-pose'));
   await page.selectOption('#action','clip/walk');
   await settle();
   await page.click('[data-angle="90"]');
@@ -677,12 +708,20 @@ async function check(url) {
   await page.selectOption('#rate','48');
   await settle();
   assert.equal(await page.locator('#support .drift').count(),0);
+  await page.click('[data-angle="90"]');
+  await page.locator('#time').fill('1.25');
+  await page.waitForFunction(()=>document.querySelector('#seconds').textContent==='1.25 s');
   const latest = await inspect('mobile-48');
+  assert.equal(latest.scene.camera.yaw,90);
+  assert.equal(latest.scene.position,1.25);
+  handsInView(latest);
   assert.equal(latest.fps,48);
   assert.equal(latest.models[0].sole_motion.R.midpoints.samples,120);
   await page.setViewportSize({width:320,height:680});
   await page.locator('#support').evaluate(node=>node.scrollIntoView({block:'end'}));
   await capture('narrow-sampling');
+  handsInView(await inspect('narrow-squat'));
+  await page.click('#home');
   await page.selectOption('#action','clip/walk');
   await settle();
   const restored = await inspect('mobile-walk');
