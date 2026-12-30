@@ -208,6 +208,7 @@ async function boot() {
     body:[0,.50,0,1.13], face:[0,.934,.013,.194], eye:[.0177,.935,.05,.053],
     hand:[.239,.46,.018,.174], foot:[.056,.049,.032,.182],
     fingertip:[.24,.43,.02,.052], thumb:[.24,.45,.04,.044], toes:[.056,.01,.1,.082],
+    shoulder:[0,0,0,.202], elbow:[0,0,0,.148],
     knee:[.054,.292,.008,.154], torso:[0,.702,0,.495], neck:[0,.839,0,.34]
   };
   // Loaders may strip the dot when sanitising animation track names.
@@ -220,25 +221,21 @@ async function boot() {
   const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/64.2:.001;
   // A standing wrist is substantially closer to the hip than a bind-pose
   // wrist. Follow the posed limb through the shot, including root travel.
-  const targets={
-    hand:joint('finger3-1'),
-    knee:joint('lowerleg01'),
-    foot:joint('foot'),
-    fingertip:joint('finger3-3'),
-    thumb:joint('finger1-3'),
-    toes:joint('toe2-3')
-  };
-  // Unsuffixed views retain the original left camera. An explicit side
-  // requires a real transform, including in clips with a travelling root.
-  const handJoints={};
-  for(const [view,name] of [['hand','finger3-1'],['fingertip','finger3-3'],['thumb','finger1-3']]){
-    handJoints[view]=name+'.L';
+  const targets={knee:joint('lowerleg01'),foot:joint('foot'),toes:joint('toe2-3')};
+  // An explicit side always needs its own transform. Only the older
+  // unsuffixed hand views have a fixed fallback for models without a rig.
+  const anchors={hand:'finger3-1',thumb:'finger1-3',fingertip:'finger3-3',
+    elbow:'lowerarm01',shoulder:'upperarm01'};
+  const tracking={};
+  for(const [view,name] of Object.entries(anchors)){
     for(const side of ['L','R']){
       const key=view+'.'+side;
       views[key]=views[view];
       targets[key]=joint(name,side);
-      handJoints[key]=name+'.'+side;
+      tracking[key]=name+'.'+side;
     }
+    targets[view]=targets[view+'.L'];
+    tracking[view]=tracking[view+'.L'];
   }
   function limb(view) {
     const p=vertex(targets[view]);
@@ -303,7 +300,8 @@ async function boot() {
     const study=Object.hasOwn(studies,view);
     if (!study&&!Object.hasOwn(views,view)) throw Error('No such view '+view);
     if (!study&&height<.6&&view!=='body') throw Error(`A head study has no ${view} to show`);
-    if(view.includes('.')&&!targets[view])throw Error('Missing joint for '+view);
+    if((view.includes('.')||view==='shoulder'||view==='elbow')&&!targets[view])
+      throw Error('Missing joint for '+view);
     const [x,y,z,size]=study?studies[view]:views[view];
     const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
       targets[view]?limb(view):
@@ -436,8 +434,8 @@ async function boot() {
         subjectM:focusM===undefined?undefined:subject,
         // Column-major, in exported Y-up space. A still exposure can
         // jitter the camera, so only report the direct camera here.
-        tracking:!photo&&handJoints[view]&&targets[view]&&keys.every(k=>k.view===view)?
-          {joint:handJoints[view],sampleTime:action?.time,view:camera.matrixWorldInverse.toArray(),
+        tracking:!photo&&tracking[view]&&targets[view]&&keys.every(k=>k.view===view)?
+          {joint:tracking[view],sampleTime:action?.time,view:camera.matrixWorldInverse.toArray(),
             projection:camera.projectionMatrix.toArray(),near:camera.near,far:camera.far}:undefined},
       requested:info.visualPreset, executed:executed(renderer,scene,preset,options.get('staging')??'full',taken,gpuMs),
       rust:info.rustCore, frame:renderer.info.render.frame,
@@ -481,6 +479,7 @@ async function boot() {
     }
     const seen={...opening};
     if(seen.view==='hand.L')seen.view='hand';
+    if(seen.view==='shoulder'||seen.view==='elbow')seen.view+='.L';
     let time=opening.time,then=performance.now(),frames=0,shown=opening;
     let playing=!!clip?.duration&&!options.has('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.study.live=()=>({...seen,time,playing,frames,shown,
@@ -522,7 +521,7 @@ async function boot() {
     const angles=height>=.6?{body:'Body',face:'Face',foot:'Foot'}:
       eye&&other?{head:'Head',body:'Bust',orbit:'Eyes',iris:'Iris',mouth:'Mouth',ear:'Ear'}:null;
     if(height>=.6){
-      for(const name of ['hand','thumb','fingertip'])for(const side of ['L','R']){
+      for(const name of Object.keys(anchors))for(const side of ['L','R']){
         const key=name+'.'+side;
         if(targets[key])angles[key==='hand.L'?'hand':key]=(side==='L'?'Left ':'Right ')+name;
       }

@@ -78,7 +78,7 @@ try{
   const angle=hands?'thumb.R':await camera.locator('option').nth(1).getAttribute('value');
   if(hands){
     check('one left hand entry',await camera.getByRole('option',{name:'Left hand',exact:true}).count()===1);
-    for(const side of ['hand.R','fingertip.R','fingertip.L','thumb.L','hand']){
+    for(const side of ['shoulder.L','shoulder.R','elbow.L','elbow.R','hand.R','fingertip.R','fingertip.L','thumb.L','hand']){
       await camera.selectOption(side);await wait();
       check('switch to '+side,(await now()).shown.view===side);
     }
@@ -154,6 +154,24 @@ try{
     &&dense.width===1080&&dense.height===1264&&dense.sampling.width===dense.width&&dense.sampling.height===dense.height);
   check('sampling keeps the same camera and lights',JSON.stringify([normal.optical,normal.lights])
     ===JSON.stringify([dense.optical,dense.lights]));
+  if(hands){
+    // The menu changing is not sufficient. Check what the camera actually
+    // followed at a nonzero time, including the unsuffixed left views.
+    for(const [part,node] of [['elbow','lowerarm01'],['shoulder','upperarm01']]){
+      const views=await page.evaluate(async part=>{
+        const time=window.study.duration/2, result=[];
+        for(const suffix of ['', '.L', '.R']){
+          const {optical}=await window.study.shot({view:part+suffix,time});
+          result.push({focus:optical.focus,joint:optical.tracking?.joint});
+        }
+        return result;
+      },part);
+      const [plain,left,right]=views;
+      check(part+' defaults to left',left.joint===node+'.L'&&JSON.stringify(plain)===JSON.stringify(left));
+      check(part+' follows the other arm',right.joint===node+'.R'
+        &&Math.hypot(...left.focus.map((x,i)=>x-right.focus[i]))>0);
+    }
+  }
 }finally{
   await browser?.close();
   server.kill();

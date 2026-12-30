@@ -24,7 +24,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('node scripts/studio.mjs PERSON.glb... serves a live view. Drag to turn, scroll to zoom, and use the bar to choose a person, camera, time and light. Photograph saves the view as a still.');
   console.log('node scripts/studio.mjs person.glb [--preset studio|cinematic|parity] [--capture NEW_DIR --shots body,face:45,hand:15:12] [--width W --height H]');
   console.log('--clay shows the same posed geometry in matte grey, with hair, colour maps and bump detail off.');
-  console.log('Hand, thumb and fingertip views accept .L or .R, for example thumb.R:0:0:0.45. The default is left.');
+  console.log('Shoulder, elbow, hand, thumb and fingertip views accept .L or .R, for example shoulder.R:150:10:1.25. The default is left.');
   console.log('A capture fails when shadows, environment light or skin scattering were asked for and did not run. --allow-missing accepts that.');
   console.log('--photo 512 sums that many frames, each with one shadowed lamp, into a still. Real lamp sizes, lens blur and clean hair take seconds. --turn 180 walks the lamps around to light a back.');
   console.log('--aperture-mm 2.4 sets the lens opening diameter (default 7 mm). --focus-m 0.35 fixes focus at that distance from the lens in metres. With --photo. Omit the distance to follow the subject.');
