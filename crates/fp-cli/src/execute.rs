@@ -14,7 +14,11 @@ impl Export {
     pub(crate) fn document(&self) -> Result<Document> {
         let mut d = self.subject.document()?;
         let mut style = json!(d.appearance);
-        for (k, val) in [("hair", &self.hair), ("tone", &self.tone)] {
+        for (k, val) in [
+            ("hair", &self.hair),
+            ("tone", &self.tone),
+            ("adult", &self.adult),
+        ] {
             if let Some(v) = val {
                 style[k] = json!(v);
             }

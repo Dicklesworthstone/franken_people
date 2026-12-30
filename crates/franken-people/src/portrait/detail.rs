@@ -9,7 +9,7 @@ use super::{
     pigment::{linear, measured, tone},
 };
 use crate::{
-    Body, Point, Sex, Tone,
+    Adult, Body, Point, Sex, Tone,
     math::{cross, dot, length, mix, mul, sub, unit},
     shape::smooth,
 };
@@ -575,6 +575,8 @@ impl Detail {
         let age = smooth(r.age_years, 30., 80.);
         let grown = male * smooth(r.age_years, 15., 24.);
         let growth = Growth::new(body);
+        // Hidden, the chest and groin keep plain skin.
+        let shown = f64::from(u8::from(body.appearance().adult == Adult::Shown));
         let skin = measured(tone(body.appearance().tone));
         let against = |c: Point, most: f64| std::array::from_fn(|k| (c[k] / skin[k]).min(most));
         Self {
@@ -593,10 +595,14 @@ impl Detail {
             moles: 0.25 + 0.75 * own(5),
             veins: (0.3 + 0.7 * lean) * (0.5 + 0.5 * male) + 0.35 * age,
             age,
-            nipples: Chest::new(body, face),
-            pubic: smooth(r.age_years, 13., 18.) * (0.7 + 0.3 * own(8)),
+            nipples: if shown > 0. {
+                Chest::new(body, face)
+            } else {
+                Chest::default()
+            },
+            pubic: shown * smooth(r.age_years, 13., 18.) * (0.7 + 0.3 * own(8)),
             trail: male * own(9),
-            cleft: (1. - male) * smooth(r.age_years, 13., 18.),
+            cleft: shown * (1. - male) * smooth(r.age_years, 13., 18.),
         }
     }
 
@@ -1267,6 +1273,26 @@ mod tests {
         }
         for who in ["10y girl 140cm 33kg", "8y boy 128cm 26kg"] {
             assert_eq!(person(who, Tone::Light).pubic, 0., "{who}");
+        }
+    }
+
+    #[test]
+    fn hidden_adults_keep_plain_skin_on_the_chest_and_groin() {
+        for who in ["30y woman 165cm 60kg", "30y man 178cm 78kg"] {
+            let body = Body::fit(&parse(who).unwrap()).unwrap();
+            let style = |adult| Appearance {
+                adult,
+                ..Appearance::default()
+            };
+            let shown = Detail::new(&body.clone().with_appearance(style(Adult::Shown)));
+            let hidden = Detail::new(&body.with_appearance(style(Adult::Hidden)));
+            assert_eq!(shown.nipples.count(), 2, "{who}");
+            assert!(shown.pubic > 0., "{who}");
+            assert_eq!(hidden.nipples.count(), 0, "{who}");
+            assert_eq!((hidden.pubic, hidden.cleft), (0., 0.), "{who}");
+            // The rest of the skin and its hair stay as they were.
+            let rest = |d: &Detail| [d.hairy, d.chest, d.freckles, d.moles, d.veins, d.trail];
+            assert_eq!(rest(&hidden), rest(&shown), "{who}");
         }
     }
 

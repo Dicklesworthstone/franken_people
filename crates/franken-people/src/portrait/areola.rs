@@ -296,6 +296,12 @@ impl Chest {
         Self { sides, field }
     }
 
+    /// How many nipples it paints.
+    #[cfg(test)]
+    pub(super) fn count(&self) -> usize {
+        self.sides.len()
+    }
+
     /// What the nipple and the areola add to the skin at a point of the person's own surface, and how
     /// much of it the nipple covers, where no hair grows.
     pub(super) fn at(&self, own: Point, texel: f64) -> (Ground, f64) {

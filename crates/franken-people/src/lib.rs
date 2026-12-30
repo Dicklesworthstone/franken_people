@@ -4,7 +4,7 @@ mod appearance;
 mod balance;
 mod girth;
 pub mod portrait;
-pub use appearance::{Appearance, Hair, Tone};
+pub use appearance::{Adult, Appearance, Hair, Tone};
 mod basis;
 mod body;
 mod document;

@@ -2407,7 +2407,11 @@ mod tests {
     fn body(text: &str, hair: Hair, tone: Tone) -> Body {
         Body::fit(&parse(text).unwrap())
             .unwrap()
-            .with_appearance(Appearance { hair, tone })
+            .with_appearance(Appearance {
+                hair,
+                tone,
+                ..Appearance::default()
+            })
     }
 
     fn strands(b: &Body) -> Ribbons {

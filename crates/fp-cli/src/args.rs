@@ -533,6 +533,10 @@ pub(crate) struct Export {
     /// Set the skin palette. The inspection surface stays neutral.
     #[arg(long,value_parser=["light","warm","brown","deep"])]
     pub tone: Option<String>,
+    /// Hide the nipples, areolae, genitals and pubic hair of a person, which show by default.
+    /// Other exports record the choice only.
+    #[arg(long,value_parser=["shown","hidden"])]
+    pub adult: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]

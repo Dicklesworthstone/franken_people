@@ -382,6 +382,7 @@ mod tests {
             .with_appearance(Appearance {
                 hair: Hair::Ponytail,
                 tone: Tone::Warm,
+                ..Appearance::default()
             });
         let parts = crate::portrait::pack::parts().unwrap();
         let mut data = Buffer::default();
