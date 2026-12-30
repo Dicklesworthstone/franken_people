@@ -177,15 +177,35 @@ pub(crate) fn portrait_motion(
     m.clip.sample_with(body, m.fps, || checkpoint(cx))
 }
 
-pub(crate) fn animate(cx: &Cx, export: &Export, time: &Timeline, dry: bool) -> Result<Value> {
+pub(crate) fn animate(
+    cx: &Cx,
+    export: &Export,
+    time: &Timeline,
+    verify_sole_hold: bool,
+    dry: bool,
+) -> Result<Value> {
     let input = export.document()?;
     let body = input.body()?;
     let m = time.motion(&input, &body)?;
+    if verify_sole_hold
+        && (m.gait.is_some() || m.clip.keys.iter().any(|k| k.pose.support != Support::Both))
+    {
+        return Err(usage(
+            "Sole verification requires both feet planted throughout the clip",
+            "Try --motion squat or remove --verify-sole-hold for unverified playback.",
+        ));
+    }
     let (samples, report) = m.clip.sample_with(&body, m.fps, || checkpoint(cx))?;
     let mut doc = json!({"schema":MOTION_SCHEMA,"model":MODEL_VERSION,"basis_sha256":BASIS_SHA256,"request":body.person().request,"appearance":body.appearance(),"clip":m.clip,"fps":m.fps,"report":report});
     add_playback(&mut doc["report"], &samples)?;
-    let artifact = output(cx, export, &body, &samples, doc, dry)?;
+    let artifact =
+        crate::artifact::motion_output(cx, export, &body, &samples, doc, dry, verify_sole_hold)?;
     let mut data = json!({"person":body.person(),"fit":body.report(),"motion":report,"appearance":body.appearance(),"artifact":artifact});
+    data["sole_hold"] = json!(if verify_sole_hold {
+        "verified"
+    } else {
+        "unverified"
+    });
     if let Some(gait) = m.gait {
         data["gait"] = json!(gait);
     }

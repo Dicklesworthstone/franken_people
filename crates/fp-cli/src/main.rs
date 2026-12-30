@@ -87,8 +87,30 @@ fn emit(verb: &str, data: Value, machine: bool, dry_run: bool) -> Result<()> {
                 m["samples"], m["duration_s"]
             ));
         }
+        if let Some(status) = data.get("sole_hold").and_then(Value::as_str) {
+            report.push_str(&format!("\nTwo-sole hold    {status}"));
+        }
         if let Some(soles) = data.pointer("/artifact/sole_motion") {
             playback_summary(&mut report, soles);
+            let delivered = &soles["delivery"];
+            if delivered["status"] == "verified" {
+                report.push_str("\nPacked playback bounds in mm");
+                for side in ["L", "R"] {
+                    let row = &delivered[side]["bound"];
+                    if let (Some(shift), Some(low), Some(high)) = (
+                        row["peak_displacement_m"].as_f64(),
+                        row["min_floor_m"].as_f64(),
+                        row["max_floor_m"].as_f64(),
+                    ) {
+                        report.push_str(&format!(
+                            "\n{side}    Travel up to {:.4}    Floor {:+.4} to {:+.4}",
+                            shift * 1000.,
+                            low * 1000.,
+                            high * 1000.
+                        ));
+                    }
+                }
+            }
         }
         if let Some(pose) = data.get("pose") {
             report.push_str(&format!("\nPose    {}", pose["angles_deg"]));

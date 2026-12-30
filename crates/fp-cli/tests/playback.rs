@@ -106,6 +106,7 @@ fn surface_animation_publishes_the_same_playback_measurements_it_packs() {
     let playback = &gltf["asset"]["extras"]["soleMotion"];
     assert_eq!(playback, &published["sole_motion"]);
     assert_eq!(playback, &dry["sole_motion"]);
+    assert_eq!(playback["delivery"]["status"], "unverified");
     for side in ["L", "R"] {
         let keys = &playback[side]["keys"];
         let between = &playback[side]["midpoints"];
@@ -118,6 +119,7 @@ fn surface_animation_publishes_the_same_playback_measurements_it_packs() {
     let mut args = base.to_vec();
     args.extend(["-o", "full.glb", "--full-weights", "--dry-run"]);
     let text = String::from_utf8(run(&root, &args)).unwrap();
+    assert!(text.contains("Two-sole hold    unverified"));
     assert!(text.contains("Sole estimates in mm"));
     assert!(text.contains("L half steps") && text.contains("R half steps"));
     assert!(text.contains("Would create full.glb"));
@@ -127,6 +129,82 @@ fn surface_animation_publishes_the_same_playback_measurements_it_packs() {
     assert_eq!(document["published"], false);
     assert!(document.get("sole_motion").is_none());
     assert!(read(&[]).is_null());
+}
+
+#[test]
+fn sole_verification_applies_to_this_output_and_this_clock_only() {
+    let root = tempfile::Builder::new()
+        .prefix("sole-hold-")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap()
+        .keep();
+    let request = |motion: &str, fps: &str, name: &str, extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_people"))
+            .args([
+                "animate",
+                "--example",
+                "adult",
+                "--motion",
+                motion,
+                "--seconds",
+                "2.5",
+                "--fps",
+                fps,
+                "--verify-sole-hold",
+                "--json",
+                "-o",
+                name,
+            ])
+            .args(extra)
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for (motion, fps, name, code) in [
+        ("squat", "8", "lo.glb", "sole_hold_violated"),
+        ("walk", "24", "walk.glb", "usage"),
+        ("squat", "24", "motion.json", "invalid_format"),
+    ] {
+        let output = request(motion, fps, name, &[]);
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code, "{error}");
+        if fps == "8" {
+            assert!(
+                error["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("interval")
+            );
+            assert!(error["error"]["hint"].as_str().unwrap().contains("--fps"));
+        }
+        assert!(!root.join(name).exists());
+    }
+    let output = request("squat", "24", "hi.glb", &["--full-weights"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt["data"]["sole_hold"], "verified");
+    let raw = fs::read(root.join("hi.glb")).unwrap();
+    let n = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+    let gltf: Value = serde_json::from_slice(&raw[20..20 + n]).unwrap();
+    let result = &gltf["asset"]["extras"]["soleMotion"]["delivery"];
+    assert_eq!(
+        result,
+        &receipt["data"]["artifact"]["sole_motion"]["delivery"]
+    );
+    assert_eq!(result["status"], "verified");
+    assert_eq!(result["fps"], 24);
+    assert_eq!(result["key_intervals"], 60);
+    for side in ["L", "R"] {
+        let bound = &result[side]["bound"];
+        assert!(bound["peak_displacement_m"].as_f64().unwrap() < 0.002);
+        assert!(bound["min_floor_m"].as_f64().unwrap() >= -0.0015);
+        assert!(bound["max_floor_m"].as_f64().unwrap() <= 0.0015);
+    }
 }
 
 #[test]

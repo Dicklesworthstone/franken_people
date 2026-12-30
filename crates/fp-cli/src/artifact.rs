@@ -74,7 +74,33 @@ pub(crate) fn output(
     document: Value,
     dry: bool,
 ) -> Result<Value> {
+    motion_output(cx, x, body, samples, document, dry, false)
+}
+
+pub(crate) fn motion_output(
+    cx: &Cx,
+    x: &Export,
+    body: &Body,
+    samples: &[Sample],
+    document: Value,
+    dry: bool,
+    verify_sole_hold: bool,
+) -> Result<Value> {
     let whole = x.detail == Some(Detail::Person);
+    if verify_sole_hold
+        && (whole
+            || !x
+                .out
+                .as_deref()
+                .and_then(Path::extension)
+                .is_some_and(|s| s.eq_ignore_ascii_case("glb")))
+    {
+        return Err(Error::new(
+            "invalid_format",
+            "Sole verification requires a surface GLB",
+            "Use --detail surface -o motion.glb or remove --verify-sole-hold.",
+        ));
+    }
     if whole && x.full_weights {
         return Err(Error::new(
             "invalid_format",
@@ -112,6 +138,9 @@ pub(crate) fn output(
     checkpoint(cx)?;
     let (bytes, sole_motion) = match ext.as_str() {
         "glb" if whole => (body.person_glb(samples)?, None),
+        "glb" if verify_sole_hold => {
+            body.glb_with_verified_soles(samples, weights, || checkpoint(cx))?
+        }
         "glb" => body.glb_with_sole_motion(samples, weights)?,
         "obj" if samples.len() == 1 => (body.obj(&samples[0].frame)?.into_bytes(), None),
         "json" => (

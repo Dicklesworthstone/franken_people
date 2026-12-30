@@ -275,9 +275,14 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
         Action::Pose { export, posture } => {
             ("pose", static_figure(cx, export, Some(posture), dry)?)
         }
-        Action::Animate { export, timeline } => {
-            ("animate", mechanics::animate(cx, export, timeline, dry)?)
-        }
+        Action::Animate {
+            export,
+            timeline,
+            verify_sole_hold,
+        } => (
+            "animate",
+            mechanics::animate(cx, export, timeline, *verify_sole_hold, dry)?,
+        ),
         Action::Reach {
             export,
             posture,

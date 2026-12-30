@@ -186,6 +186,9 @@ pub(crate) enum Action {
         export: Export,
         #[command(flatten)]
         timeline: Timeline,
+        /// Require a bound on both planted soles throughout playback. Surface GLB only.
+        #[arg(long)]
+        verify_sole_hold: bool,
     },
     /// Place hands on targets in metres. Feet stay planted and joint limits hold.
     #[command(
