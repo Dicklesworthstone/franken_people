@@ -39,6 +39,16 @@ PATCHES = {
     "shoulder": "21cfeace17ef9e8cc421046609a445eb9a12fff0d2fb801c08625a48f1f5c2a7",
     "crown": "f376d982aff6e9ba8542a2105e1b97a8ef1f31c34c3d0838f0e51dac48c6248e"
 }
+# Body 17 replaced ten thumb rings with a saddle and reshaped the pads.
+# Relative to the first left digit1 vertex, tip = (238, 286, 285) and
+# pad = (942, 943, 991). Thumb uses (253, 254, 302) in digit0. The same
+# corners in the same order now have different rest coordinates.
+HAND_17 = {
+    "tip": "03f73554444db21d432e4b8de2c73782062d35c6fdc30fd2eac1a2f06565618f",
+    "pad": "ce3fecbefb60d3a98e5fa8e6d9f5a21c947bce31e9fa84533acae7eaa166f20d",
+    "thumb": "4f4f23dacb8d214b219bd24859ce1a4e97193714f41b5f00a470f6eb09dd74fc",
+}
+
 EXPORTS = dict(full_weights=["--full-weights"], four_weights=["--detail", "surface"],
                person=["--detail", "person"])
 TARGETS = [*EXPORTS, "collider", "medium", "light", "clothing"]
@@ -51,19 +61,28 @@ LOAD = dict(force_n=[3., -6., 4.], origin_m=[0.2, -0.1, 0.3],
             query_weight_rates_s_inv=[-0.25, -0.5, 0.75])
 
 
-def locate(vertices, faces, patches):
-    wanted = {signature: name for name, signature in patches.items()}
+def locate(vertices, faces, patches, revised=None):
+    """Accept a complete authored hand, never a mixture of two revisions."""
+    revised = revised or {}
+    need(revised.keys() <= patches.keys(), "unknown revised patch")
+    wanted = {value: (name, group is revised)
+              for group in (patches, revised) for name, value in group.items()}
+    need(len(patches) + len(revised) == len(wanted), "duplicate fixture patch")
     found = {}
-    need(len(patches) == len(wanted), "duplicate fixture patch")
+    changed = set()
     # Bound the temporary gather even on a high resolution shell.
     for first in range(0, len(faces), 8192):
         block = vertices[faces[first:first+8192]]
         for index, triangle in enumerate(block, first):
-            name = wanted.get(sha256(triangle).hexdigest())
-            if name is not None:
+            match = wanted.get(sha256(triangle).hexdigest())
+            if match is not None:
+                name, is_revised = match
                 need(name not in found, f"ambiguous fixture patch {name}")
                 found[name] = index
+                if is_revised:
+                    changed.add(name)
     need(found.keys() == patches.keys(), f"missing fixture patches {sorted(patches.keys()-found.keys())}")
+    need(not changed or changed == revised.keys(), "mixed fixture revisions")
     return {name: found[name] for name in patches}
 
 
@@ -81,7 +100,9 @@ def addresses(path):
     vertices = np.frombuffer(raw, dtype="u1", count=n*39, offset=start).reshape(n, 39)
     faces = np.frombuffer(raw, dtype="<u4", count=m*3, offset=start+n*39).reshape(m, 3)
     need(faces.max() < n, "invalid patch index")
-    return sha256(raw).hexdigest(), locate(vertices, faces, PATCHES)
+    found = locate(vertices, faces, PATCHES, HAND_17)
+    signatures = {name: sha256(vertices[faces[i]]).hexdigest() for name, i in found.items()}
+    return sha256(raw).hexdigest(), found, signatures
 
 
 def cli(out, program, label, action, *options):
@@ -311,13 +332,13 @@ def main():
     out = args.out.resolve()
     if not args.verify:
         out.mkdir(parents=True)
-    result = dict(schema=SCHEMA, argv=sys.argv, patch_sha256=PATCHES, start_sha256=digest(START),
+    result = dict(schema=SCHEMA, argv=sys.argv, start_sha256=digest(START),
                   scripts={s: digest(HERE/s) for s in SOURCES}, exports={}, levels={},
                   limits=READBACK_LIMITS, verified=0, unverified=len(TARGETS), failed=0, exit_status=1)
     start = monotonic()
     try:
-        basis, triangles = addresses(args.basis)
-        result.update(basis_sha256=basis, source_triangles=triangles)
+        basis, triangles, patches = addresses(args.basis)
+        result.update(basis_sha256=basis, source_triangles=triangles, patch_sha256=patches)
         if args.verify:
             prior = read(out/"report.json")
             need(prior["schema"] == SCHEMA and prior["exit_status"] == 0 and
