@@ -167,17 +167,27 @@ fn drawn(lines: &[Line], p: Point, n: Point) -> f64 {
     out
 }
 
+/// How far from the middle line, in millimetres, the two halves of the field round into each other.
+const MIDLINE: f64 = 6.;
+
 /// Heights at a point of the authored skin: of the bones, and of a man's chest.
 fn heights(p: Point, n: Point) -> [f64; 2] {
-    let left = |v: Point| if p[0] < 0. { [-v[0], v[1], v[2]] } else { v };
-    let (p, n) = (left(p), left(n));
+    let side = if p[0] < 0. { -1. } else { 1. };
+    let n = [side * n[0], n[1], n[2]];
+    // The spots are round, and those on the middle line are their own mirror images.
     let spots: f64 = SPOTS
         .iter()
-        .map(|&(centre, radius, tall)| tall * bump(length(sub(p, centre)), 0., radius))
+        .map(|&(centre, radius, tall)| {
+            tall * bump(length(sub([side * p[0], p[1], p[2]], centre)), 0., radius)
+        })
         .sum();
+    // Every line is drawn on the left half. The right half folds onto it, but not at a sharp edge:
+    // the ends of the collarbone and neck muscle that reach towards the throat would then meet in
+    // a crease down the front. Folded smoothly, the field has no slope across the middle.
+    let folded = [p[0].hypot(MIDLINE), p[1], p[2]];
     // The detailed head joins the body above this.
     let below = smooth(p[2], 1532., 1512.);
-    [drawn(&LINES, p, n) + spots, drawn(&CHEST, p, n)].map(|h| h * below)
+    [drawn(&LINES, folded, n) + spots, drawn(&CHEST, folded, n)].map(|h| h * below)
 }
 
 /// Every vertex that moves, with its heights in millimetres.
@@ -286,6 +296,19 @@ mod tests {
             let here = heights(p, n);
             assert_eq!(here, heights(other(p), other(n)));
             assert!(here.iter().any(|h| h.abs() > 0.5), "{here:?}");
+        }
+    }
+
+    #[test]
+    fn no_crease_runs_down_the_middle_of_the_throat() {
+        // The collarbones and neck muscles end near the middle. Folded at a sharp edge, their
+        // two halves met at an angle, and the field changed by 0.37 mm in the first millimetre.
+        let n = [0., -0.96, 0.28];
+        for z in (1430..1525).step_by(5).map(f64::from) {
+            for y in [-70., -80., -90.] {
+                let [middle, off] = [0., 1.].map(|x| heights([x, y, z], n)[0]);
+                assert!((off - middle).abs() < 0.15, "{y} {z}: {middle} {off}");
+            }
         }
     }
 

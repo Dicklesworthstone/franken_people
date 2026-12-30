@@ -335,7 +335,8 @@ impl Shape {
                 * ((1. - 0.6 * f) * (4.53 * rectus + 3.23 * oblique)
                     - (0.85 - 0.46 * f) * raphe
                     - 3.57 * groin)
-            - self.adult * (7.7 * navel + 4.05 * bump(r, 0., 13.) * bump(z, 1454., 22.));
+            // The notch of the throat is drawn with the collarbones, at the height of suprasternale.
+            - self.adult * 7.7 * navel;
         [
             x.signum() * tone * ((13. - 5. * f) * flank - 3.88 * lateral * bump(z, 1084., 59.)),
             -xy * ant + post * tone * (7.54 * scapula + 5.6 * lumbar - 7.74 * spine),
