@@ -563,9 +563,12 @@ impl Shape {
         // volume over that line without stacking the crease through the pad.
         let line = 1309. + 0.0016 * (radius - 72.).powi(2);
         let blend = smooth(z, line - 54., line + 60.) - smooth(z, line - 10., line + 18.);
-        let margin = (13. * bump(radius, 76., 75.) * bump(z, 1360., 77.) * blend
-            + 3. * bump(z, line, 7.) * bump(radius, 77., 62.))
-            * smooth(y, 0., -102.);
+        // The crease cut along that line is filled in everyone. Only a grown woman's pad holds
+        // it; elsewhere it printed a level groove under the chest muscle of men and children.
+        let crease = 3. * bump(z, line, 7.) * bump(radius, 77., 62.) * smooth(y, 0., -102.);
+        let margin =
+            13. * bump(radius, 76., 75.) * bump(z, 1360., 77.) * blend * smooth(y, 0., -102.)
+                + crease;
         let centre = 88. + 0.12 * (z - 1290.);
         let rise = z - (1290. - 8. * self.adipose - 0.10 * (radius - centre));
         let reach = lerp(57. + 6. * self.adipose, 130., smooth(rise, -17., 25.));
@@ -578,7 +581,7 @@ impl Shape {
             * front
             + margin;
         let legacy = 22. * bump(z, 1312., 66.) * bump(radius, 80., 64.) * smooth(y, -14., -90.);
-        let thorax = -f * lerp(legacy, pad, self.adult);
+        let thorax = -f * lerp(legacy, pad, self.adult) - (1. - f * self.adult) * crease;
         // Hand the generic projection over to the more specific pectoral
         // field. Stacking the two produces a shelf below the clavicle.
         let upper = coverage
