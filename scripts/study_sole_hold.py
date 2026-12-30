@@ -13,7 +13,7 @@ import sys
 import time
 
 from study_command import ROOT, digest, run
-from study_files import read, store
+from study_files import matches, read, store
 
 
 def require(condition, message):
@@ -69,7 +69,7 @@ def measure(path, expected):
         "--require-sole-report", "--intervals", path)
     rows = [json.loads(line) for line in output.read_bytes().splitlines()]
     row, = [r for r in rows if r.get("file") == path.name]
-    require(row["sha256"] == digest(path), "reader saw different bytes")
+    require(matches(path, row["sha256"]), "reader saw different bytes")
     require(row["passed"] == expected and status == int(not expected), str(row["failures"]))
     sides = row["intervals"]["sides"]
     for side in ("L", "R"):
@@ -109,7 +109,7 @@ def export(folder, people, example, fps, request, reference):
     delivery = embedded["delivery"]
     expected_status = "verified" if request else "unverified"
     require(published["published"] and published["bytes"] == len(blob)
-            and published["sha256"] == digest(path), "publication receipt mismatch")
+            and matches(path, published["sha256"]), "publication receipt mismatch")
     require(published["sole_motion"] == embedded and extras["playback"]["fps"] == fps,
             "rate or measurements changed")
     require(data["sole_hold"] == delivery["status"] == expected_status, "wrong assurance")
