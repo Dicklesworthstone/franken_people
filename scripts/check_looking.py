@@ -1,4 +1,4 @@
-"""Measure gaze, blinks and resting hands of exported clips.
+"""Measure gaze, blinks and resting hands in exported portraits and clips.
 
 python3 scripts/check_looking.py PROGRAM OUT
 
@@ -6,6 +6,7 @@ Makes clips of a man and a woman and reads eyes, head and fingers from the expor
 lids from the shapes of the head. It checks
 
 - the peak speed of every jump of the eyes against 7 people with normal sight, within 10%,
+- how closely the joints and both rendered globes aim at near, far and off-axis portrait targets,
 - that both eyes meet at one place within 0.2 degrees, and at the place that a clip names while the
   body sways and moves its weight,
 - that the head follows a large turn later than the eyes,
@@ -26,6 +27,8 @@ import sys
 
 import numpy as np
 
+import check_face as face
+from check_margin import joint_frames
 from check_motion_surface import Export, rotation
 
 # Guadron and others 2023: speed gained per degree of a small jump, and the limit of large ones.
@@ -229,9 +232,70 @@ def hands(program, out, name):
             "late_s": float(late[np.argmax(fit)] / 60), "meet_deg": meeting(ways, places)[0]}
 
 
+def still_eyes(path, at_m):
+    """Angle to a shared target from each exported corneal pole and eye joint."""
+    f = face.File(path)
+    doc = f.doc
+    face.need(not doc.get("animations"), "expected one posed portrait")
+    nodes, skin = doc["nodes"], doc["skins"][0]
+    joints = skin["joints"]
+    names = [nodes[i]["name"] for i in joints]
+    world = joint_frames(nodes, joints)
+    inverse = f.table(skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1)
+    face.need(inverse.shape == world.shape, "invalid inverse binds")
+    goal = np.array([at_m[0], at_m[2], -at_m[1]])
+    face.need(np.isfinite(goal).all(), "invalid target")
+    result = {}
+    for side in ("L", "R"):
+        joint = world[names.index("eye." + side)]
+        node, = [n for n in nodes if "mesh" in n and doc["meshes"][n["mesh"]]["name"] == "globe_" + side]
+        face.need(node.get("skin") == 0, "missing eye skin")
+        mesh = face.Mesh(f, node["mesh"])
+        draw, = doc["meshes"][node["mesh"]]["primitives"]
+        uv = f.table(draw["attributes"]["TEXCOORD_0"])
+        poles = np.flatnonzero((uv == .5).all(axis=1))
+        face.need(poles.shape == (2,), "missing poles on globe")
+        back, front = poles[np.argsort(mesh.points[poles, 2])]
+        points = mesh.at(node.get("weights", mesh.strengths), world @ inverse)
+        axis = points[front] - points[back]
+        face.need(np.isfinite(points).all() and np.linalg.norm(axis) > 0, "invalid globe")
+        face.need(np.linalg.norm(goal - points[front]) > 0 and
+                  np.linalg.norm(goal - joint[:3, 3]) > 0, "undefined target ray")
+        result[side] = {
+            "joint_deg": float(angle(joint[:3, 2], goal - joint[:3, 3])),
+            "globe_deg": float(angle(axis, goal - points[front])),
+        }
+    return result
+
+
+def portraits(program, out, name, faults):
+    result = {}
+    height = 1.64 if name == "man" else 1.53
+    for label, target, turn in [
+        ("near", (0, -.53, height), 0),
+        ("far", (.18, -4., height + .28), 0),
+        ("turned", (-.07, -.95, height - .11), 8),
+    ]:
+        path = out / f"{name}-{label}.glb"
+        args = ["--look-at", ",".join(map(str, target)), "--set", f"gaze={turn}"]
+        make(program, "portrait", PEOPLE[name], path, *args)
+        eyes = still_eyes(path, target)
+        other = still_eyes(path, (target[0] + .35, *target[1:]))
+        for side, measures in eyes.items():
+            for key, miss in measures.items():
+                if not miss <= LIMITS["meet_deg"]:
+                    faults.append(f"{label} {side} {key} misses by {miss:.3f} deg")
+                if not other[side][key] > LIMITS["meet_deg"]:
+                    faults.append(f"{label} {side} {key} accepts the wrong target")
+        result[label] = dict(file=path.name, sha256=sha256(path.read_bytes()).hexdigest(),
+                             args=args, at_m=target, eyes=eyes, shifted_350mm=other)
+    return result
+
+
 def person(job):
     program, out, name, first = job
     faults, result = [], {"request": PEOPLE[name]}
+    result["portraits"] = portraits(program, out, name, faults)
     result["look"] = look(program, out, name, range(first, first + 4))
     faults += gaze_faults(result["look"])
     if not result["look"]["meet_deg"] <= LIMITS["meet_deg"]:
@@ -297,8 +361,10 @@ def main():
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf8")
     for name, r in results.items():
         found = r["look"]["jumps"]
+        peak = max(x for trial in r["portraits"].values() for eye in trial["eyes"].values()
+                   for x in eye.values())
         off = max((abs(j["speed_deg_s"] / j["known_deg_s"] - 1) for j in found), default=float("nan"))
-        print(f"{name}: {len(found)} jumps, speed within {100 * off:.1f}% | eyes meet within {r['look']['meet_deg']:.3f} deg"
+        print(f"{name}: still portraits within {peak:.4f} deg | {len(found)} jumps, speed within {100 * off:.1f}% | eyes meet within {r['look']['meet_deg']:.3f} deg"
               f" and the named place within {r['aimed']['miss_deg']:.3f}"
               f" | {r['lids']['blinks']} blinks in {r['lids']['seconds']:.0f} s"
               f" | fingers bend at least {min(r['hands']['least_bend_deg'].values()):.0f} deg, {r['hands']['late_s']:.2f} s after the arm")

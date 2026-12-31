@@ -133,6 +133,25 @@ function rejects(call,code){
     });
 }
 
+async function portraitTarget(model,i){
+    const source=JSON.stringify({angles_deg:{gaze:8},expression:{'right.lid_tighten':.12}});
+    const goal=[-.04,-.85,i===0?1.65:1.53];
+    const aimed=model.look_at(source,...goal);
+    const {angles_deg,expression}=JSON.parse(aimed);
+    assert.equal(angles_deg.gaze,8);
+    assert.equal(expression['right.lid_tighten'],.12);
+    assert(angles_deg.eyes<0&&angles_deg.converge>0);
+    rejects(()=>model.look_at(source,0,1,1.6),'invalid_target');
+    rejects(()=>model.look_at(source,2,-.5,1.6),'joint_limit');
+    rejects(()=>model.look_at(source,NaN,-1,1.6),'out_of_range');
+    for(const key of ['eyes','eyes_up','converge']){
+        const conflict=JSON.stringify({angles_deg:{[key]:0}});
+        rejects(()=>model.look_at(conflict,...goal),'invalid_pose');
+    }
+    assert.equal(model.look_at(source,...goal),aimed);
+    await verify(model.portrait(aimed),i+'-portrait-target');
+}
+
 function openAtlas(options){
     assert.equal(options.anatomy.bytes,atlas.length);
     assert.equal(options.anatomy.sha256,hash(atlas));
@@ -210,6 +229,7 @@ async function exercises(library){
             assert.throws(()=>model.anatomy(atlas.subarray(1),'{"layers":["bone"]}'),/asset/);
             checkReuse(library,model);
             if(i===0)await warnings(model,person,fit);
+            if(i<2)await portraitTarget(model,i);
             for(const pose of ['stand','piano']){
                 const bytes=model.pose(pose);
                 await verify(bytes,i+'-'+pose);

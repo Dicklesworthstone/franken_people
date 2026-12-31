@@ -152,7 +152,19 @@ def main():
     invoke("finger", "--depth-mm", "7", exit_code=3, code="outside_model")
     # A moving head study plays its clip, and its loose hair has joints of its own that move.
     head = ("portrait", ADULT, "--hair", "ponytail")
-    invoke(*head, "-o", "still.glb")
+    plain = invoke(*head, "-o", "still.glb")
+    assert "look_at_m" not in plain and "converge" not in plain["pose"]["angles_deg"]
+    target = ("--look-at", "-0.04,-0.85,1.65")
+    aimed = invoke(*head, *target, "--set", "gaze=8", "-o", "focused.glb")
+    assert aimed["look_at_m"] == [-.04, -.85, 1.65]
+    angles = aimed["pose"]["angles_deg"]
+    assert angles["eyes"] < 0 < angles["converge"] and angles["gaze"] == 8
+    assert "animations" not in validate_glb(root/"focused.glb")
+    invoke(*head, "--look-at", "0,-1", exit_code=2, code="usage")
+    invoke(*head, *target, "--set", "eyes=0", exit_code=2, code="invalid_pose")
+    invoke(*head, *target, "--motion", "walk", exit_code=2, code="usage")
+    invoke(*head, "--look-at", "0,1,1.60", "-o", "behind.glb", exit_code=2, code="invalid_target")
+    assert not (root/"behind.glb").exists()
     assert "animations" not in validate_glb(root/"still.glb")
     invoke(*head, "--motion", "walk", "--fps", "12", "-o", "moving.glb")
     doc = validate_glb(root/"moving.glb")
