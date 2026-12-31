@@ -5,7 +5,7 @@ Requires NumPy, and Node for the skin. The folder must be new. Five people take 
 Use --elbows for full forearm turns at five bends instead of the general arm check.
 Every file has to hold each bone once, closed and the right way out. Neighbouring bones may not
 cross, radius and ulna have to stay in touch at both ends, and no point may leave the skin. Then
-the script damages one good export in memory in six ways and requires each copy to be refused.
+the script damages one good export in memory in eight ways and requires each copy to be refused.
 Prints one JSON line per file and a summary, and saves both in arms.json. "passed" includes files with
 a fault that is listed below as known, "clean" does not.
 """
@@ -233,8 +233,10 @@ def check(bones, crossing=False):
         need(len(np.unique(key)) == len(key) and np.array_equal(np.sort(key), np.sort(back)), f"{name} is open")
         need(volume(points, faces) > 0, f"{name} is inside out")
     worst, touch, tested = (np.inf, None), {}, 0
-    gaps = {}
     for side in "LR":
+        # Keys below have no side suffix. Never use the other arm's
+        # measurement if this pair falls outside the broad search.
+        gaps = {}
         parts = {k[:-2]: v for k, v in bones.items() if k.endswith(side)}
         size = [volume(*bones[f"{k}_{s}"]) for k in ARM for s in (side, "LR".replace(side, ""))]
         need(all(abs(a / b - 1) < .03 for a, b in zip(size[::2], size[1::2])), f"arm {side} differs from the other")
@@ -258,9 +260,15 @@ def check(bones, crossing=False):
                 u, uf, part.min(0) - REACH_MM, part.max(0) + REACH_MM)).min())
         for a, b in (("ULNA", "HUMERUS"), ("RADIUS", "HUMERUS"), ("CLAVICLE", "SCAPULA"), ("HUMERUS", "SCAPULA"),
                      ("LUNATE", "RADIUS")):
-            touch[f"{a}_{side} on {b}_{side}"] = gaps.get((a, b), np.inf)
+            # Padded boxes only reach 4 mm. A required contact has to be
+            # checked out to TOUCH_MM even when the boxes miss.
+            if (a, b) not in gaps:
+                gaps[a, b] = gap(parts[a], parts[b])
+                tested += 1
+            touch[f"{a}_{side} on {b}_{side}"] = gaps[a, b]
     need(crossing or worst[0] > -CROSS_MM, f"{worst[1]} cross by {-worst[0]:.2f} mm")
     loose = max(touch, key=touch.get)
+    need(touch[loose] < REACH_MM, f"{loose}: no contact within {REACH_MM:g} mm")
     need(touch[loose] < TOUCH_MM, f"{loose}: {touch[loose]:.2f} mm apart")
     return {"ulna_humerus_mm": {s: float(touch[f"ULNA_{s} on HUMERUS_{s}"]) for s in "LR"},
             "pairs": tested, "closest_mm": round(worst[0], 2), "closest": worst[1],
@@ -273,6 +281,10 @@ def faults(bones):
         return {**bones, **new}
     p, f = bones["SCAPULA_L"]
     yield "a left blade on the right", swap(SCAPULA_R=(p + bones["SCAPULA_R"][0].mean(0) - p.mean(0), f))
+    for side in "LR":
+        key = f"LUNATE_{side}"
+        p, f = bones[key]
+        yield f"{key} off the wrist", swap(**{key: (p + [0., 300., 0.], f)})
     yield "a missing bone", {k: v for k, v in bones.items() if k != "LUNATE_L"}
     yield "a hole", swap(HAMATE_R=(bones["HAMATE_R"][0], bones["HAMATE_R"][1][1:]))
     yield "a bone turned inside out", swap(ULNA_L=(bones["ULNA_L"][0], bones["ULNA_L"][1][:, ::-1]))
