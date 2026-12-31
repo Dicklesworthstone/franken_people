@@ -13,9 +13,10 @@ node scripts/check_form_exports.cjs out/js/fp_wasm.js out/fits out/exports \
 python3 scripts/check_pose_frames.py out/fits out/exports
 python3 scripts/test_pose_frames.py out/fits out/exports
 node scripts/check_editor.mjs out/web out/editor
+python3 scripts/check_looking.py --editor out/editor
 ```
 
-The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on 77 static GLBs and 63 animations. The static set includes the fitted bind frame for each subject. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. Use the [editor guide](forms.md) to change the inputs.
+The [CLI check](../scripts/check_forms.py) saves a fit report and the invocation log for each run. The [Wasm check](../scripts/check_form_exports.cjs) refits each request, compares the identity, model, mass, height and two lengths with the CLI, and runs the Khronos validator on 77 static GLBs and 63 animations. The static set includes the fitted bind frame for each subject. The [browser check](../scripts/check_editor.mjs) exercises real downloads and compares two bodies in the same scene. Read the saved images and `check.json` together. The [gaze check](../scripts/check_looking.py) reads the actual lens position and both eye joints and globe surfaces from the two downloaded portraits. Moving the target 350 mm sideways must fail for every eye. Use the [editor guide](forms.md) to change the inputs.
 
 ## Check the fitted frames
 

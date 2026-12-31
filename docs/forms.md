@@ -25,6 +25,10 @@ node scripts/studio.mjs --forms out/web --pair adult,muscular --light window
 
 Open the printed loopback URL in a WebGPU browser. The left fit stays pinned. Choose a different preset on the right or edit one control at a time. Select a common cut height to compare the actual section loops. Check the torso from the front and side, then inspect the backs of the shoulders in reach and the knees in a squat. Use **Unpin** to return to one body. Save the request to reopen an edit. Export the GLB separately to replay the selected pose or clip.
 
+**Portrait** opens the edited fit in a new tab. It uses the standing pose even when the body is playing a clip or showing a cut. Its eyes look at the opening camera. Turn the view with the arrow keys or drag. Choose **Eyes** or **Iris** to look closer. **Front** returns to that first lens.
+
+Keep Body studio open while you work with the lights. Each portrait keeps the same head when you change the fit in the editor. **Save GLB** downloads the exact head being shown. **Photograph** renders the current view with a lens and bounced light. Choose **Save PNG** to keep it. The two tabs share the portrait in memory. The server receives no body request or file.
+
 Use **Tapes** for the [16 reference measurements](measurements.md). Select **Torso**, **Left** or **Right**. Sides belong to the person. Switching sides keeps the same limb site selected. The solid contour follows the skin and the dashed tape spans hollows. The grid is 5 cm in the cut plane, even on a sloping arm. A dash in the table means the measurement is unavailable.
 
 **Show tape in reference pose** stops motion and displays the taut loop on each available fit. The guide is projected over the body so the back of the loop remains visible. Changing pose clears the guide. Use **Slice** to examine a pose at a fraction of standing height. **Save inspection** records the camera, fit, raw metre values, paths and selected tape or slice.
@@ -35,7 +39,7 @@ In **Slice**, moving the height slider clears both guides. **Save inspection** b
 
 The inspection stores the slider position as `slice.fraction_of_standing_height`. For example, at 35% the plane is 0.56 m above the floor for a 1.60 m person and 0.65786 m for a 1.8796 m person. Each entry under `models` keeps its own `section` geometry and `section_source` with the subject ID, posture, model and basis digest. Empty cuts have no rings. Open paths are counted separately.
 
-Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
+Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. Run `python3 scripts/check_looking.py --editor out/editor-check` with NumPy to measure each downloaded eye against the opening camera. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
 
 The five preset names are `adult`, `woman`, `short`, `tall` and `muscular`. The request accepts nine regional values from −1 to 1. Zero selects the base proportion.
 

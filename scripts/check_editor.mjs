@@ -375,22 +375,102 @@ async function slicePackets(page) {
   return rejected;
 }
 
+// Inspect a posed edit in its own renderer, then change the parent while
+// the portrait is open. Neither a light change nor the shutter may refit it.
+async function checkPortrait(page, name, {person,fit}, refit) {
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button',{name:'Portrait',exact:true}).click();
+  const tab = await opened;
+  const narrow = !refit;
+  await tab.setViewportSize({width:narrow?320:744,height:narrow?704:736});
+  const button = name=>tab.getByRole('button',{name,exact:true});
+  const capture = async (suffix, light, photo=false)=>{
+    await tab.waitForFunction(still=>window.studyError ||
+      (still ? window.study?.first?.photograph : window.study?.live?.().frames>1),
+      photo,{timeout:photo?300000:120000});
+    const {first,portrait,error,overflow} = await tab.evaluate(()=>{
+      const bar = document.querySelector('#bar');
+      return {first:window.study?.first,portrait:window.study?.portrait,error:window.studyError,
+        overflow:bar.scrollWidth-bar.clientWidth};
+    });
+    assert(!error,error);
+    assert.equal(overflow,0);
+    assert.deepEqual(first.executed.missing,[]);
+    assert(first.rust.initialized && first.cornea && !first.clay);
+    assert.equal(first.setup,light);
+    assert.equal(first.view,'face');
+    assert.equal(portrait.id,person.id);
+    assert(portrait.pose.angles_deg.converge>0);
+    const [x,y,z] = first.optical.position, [a,b,c] = portrait.at_m;
+    assert(Math.hypot(x-a,-z-b,y-c)<1e-6,'eyes must be aimed at the opening lens');
+    const file = 'portrait-'+name+suffix;
+    const bytes = await tab.screenshot({path:path.join(out,file+'.png')});
+    receipt.captures.push({file,sha256:sha(bytes),first,portrait});
+  };
+  const save = async (label, file)=>{
+    const event = tab.waitForEvent('download',{timeout:60000});
+    await button(label).click();
+    const bytes = await readFile(await (await event).path());
+    await writeFile(path.join(out,file),bytes,{flag:'wx'});
+    receipt.downloads.push({file,length:bytes.length,sha256:sha(bytes)});
+    return bytes;
+  };
+  try {
+    const url = new URL(tab.url());
+    assert.equal(url.pathname,'/portrait');
+    assert.deepEqual([...url.searchParams.keys()].sort(),['a','e','light','live','preset','s','view']);
+    await capture('','portrait');
+    const bytes = await save('Save GLB','portrait-'+name+'.glb');
+    const doc = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+    const extras = doc.asset.extras;
+    assert.equal(extras.id,person.id);
+    assert.equal(extras.model,fit.model);
+    assert.equal(extras.shapeBasis,fit.basis_sha256);
+    assert.match(extras.portrait,/^[0-9a-f]{64}$/);
+    assert(!doc.animations?.length);
+    if (!refit) return;
+    await refit();
+    await tab.bringToFront();
+    await tab.selectOption('[aria-label="Camera"]','orbit');
+    await tab.locator('canvas').press('ArrowRight');
+    await tab.waitForFunction(()=>window.study.live().shown.view==='orbit' && window.study.live().shown.azimuth===-5);
+    await button('Front').click();
+    await tab.waitForFunction(()=>window.study.live().shown.view==='face' && window.study.live().shown.azimuth===0);
+    const changed = tab.waitForURL(u=>u.searchParams.get('light')==='window');
+    await tab.selectOption('[aria-label="Light"]','window');
+    await changed;
+    await capture('-window','window');
+    assert.equal(sha(await save('Save GLB','portrait-relit.glb')),sha(bytes));
+    const taking = tab.waitForURL(u=>u.searchParams.has('photo'));
+    await button('Photograph').click();
+    await taking;
+    await capture('-still','window',true);
+    const png = await save('Save PNG','photograph.png');
+    assert.equal(png.readUInt32BE(0),0x89504e47);
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[744,736]);
+  } finally {
+    await tab.close();
+    await page.bringToFront();
+  }
+}
+
 async function check(url) {
   const page = await browser.newPage({viewport:{width:1440,height:920},reducedMotion:'reduce'});
   const external = new Set();
-  page.on('request', r => {
+  page.context().on('request', r => {
     if (/^https?:/.test(r.url()) && new URL(r.url()).origin!==url.origin) external.add(r.url());
   });
-  page.on('console', msg => {
+  page.context().on('console', msg => {
     if (msg.type()==='error') receipt.errors.push(msg.text());
     if (msg.type()==='warning') receipt.warnings.push(msg.text());
   });
-  page.on('pageerror', error => receipt.errors.push(error.message));
+  page.context().on('weberror', event => receipt.errors.push(event.error().message));
   const state = () => page.locator('#stage').getAttribute('data-state');
   const settle = async (expected='ready') => {
     await page.waitForFunction(()=>['error','ready'].includes(document.querySelector('#stage').dataset.state));
     assert.equal(await state(),expected,await page.locator('#status').textContent());
     assert.equal(await page.locator('#export').isEnabled(),expected==='ready');
+    assert.equal(await page.locator('#portrait').isEnabled(),expected==='ready');
   };
   async function capture(file) {
     const metrics = await page.evaluate(() => {
@@ -434,6 +514,20 @@ async function check(url) {
   await capture('initial');
   assert(await page.locator('#support').isHidden());
   const first = await inspect('reference');
+  await checkPortrait(page,'adult',first.models[0].info,async()=>{
+    await page.click('#pin');
+    await settle();
+    await page.selectOption('#preset','woman');
+    await settle();
+  });
+  const edited = await inspect('portrait-pair');
+  assert.equal(edited.models[0].info.person.id,first.models[0].info.person.id);
+  assert.notEqual(edited.models[1].info.person.id,first.models[0].info.person.id);
+  await checkPortrait(page,'woman',edited.models[1].info);
+  await page.click('#pin');
+  await settle();
+  await page.selectOption('#preset','adult');
+  await settle();
   const region = side=>page.click('[data-region="'+side+'"]');
   const select = key=>page.click('[data-site="'+key+'"]');
   const sites = [];
@@ -755,6 +849,7 @@ async function check(url) {
   await blocked.waitForFunction(()=>document.querySelector('#stage').dataset.state==='error');
   assert.match(await blocked.locator('#status').textContent(),/WebGPU/);
   assert(await blocked.locator('#save').isDisabled());
+  assert(await blocked.locator('#portrait').isDisabled());
 }
 
 try {

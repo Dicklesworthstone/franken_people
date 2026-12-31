@@ -1,6 +1,7 @@
 """Measure gaze, blinks and resting hands in exported portraits and clips.
 
 python3 scripts/check_looking.py PROGRAM OUT
+python3 scripts/check_looking.py --editor COMPLETED_EDITOR_RUN
 
 Makes clips of a man and a woman and reads eyes, head and fingers from the exported skeleton and the
 lids from the shapes of the head. It checks
@@ -268,6 +269,40 @@ def still_eyes(path, at_m):
     return result
 
 
+def check_still(path, target, label, faults):
+    eyes = still_eyes(path, target)
+    other = still_eyes(path, (target[0] + .35, *target[1:]))
+    for side, measures in eyes.items():
+        for key, miss in measures.items():
+            if not miss <= LIMITS["meet_deg"]:
+                faults.append(f"{label} {side} {key} misses by {miss:.3f} deg")
+            if not other[side][key] > LIMITS["meet_deg"]:
+                faults.append(f"{label} {side} {key} accepts the wrong target")
+    return dict(file=path.name, sha256=sha256(path.read_bytes()).hexdigest(),
+                at_m=target, eyes=eyes, shifted_350mm=other)
+
+
+def editor(out):
+    """Read the downloaded files against the lens positions, not the requested aim."""
+    receipt = json.loads((out / "check.json").read_bytes())
+    face.need(receipt.get("ok") is True, "editor check did not finish")
+    faults, results = [], {}
+    for label in ("portrait-adult", "portrait-woman"):
+        shot, = [s for s in receipt["captures"] if s["file"] == label]
+        x, y, z = shot["first"]["optical"]["position"]
+        target = [x, -z, y]
+        row = check_still(out / f"{label}.glb", target, label, faults)
+        download, = [d for d in receipt["downloads"] if d["file"] == row["file"]]
+        if download["sha256"] != row["sha256"]:
+            faults.append(f"{label}: saved GLB has changed")
+        if not np.allclose(target, shot["portrait"]["at_m"], atol=1.e-6, rtol=0):
+            faults.append(f"{label}: the lens and aim disagree")
+        results[label] = row
+    print(json.dumps(dict(replay=["python3", *sys.argv], wasm=receipt["wasm"], people=results,
+                          meet_deg=LIMITS["meet_deg"], faults=faults, exit=int(bool(faults))), indent=1))
+    raise SystemExit(bool(faults))
+
+
 def portraits(program, out, name, faults):
     result = {}
     height = 1.64 if name == "man" else 1.53
@@ -279,16 +314,7 @@ def portraits(program, out, name, faults):
         path = out / f"{name}-{label}.glb"
         args = ["--look-at", ",".join(map(str, target)), "--set", f"gaze={turn}"]
         make(program, "portrait", PEOPLE[name], path, *args)
-        eyes = still_eyes(path, target)
-        other = still_eyes(path, (target[0] + .35, *target[1:]))
-        for side, measures in eyes.items():
-            for key, miss in measures.items():
-                if not miss <= LIMITS["meet_deg"]:
-                    faults.append(f"{label} {side} {key} misses by {miss:.3f} deg")
-                if not other[side][key] > LIMITS["meet_deg"]:
-                    faults.append(f"{label} {side} {key} accepts the wrong target")
-        result[label] = dict(file=path.name, sha256=sha256(path.read_bytes()).hexdigest(),
-                             args=args, at_m=target, eyes=eyes, shifted_350mm=other)
+        result[label] = dict(check_still(path, target, label, faults), args=args)
     return result
 
 
@@ -337,9 +363,16 @@ def person(job):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("program", type=Path, help="path to the trusted people executable")
+    parser.add_argument("--editor", action="store_true", help="read a completed check_editor.mjs run")
+    parser.add_argument("program", type=Path, nargs="?", help="path to the trusted people executable")
     parser.add_argument("out", type=Path)
     args = parser.parse_args()
+    if args.editor:
+        if args.program is not None:
+            parser.error("--editor takes just the directory of the completed editor run")
+        editor(args.out)
+    if args.program is None:
+        parser.error("expected the people executable and an output directory")
     program, out = args.program.resolve(strict=True), args.out
     if not program.is_file():
         parser.error("expected a regular executable")
