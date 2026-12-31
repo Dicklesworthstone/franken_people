@@ -127,7 +127,10 @@ async function damage(page,indices,fault) {
           case 'duplicate': m.sections[m.sections.indexOf(wrist)] = chest; break;
           case 'side': wrist.side = 'right'; break;
           case 'method': wrist.method = 'perimeter'; break;
+          case 'missing corner':
           case 'path': wrist.ring.taut_m.pop(); break;
+          case 'reversed tape': wrist.ring.taut_m.reverse(); break;
+          case 'repeated point': wrist.ring.taut_m.push(wrist.ring.taut_m[0]); break;
           case 'area': wrist.ring.area_m2 *= 2; break;
           case 'bounds': chest.ring.bounds_m[1][1] += .01; break;
           case 'plane': chest.plane.origin_m[2] += .01; break;
@@ -187,7 +190,8 @@ async function mismatches(page,settle) {
   const before = await page.locator('#tapeReadings td').allTextContents();
   assert.equal(before.length,4);
   for (const [i,fault] of ['other model','other ID','other basis','stale report','pose',
-    'omitted','duplicate','side','method','path','plane','support','value','zero','area','bounds'].entries()) {
+    'omitted','duplicate','side','method','path','plane','support','value','zero','area','bounds',
+    'reversed tape','repeated point','missing corner'].entries()) {
     await damage(page,[i%2],fault);
     await settle('error');
     const error = await page.locator('#status').textContent();

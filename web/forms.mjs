@@ -200,9 +200,26 @@ function validRing(ring,plane) {
   if (typeof ring.contains_origin!=='boolean' || !Number.isFinite(ring.area_m2) || ring.area_m2<=0 ||
       !(Math.abs(Math.abs(area)/2-ring.area_m2)<1e-12) ||
       ![lo,hi].every((row,i)=>row.every((x,j)=>x===ring.bounds_m[i][j]))) return false;
-  // Hull vertices are copied directly from the skin path, in the same JSON record.
-  const skin = new Set(ring.path_m.map(point=>point.join(',')));
-  return ring.taut_m.every(point=>skin.has(point.join(',')));
+  return supportsContour(ring.path_m,ring.taut_m,plane.normal);
+}
+
+// A missing corner of an almost straight tape can change its length by
+// less than the round-off allowance. In a counterclockwise hull every
+// contour point lies on or to the left of every directed tape edge.
+function supportsContour(path,tape,[u,v,w]) {
+  const skin = new Set(path.map(p=>p.join(',')));
+  let [a,b,c] = tape.at(-1);
+  for (const point of tape) {
+    if (!skin.delete(point.join(','))) return false; // unsupported or repeated
+    const x=point[0]-a, y=point[1]-b, z=point[2]-c;
+    const i=v*z-w*y, j=w*x-u*z, k=u*y-v*x;
+    const slack=1e-10*Math.hypot(i,j,k);
+    for (const p of path) {
+      if ((p[0]-a)*i+(p[1]-b)*j+(p[2]-c)*k < -slack) return false;
+    }
+    [a,b,c] = point;
+  }
+  return true;
 }
 
 function validTape({ring,reason,candidates,plane},value) {
