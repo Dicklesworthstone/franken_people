@@ -383,7 +383,7 @@ impl<'b> Registration<'b> {
     fn bind_rows(&self, part: &Element, mesh: &Mesh) -> Vec<Binding> {
         if part.layer == "bone" && part.span.is_none() && Arms::hold(part.main_joint) {
             let j = part.main_joint;
-            let arms = (self.arms).get_or_init(|| Arms::new(self.body, self.female));
+            let arms = (self.arms).get_or_init(|| Arms::new(self.body));
             let carrier = if part.id.starts_with("CLAVICLE_") {
                 let j = usize::from(j);
                 let ends = [j, j + 1].map(|j| self.body.joints[j].head_m);

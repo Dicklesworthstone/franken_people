@@ -761,11 +761,21 @@ impl Shape {
         out.map(|a| a * (self.height / 1800.))
     }
 
+    // The reference skeleton needs only girth, with no second fit.
+    pub(crate) fn fit(&mut self, b: &Basis, target: f64) -> Result<Vec<Point>> {
+        self.fit_surface(b, target, |_, _| Ok(Vec::new()))
+    }
+
     /// All transverse changes are affine in the unknown scale. With fixed
     /// vertical coordinates, signed volume is a quadratic in that scale.
     /// Form the coefficients at three independent scale settings and solve
     /// the bracketed scalar equation without remeshing for each iteration.
-    pub(crate) fn fit(&mut self, b: &Basis, target: f64) -> Result<Vec<Point>> {
+    pub(crate) fn fit_surface(
+        &mut self,
+        b: &Basis,
+        target: f64,
+        support: impl FnOnce(Self, &[Point]) -> Result<Vec<(usize, Point)>>,
+    ) -> Result<Vec<Point>> {
         let generate = |s: f64| {
             let shape = Self {
                 transverse: s,
@@ -788,39 +798,57 @@ impl Shape {
         let unit = self.height / 1800.;
         let heights = [self.lean, self.adult * (1. - self.female)].map(|g| g * unit);
         crate::landmarks::apply(b, &mut lo, &mut hi, [scale_min, scale_max], heights);
-        let at = |t| {
-            lo.iter()
-                .zip(&hi)
-                .map(|(&a, &b)| mix(a, b, t))
-                .collect::<Vec<_>>()
-        };
-        let a = volume(&lo, &b.faces);
-        let c = volume(&hi, &b.faces);
-        let mid = volume(&at(0.5), &b.faces);
-        let quad = 2. * (a + c - 2. * mid);
-        let slope = c - a - quad;
-        if !(a..=c).contains(&target) || slope <= 0. || slope + 2. * quad <= 0. {
-            return Err(Error::new(
-                "infeasible",
-                format!(
-                    "Requested volume {target:.5} m³ is outside the monotone fit [{a:.5}, {c:.5}] m³"
-                ),
-                "Check mass and height units or reduce extreme shape settings.",
-            ));
-        }
-        let mut left = 0.;
-        let mut right = 1.;
-        for _ in 0..52 {
-            let t = (left + right) * 0.5;
-            if a + t * (slope + quad * t) < target {
-                left = t
-            } else {
-                right = t
+        // First fit the joined surface to locate the arm bones. A common
+        // displacement on both endpoints keeps the height independent
+        // of scale. Solve again to return displaced volume to the same
+        // budget as the rest of the flesh.
+        let solve = |lo: &[Point], hi: &[Point]| -> Result<(f64, Vec<Point>)> {
+            let at = |t| {
+                lo.iter()
+                    .zip(hi)
+                    .map(|(&a, &b)| mix(a, b, t))
+                    .collect::<Vec<_>>()
+            };
+            let a = volume(lo, &b.faces);
+            let c = volume(hi, &b.faces);
+            let mid = volume(&at(0.5), &b.faces);
+            let quad = 2. * (a + c - 2. * mid);
+            let slope = c - a - quad;
+            if !(a..=c).contains(&target) || slope <= 0. || slope + 2. * quad <= 0. {
+                return Err(Error::new(
+                    "infeasible",
+                    format!(
+                        "Requested volume {target:.5} m³ is outside the monotone fit [{a:.5}, {c:.5}] m³"
+                    ),
+                    "Check mass and height units or reduce extreme shape settings.",
+                ));
             }
+            let mut left = 0.;
+            let mut right = 1.;
+            for _ in 0..52 {
+                let t = (left + right) * 0.5;
+                if a + t * (slope + quad * t) < target {
+                    left = t
+                } else {
+                    right = t
+                }
+            }
+            let t = (left + right) * 0.5;
+            Ok((lerp(scale_min, scale_max, t), at(t)))
+        };
+        let (s, trial) = solve(&lo, &hi)?;
+        self.transverse = s;
+        let changes = support(*self, &trial)?;
+        if changes.is_empty() {
+            return Ok(trial);
         }
-        let t = (left + right) * 0.5;
-        self.transverse = lerp(scale_min, scale_max, t);
-        Ok(at(t))
+        for (i, delta) in changes {
+            lo[i] = add(lo[i], delta);
+            hi[i] = add(hi[i], delta);
+        }
+        let (s, points) = solve(&lo, &hi)?;
+        self.transverse = s;
+        Ok(points)
     }
 
     // Sample the joined surface once at the authored transverse scale.

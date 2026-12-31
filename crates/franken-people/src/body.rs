@@ -1,15 +1,15 @@
 //! Fit and bind one original Sculta construction.
 use crate::{
     Error, Person, Point, Request, Result, Sex,
-    basis::{BASIS_SHA256, Basis, Influence, Region},
+    basis::{BASIS_SHA256, Basis, Influence},
     math::{bounds, dist, volume},
     shape::{Shape, smooth},
-    skeleton::Skeleton,
+    skeleton::{Reference, Skeleton},
 };
 use serde::Serialize;
 
 pub(crate) const DENSITY: f64 = 980.;
-pub const MODEL_VERSION: &str = "frankenpeople.body/17.1";
+pub const MODEL_VERSION: &str = "frankenpeople.body/17.2";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Joint {
@@ -90,39 +90,16 @@ impl Body {
         let (muscle_control, muscle_source) = muscle(r);
         let mut shape = Shape::new(&person, muscle_control, basis);
         let age = r.age_years;
-        let points = shape.fit(basis, r.mass_kg / DENSITY)?;
+        let reference = Reference::new(shape, &person, basis)?;
+        let points = shape.fit_surface(basis, r.mass_kg / DENSITY, |trial, surface| {
+            let skeleton = reference.fit(trial, basis);
+            let joints = skeleton.joints(basis);
+            crate::atlas::support_arms(&person, basis, &joints, &skeleton, surface)
+        })?;
         let transverse = shape.transverse;
         let weight_control = transverse;
-        let skeleton = Skeleton::new(shape, &person, basis)?;
-        let mut joints: Vec<Joint> = basis
-            .joints
-            .iter()
-            .enumerate()
-            .map(|(i, b)| {
-                let reg = Region::joint(i);
-                // The collarbone ends in the shoulder, which moves with the skin.
-                let place = |p| match i {
-                    48 | 74 => shape.map(reg, p),
-                    _ => skeleton.place(reg, p),
-                };
-                Joint {
-                    name: b.name.clone(),
-                    parent: b.parent,
-                    head_m: place(b.head_m),
-                    tail_m: place(b.tail_m),
-                }
-            })
-            .collect();
-        // A shared station has one fitted position. Across a region boundary
-        // the child's warp owns its pivot, including the end of its parent.
-        // Offset branches such as the digits must keep their authored origins.
-        for (i, source) in basis.joints.iter().enumerate() {
-            if let Some(parent) = source.parent
-                && basis.joints[parent].tail_m == source.head_m
-            {
-                joints[parent].tail_m = joints[i].head_m;
-            }
-        }
+        let skeleton = reference.fit(shape, basis);
+        let joints = skeleton.joints(basis);
         let [min, max] = bounds(&points);
         let height = max[2] - min[2];
         let v = volume(&points, &basis.faces);

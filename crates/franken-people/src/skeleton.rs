@@ -5,7 +5,7 @@
 //! knee, ankle, neck and arm the joint stays in the middle of the actual limb, and the bone
 //! between two joints leans to meet both.
 use crate::{
-    Person, Point, Result, Sex,
+    Joint, Person, Point, Result, Sex,
     basis::{Basis, Region},
     math::{add, mix, mul, sub},
     shape::{Shape, smooth},
@@ -98,18 +98,34 @@ pub(crate) struct Skeleton {
     lean: [[Point; 2]; 2],
 }
 
-impl Skeleton {
+/// At ordinary weight the fitted skeleton is independent of the trial
+/// girth. Reuse the two reference fits across the mass correction.
+pub(crate) struct Reference {
+    frame: Shape,
+    transverse: f64,
+    female: f64,
+}
+
+impl Reference {
     pub(crate) fn new(own: Shape, person: &Person, basis: &'static Basis) -> Result<Self> {
         let kg = usual_mass(person);
         let usual = own.at_mass(person, kg, basis)?;
-        let weight = own.transverse / usual.transverse;
         let r = &person.request;
-        let mut out = Self {
+        Ok(Self {
+            frame: usual.frame(kg, basis)?,
+            transverse: usual.transverse,
+            female: f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.),
+        })
+    }
+
+    pub(crate) fn fit(&self, own: Shape, basis: &Basis) -> Skeleton {
+        let weight = own.transverse / self.transverse;
+        let mut out = Skeleton {
             own,
-            usual: usual.frame(kg, basis)?,
+            usual: self.frame,
             follow: (own.developed).max(smooth(weight, 1.15, 1.)),
             give: HEAVY.toward(THIN, smooth(weight, 1., 0.93)),
-            female: f64::from(r.sex == Sex::Female) * smooth(r.age_years, 7., 18.),
+            female: self.female,
             leg: [2, 4, 6].map(|j| basis.joints[j].head_m[2]),
             lean: [[[0.; 3]; 2]; 2],
         };
@@ -119,7 +135,43 @@ impl Skeleton {
                 sub(own.map(Region::Leg, p), out.average(Region::Leg, p))
             })
         });
-        Ok(out)
+        out
+    }
+}
+
+impl Skeleton {
+    /// Bind the arm anchors and the final rig by the same placement rule.
+    pub(crate) fn joints(&self, basis: &Basis) -> Vec<Joint> {
+        let mut joints: Vec<Joint> = basis
+            .joints
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let reg = Region::joint(i);
+                // The collarbone ends in the shoulder, which moves with the skin.
+                let place = |p| match i {
+                    48 | 74 => self.own.map(reg, p),
+                    _ => self.place(reg, p),
+                };
+                Joint {
+                    name: b.name.clone(),
+                    parent: b.parent,
+                    head_m: place(b.head_m),
+                    tail_m: place(b.tail_m),
+                }
+            })
+            .collect();
+        // A shared station has one fitted position. Across a region boundary
+        // the child's warp owns its pivot, including the end of its parent.
+        // Offset branches such as the digits must keep their authored origins.
+        for (i, source) in basis.joints.iter().enumerate() {
+            if let Some(parent) = source.parent
+                && basis.joints[parent].tail_m == source.head_m
+            {
+                joints[parent].tail_m = joints[i].head_m;
+            }
+        }
+        joints
     }
 
     fn average(&self, region: Region, p: Point) -> Point {

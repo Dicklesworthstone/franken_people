@@ -3,13 +3,15 @@
 //! instead. Its thickness and both ends change evenly with stature, and the shaft takes up the
 //! rest of the length. Where a bone lies right under thin skin, the space around it gives way.
 use crate::{
-    Body, Frame, Point,
+    Body, Frame, Person, Point, Sex,
     basis::Region,
     math::{Q, add, arc, compose, dot, length, mul, rot, sub, unit},
     rig::inverse,
     shape::smooth,
 };
 use std::sync::Arc;
+mod support;
+pub(crate) use support::support_arms;
 
 /// The left collarbone. The right limb follows 26 joints later.
 const FIRST: usize = 48;
@@ -183,14 +185,29 @@ fn mirror([x, y, z]: Point, side: usize) -> Point {
     [if side == 0 { x } else { -x }, y, z]
 }
 
+fn thickness(person: &Person) -> f64 {
+    let female =
+        f64::from(person.request.sex == Sex::Female) * smooth(person.request.age_years, 7., 18.);
+    person.height_m / DRAWN * (1. - SLIMMER * female)
+}
+
 impl Arms {
     pub(super) fn hold(joint: u8) -> bool {
         (FIRST..FIRST + 2 * COUNT).contains(&usize::from(joint))
     }
 
-    pub(super) fn new(body: &Body, female: f64) -> Self {
-        let even = body.person.height_m / DRAWN * (1. - SLIMMER * female);
-        let limbs = [0, 1].map(|side| Self::limbs(body, side, even));
+    pub(super) fn new(body: &Body) -> Self {
+        let even = thickness(&body.person);
+        let limbs = [0, 1].map(|side| {
+            Self::limbs(
+                body.basis,
+                &body.joints,
+                &body.skeleton,
+                body.person.request.age_years,
+                side,
+                even,
+            )
+        });
         let skin = body
             .collider(&body.bind_frame())
             .expect("the bind frame of this body");
@@ -245,37 +262,43 @@ impl Arms {
         }
     }
 
-    fn limbs(body: &Body, side: usize, even: f64) -> [Limb; COUNT] {
+    fn limbs(
+        draw: &crate::basis::Basis,
+        fit: &[crate::Joint],
+        skeleton: &crate::skeleton::Skeleton,
+        age: f64,
+        side: usize,
+        even: f64,
+    ) -> [Limb; COUNT] {
         let first = FIRST + side * COUNT;
         let limb = |a: usize, b: usize, end: f64| {
             let ends = |joints: &[crate::Joint]| [a, b].map(|j| joints[first + j].head_m);
-            Limb::new(ends(&body.basis.joints), ends(&body.joints), even, end)
+            Limb::new(ends(&draw.joints), ends(fit), even, end)
         };
         // The last bone of a finger ends in its tip.
         let tip = |a: usize| {
             let ends =
                 |joints: &[crate::Joint]| [joints[first + a].head_m, joints[first + a].tail_m];
-            Limb::new(ends(&body.basis.joints), ends(&body.joints), even, 0.3)
+            Limb::new(ends(&draw.joints), ends(fit), even, 0.3)
         };
         // The blade hangs between the shoulder joint and the ribs it glides on.
         let (border, rib) = (mirror(BORDER, side), mirror(RIB, side));
         let on_ribs = add(
-            body.skeleton.place(Region::Body, rib),
+            skeleton.place(Region::Body, rib),
             mul(sub(border, rib), even),
         );
         let shoulder = first + 2;
-        let blade_even =
-            even * (1. - YOUNG_BLADE * smooth(body.person.request.age_years, 18., 11.));
+        let blade_even = even * (1. - YOUNG_BLADE * smooth(age, 18., 11.));
         let blade = Limb::new(
-            [body.basis.joints[shoulder].head_m, border],
-            [body.joints[shoulder].head_m, on_ribs],
+            [draw.joints[shoulder].head_m, border],
+            [fit[shoulder].head_m, on_ribs],
             blade_even,
             0.42,
         );
-        let end = body.basis.joints[first + 1].head_m;
+        let end = draw.joints[first + 1].head_m;
         let collar = Limb::new(
-            [body.basis.joints[first].head_m, end],
-            [body.joints[first].head_m, blade.place(end)],
+            [draw.joints[first].head_m, end],
+            [fit[first].head_m, blade.place(end)],
             even,
             0.2,
         );
@@ -426,7 +449,7 @@ mod tests {
     #[test]
     fn every_site_lies_on_the_bone_that_it_guards() {
         let atlas = Atlas::open(PACK).unwrap();
-        for (joint, p) in super::SITES {
+        for (joint, p) in super::SITES.into_iter().chain([super::support::FRONT]) {
             let gap = (atlas.elements().iter())
                 .filter(|e| usize::from(e.main_joint) == joint && e.layer == "bone")
                 .flat_map(|e| atlas.mesh(&e.id).unwrap().vertices)
