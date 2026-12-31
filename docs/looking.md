@@ -1,5 +1,17 @@
 # Looking and blinking
 
+For a still portrait, choose a point for both eyes in metres, in the same coordinates as the body. To look at the camera, use its position after framing the shot. With the sitter facing forward, positive X is their left, negative Y is ahead and positive Z is up.
+
+```bash
+people portrait --example adult --set gaze=8 --look-at 0,-1,1.68 --json -o turned.glb
+```
+
+Here `gaze` turns the head. The eyes turn from there and converge on the target. The head, the rest of the pose and the expression stay yours. The lids follow the eyes. There are no random blinks or glances. The JSON reports `look_at_m` and the solved `pose`. Omit `--look-at` to keep your usual pose.
+
+Use either a target or the eye angles (`eyes`, `eyes_up`, `converge`). The target must be in front of the head, at least 0.1 m from the midpoint between the eyes and within their joint limits. To look farther to one side, turn the head towards it first. Rust's `Body::look_at` returns a pose. In WebAssembly pass the result of `model.look_at(poseJson, x, y, z)` to `model.portrait`.
+
+## Moving eyes
+
 Eyes jump from place to place and hold still in between. Every named motion does that and blinks, and `--look` picks another sequence. The violinist's eyes wander a third as far, so the head that holds the violin stays still. The expression study keys its own blinks:
 
 ```bash
@@ -36,7 +48,9 @@ We read the paper by Guadron and others, and only the abstracts of the other two
 python3 scripts/check_looking.py target/release/people out/looking
 ```
 
-The script exports clips of a man and a woman and measures the eyes, head, lids and fingers in the files. On 22 December 2026 it found no fault:
+For each adult the script aims three still portraits. It measures the angle to the target from each eye joint and from the front of each posed globe. Both have to agree within 0.2°. Repeating the measurement with the target shifted 350 mm sideways must fail.
+
+The script also exports clips of a man and a woman and measures the eyes, head, lids and fingers in the files. On 22 December 2026 it found no fault:
 
 | | Measured | Limit |
 |---|---:|---:|
