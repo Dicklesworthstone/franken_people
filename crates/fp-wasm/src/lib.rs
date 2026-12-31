@@ -150,6 +150,24 @@ impl Model {
         self.0.posed_glb(&f).map_err(wire)
     }
 
+    /// Aim a still pose at a body-space point in metres. Pass the returned
+    /// pose JSON to portrait, pose or joints.
+    pub fn look_at(
+        &self,
+        pose: &str,
+        x_m: f64,
+        y_m: f64,
+        z_m: f64,
+    ) -> std::result::Result<String, JsValue> {
+        let aimed = self
+            .0
+            .look_at(&posture(pose).map_err(wire)?, [x_m, y_m, z_m])
+            .map_err(wire)?;
+        serde_json::to_string(&aimed)
+            .map_err(Error::json)
+            .map_err(wire)
+    }
+
     /// The detailed head study with procedural skin and eyes, as a GLB.
     pub fn portrait(&self, pose: &str) -> std::result::Result<Vec<u8>, JsValue> {
         let frame = self.0.pose(&posture(pose).map_err(wire)?).map_err(wire)?;
@@ -345,6 +363,23 @@ mod tests {
         let built: serde_json::Value = serde_json::from_str(env!("FP_PROGRAM")).unwrap();
         assert_eq!(said["program"], built);
         assert!(built["revision"].is_string() && built["beside"]["franken_threed"].is_object());
+    }
+
+    #[test]
+    fn aimed_pose_can_go_back_to_the_player() {
+        let model = Model(load(franken_people::EXAMPLE_ADULT).unwrap());
+        let goal = [0.1, -1., 1.64];
+        let out = model.look_at("stand", goal[0], goal[1], goal[2]).unwrap();
+        let p = posture(&out).unwrap();
+        assert!(p.angle("converge") > 0.);
+        let expected = model
+            .0
+            .look_at(&Pose::preset("stand").unwrap(), goal)
+            .unwrap();
+        for key in ["eyes", "eyes_up", "converge"] {
+            assert!((p.angle(key) - expected.angle(key)).abs() < 1e-10);
+        }
+        model.frame(&out).unwrap();
     }
 
     #[test]
