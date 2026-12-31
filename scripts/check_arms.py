@@ -20,6 +20,8 @@ import subprocess
 
 import numpy as np
 
+from check_limits import elbow_stops
+
 PEOPLE = {
     "man": "28y man 180cm 78kg", "woman": "26y woman 165cm 60kg", "thin": "28y woman 175cm 50kg",
     "heavy": "28y man 178cm 130kg", "boy": "8y boy 128cm 26kg",
@@ -293,29 +295,6 @@ def coverage(cover, bones, digest, status):
     need(all(r["overlapped"] <= r["ambiguous"] and r["ambiguous"] + r["outside"] <= r["tested"]
              for r in records), "inconsistent ray classification")
     need(status == int(bool(cover["outside"] or cover["ambiguous"])), "unexpected ray checker exit")
-
-
-def elbow_stops(inspection):
-    """Read both hinge sections. Check reported angles against the sector sum."""
-    limits = inspection["fit"]["elbow_limits"]
-    if [item["side"] for item in limits] != ["left", "right"]:
-        raise ValueError("missing or transposed elbow limits")
-    stops = {}
-    for item in limits:
-        first, last = item["uncompressed"], item["compression_end"]
-        for section in (first, last):
-            upper, fore = section["upper_deg"], section["forearm_deg"]
-            if not (0 < upper < 90 and 0 < fore < 90 and
-                    abs(section["contact_deg"] - (180 - upper - fore)) < 1e-9):
-                raise ValueError("inconsistent elbow section")
-        if not (0 < first["radius_m"] < last["radius_m"] and
-                abs(first["radius_m"] * 155 - last["radius_m"] * 145) < 1e-10):
-            raise ValueError("wrong elbow section radii")
-        end = min(145., last["contact_deg"])
-        if not (0 < item["max_deg"] <= end and end - item["max_deg"] < 0.1):
-            raise ValueError("wrong elbow stop")
-        stops[item["side"]] = item["max_deg"]
-    return stops
 
 
 def inspect_elbows(exe, person):

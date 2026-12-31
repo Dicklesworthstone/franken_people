@@ -125,7 +125,10 @@ those two points together.
 This estimate uses one plane with the palm neutral. It gives a limit of
 the surface model. It cannot predict joint mobility, force or injury.
 
-Run both halves of the check with fresh output directories. The first
+The regular [CLI acceptance run](../scripts/accept.py) samples the adult
+sweep and checks both refusals on every fit. It saves the clips alongside
+the event log. To check the delivered geometry as well, run both commands
+below with fresh output directories. The first
 half needs the release CLI. The second needs the complete first directory,
 NumPy and Blender.
 

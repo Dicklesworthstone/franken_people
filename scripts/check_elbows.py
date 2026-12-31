@@ -21,52 +21,14 @@ import numpy as np
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
-from check_arms import PEOPLE, elbow_stops, inspect_elbows
+from check_arms import PEOPLE, inspect_elbows
+from check_limits import ELBOW_ADULTS as ADULTS, ELBOW_FPS as FPS, elbow_sequence as sequence, elbow_stops
 from check_motion_surface import Export, intersections, volume
 
 
-ADULTS = {
-    "w47": "23y woman 158cm 47kg", "w52": "31y woman 170cm 52kg",
-    "w60": "26y woman 165cm 60kg", "w67": "45y woman 155cm 67kg",
-    "w74": "32y woman 170cm 74kg", "w81": "55y woman 163cm 81kg",
-    "w88": "45y woman 175cm 88kg", "w94": "28y woman 166cm 94kg",
-    "w105": "45y woman 170cm 105kg", "w114": "29y woman 178cm 114kg",
-    "m56": "28y man 169cm 56kg", "m64": "42y man 181cm 64kg",
-    "m78": "28y man 180cm 78kg", "m85": "51y man 189cm 85kg",
-    "m92": "36y man 170cm 92kg", "m100": "40y man 180cm 100kg",
-    "m110": "45y man 185cm 110kg", "m118": "45y man 176cm 118kg",
-    "m130": "28y man 178cm 130kg", "m135": "39y man 190cm 135kg",
-}
-FPS = 8
 LIMIT = 0.05
 LINK = 0.3196  # Reference upper arm, metres
 NEAR = 0.005   # Distance for reporting proximity, not an anatomical limit
-
-
-def sequence(adults, stops):
-    # Include every five-degree mark and each joint's exact final angle.
-    # If the arms differ, leave the shorter sweep at its own limit.
-    if adults:
-        bends = [a for a in range(0, 145, 5) if a < max(stops.values())]
-    else:
-        bends = [0, 45, 90, 120]
-    bends.append("stop")
-    if adults:
-        turns = [(bends, 0, 0), (bends[::-1], -75, 80), (bends, 80, -75)]
-    else:
-        turns = [([0], 0, 0), (bends, -75, 80), (["stop"], 0, 0), (bends[::-1], 80, -75), ([0], 0, 0)]
-    keys = []
-    for arc, left, right in turns:
-        for angle in arc:
-            pose = {}
-            for side, turn in (("left", left), ("right", right)):
-                limit = stops[side]
-                pose[side+".abduct"] = 15
-                pose[side+".elbow"] = limit if angle == "stop" else min(angle, limit)
-                pose[side+".pronate"] = turn
-            keys.append(dict(time_s=len(keys) / (FPS if adults else 2),
-                             pose=dict(support="free", angles_deg=pose)))
-    return dict(easing="linear", keys=keys)
 
 
 def control(pose, stops):
