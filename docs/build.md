@@ -247,7 +247,7 @@ node scripts/studio.mjs out/sites/four_weights.glb --capture out/inspect-hand \
   --light window --photo 64 --bounce 16
 ```
 
-A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. At each pose the camera fits its far plane to the deepest visible point on the curved wall, with 2% to spare. This keeps bends in the wall out of the strip reserved for sky. A close view still excludes distant parts of the stage outside the frame. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use.
+A whole body stands on a studio floor that curves up into a wall all round. The camera looks through the near side. At each pose the camera fits its far plane to the deepest visible point on the curved wall, with 2% to spare. This keeps bends in the wall out of the strip reserved for sky. A close view still excludes distant parts of the stage outside the frame. The backdrop receives shadows and casts none, and it follows the path of a walk. Pass `--stage off` for the plain background that head studies use. For live views and captures, `--staging none` turns off staged shadows even with the floor in view. Photographs use their own shadow passes. See [the moving anatomy overlay](limbs.md) for a comparison.
 
 ### Photographs
 

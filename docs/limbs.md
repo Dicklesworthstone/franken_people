@@ -70,7 +70,32 @@ node scripts/studio.mjs out/arm.glb --capture out/arm-bones --light window \
   --shots elbow.L:0:2:0:2.87,elbow.L:90:2:0:2.87
 ```
 
-These static checks do not establish clearance during motion. For the
+For shadows on the bones, omit `--staging none`. In the studio the
+transparent layer has its own pass. At each change of pose the viewer
+applies its original shape targets, joint weights and normal transforms
+to the envelope on the CPU. Opaque meshes still deform on the GPU.
+Turning the camera on a held pose reuses the same vertices. The layer
+receives shadows and casts none. The frame's `envelope` record lists the
+triangle, vertex and shape counts and opacity separately from
+`executed.deformedMeshes`. The latter counts GPU deformation only.
+The parity preset keeps the original meshes.
+
+Check a standing assembly and a walking arm with the same renderer,
+including intermediate times, the last frame, a backward seek and a
+return to the start.
+
+```sh
+people anatomy --example adult --layer all --overlay --preset stand -o out/standing.glb
+people anatomy --example adult --layer bone --search SHOULDER --search UPPER_ARM \
+  --search FOREARM --search WRIST --overlay --motion walk --seconds 2 --fps 24 -o out/arm-walk.glb
+node scripts/check_envelope.mjs out/standing.glb out/arm-walk.glb
+```
+
+The check compares every vertex and unit normal to Three's own skin
+transform. It verifies the original triangles and material, checks the
+shadow allocations and repeats with the floor present and shadows off.
+
+These rendering checks do not establish clearance during motion. For the
 delivered bends and twists see `scripts/check_elbows.py`. For bone pairs
 and coverage in posed files see `scripts/check_arms.py --help`.
 
