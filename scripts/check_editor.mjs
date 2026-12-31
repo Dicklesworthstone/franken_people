@@ -120,6 +120,7 @@ async function damage(page,indices,fault) {
             break;
           case 'other model': m.model = info.fit.model = 'other'; break;
           case 'other ID': m.id = info.person.id = 'other'; break;
+          case 'other face': info.person.request.face=74; break;
           case 'other basis': m.basis_sha256 = info.fit.basis_sha256 = 'other'; break;
           case 'stale report': m.model = 'other'; break;
           case 'pose': m.posture = 'stand'; break;
@@ -189,13 +190,13 @@ async function mismatches(page,settle) {
   const failures = {};
   const before = await page.locator('#tapeReadings td').allTextContents();
   assert.equal(before.length,4);
-  for (const [i,fault] of ['other model','other ID','other basis','stale report','pose',
+  for (const [i,fault] of ['other model','other ID','other face','other basis','stale report','pose',
     'omitted','duplicate','side','method','path','plane','support','value','zero','area','bounds',
     'reversed tape','repeated point','missing corner'].entries()) {
     await damage(page,[i%2],fault);
     await settle('error');
     const error = await page.locator('#status').textContent();
-    assert.match(error,/another fit|measurements|tape/i);
+    assert.match(error,/another fit|measurements|tape|face number/i);
     for (const id of ['save','record','locate']) assert(await page.locator('#'+id).isDisabled());
     assert.equal(await page.locator('#guides path, #tapeReadings td').count(),0);
     assert.equal(await page.locator('#facts').textContent(),'');
@@ -381,21 +382,23 @@ async function slicePackets(page) {
 
 // Inspect a posed edit in its own renderer, then change the parent while
 // the portrait is open. Neither a light change nor the shutter may refit it.
-async function checkPortrait(page, name, {person,fit}, refit) {
+async function checkPortrait(page, name, {person,fit}, refit, style={}) {
+  const {motion='still',hair='auto',tone='warm'}=style;
+  const duration={still:0,wait:12,face:8}[motion];
   const opened = page.waitForEvent('popup');
-  await page.getByRole('button',{name:'Portrait',exact:true}).click();
+  await page.click(style.motion?'#makePortrait':'#portrait');
   const tab = await opened;
-  const narrow = !refit;
+  const narrow = !refit || duration>0;
   await tab.setViewportSize({width:narrow?320:744,height:narrow?704:736});
   const button = name=>tab.getByRole('button',{name,exact:true});
   const capture = async (suffix, light, photo=false)=>{
     await tab.waitForFunction(still=>window.studyError ||
       (still ? window.study?.first?.photograph : window.study?.live?.().frames>1),
       photo,{timeout:photo?300000:120000});
-    const {first,portrait,error,overflow} = await tab.evaluate(()=>{
+    const {first,portrait,seconds,error,overflow} = await tab.evaluate(()=>{
       const bar = document.querySelector('#bar');
-      return {first:window.study?.first,portrait:window.study?.portrait,error:window.studyError,
-        overflow:bar.scrollWidth-bar.clientWidth};
+      return {first:window.study?.first,portrait:window.study?.portrait,seconds:window.study?.duration,
+        error:window.studyError,overflow:Math.max(bar.scrollWidth-bar.clientWidth,bar.scrollHeight-bar.clientHeight)};
     });
     assert(!error,error);
     assert.equal(overflow,0);
@@ -404,9 +407,15 @@ async function checkPortrait(page, name, {person,fit}, refit) {
     assert.equal(first.setup,light);
     assert.equal(first.view,'face');
     assert.equal(portrait.id,person.id);
-    assert(portrait.pose.angles_deg.converge>0);
-    const [x,y,z] = first.optical.position, [a,b,c] = portrait.at_m;
-    assert(Math.hypot(x-a,-z-b,y-c)<1e-6,'eyes must be aimed at the opening lens');
+    assert.equal(portrait.face,person.request.face??0);
+    assert.deepEqual(portrait.appearance,{hair,tone});
+    assert.equal(portrait.motion,motion);
+    assert.equal(seconds,duration);
+    if (!duration) {
+      assert(portrait.pose.angles_deg.converge>0);
+      const [x,y,z] = first.optical.position, [a,b,c] = portrait.at_m;
+      assert(Math.hypot(x-a,-z-b,y-c)<1e-6,'eyes must be aimed at the opening lens');
+    }
     const file = 'portrait-'+name+suffix;
     const bytes = await tab.screenshot({path:path.join(out,file+'.png')});
     receipt.captures.push({file,sha256:sha(bytes),first,portrait});
@@ -431,7 +440,43 @@ async function checkPortrait(page, name, {person,fit}, refit) {
     assert.equal(extras.model,fit.model);
     assert.equal(extras.shapeBasis,fit.basis_sha256);
     assert.match(extras.portrait,/^[0-9a-f]{64}$/);
-    assert(!doc.animations?.length);
+    assert.deepEqual(extras.appearance,{hair,tone});
+    assert.equal(extras.hair,hair==='auto' ? person.request.sex==='male'?'crop':'bob' : hair);
+    assert.equal(doc.meshes.some(m=>m.name==='hair'),hair!=='none');
+    const skin = doc.meshes.find(m=>m.name==='face').primitives[0];
+    assert.equal(doc.materials[skin.material].name,'Epidermis');
+    assert(skin.attributes.COLOR_0!==undefined);
+    if (!duration) assert(!doc.animations?.length);
+    else {
+      const {source,fit_id,fps,samples,duration_s}=extras.playback;
+      assert.deepEqual([source.name,fit_id,fps,duration_s],[motion,person.id,24,duration]);
+      const [clip]=doc.animations;
+      const targets=clip.channels.map(c=>doc.nodes[c.target.node].name);
+      for (const key of ['Portrait / face_moving_left','Portrait / face_moving_right',
+        ...motion==='wait'?['eye.L','eye.R','head']:['jaw']]) assert(targets.includes(key),key);
+      const time=doc.accessors[clip.samplers[0].input];
+      assert.equal(time.count,samples);
+      assert(time.count>=duration*fps+1 && time.min[0]===0 && time.max[0]===duration);
+      assert.equal(await tab.evaluate(()=>window.study.live().playing),false);
+      await button('Play').click();
+      await tab.waitForFunction(()=>window.study.live().shown.time>0);
+      await button('Pause').click();
+      const seek=async time=>{
+        await tab.getByLabel('Time in seconds').evaluate((slider,t)=>{
+          slider.valueAsNumber=t;
+          slider.dispatchEvent(new Event('input'));
+        },time);
+        await tab.waitForFunction(t=>window.study.live().shown.time===t,time);
+        assert.equal(await tab.locator('#bar output').textContent(),time.toFixed(2)+' s');
+      };
+      await seek(duration);
+      await seek(2.5);
+      await tab.setViewportSize({width:480,height:320});
+      const before=await tab.evaluate(()=>window.study.live().frames);
+      await tab.waitForFunction(n=>window.study.live().frames>=n+4,before);
+      assert(await tab.locator('#bar').evaluate(n=>n.getBoundingClientRect().left>innerWidth*.7));
+      await capture('-seek','portrait');
+    }
     if (!refit) return;
     await refit();
     await tab.bringToFront();
@@ -444,14 +489,22 @@ async function checkPortrait(page, name, {person,fit}, refit) {
     await tab.selectOption('[aria-label="Light"]','window');
     await changed;
     await capture('-window','window');
-    assert.equal(sha(await save('Save GLB','portrait-relit.glb')),sha(bytes));
+    const other=duration?'portrait-'+name+'-relit.glb':'portrait-relit.glb';
+    assert.equal(sha(await save('Save GLB',other)),sha(bytes));
+    if (duration) assert.equal(await tab.evaluate(()=>window.study.live().shown.time),2.5);
     const taking = tab.waitForURL(u=>u.searchParams.has('photo'));
     await button('Photograph').click();
     await taking;
     await capture('-still','window',true);
-    const png = await save('Save PNG','photograph.png');
+    const png = await save('Save PNG',duration?'expression.png':'photograph.png');
     assert.equal(png.readUInt32BE(0),0x89504e47);
-    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[744,736]);
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],duration?[480,320]:[744,736]);
+    if (duration) {
+      await button('Back to live').click();
+      await tab.waitForURL(url=>!url.searchParams.has('photo'));
+      await capture('-restored','window');
+      assert.equal(await tab.evaluate(()=>window.study.live().shown.time),2.5);
+    }
   } finally {
     await tab.close();
     await page.bringToFront();
@@ -475,6 +528,7 @@ async function check(url) {
     assert.equal(await state(),expected,await page.locator('#status').textContent());
     assert.equal(await page.locator('#export').isEnabled(),expected==='ready');
     assert.equal(await page.locator('#portrait').isEnabled(),expected==='ready');
+    assert.equal(await page.locator('#makePortrait').isEnabled(),expected==='ready');
   };
   async function capture(file) {
     const metrics = await page.evaluate(() => {
@@ -528,6 +582,63 @@ async function check(url) {
   assert.equal(edited.models[0].info.person.id,first.models[0].info.person.id);
   assert.notEqual(edited.models[1].info.person.id,first.models[0].info.person.id);
   await checkPortrait(page,'woman',edited.models[1].info);
+  // A numbered face is part of a request. Styling and motion belong to
+  // the portrait tab alone, even after a seek and another fit.
+  const face = page.locator('#face');
+  await page.locator('#portraitOptions summary').click();
+  for (const input of ['','2.25','-1','4294967296']) {
+    await face.fill(input);
+    await settle('error');
+    assert.match(await page.locator('#status').textContent(),/whole face/);
+    for (const id of ['save','makePortrait','nextFace']) assert(await page.isDisabled('#'+id));
+  }
+  await face.fill('4294967295');
+  await settle();
+  assert(await page.isDisabled('#nextFace'));
+  await page.click('#averageFace');
+  await settle();
+  assert.equal(await face.inputValue(),'0');
+  await face.fill('255');
+  await page.click('#nextFace');
+  await settle();
+  const numbered = (await inspect('numbered-fit')).models.at(-1).info;
+  assert.equal(numbered.person.request.face,256);
+  assert.notEqual(numbered.person.id,edited.models[1].info.person.id);
+  const choose = async (hair,tone,motion)=>{
+    await page.selectOption('#hair',hair);
+    await page.selectOption('#tone',tone);
+    await page.selectOption('#portraitAction',motion);
+    return {hair,tone,motion};
+  };
+  const expressions = await choose('ponytail','brown','face');
+  const bodyHash = sha(await download('export','numbered.glb'));
+  await capture('expressions');
+  const savedFace = JSON.parse(await download('save','numbered.json'));
+  assert.deepEqual(savedFace,numbered.person.request);
+  await checkPortrait(page,'expressions',numbered,async()=>{
+    assert.equal(sha(await download('export','plain.glb')),bodyHash);
+    await page.selectOption('#preset','adult');
+    await settle();
+    assert.equal(await face.inputValue(),'0');
+    assert.equal(await page.inputValue('#hair'),'auto');
+  },expressions);
+  await face.fill('37');
+  await settle();
+  const glance = (await inspect('glance')).models.at(-1).info;
+  assert.equal(glance.person.request.face,37);
+  await checkPortrait(page,'glance',glance,null,await choose('coils','deep','wait'));
+  await page.locator('#file').setInputFiles({name:'bad.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({...savedFace,face:4294967296}))});
+  await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('whole face'));
+  assert.equal(await face.inputValue(),'37');
+  await page.locator('#file').setInputFiles(path.join(out,'numbered.json'));
+  await page.waitForFunction(()=>document.querySelector('#preset').value==='loaded');
+  await settle();
+  assert.deepEqual(await Promise.all(['face','hair','tone','portraitAction'].map(id=>page.inputValue('#'+id))),
+    ['256','auto','warm','still']);
+  assert.equal(sha(await download('export','numbered-reopened.glb')),bodyHash);
+  await checkPortrait(page,'styled',numbered,null,await choose('none','light','still'));
+  await page.locator('#portraitOptions summary').click();
   await page.click('#pin');
   await settle();
   await page.selectOption('#preset','adult');
