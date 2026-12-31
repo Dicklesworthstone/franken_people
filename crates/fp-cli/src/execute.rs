@@ -229,6 +229,7 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
             export,
             posture,
             timeline,
+            look_at,
         } => {
             if export.detail.is_some() {
                 return Err(Error::new(
@@ -238,17 +239,31 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
                 ));
             }
             let input = export.document()?;
-            let pose = posture.evaluate(&input)?;
+            let moving = timeline.given() || (input.clip.is_some() && !posture.given());
+            let target = if look_at.is_empty() {
+                None
+            } else if moving {
+                return Err(Error::new(
+                    "usage",
+                    "A moving portrait cannot take --look-at",
+                    "Use look.at_m in the clip, or choose a single pose.",
+                ));
+            } else {
+                Some(mechanics::triple(look_at, "--look-at")?)
+            };
+            let mut pose = posture.evaluate(&input)?;
             let body = input.body()?;
-            let (samples, motion) =
-                if timeline.given() || (input.clip.is_some() && !posture.given()) {
-                    let (samples, report) =
-                        mechanics::portrait_motion(cx, &input, &body, posture, timeline)?;
-                    (samples, json!(report))
-                } else {
-                    let frame = body.pose(&pose)?;
-                    (vec![Sample { time_s: 0., frame }], Value::Null)
-                };
+            let (samples, motion) = if moving {
+                let (samples, report) =
+                    mechanics::portrait_motion(cx, &input, &body, posture, timeline)?;
+                (samples, json!(report))
+            } else {
+                if let Some(at_m) = target {
+                    pose = body.look_at(&pose, at_m)?;
+                }
+                let frame = body.pose(&pose)?;
+                (vec![Sample { time_s: 0., frame }], Value::Null)
+            };
             let artifact = if let Some(path) = export.out.as_deref() {
                 if !path
                     .extension()
@@ -270,6 +285,9 @@ pub(crate) fn execute(cli: &Cli, cx: &Cx) -> Result<(&'static str, Value)> {
                 "portrait_sha256":portrait::PORTRAIT_SHA256,"detail":"head_and_neck","qualification":"appearance study"});
             if motion.is_null() {
                 data["pose"] = json!(pose);
+                if let Some(at_m) = target {
+                    data["look_at_m"] = json!(at_m);
+                }
             } else {
                 data["motion"] = motion;
                 franken_people::add_playback(&mut data, &samples)?;

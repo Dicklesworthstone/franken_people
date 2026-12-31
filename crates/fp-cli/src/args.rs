@@ -64,7 +64,7 @@ pub(crate) enum Action {
     /// Export the detailed head study with procedural materials as a GLB.
     #[command(
         visible_alias = "face",
-        after_help = "people portrait --example woman --tone brown -o face.glb\npeople portrait --example adult --set gaze=12 --json -o turned.glb\npeople portrait --example woman --hair ponytail --motion walk -o moving.glb"
+        after_help = "people portrait --example woman --tone brown -o face.glb\npeople portrait --example adult --set gaze=12 --look-at 0,-1,1.68 --json -o turned.glb\npeople portrait --example woman --hair ponytail --motion walk -o moving.glb"
     )]
     Portrait {
         #[command(flatten)]
@@ -73,6 +73,14 @@ pub(crate) enum Action {
         posture: Posture,
         #[command(flatten)]
         timeline: Timeline,
+        /// Aim both eyes in a still portrait. Metres in body space. The head stays where you put it.
+        #[arg(
+            long,
+            value_name = "X,Y,Z",
+            value_delimiter = ',',
+            allow_hyphen_values = true
+        )]
+        look_at: Vec<f64>,
     },
     /// Evaluate constraints, surface mass proxy, leg length and fit warnings.
     #[command(visible_alias = "fit")]

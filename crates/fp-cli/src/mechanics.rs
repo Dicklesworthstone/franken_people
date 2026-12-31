@@ -12,7 +12,7 @@ fn usage(message: impl Into<String>, hint: &str) -> Error {
     Error::new("usage", message, hint)
 }
 
-fn triple(values: &[f64], flag: &str) -> Result<Point> {
+pub(crate) fn triple(values: &[f64], flag: &str) -> Result<Point> {
     values.try_into().map_err(|_| {
         usage(
             format!("{flag} takes exactly three coordinates"),
