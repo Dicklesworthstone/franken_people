@@ -85,7 +85,7 @@ function shade(root) {
 
 async function fittedPortrait() {
   if (!window.opener || window.opener.closed) throw Error('Open the portrait from Body studio and keep the editor tab open.');
-  status.textContent='Preparing the standing portrait and fitting the eyes to the front camera…';
+  status.textContent='Preparing the fitted portrait…';
   const {port1,port2}=new MessageChannel();
   let timer;
   try {
@@ -126,9 +126,20 @@ async function boot() {
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
   if(portrait){
     const extras=model.asset.extras;
+    const {motion,appearance}=portrait;
     if(!extras?.portrait || extras.id!==portrait.id || extras.model!==portrait.model ||
-       extras.shapeBasis!==portrait.basis_sha256 || model.animations.length)
-      throw Error('The portrait belongs to another fit or is not a still.');
+       extras.shapeBasis!==portrait.basis_sha256)
+      throw Error('The portrait belongs to another fit.');
+    if(!appearance || extras.appearance?.hair!==appearance.hair || extras.appearance?.tone!==appearance.tone ||
+       (appearance.hair!=='auto' && extras.hair!==appearance.hair))
+      throw Error('The portrait has a different appearance.');
+    const duration=PORTRAIT.seconds[motion];
+    const take=extras.playback;
+    if(!Object.hasOwn(PORTRAIT.seconds,motion) || model.animations.length!==Number(duration>0) ||
+       (duration ? model.animations[0].duration!==duration || take?.duration_s!==duration ||
+        take.fit_id!==portrait.id || take.fps!==PORTRAIT.fps || take.source?.kind!=='named' ||
+        take.source.name!==motion : take))
+      throw Error('The portrait does not match the chosen action.');
   }
   foremost(model.scene);
   scene.add(model.scene);
@@ -534,14 +545,17 @@ async function boot() {
     window.study.live=()=>({...seen,time,playing,frames,shown,
       pixels:[canvas.width,canvas.height],idle:renderer.info.f3d.idle,gi:renderer.info.f3d.visualPreset?.gi});
     if(portrait){
-      bar.className='portrait';
-      button('Save GLB',()=>{
+      bar.className=clip?'portrait moving':'portrait';
+      const save=button('Save GLB',()=>{
         const a=document.createElement('a');
         a.href=URL.createObjectURL(portrait.file);
-        a.download='people-'+portrait.id.slice(4,14)+'-portrait.glb';
+        const suffix=clip?'-'+portrait.motion:'';
+        a.download='people-'+portrait.id.slice(4,14)+'-portrait'+suffix+'.glb';
         a.click();
         setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-      }).title='Standing portrait, gaze fixed on the original front lens';
+      });
+      save.className='save';
+      save.title=clip?'Save the whole moving portrait':'Standing portrait, gaze fixed on the original front lens';
     } else names.forEach((name,i)=>button(name,()=>{
       const next=new URLSearchParams(options);
       next.set('i',i);
@@ -591,7 +605,7 @@ async function boot() {
       button('Front',()=>{
         front();
         cameras.value=seen.view;
-      }).title='Return to the lens the eyes are looking at';
+      }).title=clip?'Return to the front camera':'Return to the lens the eyes are looking at';
     }
     const cameras=angles&&menu('Camera',angles,seen.view,view=>{
       if(portrait&&view==='face')front();
@@ -678,9 +692,9 @@ async function boot() {
   status.hidden=true;
   window.study={shot,first,duration:clip?.duration??0,read:exposing?.read};
   if(portrait){
-    const {id,at,pose}=portrait;
-    window.study.portrait={id,at_m:at,pose};
-    document.title='FrankenPeople · Standing portrait';
+    const {id,at,pose,face,motion,appearance}=portrait;
+    window.study.portrait={id,at_m:at,pose,face,motion,appearance,hair:model.asset.extras.hair};
+    document.title='FrankenPeople · '+({still:'Standing portrait',wait:'Wait and glance',face:'Expressions'})[motion];
   }
   if(viewing)controls(options.get('live').split('/'));
 }

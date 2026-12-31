@@ -48,13 +48,17 @@ const notes = {
   requested_composition_is_not_a_tissue_measurement: 'Fat and muscle inputs guide the shape.'
 };
 
+function enablePortrait(ready) {
+  for (const id of ['portrait','makePortrait']) el(id).disabled = !ready || Boolean(makingPortrait);
+}
+
 function status(state, message = '') {
   el('stage').dataset.state = state;
   el('status').hidden = !message;
   el('status').classList.toggle('error', state==='error');
   el('status').textContent = message;
   for (const id of ['export','save','record','pin']) el(id).disabled = state!=='ready';
-  el('portrait').disabled = state!=='ready' || Boolean(makingPortrait);
+  enablePortrait(state==='ready');
   el('labels').hidden = state!=='ready' || !baseline;
   if (state !== 'ready') {
     el('time').disabled = el('play').disabled = true;
@@ -74,6 +78,8 @@ function openPortrait() {
   if (!displayed || makingPortrait) return;
   const {person,fit} = displayed.active.info;
   const portraitId = person.id;
+  const motion = el('portraitAction').value;
+  const appearance = {hair:el('hair').value,tone:el('tone').value};
   const {model,basis_sha256} = fit;
   const tab = window.open('/portrait?preset=studio&live=Portrait&light=portrait&view=face&a=0&e=0&s=1.25');
   if (!tab) {
@@ -81,7 +87,7 @@ function openPortrait() {
     return;
   }
   el('notice').textContent = '';
-  el('portrait').disabled = true;
+  enablePortrait(false);
   const {port1,port2} = new MessageChannel();
   const snapshot = new Promise(resolve=>{
     const timer = setTimeout(()=>finish({error:'The model worker did not return the portrait.'}),120000);
@@ -89,7 +95,7 @@ function openPortrait() {
       clearTimeout(timer);
       port1.close();
       makingPortrait = undefined;
-      el('portrait').disabled = !displayed || fatal;
+      enablePortrait(displayed && !fatal);
       resolve(result);
     };
     makingPortrait = finish;
@@ -97,9 +103,9 @@ function openPortrait() {
     port1.onmessage = ({data})=>{
       if (!data || (!data.error && (data.id!==portraitId || !(data.file instanceof Blob) || !data.file.size)))
         return finish({error:'The returned portrait does not match this fit.'});
-      finish({...data,model,basis_sha256});
+      finish({...data,model,basis_sha256,appearance,motion,face:person.request.face??0});
     };
-    try { worker.postMessage({portraitId},[port2]); }
+    try { worker.postMessage({portraitId,appearance,motion},[port2]); }
     catch (error) { finish({error:error.message}); }
   });
   portraits.set(tab,snapshot);
@@ -148,6 +154,10 @@ function fit(delay=0) {
   revision++;
   queued = undefined;
   view?.pause();
+  const face = el('face');
+  el('faceTag').textContent = face.checkValidity() && face.valueAsNumber>0 ? '#'+face.valueAsNumber : '';
+  el('nextFace').disabled = !face.checkValidity() || face.valueAsNumber===Number(face.max);
+  if (!face.checkValidity()) return status('error','Use a whole face number from 0 to 4294967295.');
   const invalid = [...controls.values()].find(c => !c.number.disabled && !c.number.checkValidity());
   if (invalid) return status('error', invalid.name+' needs a value between '+invalid.number.min+' and '+invalid.number.max+'.');
   status('loading','Fitting surface…');
@@ -272,7 +282,12 @@ async function receive({data}) {
     const fps = selectedRate(action);
     if (data.action!==action || data.fps!==fps || data.results.length!==(baseline?2:1))
       throw Error('The returned fits do not match the selected pose, movement or rate.');
-    for (const result of data.results) verifyMeasures(result);
+    const selected = baseline ? [baseline,request] : [request];
+    for (const [i,result] of data.results.entries()) {
+      verifyMeasures(result);
+      if ((result.info.person.request.face??0)!==(selected[i].face??0))
+        throw Error('The returned fit has a different face number.');
+    }
     const result = data.results.at(-1);
     if (!await view.show(data.results,action,fps,current) || !current()) return;
     displayed = {action,results:data.results,active:result,fps};
@@ -338,6 +353,8 @@ function reset() {
   request = {legs:'average',build:{},...structuredClone(base)};
   el('sex').value = request.sex;
   el('legs').value = request.legs;
+  el('face').value = request.face??0;
+  for (const id of ['hair','tone','portraitAction']) el(id).selectedIndex = 0;
   for (const c of controls.values()) c.reflect();
   fit();
 }
@@ -662,6 +679,8 @@ async function openRequest() {
         (obj.build!==undefined && (!obj.build || typeof obj.build!=='object' || Array.isArray(obj.build) ||
           !Object.entries(obj.build).every(([k,v])=>regions.includes(k) && Number.isFinite(v)))))
       throw Error('Choose a request with a base, height, age and mass.');
+    if (obj.face!==undefined && (!Number.isInteger(obj.face) || obj.face<0 || obj.face>Number(el('face').max)))
+      throw Error('Use a whole face number from 0 to 4294967295.');
     presets.loaded=obj;
     el('preset').querySelector('[value=loaded]').hidden=false;
     el('preset').value='loaded';
@@ -693,7 +712,14 @@ async function boot() {
       fit();
     }
   };
-  el('portrait').onclick = openPortrait;
+  el('portrait').onclick = el('makePortrait').onclick = openPortrait;
+  const face = el('face');
+  face.oninput = () => {
+    if (face.checkValidity()) request.face = face.valueAsNumber;
+    fit(85);
+  };
+  el('nextFace').onclick = () => { face.stepUp(); face.oninput(); };
+  el('averageFace').onclick = () => { face.value = 0; face.oninput(); };
   el('preset').onchange = el('reset').onclick = reset;
   for (const id of ['sex','legs']) el(id).onchange = () => { request[id]=el(id).value; fit(); };
   el('action').onchange = () => {

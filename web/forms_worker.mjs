@@ -1,6 +1,6 @@
 // The editor and CLI share one fit. Keep only the current and pinned bodies.
 import init, {Model, capabilities} from './fp_wasm.js';
-import {portraitTarget} from './camera.mjs';
+import {PORTRAIT, portraitTarget} from './camera.mjs';
 
 let cache = new Map();
 
@@ -28,20 +28,39 @@ function slice({cut, revision, pose, fraction, ids}) {
 // Use the exact fit that was on screen when the portrait was requested.
 // It may be the second of two fits. A movie or an inspection pose must
 // never silently change the head pose of the studio portrait.
-function portrait(id) {
+function portrait(id, appearance, motion) {
   const item = [...cache.values()].find(b => b.info.person.id===id);
   if (!item) throw Error('The fit changed. Open the portrait again.');
-  const {model} = item;
-  if (typeof model.look_at!=='function' || typeof model.portrait!=='function')
-    throw Error('Rebuild fp-wasm with portrait and gaze support.');
-  const {units, landmarks} = JSON.parse(model.joints('stand'));
-  const eyes = ['eye.L','eye.R'].map(name=>landmarks.find(p=>p.name===name)?.head_m);
-  if (units!=='m' || !eyes.every(p=>p?.length===3 && p.every(Number.isFinite)))
-    throw Error('Missing fitted eye joints for this portrait.');
-  const at = portraitTarget(...eyes);
-  const pose = model.look_at('stand',...at);
-  const bytes = model.portrait(pose);
-  return {id, at, pose:JSON.parse(pose), file:new Blob([bytes],{type:'model/gltf-binary'})};
+  if (!Object.hasOwn(PORTRAIT.seconds,motion)) throw Error('Unknown portrait action.');
+  // Keep the cached models pristine even when assembly of the styled
+  // portrait fails. The common default path needs no second fit.
+  const custom = appearance.hair!==item.info.appearance.hair || appearance.tone!==item.info.appearance.tone;
+  const model = custom ? new Model(JSON.stringify(item.info.person.request)) : item.model;
+  try {
+    if (custom) {
+      if (typeof model.style!=='function') throw Error('Rebuild fp-wasm with appearance support.');
+      model.style(JSON.stringify(appearance));
+      const info = JSON.parse(model.inspect());
+      if (info.person.id!==id || info.appearance.hair!==appearance.hair || info.appearance.tone!==appearance.tone)
+        throw Error('The styled portrait does not match the chosen fit.');
+    }
+    const pack = bytes=>new Blob([bytes],{type:'model/gltf-binary'});
+    if (motion!=='still') {
+      if (typeof model.animate_portrait!=='function') throw Error('Rebuild fp-wasm with portrait animation support.');
+      return {id,file:pack(model.animate_portrait(motion,PORTRAIT.seconds[motion],PORTRAIT.fps))};
+    }
+    if (typeof model.look_at!=='function' || typeof model.portrait!=='function')
+      throw Error('Rebuild fp-wasm with portrait and gaze support.');
+    const {units, landmarks} = JSON.parse(model.joints('stand'));
+    const eyes = ['eye.L','eye.R'].map(name=>landmarks.find(p=>p.name===name)?.head_m);
+    if (units!=='m' || !eyes.every(p=>p?.length===3 && p.every(Number.isFinite)))
+      throw Error('Missing fitted eye joints for this portrait.');
+    const at = portraitTarget(...eyes);
+    const pose = model.look_at('stand',...at);
+    return {id,at,pose:JSON.parse(pose),file:pack(model.portrait(pose))};
+  } finally {
+    if (custom) model.free();
+  }
 }
 
 function evaluate({revision, requests, action, fps}) {
@@ -85,7 +104,7 @@ try {
     const {revision,cut,portraitId} = event.data;
     if (portraitId!==undefined) {
       const [port] = event.ports;
-      try { port.postMessage(portrait(portraitId)); }
+      try { port.postMessage(portrait(portraitId,event.data.appearance,event.data.motion)); }
       catch (error) { port.postMessage({error:failure(error).message}); }
       finally { port.close(); }
       return;

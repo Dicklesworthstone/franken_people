@@ -4,7 +4,9 @@
 
 // Studio coordinates, relative to the midpoint between the eyes. Each
 // study unit spans 1/64.2 of the fitted distance between the eye joints.
-export const PORTRAIT = {frame:[0,-2,-39,254], distance:1.5, spacing:64.2};
+export const PORTRAIT = {frame:[0,-2,-39,254], distance:1.5, spacing:64.2,
+  // Weight transfer needs at least nine seconds. The expression sequence lasts eight.
+  fps:24, seconds:{still:0,wait:12,face:8}};
 
 /** Location of the front portrait lens in body coordinates, in metres. */
 export function portraitTarget(left, right) {

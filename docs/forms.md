@@ -25,9 +25,19 @@ node scripts/studio.mjs --forms out/web --pair adult,muscular --light window
 
 Open the printed loopback URL in a WebGPU browser. The left fit stays pinned. Choose a different preset on the right or edit one control at a time. Select a common cut height to compare the actual section loops. Check the torso from the front and side, then inspect the backs of the shoulders in reach and the knees in a squat. Use **Unpin** to return to one body. Save the request to reopen an edit. Export the GLB separately to replay the selected pose or clip.
 
-**Portrait** opens the edited fit in a new tab. It uses the standing pose even when the body is playing a clip or showing a cut. Its eyes look at the opening camera. Turn the view with the arrow keys or drag. Choose **Eyes** or **Iris** to look closer. **Front** returns to that first lens.
+### Look at the edited face
 
-Keep Body studio open while you work with the lights. Each portrait keeps the same head when you change the fit in the editor. **Save GLB** downloads the exact head being shown. **Photograph** renders the current view with a lens and bounced light. Choose **Save PNG** to keep it. The two tabs share the portrait in memory. The server receives no body request or file.
+**Portrait** opens the active fit in a new tab. The initial setting uses the standing pose with both eyes aimed at the opening lens, even when the body is playing a clip or showing a cut. Turn the view with the arrow keys or drag. Choose **Eyes** or **Iris** to look closer. **Front** returns to the opening camera.
+
+Expand **Face and portrait** to change the head. **Next face** selects another numbered variation for this build. Enter any whole number from 0 to 4294967295, or use **Average** to go back to zero. **Save JSON** keeps the number. Use the same model version to reproduce the shape.
+
+Hair, skin tone and the portrait action apply to the new portrait only. They leave the pinned fit, measurements and body export alone. Choosing a starting form, resetting or opening a saved request restores the default portrait settings.
+
+* **Look at camera** holds the initial gaze when you turn the view.
+* **Wait and glance** follows twelve seconds of breathing, weight shifts and eye movements.
+* **Expressions** plays the eight-second facial study. In either sequence, pause or drag the time control to study a frame. Playback starts paused if your browser prefers reduced motion.
+
+Keep Body studio open while changing lights or taking pictures. Each tab keeps its own snapshot through later edits. **Save GLB** downloads the head with the entire selected motion. **Photograph** renders the displayed frame with a lens and bounced light. Choose **Save PNG** to keep it or **Back to live** to return to the same instant. The two tabs share the portrait in memory. The server receives no body request or file.
 
 Use **Tapes** for the [16 reference measurements](measurements.md). Select **Torso**, **Left** or **Right**. Sides belong to the person. Switching sides keeps the same limb site selected. The solid contour follows the skin and the dashed tape spans hollows. The grid is 5 cm in the cut plane, even on a sloping arm. A dash in the table means the measurement is unavailable.
 
@@ -39,7 +49,7 @@ In **Slice**, moving the height slider clears both guides. **Save inspection** b
 
 The inspection stores the slider position as `slice.fraction_of_standing_height`. For example, at 35% the plane is 0.56 m above the floor for a 1.60 m person and 0.65786 m for a 1.8796 m person. Each entry under `models` keeps its own `section` geometry and `section_source` with the subject ID, posture, model and basis digest. Empty cuts have no rings. Open paths are counted separately.
 
-Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. Run `python3 scripts/check_looking.py --editor out/editor-check` with NumPy to measure each downloaded eye against the opening camera. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
+Run `node scripts/check_editor.mjs out/web out/editor-check` with a fresh output directory to save screenshots, inspections and GLBs. Run `python3 scripts/check_looking.py --editor out/editor-check` with NumPy to measure both eyes of the two default stills against the opening camera. The editor check also saves a numbered request, reopens it, compares body exports, reads the animation tracks of both portrait motions and checks a paused expression across a light change and a photograph. The last checks change copies of the worker replies, including a shifted tape with the original length, and verify recovery with an intact pair of fits. The saved exports remain unchanged.
 
 The five preset names are `adult`, `woman`, `short`, `tall` and `muscular`. The request accepts nine regional values from −1 to 1. Zero selects the base proportion.
 
