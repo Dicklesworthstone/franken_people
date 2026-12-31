@@ -354,8 +354,13 @@ class Lip:
         d=np.arange(self.HIGH[0],self.HIGH[1]+.1,self.HIGH[2])
         self.shape=len(x),len(d)
         self.walls=[]
-        lo,hi=(x[0],1600.),(x[-1],1640.)
+        # The vertical offset of the mouth from the eyes varies by fit.
+        # Keep every row of the same slab and the quarter-mm lattice.
+        base=np.array([seam(xi) for xi in x])
+        lo=(x[0],np.floor(base.min()-d[-1]))
+        hi=(x[-1],np.ceil(base.max()+d[-1]))
         line,depth,side,n,(which,where)=crossings(rest,faces,1,lo,hi,(1.,.25))
+        need(len(line)>0,"no lip at rest")
         first=np.flatnonzero(np.r_[True,line[1:]!=line[:-1]])
         start=np.full(n[0]*n[1],-1)
         start[line[first]]=first
@@ -363,7 +368,7 @@ class Lip:
             grid=np.empty(self.shape,int)
             for i in range(len(x)):
                 for j,e in enumerate(d):
-                    row=int(round((seam(x[i])+sign*e-lo[1])/.25))
+                    row=int(round((base[i]+sign*e-lo[1])/.25))
                     need(0<=row<n[1],"lip outside measuring window")
                     k=start[i*n[1]+row]
                     need(0<=k<len(side)-1 and side[k]<0 and side[k+1]>0 and line[k]==line[k+1],"no lip at rest")
@@ -432,7 +437,10 @@ class Skin:
         self.lid={}
         self.open={side:lids(self,rest,self.rest,side)[0] for side in ("left","right")}
         self.front=foremost(self.rest,self.faces,*self.OVER_BONE)
-        a,b=np.gradient(self.front)
+        # Rays outside the silhouette miss, so adjacent infinities
+        # have no slope. sink() ignores those non-finite estimates.
+        with np.errstate(invalid="ignore"):
+            a,b=np.gradient(self.front)
         self.lean=1/np.sqrt(1+a*a+b*b)
         self.brow=strands(head.meshes["brows"],rest["brows"])
         self.brow_edges,self.brow_lengths=brow_edges(head.meshes["brows"],self.brow,self.brows)
@@ -454,13 +462,34 @@ class Skin:
         # depth turns away from the camera near a corner.
         front=incisors[:,1].min()
         edge=incisors[:,2].min()
-        candidates=[[] for _ in x]
-        for y in front+np.arange(-9.,-4.5,1.):
-            line,lo,hi,inside=spans(*crossings(self.rest,self.faces,2,(-19.,y),(19.,y),(1.,1.))[:3])
-            slit=(inside==0)&(lo>edge-5)&(hi<edge+13)
-            for k in np.flatnonzero(slit):
-                candidates[line[k]].append(((lo[k]+hi[k])*.5,hi[k]-lo[k]))
         centre=len(x)//2
+        minimum=35
+        candidates=[[] for _ in x]
+
+        def trace(y,missing_only):
+            ray,height,side,_,(which,w)=crossings(self.rest,self.faces,2,(-19.,y),(19.,y),(1.,1.))
+            if len(ray)<2:
+                return
+            line,lo,hi,inside=spans(ray,height,side)
+            # A groove on one lip has the same lip on both banks. The
+            # actual slit separates the lip carried by the jaw from the
+            # upper one. Use the midpoint of the lip blend in mouth.rs.
+            jaw=np.einsum("ij,ij->i",self.jaw[self.faces[which]],w)
+            lower=np.flatnonzero(ray[1:]==ray[:-1])
+            separate=(jaw[lower]>.29)&(jaw[lower+1]<.29)
+            slit=(inside==0)&separate&(lo>edge-5)&(hi<edge+13)
+            for k in np.flatnonzero(slit):
+                if not missing_only or not candidates[line[k]]:
+                    candidates[line[k]].append(((lo[k]+hi[k])*.5,hi[k]-lo[k]))
+
+        for offset in range(-9,-4):
+            trace(front+offset,False)
+        # A corner can turn around the teeth behind the sampled planes.
+        # If the visible slit is too short, look for the missing columns
+        # nearer the incisors. Preserve the original points elsewhere.
+        if not candidates[centre] or sum(map(bool,candidates))<minimum:
+            for offset in range(-4,-1):
+                trace(front+offset,True)
         need(bool(candidates[centre]),"no central slit between the lips")
         z[centre]=min(candidates[centre],key=lambda item:item[1])[0]
         for side in (-1,1):
@@ -469,7 +498,7 @@ class Skin:
                 if candidates[i]:
                     z[i]=min(candidates[i],key=lambda item:abs(item[0]-z[last]))[0]
                     last=i
-        need(np.isfinite(z).sum()>=35,"no slit between the lips")
+        need(np.isfinite(z).sum()>=minimum,"no slit between the lips")
         ok=np.isfinite(z)
         return lambda at:float(np.interp(at,x[ok],z[ok]))
 

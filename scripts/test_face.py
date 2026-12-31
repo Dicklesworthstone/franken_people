@@ -36,6 +36,46 @@ class Poses:
         return self.heads[file].pose(i), key
 
 
+def check_pockets():
+    """A slit needs opposing lips even if another gap is narrower."""
+    teeth = np.array([[0., -88., 1618.]])
+
+    def sheet(start, lower, upper, height=1620.):
+        # A vertical ray meets the lower lip, the upper lip, then a
+        # narrow second gap in the upper lip. This is synthetic geometry.
+        points, faces, jaw = [], [], []
+        for i, (z, share) in enumerate([
+            (-11., lower), (-.2, lower), (.2, upper),
+            (4., upper), (4.1, upper), (11., upper),
+        ]):
+            first = len(points)
+            points.extend((x, y, z + height) for x, y in
+                          [(-22., start), (22., start), (22., -89.), (-22., -89.)])
+            jaw.extend([share] * 4)
+            for triangle in ([0, 1, 2], [0, 2, 3]):
+                f = first + np.array(triangle)
+                faces.append(f if i % 2 else f[::-1])
+        s = check.Skin.__new__(check.Skin)
+        s.rest, s.faces, s.jaw = map(np.array, (points, faces, jaw))
+        return s
+
+    for front, z in [(-99., 1620.), (-92.5, 1619.)]:
+        slit = sheet(front, .63, .04, z).find_seam(teeth)
+        assert all(abs(slit(i) - z) < 1e-9 for i in range(-19, 20))
+    for label, lower, upper in [
+        ("upper lip pocket", .06, .04),
+        ("lower lip pocket", .62, .58),
+        ("lips reversed", .04, .62),
+    ]:
+        try:
+            sheet(-99., lower, upper).find_seam(teeth)
+        except check.Fault as error:
+            assert "slit" in str(error), error
+            print(json.dumps(dict(damage=label, found=str(error))))
+        else:
+            raise AssertionError(f"accepted a gap in one lip: {label}")
+
+
 def check_slit(skin, rest):
     """Lateral lines must hit the inner lip too, even on a face with a second pocket."""
     teeth = np.vstack([rest["upper_1_" + side] for side in "LR"])
@@ -46,9 +86,21 @@ def check_slit(skin, rest):
         print(json.dumps(dict(damage="teeth in front of the lips", found=str(error))))
     else:
         raise AssertionError("accepted an unanchored lip seam")
-    # Simulate following a pocket above the lip near one corner.
     try:
-        check.Lip(skin.rest, skin.faces, lambda x: 1631. if x == 18 else skin.seam(x), 1)
+        check.Lip(skin.rest, skin.faces[:0], skin.seam, 1)
+    except check.Fault as error:
+        assert "no lip" in str(error), error
+        print(json.dumps(dict(damage="absent lip walls", found=str(error))))
+    else:
+        raise AssertionError("accepted an empty mouth")
+
+    # Displace the sample from this fit's slit. On some adult fits
+    # the old absolute height of 1631 mm was still on the mouth.
+    def raised(x):
+        return skin.seam(x) + (14. if x == 18 else 0.)
+
+    try:
+        check.Lip(skin.rest, skin.faces, raised, 1)
     except check.Fault as error:
         assert "behind the lip" in str(error), error
         print(json.dumps(dict(damage="lost inner wall at the corner", found=str(error))))
@@ -59,6 +111,7 @@ def check_slit(skin, rest):
 def main(folder):
     poses = Poses(folder)
     skin, rest = poses.skin, poses.rest
+    check_pockets()
     check_slit(skin, rest)
     fade = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
 
