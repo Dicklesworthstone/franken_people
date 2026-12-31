@@ -1,7 +1,9 @@
 //! Kinematic checks for independent control endpoints on two body sizes.
 //! These tests do not establish joint clearance or attainable motion.
 #![forbid(unsafe_code)]
-use franken_people::{Body, EXAMPLE_ADULT, EXAMPLE_CHILD, Point, Pose, Support, controls, parse};
+use franken_people::{
+    Body, EXAMPLE_ADULT, EXAMPLE_CHILD, Point, Pose, Side, Support, controls, parse,
+};
 
 fn distance(a: Point, b: Point) -> f64 {
     let [x, y, z] = std::array::from_fn(|i| a[i] - b[i]);
@@ -25,7 +27,22 @@ fn individual_control_endpoints_keep_the_rig_connected() {
                 Some(("right", _)) => Some(".L"),
                 _ => None,
             };
-            for endpoint in [control.min_deg, control.max_deg] {
+            let maximum = match name {
+                "left.elbow" => body.elbow_limit(Side::Left).max_deg,
+                "right.elbow" => body.elbow_limit(Side::Right).max_deg,
+                _ => control.max_deg,
+            };
+            // A fitted stop can precede the last point on the control lattice.
+            // Check the refusal there and the complete rig at the actual stop.
+            assert!(maximum <= control.max_deg);
+            if maximum < control.max_deg {
+                let mut beyond = start.clone();
+                beyond.set(name, control.max_deg).unwrap();
+                let err = body.pose(&beyond).unwrap_err();
+                assert_eq!(err.code, "joint_limit");
+                assert!(err.message.contains(name) && err.message.contains("contact"));
+            }
+            for endpoint in [control.min_deg, maximum] {
                 if endpoint == 0. {
                     continue;
                 }
@@ -54,7 +71,10 @@ fn individual_control_endpoints_keep_the_rig_connected() {
                 assert!(moved, "inactive {name}={endpoint} for {request}");
                 // Exercise each nonlinear surface correction at its extremes
                 // as well as the skeleton at every control limit.
-                if name.ends_with(".knee") || name.ends_with(".hip") || name.ends_with(".shoulder")
+                if name.ends_with(".knee")
+                    || name.ends_with(".hip")
+                    || name.ends_with(".shoulder")
+                    || name.ends_with(".elbow")
                 {
                     let skin = body.skin_frame(&frame).unwrap();
                     assert_eq!(skin.len(), body.vertices().len());
