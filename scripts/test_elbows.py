@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from check_arms import Fault, coverage
+from check_arms import Fault, coverage, elbow_stops
 from check_elbows import ADULTS, compare, confirm_turns, section, sequence, turns, weight_range
 
 
@@ -81,15 +81,44 @@ class Section(unittest.TestCase):
 
     def test_adults_are_swept_in_both_directions_with_both_palms(self):
         self.assertEqual(len(set(ADULTS.values())), 20)
-        keys = sequence(True)["keys"]
+        limits = dict(left=145., right=145.)
+        keys = sequence(True, limits)["keys"]
         self.assertEqual(len(keys), 90)
         self.assertEqual([k["time_s"] for k in keys], [i / 8 for i in range(90)])
-        self.assertEqual([k["pose"]["angles_deg"]["left.elbow"] for k in sequence(False)["keys"]],
+        self.assertEqual([k["pose"]["angles_deg"]["left.elbow"] for k in sequence(False, limits)["keys"]],
                          [0, 0, 45, 90, 120, 145, 145, 145, 120, 90, 45, 0, 0])
         for side in ("left.", "right."):
             actual = [k["pose"]["angles_deg"] for k in keys]
             self.assertEqual({(a[side+"elbow"], a[side+"pronate"]) for a in actual},
                              {(i, j) for i in range(0, 146, 5) for j in (0, -75, 80)})
+
+    def test_each_forearm_stops_at_its_own_exact_angle(self):
+        stops = dict(left=126.4, right=129.1)
+        for adults in (False, True):
+            keys = sequence(adults, stops)["keys"]
+            for side, limit in stops.items():
+                poses = [k["pose"]["angles_deg"] for k in keys]
+                self.assertEqual(max(p[side+".elbow"] for p in poses), limit)
+                self.assertEqual({p[side+".pronate"] for p in poses if p[side+".elbow"] == limit},
+                                 {-75, 0, 80})
+                if adults:
+                    self.assertEqual({p[side+".elbow"] for p in poses},
+                                     {*range(0, 126, 5), limit})
+
+    def test_missing_or_impossible_sectors_are_refused(self):
+        def entry(side):
+            return dict(side=side, max_deg=128.3,
+                        uncompressed=dict(upper_deg=32., forearm_deg=27., radius_m=0.145, contact_deg=121.),
+                        compression_end=dict(upper_deg=28., forearm_deg=23.65, radius_m=0.155, contact_deg=128.35))
+        left, right = entry("left"), entry("right")
+        def limits(*entries):
+            return elbow_stops(dict(fit=dict(elbow_limits=list(entries))))
+        self.assertEqual(limits(left, right), dict(left=128.3, right=128.3))
+        for invalid in ([left], [right, left], [left, left], [left, dict(right, max_deg=128.4)],
+                        [left, dict(right, max_deg=0.)],
+                        [left, dict(right, compression_end=dict(right["compression_end"], upper_deg=40.))]):
+            with self.assertRaises(ValueError):
+                limits(*invalid)
 
     def test_turn_uses_both_joints_and_survives_quaternion_sign(self):
         t = np.radians(20)

@@ -99,6 +99,51 @@ These rendering checks do not establish clearance during motion. For the
 delivered bends and twists see `scripts/check_elbows.py`. For bone pairs
 and coverage in posed files see `scripts/check_arms.py --help`.
 
+## How far can an elbow bend?
+
+Read `fit.elbow_limits` in `people inspect --json`, or use
+`Body::elbow_limit(side)`. Each arm has its own `max_deg`. A pose beyond
+that angle returns `joint_limit` with the side and the reason. Clips use
+the same check. A reach that runs out of room to fold the arm can report
+`left.forearm_contact` or `right.forearm_contact` in `active_limits`.
+
+The [fit](../crates/franken-people/src/flexion/elbow/contact.rs) straightens
+the two shafts and cuts the front of each arm in the hinge plane. On a
+circle about the hinge it measures the angle between each shaft and its
+skin. Subtracting both angles from 180° gives the bend that would bring
+those two points together.
+
+- `uncompressed` samples the circle where the correction that restores
+  the section starts to fade. The walls inside the crease can meet earlier.
+- `compression_end` samples the larger circle where the correction that
+  separates the two banks starts to fade. Both radii scale with upper arm
+  length. At a length of 319.6 mm the circles have radii of 145 and 155 mm.
+- `max_deg` is the second angle rounded down to a tenth of a degree, capped
+  at 145°. The last shape in the interpolation can still help form a bend
+  below 145°. The pose limit stays in force even for a rotated palm.
+
+This estimate uses one plane with the palm neutral. It gives a limit of
+the surface model. It cannot predict joint mobility, force or injury.
+
+Run both halves of the check with fresh output directories. The first
+half needs the release CLI. The second needs the complete first directory,
+NumPy and Blender.
+
+```sh
+python3 -B scripts/check_elbows.py export out/arms --people /path/to/people --adults --jobs 2
+python3 -B scripts/check_elbows.py read out/arms out/arm-geometry --adults --jobs 2
+```
+
+The sweep includes both arms of 20 adults from 47 to 135 kg, three palm
+orientations, every five degrees from straight and the exact limit. It
+also requests one degree beyond each stop. The reader checks the actual
+joint turns, skin crossings, section areas and volume.
+Proximity adds the area of upper arm triangles whose centres come within
+5 mm of the forearm. A zero can mean that only the edges or corners
+reach that band. The correction leaves clearance on each side of the
+crease. The control repeats selected poses with corrections removed and must
+detect a failure. Omit `--adults` on both commands for a shorter run.
+
 ## Run a pair
 
 Use a fresh output directory for each executable, a Python environment with NumPy,

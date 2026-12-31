@@ -21,7 +21,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
-from check_arms import PEOPLE
+from check_arms import PEOPLE, elbow_stops, inspect_elbows
 from check_motion_surface import Export, intersections, volume
 
 
@@ -43,20 +43,34 @@ LINK = 0.3196  # Reference upper arm, metres
 NEAR = 0.005   # Distance for reporting proximity, not an anatomical limit
 
 
-def sequence(adults):
-    bends = list(range(0, 146, 5)) if adults else [0, 45, 90, 120, 145]
+def sequence(adults, stops):
+    # Include every five-degree mark and each joint's exact final angle.
+    # If the arms differ, leave the shorter sweep at its own limit.
+    if adults:
+        bends = [a for a in range(0, 145, 5) if a < max(stops.values())]
+    else:
+        bends = [0, 45, 90, 120]
+    bends.append("stop")
     if adults:
         turns = [(bends, 0, 0), (bends[::-1], -75, 80), (bends, 80, -75)]
     else:
-        turns = [([0], 0, 0), (bends, -75, 80), ([145], 0, 0), (bends[::-1], 80, -75), ([0], 0, 0)]
+        turns = [([0], 0, 0), (bends, -75, 80), (["stop"], 0, 0), (bends[::-1], 80, -75), ([0], 0, 0)]
     keys = []
     for arc, left, right in turns:
         for angle in arc:
-            pose = {f"{s}.{k}": v for s, turn in (("left", left), ("right", right))
-                    for k, v in (("abduct", 15), ("elbow", angle), ("pronate", turn))}
+            pose = {}
+            for side, turn in (("left", left), ("right", right)):
+                limit = stops[side]
+                pose[side+".abduct"] = 15
+                pose[side+".elbow"] = limit if angle == "stop" else min(angle, limit)
+                pose[side+".pronate"] = turn
             keys.append(dict(time_s=len(keys) / (FPS if adults else 2),
                              pose=dict(support="free", angles_deg=pose)))
     return dict(easing="linear", keys=keys)
+
+
+def control(pose, stops):
+    return all(pose[side+".elbow"] in (0, 90, stop) for side, stop in stops.items())
 
 
 def require(ok, why):
@@ -286,12 +300,47 @@ def compare(rows):
     return sum(bool(r["failures"]) for r in rows)
 
 
+def refuse_past_stop(program, person, path, stops):
+    rows = []
+    for side, stop in stops.items():
+        output = path.with_name(f"{path.stem}-{side}-refused.glb")
+        angle = round(stop + 1, 1)
+        cmd = [program, "pose", person, "--set", f"{side}.elbow={angle}", "-o", str(output), "--json"]
+        run = subprocess.run(cmd, capture_output=True, timeout=120)
+        row = dict(argv=cmd, exit=run.returncode, angle_deg=angle, side=side, wrote=output.exists(),
+                   stdout=run.stdout.decode(), stderr=run.stderr.decode())
+        rows.append(row)
+    return rows
+
+
+def checked_stops(meta, person):
+    """Require both contact refusals and the inspection for this precise fit."""
+    inspection = meta["inspection"]
+    require(inspection["argv"][1:] == ["inspect", person, "--json"] and inspection["exit"] == 0,
+            "missing inspection")
+    stops = elbow_stops(inspection)
+    require(stops == inspection["stops_deg"], "different stops")
+    negatives = meta["refused"]
+    require([r["side"] for r in negatives] == ["left", "right"], "missing refusals")
+    for row in negatives:
+        side = row["side"]
+        angle = round(stops[side] + 1, 1)
+        require(row["angle_deg"] == angle and row["argv"][1:5] ==
+                ["pose", person, "--set", f"{side}.elbow={angle}"], "wrong negative pose")
+        require(row["exit"] == 3 and not row["stdout"] and not row["wrote"], "accepted past contact")
+        error = json.loads(row["stderr"])["error"]
+        require(error["code"] == "joint_limit" and side + ".elbow" in error["message"]
+                and "contact" in (error["message"] + error["hint"]), "missing contact reason")
+    return stops
+
+
 def check(path, adults):
     person = (ADULTS if adults else PEOPLE)[path.stem]
     meta = json.loads(path.with_suffix(".json").read_bytes())
     require(meta["exit"] == 0 and meta["argv"][1:3] == ["animate", person], "wrong export")
-    clip = path.with_name("poses.json").read_bytes()
-    poses = sequence(adults)
+    stops = checked_stops(meta, person)
+    clip = path.with_suffix(".poses.json").read_bytes()
+    poses = sequence(adults, stops)
     require(json.loads(clip) == poses, "wrong poses")
     m = Export(path)
     digest = sha256(m.blob).hexdigest()
@@ -314,7 +363,7 @@ def check(path, adults):
     # joint transforms must remain exactly those of the failing pose.
     m.targets = [np.zeros_like(t) for t in m.targets]
     for i, pose in at.items():
-        if pose["left.elbow"] not in (0, 90, 145):
+        if not control(pose, stops):
             continue
         points, joints = m.skin(i, 0.)
         for arm in arms:
@@ -322,6 +371,7 @@ def check(path, adults):
     failures = compare(rows)
     disabled = compare(plain)
     return dict(person=person, file=path.name, sha256=digest, argv=meta["argv"],
+                inspection=meta["inspection"], refused=meta["refused"],
                 program_sha256=meta.get("program_sha256"),
                 clip_sha256=sha256(clip).hexdigest(), reader=sha256(HERE.read_bytes()).hexdigest(),
                 weight_range=strengths, keyed=2*len(at), rate_hz=FPS,
@@ -340,15 +390,18 @@ def validate(data, person, path, adults):
     require(data["person"] == person and data["sha256"] == sha256(path.read_bytes()).hexdigest(),
             "wrong file in measurements")
     require(data["reader"] == sha256(HERE.read_bytes()).hexdigest(), "wrong reader")
-    keys = sequence(adults)["keys"]
+    meta = json.loads(path.with_suffix(".json").read_bytes())
+    stops = checked_stops(meta, person)
+    require(data["inspection"] == meta["inspection"] and data["refused"] == meta["refused"],
+            "wrong contact evidence")
+    keys = sequence(adults, stops)["keys"]
     count = round(keys[-1]["time_s"] * FPS) + 1
     samples = [(row["frame"], row["side"]) for row in data["rows"]]
     require(data["samples"] == len(samples) == 2 * count and
             samples == [(i, s) for i in range(count) for s in ("left", "right")], "incomplete measurements")
-    control = [round(k["time_s"] * FPS) for k in keys
-               if k["pose"]["angles_deg"]["left.elbow"] in (0, 90, 145)]
+    controls = [round(k["time_s"] * FPS) for k in keys if control(k["pose"]["angles_deg"], stops)]
     require([(r["frame"], r["side"]) for r in data["disabled"]] ==
-            [(i, s) for i in control for s in ("left", "right")], "incomplete disabled measurements")
+            [(i, s) for i in controls for s in ("left", "right")], "incomplete disabled measurements")
     for records, key in (("rows", "failures"), ("disabled", "disabled_failures")):
         require(data[key] == sum(bool(r["failures"]) for r in data[records]), "wrong failure count")
     require(data["passed"] is (data["failures"] == 0 and data["disabled_failures"] > 0), "wrong verdict")
@@ -360,7 +413,6 @@ def run(args):
     table = ADULTS if args.adults else PEOPLE
     if exporting:
         directory.mkdir(parents=True)
-        write(directory / "poses.json", sequence(args.adults))
     program = str(args.people.resolve()) if exporting else str(args.blender)
     program_hash = sha256(Path(program).read_bytes()).hexdigest() if exporting else None
     output = directory if exporting else args.results.resolve()
@@ -371,7 +423,8 @@ def run(args):
         path = directory / (name + ".glb")
         result = output / (name + ".json")
         if exporting:
-            cmd = [program, "animate", table[name], "--clip", str(directory / "poses.json"),
+            clip = path.with_suffix(".poses.json")
+            cmd = [program, "animate", table[name], "--clip", str(clip),
                    "--fps", str(FPS), "-o", str(path), "--json"]
         else:
             cmd = [program, "-b", "-noaudio", "--factory-startup", "--disable-autoexec",
@@ -379,14 +432,22 @@ def run(args):
                    str(path), str(result), *(["--adults"] if args.adults else [])]
         row = dict(person=name, argv=cmd, passed=False, exit=None)
         try:
+            if exporting:
+                inspection = inspect_elbows(program, table[name])
+                stops = inspection["stops_deg"]
+                row["stops_deg"] = stops
+                write(clip, sequence(args.adults, stops))
+                refused = refuse_past_stop(program, table[name], path, stops)
             r = subprocess.run(cmd, capture_output=True, timeout=600)
             row["exit"] = r.returncode
             with (output / (name + ".log")).open("xb") as log:
                 log.write(r.stdout + r.stderr)
             if exporting:
                 require(not r.returncode, "export failed")
-                receipt = dict(argv=cmd, exit=r.returncode, program_sha256=program_hash, report=json.loads(r.stdout))
+                receipt = dict(argv=cmd, exit=r.returncode, program_sha256=program_hash,
+                               report=json.loads(r.stdout), inspection=inspection, refused=refused)
                 write(result, receipt)
+                checked_stops(receipt, table[name])
                 row["sha256"] = sha256(path.read_bytes()).hexdigest()
                 require(row["sha256"] == receipt["report"]["data"]["artifact"]["sha256"], "export changed")
                 row["passed"] = True
@@ -394,6 +455,7 @@ def run(args):
                 require(not r.returncode, "reader failed")
                 data = json.loads(result.read_bytes())
                 validate(data, table[name], path, args.adults)
+                row["stops_deg"] = data["inspection"]["stops_deg"]
                 row.update({k: data[k] for k in ("samples", "failures", "disabled_failures", "passed", "sha256")})
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as error:
             row["error"] = str(error)

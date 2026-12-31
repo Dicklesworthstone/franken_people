@@ -37,7 +37,6 @@ const uses = {
     stand:'stand', seated:'seated', reach:'reach', 'a-pose':'a-pose', violin:'violin',
     turned:flex({pronate:-75}, {pronate:80}),
     bent:flex({elbow:90, pronate:-75}, {elbow:90, pronate:80}),
-    closed:flex({elbow:145, pronate:-40}, {elbow:120, pronate:40}),
     wrist:flex({wrist:45}, {wrist:-45}),
     fist:flex(fist, {...fist, pronate:40})
 };
@@ -97,7 +96,10 @@ for (const name of ['adult', 'woman', 'short', 'tall', 'muscular', ...Object.key
             continue;
         }
         if (arms) {
-            for (const [key, pose] of Object.entries(uses)) {
+            const [left,right] = fit.elbow_limits;
+            assert.deepEqual([left.side,right.side],['left','right']);
+            const closed = flex({elbow:left.max_deg, pronate:-40}, {elbow:120, pronate:40});
+            for (const [key, pose] of Object.entries({...uses,closed})) {
                 const query = JSON.stringify({overlay:true, layers:['bone'], search:limbs, pose});
                 save(`arm-${name}-${key}.glb`, model.anatomy(atlas, query), person.id, pose);
             }

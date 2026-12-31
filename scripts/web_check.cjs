@@ -97,6 +97,16 @@ function nativeCheck(folder,i,desc,model,bytes){
     for(const field of ['model','basis_sha256','vertices','triangles','joints']){
         assert.equal(cli.fit[field],fit[field],field);
     }
+    for(const [i,limit] of fit.elbow_limits.entries()){
+        const other=cli.fit.elbow_limits[i];
+        assert.equal(other.side,limit.side);
+        assert.equal(other.max_deg,limit.max_deg);
+        for(const section of ['uncompressed','compression_end']){
+            for(const key of ['radius_m','upper_deg','forearm_deg','contact_deg']){
+                assert(Math.abs(other[section][key]-limit[section][key])<1e-9,limit.side+' '+section+' '+key);
+            }
+        }
+    }
     const held=fp.Model.from_json(p.stdout);
     try{assert.equal(held.inspect(),model.inspect());}finally{held.free();}
     const glb=fs.readFileSync(target);
@@ -131,6 +141,30 @@ function rejects(call,code){
         assert(error.message&&error.hint);
         return true;
     });
+}
+
+// Check the same fitted stop at each public Wasm entry point. Include
+// an adult whose contact limit lies below the generic hinge ceiling.
+function elbowStops(model,fit){
+    const json=JSON.stringify;
+    assert.deepEqual(fit.elbow_limits.map(l=>l.side),['left','right']);
+    for(const {side,max_deg:stop,compression_end} of fit.elbow_limits){
+        const key=side+'.elbow';
+        const pose=a=>({support:'free',angles_deg:{[key]:a}});
+        const clip=a=>json({keys:[{time_s:0,pose:pose(0)},{time_s:.25,pose:pose(a)}],easing:'linear'});
+        assert.equal(stop,Math.min(145,Math.floor(compression_end.contact_deg*10)/10));
+        const joints=JSON.parse(model.joints(json(pose(stop)))).landmarks;
+        const target=joints.find(j=>j.name==='upperarm01.'+side[0].toUpperCase()).head_m;
+        const reach=a=>json({pose:pose(a),nearest:true,trunk:false,goals:[{side,target_m:target,site:'wrist'}]});
+        const result=JSON.parse(model.reach(reach(stop)));
+        assert(result.pose.angles_deg[key]<=stop+1e-9);
+        if(stop<145)assert(result.reach.active_limits.includes(side+'.forearm_contact'));
+        const past=stop+1;
+        rejects(()=>model.joints(json(pose(past))),'joint_limit');
+        rejects(()=>model.pose(json(pose(past))),'joint_limit');
+        rejects(()=>model.reach(reach(past)),'joint_limit');
+        rejects(()=>model.animate(clip(past),.25,8),'joint_limit');
+    }
 }
 
 async function portraitTarget(model,i){
@@ -218,6 +252,12 @@ async function exercises(library){
             await warnings(model,person,fit,saved);
         }finally{model.free();}
     }
+    const heavy=new fp.Model('28y man 178cm 130kg');
+    try{
+        const {fit}=JSON.parse(heavy.inspect());
+        assert(fit.elbow_limits.every(limit=>limit.max_deg<145));
+        elbowStops(heavy,fit);
+    }finally{heavy.free();}
     for(const [i,desc] of examples.entries()){
         const model=new fp.Model(desc);
         try{
@@ -229,7 +269,10 @@ async function exercises(library){
             assert.throws(()=>model.anatomy(atlas.subarray(1),'{"layers":["bone"]}'),/asset/);
             checkReuse(library,model);
             if(i===0)await warnings(model,person,fit);
-            if(i<2)await portraitTarget(model,i);
+            if(i<2){
+                elbowStops(model,fit);
+                await portraitTarget(model,i);
+            }
             for(const pose of ['stand','piano']){
                 const bytes=model.pose(pose);
                 await verify(bytes,i+'-'+pose);

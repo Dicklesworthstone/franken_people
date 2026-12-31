@@ -37,7 +37,7 @@ POSES = {
     "stand": ["stand"], "seated": ["seated"], "reach": ["reach"], "a-pose": ["a-pose"],
     "turned": both({"pronate": -75}, {"pronate": 80}),
     "bent": both({"elbow": 90, "pronate": -75}, {"elbow": 90, "pronate": 80}),
-    "closed": both({"elbow": 145, "pronate": -40}, {"elbow": 120, "pronate": 40}),
+    "closed": both({"elbow": "stop", "pronate": -40}, {"elbow": 120, "pronate": 40}),
     "wrist": both({"wrist": 30}, {"wrist": -30}),
     "raised": both({"abduct": 90, "pronate": 30}, {"shoulder": 90, "elbow": 30}),
     "fist": both(FIST, {**FIST, "pronate": 40}),
@@ -45,7 +45,7 @@ POSES = {
 # Both palms at both limits on each side. Use the same bends as check_elbows.
 ELBOWS = {
     f"bend-{angle}-L{left:+}-R{right:+}": both({"elbow": angle, "pronate": left}, {"elbow": angle, "pronate": right})
-    for angle in (0, 45, 90, 120, 145)
+    for angle in (0, 45, 90, 120, "stop")
     for left, right in ((-75, 80), (80, -75))
 }
 # Leave the remaining raised-arm and fist faults visible. A listed fault
@@ -295,9 +295,45 @@ def coverage(cover, bones, digest, status):
     need(status == int(bool(cover["outside"] or cover["ambiguous"])), "unexpected ray checker exit")
 
 
-def part(exe, folder, who, pose):
+def elbow_stops(inspection):
+    """Read both hinge sections. Check reported angles against the sector sum."""
+    limits = inspection["fit"]["elbow_limits"]
+    if [item["side"] for item in limits] != ["left", "right"]:
+        raise ValueError("missing or transposed elbow limits")
+    stops = {}
+    for item in limits:
+        first, last = item["uncompressed"], item["compression_end"]
+        for section in (first, last):
+            upper, fore = section["upper_deg"], section["forearm_deg"]
+            if not (0 < upper < 90 and 0 < fore < 90 and
+                    abs(section["contact_deg"] - (180 - upper - fore)) < 1e-9):
+                raise ValueError("inconsistent elbow section")
+        if not (0 < first["radius_m"] < last["radius_m"] and
+                abs(first["radius_m"] * 155 - last["radius_m"] * 145) < 1e-10):
+            raise ValueError("wrong elbow section radii")
+        end = min(145., last["contact_deg"])
+        if not (0 < item["max_deg"] <= end and end - item["max_deg"] < 0.1):
+            raise ValueError("wrong elbow stop")
+        stops[item["side"]] = item["max_deg"]
+    return stops
+
+
+def inspect_elbows(exe, person):
+    cmd = [str(exe), "inspect", person, "--json"]
+    run = subprocess.run(cmd, capture_output=True, timeout=120)
+    if run.returncode:
+        raise ValueError(f"inspect failed ({run.returncode}) {run.stderr[:300]}")
+    report = json.loads(run.stdout)["data"]
+    return dict(argv=cmd, exit=run.returncode, person_id=report["person"]["id"],
+                stops_deg=elbow_stops(report), fit={k: report["fit"][k] for k in
+                ("elbow_limits", "model", "basis_sha256")})
+
+
+def part(exe, folder, who, pose, stops):
     out = folder / f"{who}-{pose}.glb"
     preset, *angles = ELBOWS[pose] if pose in ELBOWS else POSES[pose]
+    angles = [a.replace("=stop", f"={stops[a.split('.')[0]]}") if a.endswith("=stop") else a
+              for a in angles]
     select = [w for k in ("SHOULDER", "UPPER_ARM", "FOREARM", "WRIST", "HAND") for w in ("--search", k)]
     row = {"person": who, "pose": pose, "preset": preset, "request": PEOPLE[who],
            "angles_deg": {k: float(v) for k, v in (s.split("=") for s in angles)}}
@@ -354,7 +390,8 @@ def main():
     exe = args.people.resolve(strict=True)
     args.folder.mkdir(parents=True)
     poses = ELBOWS if args.elbows else POSES
-    work = [(who, pose) for who in PEOPLE for pose in poses]
+    fits = {name: inspect_elbows(exe, person) for name, person in PEOPLE.items()}
+    work = [(who, pose, fits[who]["stops_deg"]) for who in PEOPLE for pose in poses]
     rows = []
     with ProcessPoolExecutor(args.jobs) as pool:
         for job in [pool.submit(part, exe, args.folder, *w) for w in work]:
@@ -381,7 +418,7 @@ def main():
                      and not summary["repaired_but_listed"])
     print(json.dumps(summary))
     with (args.folder / "arms.json").open("x") as log:
-        json.dump({"summary": summary, "rows": rows}, log, indent=1)
+        json.dump({"summary": summary, "fits": fits, "rows": rows}, log, indent=1)
     raise SystemExit(not summary["ok"])
 
 

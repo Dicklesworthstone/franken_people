@@ -147,9 +147,9 @@ The weights decide which bone each piece of skin follows. The [recipe](../tools/
 
 - The [shoulder correction](../crates/franken-people/src/flexion/shoulder.rs) is solved at 100, 126 and 150 degrees of elevation. It turns skin about the joint where blending would draw it in, spreads squeezed skin and lifts it off the top of the humerus. Its targets are `Reach`, `Lift` and `High`.
 - The [flank correction](../crates/franken-people/src/flexion/flank.rs) keeps a hanging arm and the chest beside it apart. Its target is `Flank`.
-- The [elbow correction](../crates/franken-people/src/flexion/elbow.rs) is solved at 70, 110 and 145 degrees between the upper arm and the forearm. It turns skin about the hinge, keeps each half of the arm on its side of the plane that halves the bend, and widens the arm across the hinge, most where the bend presses the most flesh out, until the arm has its volume back. Turning the palm does not drive it. Its targets are `Elbow`, `Crook` and `Clasp`.
+- The [elbow correction](../crates/franken-people/src/flexion/elbow.rs) uses bends of 28, 70, 110, 128 and 145 degrees. It turns the skin around the hinge and keeps the two sides of the crease apart. It spreads the displaced volume along and across the arm. A second set of shapes lets the palm turn without twisting the crease as far as the wrist. The [fitted elbow limits](limbs.md#how-far-can-an-elbow-bend) determine how much of this range a particular arm can use.
 
-These are posing corrections without a tissue law. At 145 degrees a man of 78 kg gains 0.01 litres near the elbow and one of 130 kg loses 0.17, because skin there widens to its limit. All of the pressed flesh goes sideways and none along the arm, so an arm at the full bend is about 1.4 times as broad above the elbow as a straight one. Skin still slides over the collarbone towards the neck, because skin that follows the bone there folds.
+These corrections describe poses. They have no tissue law. Skin still slides over the collarbone towards the neck, because skin that follows the bone there folds.
 
 ### Short thighs and shanks
 
