@@ -105,7 +105,7 @@ const sources=[
   ['/runtime/',path.join(f3d,'out/browser-probe')]
 ];
 const routes=new Map([['/',path.join(repo,editing?'web/forms.html':'web/studio.html')]]);
-const pages = ['scene.mjs','studio.mjs','exposure.mjs','fine_hair.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs','cornea.mjs'];
+const pages = ['scene.mjs','studio.mjs','exposure.mjs','fine_hair.mjs','envelope.mjs','bounce.mjs','skin.mjs','fibre.mjs','camera.mjs','cornea.mjs'];
 if(editing){
   routes.set('/portrait',path.join(repo,'web/studio.html'));
   pages.push('forms.mjs','forms.css','forms_worker.mjs','forms_view.mjs','morphs.mjs');

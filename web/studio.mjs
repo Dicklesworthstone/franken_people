@@ -6,6 +6,7 @@ import { createExposure } from '/exposure.mjs';
 import { PORTRAIT, SENSITIVITY } from '/camera.mjs';
 import { corneas as bindEyes, opticsInfo } from '/cornea.mjs';
 import { bothSides, fineHair, strands } from '/fine_hair.mjs';
+import { poseEnvelope } from '/envelope.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, stageDepth, surround } from '/scene.mjs';
 
 const options = new URLSearchParams(location.search);
@@ -297,7 +298,7 @@ async function boot() {
   }else if(whole){
     // The renderer picks its own casters when a scene marks none, and would pick the backdrop too.
     const sun=scene.getObjectByProperty('isDirectionalLight',true);
-    if(sun){
+    if(sun && options.get('staging')!=='none'){
       shade(model.scene);
       sun.castShadow=renderer.shadowMap.enabled=true;
     }
@@ -319,6 +320,8 @@ async function boot() {
       }
     }
   }
+  // Measure the clip bounds on the original rig before separating the overlay.
+  const envelope=preset==='parity'?null:poseEnvelope(T,model);
   /** Where the camera stands for one view of the person as they are posed now. */
   function framing({view='body',azimuth=0,elevation=0,scale=1,fov,roll=0,bodyFocusZM=focus.z,bodyMidline=false},time) {
     // The other views count from the soles, which a head study does not have.
@@ -342,6 +345,7 @@ async function boot() {
   /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */
   function place(keys,time,headFrame) {
     seek(time);
+    envelope?.update(clip?time:0);
     const later=keys.findIndex(k=>k.time>time);
     const from=keys.at(later<0?-1:Math.max(0,later-1)),to=later>0?keys[later]:null;
     const at=framing(from,time),s=to?T.MathUtils.smoothstep(time,from.time,to.time):0;
@@ -387,7 +391,10 @@ async function boot() {
       const {d}=place([key],key.time),ray=new T.Raycaster(),solid=[];
       camera.updateMatrixWorld();
       model.scene.updateMatrixWorld(true);
-      model.scene.traverse(node=>{if(node.isMesh&&node.material.name!=='Hair')solid.push(node);});
+      model.scene.traverse(node=>{
+        if(node.isMesh && node.material.name!=='Hair' &&
+            !(envelope && !node.visible && node.userData.fittedEnvelope))solid.push(node);
+      });
       ray.setFromCamera(new T.Vector2(),camera);
       const hit=ray.intersectObjects(solid,false)[0];
       fronts.set(id,hit?d-hit.distance:0);
@@ -447,7 +454,7 @@ async function boot() {
     const gpuMs=photo?undefined:await renderer.resolveTimestampsAsync('render');
     if (errors.length) throw Error(errors.join('\n'));
     const info=renderer.info.f3d;
-    return {taken,view,time,preset,revision:T.REVISION,height,setup,lights,surfaceDraws,scatteringHints:[...skinMaterials],
+    return {taken,view,time,preset,envelope:envelope?.layers,revision:T.REVISION,height,setup,lights,surfaceDraws,scatteringHints:[...skinMaterials],
       // The summed photograph has its own exposure and sky. The live renderer's
       // preset alone cannot reproduce it.
       photograph:photo?{count:still.count,bounce:still.bounce,sky:still.sky,exposure:still.exposure,
