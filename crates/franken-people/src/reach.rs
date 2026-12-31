@@ -180,7 +180,10 @@ impl<'a> Problem<'a> {
                     side,
                     name,
                     min: c.min_deg,
-                    max: c.max_deg,
+                    max: match (name, side) {
+                        ("elbow", Some(side)) => body.elbow_limit(side).max_deg,
+                        _ => c.max_deg,
+                    },
                     gain,
                 });
             }
@@ -747,6 +750,12 @@ impl<'a> Problem<'a> {
             .map(|(d, _)| d.key.clone())
             .collect();
         for g in self.goals {
+            if let Some(i) = self.slot(g.side, "elbow")
+                && self.dofs[i].max < crate::flexion::ELBOW_MAX_DEG
+                && s.q[i] >= self.dofs[i].max - 1e-9
+            {
+                active_limits.push(format!("{}.forearm_contact", g.side.name()));
+            }
             if let (Some(i), Some(j)) = (self.slot(g.side, "shoulder"), self.slot(g.side, "abduct"))
                 && envelope(s.q[i], s.q[j]) > 1. - 1e-9
             {
@@ -828,6 +837,7 @@ impl Body {
     /// `reached` before using it, because a target can be out of range.
     pub fn reach(&self, base: &Pose, goals: &[Goal], trunk: bool) -> Result<(Pose, ReachReport)> {
         base.validate()?;
+        self.check_elbows(base)?;
         validate_goals(goals)?;
         let arms = Problem::new(self, base, goals, false)?;
         let first = arms.run()?;
@@ -840,6 +850,7 @@ impl Body {
         };
         let pose = problem.pose(&solution.state.q);
         pose.validate()?;
+        self.check_elbows(&pose)?;
         Ok((pose, problem.report(solution, used)))
     }
 

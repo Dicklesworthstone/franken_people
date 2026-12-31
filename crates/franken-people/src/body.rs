@@ -37,6 +37,8 @@ pub struct FitReport {
     pub leg_length_m: f64,
     pub leg_fraction: f64,
     pub waist_loop_m: f64,
+    /// Geometric contact in each elbow at neutral forearm rotation.
+    pub elbow_limits: [crate::ElbowLimit; 2],
     pub age_control: f64,
     pub muscle_control: f64,
     pub muscle_source: &'static str,
@@ -152,6 +154,10 @@ impl Body {
             leg_length_m: leg,
             leg_fraction: leg / height,
             waist_loop_m: waist,
+            elbow_limits: [
+                crate::flexion::measure_elbow(basis, &points, &joints, crate::Side::Left)?,
+                crate::flexion::measure_elbow(basis, &points, &joints, crate::Side::Right)?,
+            ],
             age_control: age,
             muscle_control,
             muscle_source,

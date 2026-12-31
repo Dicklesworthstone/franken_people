@@ -74,7 +74,9 @@ mod tests {
             for angle in [control.min_deg, control.max_deg] {
                 let mut pose = Pose::default();
                 pose.set(&control.name, angle).unwrap();
-                let frame = body.pose(&pose).unwrap();
+                // Visit the full control lattice, including the last elbow
+                // correction even when this fit reaches contact earlier.
+                let frame = body.probe_bend(&pose).unwrap();
                 for joint in 0..JOINTS {
                     let base = usize::from(span(joint as u8));
                     if base != joint {

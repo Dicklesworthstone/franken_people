@@ -227,6 +227,19 @@ impl Body {
 
     /// Evaluate angles that already satisfy Pose::validate.
     pub(crate) fn articulate(&self, p: &Pose) -> Result<Frame> {
+        self.check_elbows(p)?;
+        self.rotate_joints(p)
+    }
+
+    /// The correction tests still cover the final knot even on a large
+    /// arm whose forearm meets the upper arm before that angle.
+    #[cfg(test)]
+    pub(crate) fn probe_bend(&self, p: &Pose) -> Result<Frame> {
+        p.validate()?;
+        self.rotate_joints(p)
+    }
+
+    fn rotate_joints(&self, p: &Pose) -> Result<Frame> {
         let mut local = vec![Q::identity(); JOINTS];
         // The hips and the spine are measured from the pelvis, so both ride on it.
         local[0] = product(&[

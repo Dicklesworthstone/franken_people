@@ -82,7 +82,12 @@ pub fn controls() -> &'static [Control] {
                 ("shoulder", -40., 170., "raise arm forward"),
                 ("abduct", -12., 165., "raise arm laterally"),
                 ("arm_twist", -65., 80., "external rotation"),
-                ("elbow", 0., 145., "bend elbow"),
+                (
+                    "elbow",
+                    0.,
+                    crate::flexion::ELBOW_MAX_DEG,
+                    "bend elbow within fitted forearm contact limit",
+                ),
                 ("pronate", -75., 80., "turn palm down"),
                 ("wrist", -65., 65., "palmar flexion"),
                 ("deviation", -25., 15., "radial deviation"),
@@ -500,7 +505,11 @@ fn validate_angle(c: &Control, value: f64) -> Result<()> {
             "{} must be within {}..={} degrees (requested {value})",
             c.name, c.min_deg, c.max_deg
         ),
-        format!("Try --set {}=0 or inspect people limits --json.", c.name),
+        if c.name.ends_with(".elbow") && value > c.max_deg {
+            "A fitted forearm can contact the upper arm earlier. See fit.elbow_limits in people inspect --json.".into()
+        } else {
+            format!("Try --set {}=0 or inspect people limits --json.", c.name)
+        },
     ))
 }
 

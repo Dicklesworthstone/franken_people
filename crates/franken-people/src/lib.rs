@@ -11,6 +11,7 @@ mod document;
 mod face;
 mod fair;
 mod flexion;
+pub use flexion::{ElbowLimit, ElbowSection};
 mod folds;
 mod form;
 mod grip;

@@ -16,6 +16,8 @@ mod flank;
 mod hip;
 mod knee;
 mod shoulder;
+pub(crate) use elbow::contact::{CEILING_DEG as ELBOW_MAX_DEG, measure as measure_elbow};
+pub use elbow::contact::{ElbowLimit, ElbowSection};
 pub(crate) use elbow::{TURN, reference as elbow_reference, rolled};
 pub(crate) use flank::reference as flank_reference;
 use knee::Knees;

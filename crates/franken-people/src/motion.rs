@@ -581,6 +581,7 @@ impl Clip {
     /// sampling rate or on earlier frames.
     pub(crate) fn resolve(&self, body: &Body, t: f64) -> Result<Pose> {
         let mut pose = self.interpolate(t);
+        body.check_elbows(&pose)?;
         if self.balance {
             pose = body.poised(&pose)?;
         }
@@ -627,6 +628,7 @@ impl Clip {
             let still = still.as_ref().unwrap_or(&pose);
             pose = body.look(&pose, still, look, t, self.duration())?;
         }
+        body.check_elbows(&pose)?;
         Ok(pose)
     }
 
