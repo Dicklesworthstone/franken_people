@@ -4,6 +4,76 @@ A tape can stay the same while a forearm gets much narrower from the front. Comp
 the sections between the [survey stations](measurements.md) and look at the standing
 and walking silhouettes. Use the same synthetic assignments in both runs.
 
+## Check the bones under the arm
+
+In body 17.2 the fit places the arm bones before the last mass solve. Where
+the first surface comes too close to a bony landmark, a smooth patch moves
+out along the interpolated skin normal. Nearby patches share the lift. The
+design allowance at a landmark is 2.8 mm. It leaves room for sampling and
+the final volume adjustment. It is not a measured tissue depth.
+
+The mid upper arm also gains breadth across the shaft and loses depth by
+the reciprocal factor. For example, the 180 cm, 78 kg man goes from
+79.4 × 117.4 to 89.0 × 104.8 mm at midshaft. The bony landmarks fix where
+to check coverage. They do not predict the distribution of muscle or fat.
+
+```sh
+python3 -B scripts/check_arm_fit.py /path/to/people out/arm-fit --jobs 3
+python3 -B scripts/test_arm_fit.py
+```
+
+The first command exports the two reference humeri and 30 synthetic adults.
+Use an executable from this source tree with the matching anatomy and body
+packs. In `arm-fit.json`, each side records the distances from the two bone
+ends to the first skin hits, in mm. Both ends must be inside, with at least
+4 mm of extra breadth in total. The maximum displacement of a distal bone
+vertex from its independent placement must be less than 2 mm.
+
+The reader checks the same topology in both files. It aligns each reference
+shaft to the fitted joints, scales the distal end by the atlas rule and reads
+the skin in the bind frame. This matters on the 175 cm, 50 kg woman. In 17.1
+her 56.63 mm humerus was squeezed to 47.90 mm under 51.85 mm of skin.
+Comparing skin width with the squeezed bone would give at least 4 mm
+in five of the seven failing adults.
+
+Left side, rounded to 0.1 mm. The last two columns give the total elbow
+breadth along the line through the bony extremes.
+
+| Synthetic adult | Humerus, mm | 17.1, mm | 17.2, mm |
+|---|---:|---:|---:|
+| Woman, 175 cm, 50 kg | 56.6 | 51.9 | 62.3 |
+| Woman, 165 cm, 60 kg | 53.4 | 60.3 | 60.6 |
+| Woman, 175 cm, 88 kg | 56.6 | 72.6 | 72.6 |
+| Man, 178 cm, 58 kg | 60.6 | 61.4 | 66.3 |
+| Man, 180 cm, 78 kg | 61.3 | 72.1 | 72.1 |
+| Man, 176 cm, 118 kg | 60.0 | 96.7 | 96.7 |
+
+For scale, [Duangto and Mahakkanukrauh](https://pmc.ncbi.nlm.nih.gov/articles/PMC7118256/)
+report left humeral epicondylar breadth in a Thai skeletal collection.
+The means and standard deviations were 52.72 ± 2.37 mm in women and
+60.17 ± 3.15 mm in men. Compare these with the bone column only. The
+model uses a geometric estimate from its own mesh and the study describes
+a particular sample.
+
+For a matched inspection of the first arm, use the same file twice. Add
+`--clay` and choose another capture directory for the opaque surface.
+The plain background and shadow-free light keep both outlines readable
+through the transparent envelope.
+
+```sh
+people anatomy '28y woman 175cm 50kg' --layer bone --search SHOULDER \
+  --search UPPER_ARM --search FOREARM --search WRIST --overlay --preset stand \
+  --set left.abduct=22 --set right.abduct=22 --set left.elbow=0 --set right.elbow=0 \
+  -o out/arm.glb
+node scripts/studio.mjs out/arm.glb --capture out/arm-bones --light window \
+  --width 396 --height 644 --stage off --staging none --live-sampling \
+  --shots elbow.L:0:2:0:2.87,elbow.L:90:2:0:2.87
+```
+
+These static checks do not establish clearance during motion. For the
+delivered bends and twists see `scripts/check_elbows.py`. For bone pairs
+and coverage in posed files see `scripts/check_arms.py --help`.
+
 ## Run a pair
 
 Use a fresh output directory for each executable, a Python environment with NumPy,
