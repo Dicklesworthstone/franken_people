@@ -7,12 +7,19 @@
 <style>
   *{box-sizing:border-box}
   html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden;display:block}
+  canvas{object-fit:contain}
   body{background:#171d21;color:#e8eee8;font:14px system-ui,sans-serif}
   #status{position:fixed;z-index:2;left:1.5rem;top:1rem;max-width:62ch;white-space:pre-wrap}
   #bar{position:fixed;bottom:.8rem;left:50%;transform:translateX(-50%);max-width:calc(100% - 1rem);
     display:flex;align-items:center;gap:4px;overflow-x:auto;padding:5px;border-radius:13px;
     background:#101619ed;border:1px solid #ffffff25;box-shadow:0 4px 28px #0003;scrollbar-width:thin}
   #bar[hidden]{display:none}
+  @media(max-width:510px){
+    #bar.portrait{width:min(96%,360px);display:grid;grid-template-columns:auto auto 1fr}
+    #bar.portrait>*{min-width:0;min-height:36px}
+    #bar.portrait select[aria-label="Light"]{grid-column:span 2}
+    #bar.portrait button{padding-inline:6px}
+  }
   #bar>*{flex:none}
   #bar button,#bar select{color-scheme:dark;font:500 13px system-ui;color:inherit;background:none;border:none;
     border-radius:8px;padding:8px 10px;cursor:pointer;white-space:nowrap}

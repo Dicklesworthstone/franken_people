@@ -3,7 +3,7 @@ import * as T from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { evaluateSssActivation } from '/ingest/gpu_penner_sss.mjs';
 import { createExposure } from '/exposure.mjs';
-import { SENSITIVITY } from '/camera.mjs';
+import { PORTRAIT, SENSITIVITY } from '/camera.mjs';
 import { corneas as bindEyes, opticsInfo } from '/cornea.mjs';
 import { bothSides, fineHair, strands } from '/fine_hair.mjs';
 import { createStudio, foremost, illuminate, journey, reaches, rig, splitInspection, stage, stageDepth, surround } from '/scene.mjs';
@@ -82,9 +82,29 @@ function shade(root) {
   });
 }
 
+async function fittedPortrait() {
+  if (!window.opener || window.opener.closed) throw Error('Open the portrait from Body studio and keep the editor tab open.');
+  status.textContent='Preparing the standing portrait and fitting the eyes to the front camera…';
+  const {port1,port2}=new MessageChannel();
+  let timer;
+  try {
+    const snapshot=await new Promise((resolve,reject)=>{
+      port1.onmessage=event=>resolve(event.data);
+      port1.onmessageerror=()=>reject(Error('Could not read the fitted portrait.'));
+      // The editor can be closed or navigated away between the two tabs loading.
+      timer=setTimeout(()=>reject(Error('Body studio did not respond. Open a new portrait from the editor.')),120000);
+      window.opener.postMessage('read-portrait',location.origin,[port2]);
+    });
+    if (snapshot.error) throw Error(snapshot.error);
+    status.textContent='Preparing the portrait lights…';
+    return snapshot;
+  } finally { clearTimeout(timer); port1.close(); }
+}
+
 async function boot() {
   const viewing=options.has('live'),photo=q('photo',0);
   const interactive=viewing&&!photo;
+  const portrait=location.pathname==='/portrait' ? await fittedPortrait() : null;
   const {renderer,device,preset}=await createStudio(canvas,options,message=>errors.push(message));
   const liveSampling=!photo&&preset!=='parity'&&(viewing||options.has('live-sampling'));
   function fitCanvas(){
@@ -98,11 +118,17 @@ async function boot() {
   const scene = new T.Scene();
   scene.background = new T.Color(0x303b42);
   const camera = new T.PerspectiveCamera(26,innerWidth/innerHeight,.008,30);
-  const response=await fetch('/person'+(q('i',0)||''));
+  const response=portrait ? new Response(portrait.file) : await fetch('/person'+(q('i',0)||''));
   if (!response.ok) throw Error('Model read failed');
   const model=response.headers.get('content-type').includes('text/plain')
     ? readConstruction(await response.text())
     : await new GLTFLoader().parseAsync(await response.arrayBuffer(),'');
+  if(portrait){
+    const extras=model.asset.extras;
+    if(!extras?.portrait || extras.id!==portrait.id || extras.model!==portrait.model ||
+       extras.shapeBasis!==portrait.basis_sha256 || model.animations.length)
+      throw Error('The portrait belongs to another fit or is not a still.');
+  }
   foremost(model.scene);
   scene.add(model.scene);
   const skinMaterials=new Set(),skins=new Set();
@@ -218,7 +244,7 @@ async function boot() {
   const fittedHead=height<.6&&eye&&other&&model.asset?.generator==='FrankenPeople';
   const vertex=node=>node.getWorldPosition(new T.Vector3());
   const reference=()=>eye&&other?vertex(eye).lerp(vertex(other),.5):new T.Vector3(0,1.6883,.0675);
-  const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/64.2:.001;
+  const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/PORTRAIT.spacing:.001;
   // A standing wrist is substantially closer to the hip than a bind-pose
   // wrist. Follow the posed limb through the shot, including root travel.
   const targets={knee:joint('lowerleg01'),foot:joint('foot'),toes:joint('toe2-3')};
@@ -243,7 +269,7 @@ async function boot() {
     return p;
   }
   const studies={
-    portrait:[0,-2,-39,254], iris:[32,0,10,43], orbit:[0,0,12,133],
+    portrait:PORTRAIT.frame, iris:[32,0,10,43], orbit:[0,0,12,133],
     ear:[74,-13,-87,94], mouth:[0,-67,29,74], nose:[0,-32,28,72], chin:[0,-87,5,120],
     brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320],
     planes:[0,-8,12,210], profile:[0,-8,-57,273], head:[0,-23,-51,328]
@@ -310,7 +336,7 @@ async function boot() {
       (view==='body'?new T.Vector3(bodyMidline?0:focus.x,focus.y,bodyFocusZM):
         new T.Vector3(x*height,box.min.y+y*height,z*height)).add(travel(time));
     // A portrait is taken from 1.5 m. From half a metre every nose looks large and every ear small.
-    fov??=view==='face'||view==='portrait'?Math.min(26,Math.atan(size*(study?mm:height)*scale/3)*360/Math.PI):26;
+    fov??=view==='face'||view==='portrait'?Math.min(26,Math.atan(size*(study?mm:height)*scale/(2*PORTRAIT.distance))*360/Math.PI):26;
     return {c,d:size*(study?mm:height)*.5/Math.tan(fov*Math.PI/360)*scale,azimuth,elevation,fov,roll};
   }
   /** Pose the person and the camera. Between two keys the camera eases from one view to the next. */
@@ -327,6 +353,12 @@ async function boot() {
       for(const k of ['azimuth','elevation','fov','roll'])at[k]+=(end[k]-at[k])*s;
     }
     const {c,d}=at;
+    if(portrait){
+      // Keep both ears (and both eyes in the eye study) on a phone.
+      // Widen the field of view without moving the lens off the gaze target.
+      const aspect=from.view==='orbit'?1:.75;
+      if(camera.aspect<aspect)at.fov=360/Math.PI*Math.atan(Math.tan(at.fov*Math.PI/360)*aspect/camera.aspect);
+    }
     camera.fov=at.fov;
     // The shadow maps are fitted to this range. A deep one would leave coarse shadows on a face.
     camera.near=headFrame?.nearM??Math.max(.008,d-1.2*height);
@@ -452,6 +484,16 @@ async function boot() {
       return b;
     };
     bar.hidden=false;
+    const reopen=next=>{
+      if(portrait&&(!window.opener||window.opener.closed)){
+        // Leave the current tab and its download intact.
+        status.hidden=false;
+        status.textContent='Body studio is closed. Save this view here or open a new portrait from the editor.';
+        return false;
+      }
+      location.replace('?'+next);
+      return true;
+    };
     // The photographic renderer uses a linear floating-point canvas and its
     // own shadow passes. Reopen the same source with its last displayed pose.
     const paused=({view,azimuth,elevation,scale,time})=>{
@@ -464,7 +506,7 @@ async function boot() {
         const next=paused(opening);
         for(const key of ['photo','bounce','turn','turn-rate','liveStaging'])next.delete(key);
         next.set('staging',options.get('liveStaging')||'full');
-        location.replace('?'+next);
+        reopen(next);
       });
       button('Save PNG',async()=>{
         try {
@@ -484,7 +526,16 @@ async function boot() {
     let playing=!!clip?.duration&&!options.has('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.study.live=()=>({...seen,time,playing,frames,shown,
       pixels:[canvas.width,canvas.height],idle:renderer.info.f3d.idle,gi:renderer.info.f3d.visualPreset?.gi});
-    names.forEach((name,i)=>button(name,()=>{
+    if(portrait){
+      bar.className='portrait';
+      button('Save GLB',()=>{
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(portrait.file);
+        a.download='people-'+portrait.id.slice(4,14)+'-portrait.glb';
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      }).title='Standing portrait, gaze fixed on the original front lens';
+    } else names.forEach((name,i)=>button(name,()=>{
       const next=new URLSearchParams(options);
       next.set('i',i);
       next.set('a',seen.azimuth);
@@ -517,6 +568,7 @@ async function boot() {
       list.value=current;
       list.onchange=()=>select(list.value);
       bar.append(list);
+      return list;
     };
     const angles=height>=.6?{body:'Body',face:'Face',foot:'Foot'}:
       eye&&other?{head:'Head',body:'Bust',orbit:'Eyes',iris:'Iris',mouth:'Mouth',ear:'Ear'}:null;
@@ -526,13 +578,24 @@ async function boot() {
         if(targets[key])angles[key==='hand.L'?'hand':key]=(side==='L'?'Left ':'Right ')+name;
       }
     }
-    if(angles)menu('Camera',angles,seen.view,view=>Object.assign(seen,{view,scale:1}));
+    const front=()=>Object.assign(seen,{view:'face',scale:1.25,azimuth:0,elevation:0});
+    if(portrait){
+      angles.face='Face';
+      button('Front',()=>{
+        front();
+        cameras.value=seen.view;
+      }).title='Return to the lens the eyes are looking at';
+    }
+    const cameras=angles&&menu('Camera',angles,seen.view,view=>{
+      if(portrait&&view==='face')front();
+      else Object.assign(seen,{view,scale:1});
+    });
     const setups={portrait:'Portrait',headshot:'Headshot',daylight:'Daylight',softbox:'Softbox',window:'Window',overcast:'Overcast',rim:'Rim'};
-    menu('Light',setups,setup,light=>{
+    const lights=menu('Light',setups,setup,light=>{
       const next=paused({...seen,time});
       next.set('light',light);
       if(playing)next.delete('paused');
-      location.replace('?'+next);
+      if(!reopen(next))lights.value=setup;
     });
     if(preset==='studio')button('Photograph',()=>{
       const next=paused(shown);
@@ -541,7 +604,7 @@ async function boot() {
       next.set('staging','none');
       next.set('photo',96);
       next.set('bounce',48);
-      location.replace('?'+next);
+      reopen(next);
     }).className='primary';
     canvas.tabIndex=0;
     canvas.setAttribute('aria-label','Drag or use arrows to turn. Scroll or use plus and minus to zoom.');
@@ -566,10 +629,12 @@ async function boot() {
       zoom(Math.exp(e.deltaY*.0015));
     };
     canvas.style.touchAction='none';
-    addEventListener('resize',()=>{
+    const resize=()=>{
       fitCanvas();
       camera.aspect=innerWidth/innerHeight;
-    });
+    };
+    addEventListener('resize',resize);
+    if(camera.aspect!==innerWidth/innerHeight)resize();
     async function draw(now) {
       if(playing)time=(time+Math.min(.1,(now-then)/1000))%clip.duration;
       then=now;
@@ -605,11 +670,17 @@ async function boot() {
   const first=await shot(opening);
   status.hidden=true;
   window.study={shot,first,duration:clip?.duration??0,read:exposing?.read};
+  if(portrait){
+    const {id,at,pose}=portrait;
+    window.study.portrait={id,at_m:at,pose};
+    document.title='FrankenPeople · Standing portrait';
+  }
   if(viewing)controls(options.get('live').split('/'));
 }
 
 boot().catch(error=>{
-  status.textContent=String(error?.stack??error);
-  console.error(status.textContent);
-  window.studyError=status.textContent;
+  window.studyError=String(error?.stack??error);
+  status.hidden=false;
+  status.textContent=error?.message??window.studyError;
+  console.error(window.studyError);
 });

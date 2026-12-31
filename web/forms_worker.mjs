@@ -1,9 +1,11 @@
 // The editor and CLI share one fit. Keep only the current and pinned bodies.
 import init, {Model, capabilities} from './fp_wasm.js';
+import {portraitTarget} from './camera.mjs';
 
 let cache = new Map();
 
 function failure(error) {
+  if (error instanceof Error) return {code:'editor', message:error.message};
   try { return JSON.parse(error).error; }
   catch { return {code:'editor', message:String(error)}; }
 }
@@ -21,6 +23,25 @@ function slice({cut, revision, pose, fraction, ids}) {
     return {model,basis_sha256,...reply};
   });
   postMessage({cut, revision, sections});
+}
+
+// Use the exact fit that was on screen when the portrait was requested.
+// It may be the second of two fits. A movie or an inspection pose must
+// never silently change the head pose of the studio portrait.
+function portrait(id) {
+  const item = [...cache.values()].find(b => b.info.person.id===id);
+  if (!item) throw Error('The fit changed. Open the portrait again.');
+  const {model} = item;
+  if (typeof model.look_at!=='function' || typeof model.portrait!=='function')
+    throw Error('Rebuild fp-wasm with portrait and gaze support.');
+  const {units, landmarks} = JSON.parse(model.joints('stand'));
+  const eyes = ['eye.L','eye.R'].map(name=>landmarks.find(p=>p.name===name)?.head_m);
+  if (units!=='m' || !eyes.every(p=>p?.length===3 && p.every(Number.isFinite)))
+    throw Error('Missing fitted eye joints for this portrait.');
+  const at = portraitTarget(...eyes);
+  const pose = model.look_at('stand',...at);
+  const bytes = model.portrait(pose);
+  return {id, at, pose:JSON.parse(pose), file:new Blob([bytes],{type:'model/gltf-binary'})};
 }
 
 function evaluate({revision, requests, action, fps}) {
@@ -61,7 +82,14 @@ try {
   const moduleInfo = JSON.parse(capabilities());
   if (!moduleInfo.section) throw Error('Rebuild fp-wasm with section support.');
   onmessage = event => {
-    const {revision,cut} = event.data;
+    const {revision,cut,portraitId} = event.data;
+    if (portraitId!==undefined) {
+      const [port] = event.ports;
+      try { port.postMessage(portrait(portraitId)); }
+      catch (error) { port.postMessage({error:failure(error).message}); }
+      finally { port.close(); }
+      return;
+    }
     try {
       if (cut) slice(event.data);
       else evaluate(event.data);

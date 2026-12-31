@@ -2,6 +2,18 @@
 // so that the long side of its sensor lies along the height of the picture. Order: lens, then sensor. The light that went
 // in stays as it was, so measurements never see any of this.
 
+// Studio coordinates, relative to the midpoint between the eyes. Each
+// study unit spans 1/64.2 of the fitted distance between the eye joints.
+export const PORTRAIT = {frame:[0,-2,-39,254], distance:1.5, spacing:64.2};
+
+/** Location of the front portrait lens in body coordinates, in metres. */
+export function portraitTarget(left, right) {
+  const midpoint = left.map((v,i)=>(v+right[i])/2);
+  const unit = Math.hypot(...left.map((v,i)=>v-right[i]))/PORTRAIT.spacing;
+  const [x,y,z] = PORTRAIT.frame;
+  return [midpoint[0]+unit*x,midpoint[1]-unit*z-PORTRAIT.distance,midpoint[2]+unit*y];
+}
+
 /** Height of the sensor along the picture, in millimetres. */
 const FRAME_MM = 36;
 /** Stripes that the lens and the sensor still show at half contrast, in line pairs per millimetre. */

@@ -54,6 +54,7 @@ function status(state, message = '') {
   el('status').classList.toggle('error', state==='error');
   el('status').textContent = message;
   for (const id of ['export','save','record','pin']) el(id).disabled = state!=='ready';
+  el('portrait').disabled = state!=='ready' || Boolean(makingPortrait);
   el('labels').hidden = state!=='ready' || !baseline;
   if (state !== 'ready') {
     el('time').disabled = el('play').disabled = true;
@@ -64,8 +65,56 @@ function status(state, message = '') {
   }
 }
 
+// A portrait is a snapshot. The tab can reload the same Blob when
+// changing light or photographing it, even after the editor has refit.
+// Nothing about the person travels through a URL or a server file.
+const portraits = new WeakMap();
+let makingPortrait;
+function openPortrait() {
+  if (!displayed || makingPortrait) return;
+  const {person,fit} = displayed.active.info;
+  const portraitId = person.id;
+  const {model,basis_sha256} = fit;
+  const tab = window.open('/portrait?preset=studio&live=Portrait&light=portrait&view=face&a=0&e=0&s=1.25');
+  if (!tab) {
+    el('notice').textContent = 'Allow the portrait tab to open and try again.';
+    return;
+  }
+  el('notice').textContent = '';
+  el('portrait').disabled = true;
+  const {port1,port2} = new MessageChannel();
+  const snapshot = new Promise(resolve=>{
+    const timer = setTimeout(()=>finish({error:'The model worker did not return the portrait.'}),120000);
+    const finish = result=>{
+      clearTimeout(timer);
+      port1.close();
+      makingPortrait = undefined;
+      el('portrait').disabled = !displayed || fatal;
+      resolve(result);
+    };
+    makingPortrait = finish;
+    port1.onmessageerror = ()=>finish({error:'Could not read this portrait.'});
+    port1.onmessage = ({data})=>{
+      if (!data || (!data.error && (data.id!==portraitId || !(data.file instanceof Blob) || !data.file.size)))
+        return finish({error:'The returned portrait does not match this fit.'});
+      finish({...data,model,basis_sha256});
+    };
+    try { worker.postMessage({portraitId},[port2]); }
+    catch (error) { finish({error:error.message}); }
+  });
+  portraits.set(tab,snapshot);
+}
+window.addEventListener('message',async event=>{
+  if (event.origin!==location.origin || event.data!=='read-portrait' || !event.ports.length) return;
+  const [port] = event.ports;
+  const snapshot = portraits.get(event.source);
+  try { port.postMessage(snapshot ? await snapshot : {error:'Open a new portrait from Body studio.'}); }
+  finally { port.close(); }
+});
+
 function breakView(message) {
   fatal = true;
+  makingPortrait?.({error:message});
   view?.pause();
   status('error',message);
 }
@@ -627,6 +676,7 @@ async function boot() {
       fit();
     }
   };
+  el('portrait').onclick = openPortrait;
   el('preset').onchange = el('reset').onclick = reset;
   for (const id of ['sex','legs']) el(id).onchange = () => { request[id]=el(id).value; fit(); };
   el('action').onchange = () => {
