@@ -229,7 +229,76 @@ impl Look {
     }
 }
 
+// Sideways turn, rise and convergence that point both eyes at one place.
+fn aim(frame: &Frame, eyes: [usize; 2], head: usize, goal: Point) -> [(&'static str, f64); 3] {
+    let [l, r] = eyes.map(|j| {
+        let way = sub(goal, frame.heads()[j]);
+        let d = unit(rot(inverse(frame.world[head]), way));
+        [d[0].asin(), d[2].atan2(-d[1])].map(f64::to_degrees)
+    });
+    [
+        ("eyes", 0.5 * (l[0] + r[0])),
+        ("eyes_up", 0.5 * (l[1] + r[1])),
+        ("converge", 0.5 * (r[0] - l[0])),
+    ]
+}
+
+fn follow_lids(pose: &mut Pose, blink: f64) {
+    let rise = pose.angle("eyes_up");
+    for side in ["left", "right"] {
+        let of = |name: &str| pose.expression.get(name).copied().unwrap_or(0.);
+        let [close, raise] = ["lid_close", "lid_raise"].map(|k| format!("{side}.{k}"));
+        let down = (CLOSE_PER_DEG * -rise).clamp(0., 0.6);
+        let shut = 1. - (1. - of(&close)) * (1. - down) * (1. - blink);
+        let up = (of(&raise) + (RAISE_PER_DEG * rise).max(0.)).min(1.) * (1. - blink);
+        for (name, value) in [(close, shut), (raise, up)] {
+            if value > 0. || pose.expression.contains_key(&name) {
+                pose.expression.insert(name, value);
+            }
+        }
+    }
+}
+
 impl Body {
+    /// Aim both eyes at one point in body space (metres) in a still pose.
+    /// The caller places the head. Only the eyes and their accompanying lid
+    /// movement change. No random glance, head turn or blink is added.
+    /// Use an input without explicit eye angles, including on subsequent calls.
+    pub fn look_at(&self, pose: &Pose, at_m: Point) -> Result<Pose> {
+        for v in at_m {
+            bounded("at_m", v, -1000., 1000.)?;
+        }
+        if ["eyes", "eyes_up", "converge"]
+            .into_iter()
+            .any(|key| pose.angles_deg.contains_key(key))
+        {
+            return Err(Error::new(
+                "invalid_pose",
+                "A gaze target conflicts with explicit eye angles",
+                "Remove eyes, eyes_up and converge from the input pose, or omit the target.",
+            ));
+        }
+        let frame = self.pose(pose)?;
+        let eyes = [self.index("left.eye")?, self.index("right.eye")?];
+        let head = self.index("head")?;
+        let [left, right] = eyes.map(|j| frame.heads()[j]);
+        let ahead = sub(at_m, mul(add(left, right), 0.5));
+        if length(ahead) < 0.1 || rot(inverse(frame.world[head]), ahead)[1] >= 0. {
+            return Err(Error::new(
+                "invalid_target",
+                "The gaze target is too close or outside the forward half of the head",
+                "Choose a point in front of the eyes at least 0.1 m from their midpoint.",
+            ));
+        }
+        let mut result = pose.clone();
+        for (key, angle) in aim(&frame, eyes, head, at_m) {
+            result.set(key, angle)?;
+        }
+        follow_lids(&mut result, 0.);
+        result.validate()?;
+        Ok(result)
+    }
+
     /// The pose with its head and eyes turned to what the clip looks at, and its lids to match.
     /// `still` is the pose before it began to sway. The eyes hold the place that it looks at.
     pub(crate) fn look(
@@ -254,19 +323,6 @@ impl Body {
             let place = eyes.map(|j| frame.heads()[j]);
             mul(add(place[0], place[1]), 0.5)
         };
-        // Sideways turn, rise and convergence that point both eyes at one place.
-        let aim = |frame: &Frame, goal: Point| {
-            let [l, r] = eyes.map(|j| {
-                let way = sub(goal, frame.heads()[j]);
-                let d = unit(rot(inverse(frame.world[head]), way));
-                [d[0].asin(), d[2].atan2(-d[1])].map(f64::to_degrees)
-            });
-            [
-                ("eyes", 0.5 * (l[0] + r[0])),
-                ("eyes_up", 0.5 * (l[1] + r[1])),
-                ("converge", 0.5 * (r[0] - l[0])),
-            ]
-        };
         let mut calm = self.articulate(still)?;
         let target = how.at_m.unwrap_or_else(|| {
             let ways = eyes.map(|j| rot(calm.world[j], [0., -1., 0.]));
@@ -284,7 +340,7 @@ impl Body {
         // The place itself has to be within reach. Wandering around it stops at the limits.
         if how.at_m.is_some() {
             let mut turned = still.clone();
-            let [(_, left), (_, up), _] = aim(&calm, target);
+            let [(_, left), (_, up), _] = aim(&calm, eyes, head, target);
             for (key, angle, sign) in [("gaze", left, 1.), ("neck", up, -1.)] {
                 let by = sign * (angle - angle.clamp(-EYES_ALONE_DEG, EYES_ALONE_DEG));
                 pose.set(key, pose.angle(key) + by)?;
@@ -292,7 +348,7 @@ impl Body {
             }
             calm = self.articulate(&turned)?;
         }
-        for (key, angle) in aim(&calm, target) {
+        for (key, angle) in aim(&calm, eyes, head, target) {
             pose.set(key, angle)?;
         }
         for (key, by) in [("gaze", now.head[0]), ("neck", -now.head[1])] {
@@ -309,23 +365,11 @@ impl Body {
         let left = ahead[0].atan2(-ahead[1]) + now.gaze[0].to_radians();
         let up = (ahead[2] / far).asin() + now.gaze[1].to_radians();
         let way = [up.cos() * left.sin(), -up.cos() * left.cos(), up.sin()];
-        let turns = aim(&frame, add(middle, mul(rot(base, way), far)));
+        let turns = aim(&frame, eyes, head, add(middle, mul(rot(base, way), far)));
         for (key, angle) in turns {
             pose.set_within(key, angle)?;
         }
-        let rise = pose.angle("eyes_up");
-        for side in ["left", "right"] {
-            let of = |name: &str| pose.expression.get(name).copied().unwrap_or(0.);
-            let [close, raise] = ["lid_close", "lid_raise"].map(|k| format!("{side}.{k}"));
-            let down = (CLOSE_PER_DEG * -rise).clamp(0., 0.6);
-            let shut = 1. - (1. - of(&close)) * (1. - down) * (1. - now.shut);
-            let up = (of(&raise) + (RAISE_PER_DEG * rise).max(0.)).min(1.) * (1. - now.shut);
-            for (name, value) in [(close, shut), (raise, up)] {
-                if value > 0. || pose.expression.contains_key(&name) {
-                    pose.expression.insert(name, value);
-                }
-            }
-        }
+        follow_lids(&mut pose, now.shut);
         pose.validate()?;
         Ok(pose)
     }
@@ -411,6 +455,80 @@ mod tests {
                 }
                 assert_eq!(look.at(1., length), Look::new(seed).at(1., length));
             }
+        }
+    }
+
+    #[test]
+    fn both_eyes_fixate_without_turning_the_head() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let eyes = ["left.eye", "right.eye"].map(|key| b.index(key).unwrap());
+        let head = b.index("head").unwrap();
+        for preset in ["stand", "violin"] {
+            let mut input = Pose::preset(preset).unwrap();
+            input.express("left.lid_close=0.35").unwrap();
+            input.express("right.corner_pull=0.42").unwrap();
+            input.express("right.lid_tighten=0.12").unwrap();
+            let rest = b.pose(&input).unwrap();
+            let [l, r] = eyes.map(|j| rest.heads()[j]);
+            let middle = mul(add(l, r), 0.5);
+            let mut convergence = Vec::new();
+            for offset in [
+                [0., -0.24, 0.],
+                [0., -4., 0.],
+                [0.24, -0.6, 0.08],
+                [-0.24, -0.6, -0.08],
+            ] {
+                let goal = add(middle, rot(rest.world[head], offset));
+                let aimed = b.look_at(&input, goal).unwrap();
+                let frame = b.pose(&aimed).unwrap();
+                assert_eq!(rest.heads()[head], frame.heads()[head]);
+                assert_eq!(rest.world[head], frame.world[head]);
+                assert_eq!(aimed.expression["right.corner_pull"], 0.42);
+                assert_eq!(
+                    aimed.expression["right.lid_tighten"],
+                    input.expression["right.lid_tighten"]
+                );
+                for j in eyes {
+                    let way = rot(frame.world[j], [0., -1., 0.]);
+                    let error = dist(way, unit(sub(goal, frame.heads()[j])));
+                    assert!(error < 1e-6, "{preset} {offset:?} {j} {error}");
+                }
+                assert!(aimed.angle("converge") > 0.);
+                convergence.push(aimed.angle("converge"));
+                if offset[0] == 0. {
+                    assert!(aimed.angle("eyes").abs() < 1e-6);
+                } else if offset[2] > 0. {
+                    assert!(aimed.expression["right.lid_raise"] > 0.);
+                } else {
+                    assert!(aimed.expression["left.lid_close"] > 0.35);
+                }
+            }
+            assert!(convergence[0] > convergence[1]);
+        }
+    }
+
+    #[test]
+    fn a_still_look_refuses_conflicts_and_unreachable_targets() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        let p = Pose::preset("stand").unwrap();
+        let f = b.pose(&p).unwrap();
+        let eye = f.heads()[b.index("left.eye").unwrap()];
+        for (delta, code) in [
+            ([0.; 3], "invalid_target"),
+            ([0., 0.5, 0.], "invalid_target"),
+            ([0.7, -0.3, 0.], "joint_limit"),
+            ([0., -0.3, 0.7], "joint_limit"),
+            ([f64::NAN, -1., 0.], "out_of_range"),
+            ([0., -1001., 0.], "out_of_range"),
+        ] {
+            let err = b.look_at(&p, add(eye, delta)).unwrap_err();
+            assert_eq!(err.code, code, "{delta:?}");
+        }
+        for key in ["eyes", "eyes_up", "converge"] {
+            let mut conflict = p.clone();
+            conflict.set(key, 0.).unwrap();
+            let err = b.look_at(&conflict, add(eye, [0., -1., 0.])).unwrap_err();
+            assert_eq!(err.code, "invalid_pose");
         }
     }
 
