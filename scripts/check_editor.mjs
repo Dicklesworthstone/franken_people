@@ -118,6 +118,9 @@ async function damage(page,indices,fault) {
             chest.ring = null;
             m.values.chest_m = fault==='zero' ? 0 : null;
             break;
+          case 'missing elbow': info.fit.elbow_limits.pop(); break;
+          case 'swapped elbows': info.fit.elbow_limits.reverse(); break;
+          case 'beyond contact': info.fit.elbow_limits[0].max_deg = info.fit.elbow_limits[0].compression_end.contact_deg + 1; break;
           case 'other model': m.model = info.fit.model = 'other'; break;
           case 'other ID': m.id = info.person.id = 'other'; break;
           case 'other face': info.person.request.face=74; break;
@@ -192,11 +195,11 @@ async function mismatches(page,settle) {
   assert.equal(before.length,4);
   for (const [i,fault] of ['other model','other ID','other face','other basis','stale report','pose',
     'omitted','duplicate','side','method','path','plane','support','value','zero','area','bounds',
-    'reversed tape','repeated point','missing corner'].entries()) {
+    'reversed tape','repeated point','missing corner','missing elbow','swapped elbows','beyond contact'].entries()) {
     await damage(page,[i%2],fault);
     await settle('error');
     const error = await page.locator('#status').textContent();
-    assert.match(error,/another fit|measurements|tape|face number/i);
+    assert.match(error,['missing elbow','swapped elbows','beyond contact'].includes(fault) ? /elbow limits/i : /another fit|measurements|tape|face number/i);
     for (const id of ['save','record','locate']) assert(await page.locator('#'+id).isDisabled());
     assert.equal(await page.locator('#guides path, #tapeReadings td').count(),0);
     assert.equal(await page.locator('#facts').textContent(),'');
@@ -725,6 +728,9 @@ async function check(url) {
   assert.equal(build.fit.muscle_source,'explicit');
   assert(Math.abs(build.fit.height_m-1.88)<1e-9);
   assert(Math.abs(build.fit.mass_proxy_kg-107)<1e-6);
+  const [left,right] = build.fit.elbow_limits;
+  const text = 'Elbow limit left '+left.max_deg.toFixed(1)+'°, right '+right.max_deg.toFixed(1)+'°';
+  assert((await page.locator('#facts').textContent()).includes(text));
   await capture('muscular');
   await page.selectOption('#preset','short');
   await settle();

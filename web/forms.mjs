@@ -243,6 +243,12 @@ function verifyMeasures({info:{person,fit},measures:m}) {
       m.basis_sha256!==fit.basis_sha256 || m.model!==fit.model ||
       m.schema!=='frankenpeople.measurements/1' || m.posture!=='fitted_bind')
     throw Error('The measurements and the fitted surface disagree.');
+  const limits = fit.elbow_limits;
+  if (!Array.isArray(limits) || limits.length!==2 ||
+      limits.some((entry,i)=>entry?.side!==['left','right'][i] ||
+        !Number.isFinite(entry.max_deg) || !(entry.max_deg>0) ||
+        !(entry.max_deg<=entry.compression_end?.contact_deg)))
+    throw Error('Incomplete elbow limits for this fit.');
   const remaining = new Map(tapeSites);
   for (const section of m.sections) {
     const {name,side,method} = section;
@@ -297,6 +303,7 @@ async function receive({data}) {
       fit.model, fit.vertices.toLocaleString('en-US')+' vertices', fit.joints+' joints',
       'Rest volume '+(1000*fit.volume_m3).toFixed(1)+' L',
       'Mass proxy '+fit.mass_proxy_kg.toFixed(2)+' kg at '+fit.density_assumption_kg_m3+' kg/m³',
+      'Elbow limit '+fit.elbow_limits.map(l=>l.side+' '+l.max_deg.toFixed(1)+'°').join(', '),
       'Model ID '+person.id.slice(0,16)
     ].join(' · ');
     el('notes').textContent = fit.warnings.map(key => notes[key]??key.replaceAll('_',' ')).join(' ');
