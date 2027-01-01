@@ -108,6 +108,44 @@ def check_slit(skin, rest):
         raise AssertionError("accepted a lip that runs through the head")
 
 
+def check_ray_windows():
+    """A long sliver crosses only a few rays in its large bounding box.
+
+    Cast every ray independently. Include an exact depth tie with
+    opposite winding, a second layer, a small patch, and a collapsed
+    triangle spanning the entire window.
+    """
+    points = np.array([
+        [-1., -1., 2.], [43., 37., 2.], [43., 38., 2.],
+        [-1., -1., -1.], [43., 37., -1.], [43., 38., -1.],
+        [3., 1., .5], [7., 2., .75], [3., 5., 1.],
+    ])
+    faces = np.array([[0, 1, 2], [0, 2, 1], [3, 4, 5], [6, 7, 8], [0, 1, 0]])
+    lo, hi, step = (0., 0.), (41., 35.), (1., 1.)
+    grid = np.indices((42, 36)).reshape(2, -1).T + [1.3e-5, .7e-5]
+    hits = []
+    for i, tri in enumerate(points[faces]):
+        edges = (tri[1:, :2] - tri[0, :2]).T
+        sign = np.sign(np.linalg.det(edges))
+        if sign == 0:
+            continue
+        q = np.linalg.solve(edges, (grid - tri[0, :2]).T).T
+        w = np.column_stack((1. - q.sum(1), q))
+        for k in np.flatnonzero((w >= 0).all(1)):
+            depth = tri[0, 2] + q[k] @ (tri[1:, 2] - tri[0, 2])
+            hits.append((k, depth, i, sign, w[k]))
+    line, depth, which, side, weights = zip(*sorted(hits))
+    for axis in range(3):
+        xyz = np.insert(points[:, :2], axis, points[:, 2], axis=1)
+        rays, d, s, shape, (ids, at) = check.crossings(xyz, faces, axis, lo, hi, step)
+        assert shape == [42, 36]
+        assert np.array_equal(rays, line) and np.array_equal(ids, which)
+        assert np.array_equal(s, np.array(side) * (-1 if axis == 1 else 1))
+        np.testing.assert_allclose(d, depth, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(at, weights, rtol=0, atol=1e-12)
+        assert not len(check.crossings(xyz, faces[4:], axis, lo, hi, step)[0])
+
+
 def check_fold_patches():
     """Two cheeks can fold together without a single fold on the nose."""
     class Sheet:
@@ -134,6 +172,7 @@ def main(folder):
     poses = Poses(folder)
     skin, rest = poses.skin, poses.rest
     check_pockets()
+    check_ray_windows()
     check_fold_patches()
     check_slit(skin, rest)
     fade = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)

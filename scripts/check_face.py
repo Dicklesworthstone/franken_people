@@ -281,6 +281,45 @@ class Head:
         return out
 
 
+def rectangles(wide,tall):
+    """Rectangle index and zero-based grid offsets, in input order."""
+    count=wide*tall
+    t=np.repeat(np.arange(len(count)),count)
+    k=np.arange(len(t))-(np.cumsum(count)-count)[t]
+    i,j=np.divmod(k,tall[t])
+    return t,i,j
+
+
+def ray_blocks(i0,j0,wide,tall,weights):
+    """Cover each triangle's window, in triangle order, omitting only proven misses.
+
+    In an eye study a few long triangles on the underside of the head
+    can receive more candidate rays than the entire face. Each weight
+    is monotone along either grid axis. Its extrema in a rectangle are
+    at the corners, even with the same rounding as the final test.
+    """
+    size=8
+    split=wide*tall>256
+    if not split.any():
+        return np.arange(len(wide)),i0,j0,wide,tall
+    ni=np.where(split,(wide+size-1)//size,1)
+    nj=np.where(split,(tall+size-1)//size,1)
+    t,i,j=rectangles(ni,nj)
+    i*=size
+    j*=size
+    w=np.where(split[t],np.minimum(wide[t]-i,size),wide[t])
+    h=np.where(split[t],np.minimum(tall[t]-j,size),tall[t])
+    i+=i0[t]
+    j+=j0[t]
+    check=np.flatnonzero(split[t])
+    corners=[weights(t[check],x,y) for x in (i[check],i[check]+w[check]-1)
+                                  for y in (j[check],j[check]+h[check]-1)]
+    u,v=np.asarray(corners).transpose(1,0,2)
+    keep=np.ones(len(t),bool)
+    keep[check]=~((u.max(0)<0)|(v.max(0)<0)|(u.min(0)+v.min(0)>1))
+    return t[keep],i[keep],j[keep],w[keep],h[keep]
+
+
 def crossings(points,faces,axis,lo,hi,step):
     """Where lines along one axis cross the triangles: line, depth and side of each crossing, the
     number of lines each way, and the triangle with the place in it."""
@@ -294,27 +333,36 @@ def crossings(points,faces,axis,lo,hi,step):
     n=[int(round((hi[k]-lo[k])/step[k]))+1 for k in range(2)]
     first=lambda low,k:np.clip(np.ceil((low-lo[k])/step[k]),0,n[k]).astype(int)
     last=lambda high,k:np.clip(np.floor((high-lo[k])/step[k]),-1,n[k]-1).astype(int)
-    i0,j0=first(a.min(1)-1e-4,0),first(b.min(1)-1e-4,1)
-    wide,tall=np.maximum(last(a.max(1),0)-i0+1,0),np.maximum(last(b.max(1),1)-j0+1,0)
-    count=wide*tall
-    t=np.repeat(np.arange(len(q)),count)
-    k=np.arange(count.sum())-np.repeat(np.cumsum(count)-count,count)
-    i,j=i0[t]+k//np.maximum(tall[t],1),j0[t]+k%np.maximum(tall[t],1)
-    # The lines are shifted a little, so that none runs along an edge.
-    x,y=lo[0]+i*step[0]+1.3e-5,lo[1]+j*step[1]+.7e-5
-    a,b=a[t],b[t]
-    area=(a[:,1]-a[:,0])*(b[:,2]-b[:,0])-(b[:,1]-b[:,0])*(a[:,2]-a[:,0])
-    ok=np.abs(area)>1e-12
-    safe=np.where(ok,area,1.)
-    w1=((x-a[:,0])*(b[:,2]-b[:,0])-(y-b[:,0])*(a[:,2]-a[:,0]))/safe
-    w2=((a[:,1]-a[:,0])*(y-b[:,0])-(b[:,1]-b[:,0])*(x-a[:,0]))/safe
-    ok&=(w1>=0)&(w2>=0)&(w1+w2<=1)
+    least=lambda a:np.minimum(np.minimum(a[:,0],a[:,1]),a[:,2])
+    most=lambda a:np.maximum(np.maximum(a[:,0],a[:,1]),a[:,2])
+    i0,j0=first(least(a)-1e-4,0),first(least(b)-1e-4,1)
+    wide,tall=np.maximum(last(most(a),0)-i0+1,0),np.maximum(last(most(b),1)-j0+1,0)
+    x0,y0=a[:,0],b[:,0]
+    dx1,dy1=a[:,1]-x0,b[:,1]-y0
+    dx2,dy2=a[:,2]-x0,b[:,2]-y0
+    area=dx1*dy2-dy1*dx2
+    good=np.abs(area)>1e-12
+    safe=np.where(good,area,1.)
+    def weights(t,i,j):
+        # Shift the lines slightly so they don't run along edges.
+        x=lo[0]+i*step[0]+1.3e-5-x0[t]
+        y=lo[1]+j*step[1]+.7e-5-y0[t]
+        return (x*dy2[t]-y*dx2[t])/safe[t],(dx1[t]*y-dy1[t]*x)/safe[t]
+
+    tiles,i0,j0,wide,tall=ray_blocks(i0,j0,wide,tall,weights)
+    tile,i,j=rectangles(wide,tall)
+    i+=i0[tile]
+    j+=j0[tile]
+    t=tiles[tile]
+    w1,w2=weights(t,i,j)
+    ok=good[t]&(w1>=0)&(w2>=0)&(w1+w2<=1)
+    t,w1,w2=t[ok],w1[ok],w2[ok]
     d=q[t,:,axis]
     depth=d[:,0]+w1*(d[:,1]-d[:,0])+w2*(d[:,2]-d[:,0])
-    # +1 where the skin faces along the axis. The other axes in order make a left-handed pair for y.
-    side=np.sign(area)*(-1 if axis==1 else 1)
-    line=i*n[1]+j
-    order=np.flatnonzero(ok)[np.lexsort((depth[ok],line[ok]))]
+    # The axes left when casting along y form a left-handed pair.
+    side=np.sign(area[t])*(-1 if axis==1 else 1)
+    line=i[ok]*n[1]+j[ok]
+    order=np.lexsort((depth,line))
     place=near[t[order]],np.column_stack([1-w1-w2,w1,w2])[order]
     return line[order],depth[order],side[order],n,place
 
