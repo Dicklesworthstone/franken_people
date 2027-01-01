@@ -87,6 +87,9 @@ pub(crate) const CORNEAL_RISE: f64 = 1.08;
 /// The skin in front of the eye, used to solve pupil spacing.
 pub(crate) const EYE: Point = [EYE_CENTRE[0], -80., EYE_CENTRE[2]];
 
+/// Left mouth corner on the authored skin in millimetres. Mirror X for the right.
+pub(crate) const MOUTH_CORNER_MM: Point = [23.4, -89.7, 1619.];
+
 /// Landmarks on the authored skin: side of the skull, brow, back of the skull, cheekbone, jaw
 /// angle, wing of the nose, corner of the mouth, root, base and tip of the nose, chin, pupil.
 const MARKS: [Point; 12] = [
@@ -96,7 +99,7 @@ const MARKS: [Point; 12] = [
     [71.2, -16.2, 1671.8],
     [58.7, 11., 1605.],
     [19.8, -94.5, 1644.],
-    [23.4, -89.7, 1619.],
+    MOUTH_CORNER_MM,
     [0., -91.9, 1690.],
     [0., -94.3, 1636.],
     [0., -111.3, 1648.5],

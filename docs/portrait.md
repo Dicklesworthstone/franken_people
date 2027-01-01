@@ -916,7 +916,11 @@ Run it again with `--example woman` in a fresh folder for the second fit. Set `-
 | Both smile corners from 1.985 through 2.885 seconds | At least 4 mm up and 3 mm out |
 | Speed of any point of the skin during the motion | 243 mm/s |
 
-An entire smile can disappear in one frame within that speed limit. The check follows both corners throughout the hold. It also follows the longest rest edge of each brow ribbon triangle, since a single hair can stretch without making the brow much taller.
+The face check follows the same two points through every file. In the authored head they are the nearest skin vertices to the ends of the mouth-width measure, at (±23.4, −89.7, 1619) mm. Fitting a head can move a lip by more than its height. Choosing a nearby point after fitting can end up measuring the chin.
+
+Each face primitive that carries one of these points records it in `extras.mouthCorners.left` or `.right`. Left is anatomical left. The zero-based `vertex` indexes this primitive. The `source` index and `restMm` position refer to the original face in the portrait assembly. A seam can give the same point more than one copy. All copies must agree in the bind pose, even if the moving skin splits differently in another clip. The report gives each source and its bind position in glTF metres under `mouth_corners`. Files without the markers cannot be used to verify corner travel.
+
+An entire smile can disappear in one frame within the speed limit. Both corners must keep the smile throughout the hold. During the held “oo” from 6.92 to 7.07 s, each must stay at least 3 reference mm in from its resting position. A good onset can hide one side slipping back out. The check also follows the longest rest edge of each brow ribbon triangle, since a single hair can stretch without making the brow much taller.
 
 The [pucker check](../scripts/check_pucker.py) follows the same points on each cheek in a full pucker and a rounded vowel. It subtracts a relaxed pose at the same jaw angle. Over each 4 mm section beyond the mouth corners, the ends may differ in forward motion by up to 0.8 mm. The middle must stay within 0.15 mm of their average. These limits catch a groove that runs sideways from the lips.
 

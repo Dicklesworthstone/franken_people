@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -34,6 +35,43 @@ class Poses:
     def get(self, name):
         file, i, key = self.at[name]
         return self.heads[file].pose(i), key
+
+
+def check_corners():
+    """The same chart sites must survive a different draw order and a duplicated edge."""
+    left = dict(vertex=0, source=101, restMm=[23.4, -89.7, 1619.])
+    right = dict(vertex=2, source=202, restMm=[-23.4, -89.7, 1619.])
+
+    def mouth(*parts):
+        head = check.Head.__new__(check.Head)
+        head.skin = list(range(len(parts)))
+        head.meshes = {i: SimpleNamespace(corners=marks, faces=np.array([[0, 1, 2]]),
+                                         points=np.array([[.017, 1.6, .09], [0., 1.6, .1], [-.02, 1.6, .09]]))
+                       for i, marks in enumerate(parts)}
+        return head.mouth
+
+    ids, sites = mouth(dict(left=left, right=right))
+    assert ids == [0, 2]
+    assert mouth(dict(right=right), dict(left=left)) == ([3, 2], sites)
+    assert mouth(dict(right=right), dict(left=left, right=right))[1] == sites
+    for damaged, message in [
+        ({}, "missing authored"),
+        (dict(left=dict(left, vertex=-1), right=right), "missing left"),
+        (dict(left=right, right=left), "wrong left"),
+        (dict(left=dict(left, source=202), right=right), "coincident"),
+    ]:
+        try:
+            mouth(damaged)
+        except check.Fault as error:
+            assert message in str(error), error
+        else:
+            raise AssertionError(f"accepted {damaged}")
+    try:
+        mouth(dict(left=left, right=right), dict(left=dict(left, vertex=1)))
+    except check.Fault as error:
+        assert "conflicting left" in str(error)
+    else:
+        raise AssertionError("accepted two left corners")
 
 
 def check_pockets():
@@ -171,6 +209,7 @@ def check_fold_patches():
 def main(folder):
     poses = Poses(folder)
     skin, rest = poses.skin, poses.rest
+    check_corners()
     check_pockets()
     check_ray_windows()
     check_fold_patches()
@@ -346,6 +385,19 @@ def main(folder):
             continue
         expect("smile that ends in one frame", "lost the held smile", check.played(replaced))
         print(json.dumps(dict(damage="return to rest", speed_mm_s=row["speed"], speed_fault=bool(found))))
+
+    # Keep a good onset and the other corner, but let one side slip
+    # during the rounded vowel. The order check alone misses this.
+    oo = [i for i, r in enumerate(poses.frames) if 6.93 <= r["time_s"] <= 7.06]
+    assert oo
+    for side in range(2):
+        changed = poses.frames.copy()
+        index = oo[len(oo) // 2]
+        row = changed[index]
+        corners = row["corners"].copy()
+        corners[side] = [corners[side][0], -2.9]
+        changed[index] = dict(row, corners=corners)
+        expect(f"lost oo on side {side}", "lost the held oo", check.played(changed))
 
     # Keep a separate speed control on the shorter interval just before
     # the hold. The endpoints and timestamps come from the same GLB.

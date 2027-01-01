@@ -9,6 +9,7 @@ use super::{
 use crate::{
     Body, Point,
     basis::Region,
+    face::MOUTH_CORNER_MM,
     gltf::{Buffer, element_bytes, y_up},
     math::{add, cross, dot, length, mul, normals, sub, unit},
 };
@@ -140,6 +141,21 @@ pub(super) struct Drawn {
     pub bends: Vec<Bend>,
 }
 
+// Use the same landmark as the mouth-width fit. Pick the material point
+// before fitting, skinning, and making copies at atlas and animation seams.
+fn mouth_corners(rest_mm: &[Point]) -> [usize; 2] {
+    let [x, y, z] = MOUTH_CORNER_MM;
+    [x, -x].map(|side| {
+        let distance = |i: usize| {
+            let d = sub(rest_mm[i], [side, y, z]);
+            dot(d, d)
+        };
+        (0..rest_mm.len())
+            .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+            .expect("the face has vertices")
+    })
+}
+
 /// One draw for each section of a part, and two more for the skin of it that facial actions move.
 /// On a welded figure the skin takes its place and its normals from the joined surface, and stops at
 /// the cut.
@@ -181,6 +197,7 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
         coords = from.iter().map(|&i| coords[i]).collect();
     }
     let skull = primary.vertices;
+    let corners = (kind == Surface::Face).then(|| mouth_corners(&part.rest_mm[..skull]));
     let colour = |i: usize| {
         let p = part.rest_mm[i];
         let colour = skin.at(kind, p, part.landmarks[i]);
@@ -276,11 +293,20 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
         }
         let (component, bytes) = element_bytes(&indices, used.len());
         let idx = data.write(&bytes, "SCALAR", component, indices.len(), Some(34963));
-        let primitive = json!({
+        let mut primitive = json!({
             "attributes": attr, "indices": idx, "material": kind.material(),
             "extras": {"part": s.name}
         });
         let order = from().collect::<Vec<_>>();
+        if let Some(pair) = corners {
+            for (side, source) in ["left", "right"].into_iter().zip(pair) {
+                if let Some(vertex) = order.iter().position(|&i| i == source) {
+                    primitive["extras"]["mouthCorners"][side] = json!({
+                        "vertex": vertex, "source": source, "restMm": part.rest_mm[source]
+                    });
+                }
+            }
+        }
         let shapes = match look.lift {
             Some(lift) => Shapes::fold(lift, body, part, &mapped, &order, data),
             None => Shapes::of(&bends, &order, data),
@@ -296,6 +322,23 @@ pub(super) fn primitives(body: &Body, part: &Part, look: &Look, data: &mut Buffe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouth_width_follows_two_distinct_points_on_the_original_skin() {
+        let face = super::super::pack::parts()
+            .unwrap()
+            .iter()
+            .find(|part| part.sections[0].name == "face")
+            .unwrap();
+        let points = &face.rest_mm[..face.sections[0].vertices];
+        let pair = mouth_corners(points);
+        let [x, y, z] = MOUTH_CORNER_MM;
+        for (i, side) in pair.into_iter().zip([x, -x]) {
+            assert!(length(sub(points[i], [side, y, z])) < 1.5);
+        }
+        let [left, right] = pair.map(|i| points[i]);
+        assert_eq!(mouth_corners(&[right, [0., y, z], left]), [2, 0]);
+    }
 
     /// A viewer builds the third axis from the normal, the tangent and its sign. It has to point
     /// up the image, or relief is lit as if it were turned inside out along that axis.

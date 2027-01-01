@@ -14,6 +14,7 @@ a surface. They are no measure of tissue or force, and no substitute for looking
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import cached_property
 from hashlib import sha256
 from itertools import combinations
 import json
@@ -165,6 +166,7 @@ class Mesh:
         only,=mesh["primitives"]
         get=lambda k:file.table(only["attributes"][k])
         self.name=mesh.get("name")
+        self.corners=only.get("extras",{}).get("mouthCorners",{})
         self.points=get("POSITION").astype(float)
         self.faces=file.table(only["indices"]).reshape(-1,3).astype(int)
         self.joints=get("JOINTS_0").astype(int)
@@ -239,6 +241,38 @@ class Head:
         self.skin=[n for n in self.meshes if n=="face" or n.startswith("face_moving")]
         self.teeth=crowns(where.values())
         self.names=[*self.skin,*OTHERS,*self.teeth]
+
+    @cached_property
+    def mouth(self):
+        """Joined input indices and stable identities of the two authored corners.
+
+        A different set of actions can split the skin differently. Accept
+        copies of the same bind vertex, never two competing material sites.
+        """
+        indices,sites={},{}
+        offset=0
+        for name in self.skin:
+            mesh=self.meshes[name]
+            need(isinstance(mesh.corners,dict),f"{name}: malformed mouth corners")
+            for side,mark in mesh.corners.items():
+                need(side in ("left","right") and isinstance(mark,dict),f"{name}: invalid corner {side}")
+                i,source,p=(mark.get(k) for k in ("vertex","source","restMm"))
+                need(type(i) is int and 0<=i<len(mesh.points) and (mesh.faces==i).any(),
+                     f"{name}: missing {side} corner vertex")
+                need(type(source) is int and source>=0 and isinstance(p,list) and len(p)==3
+                     and all(type(x) in (int,float) for x in p),f"{name}: invalid {side} corner source")
+                # The mouth-width landmark in the native Sculta chart, before fitting.
+                x=23.4 if side=="left" else -23.4
+                need(np.linalg.norm(np.subtract(p,[x,-89.7,1619.]))<1.5,
+                     f"{name}: wrong {side} mouth landmark")
+                site=dict(source=source,rest_mm=p,bind_m=mesh.points[i].tolist())
+                need(sites.setdefault(side,site)==site,f"{name}: conflicting {side} mouth corners")
+                indices[side]=offset+i
+            offset+=len(mesh.points)
+        need(len(sites)==2,"missing authored mouth corners")
+        need(sites["left"]["source"]!=sites["right"]["source"]
+             and sites["left"]["bind_m"]!=sites["right"]["bind_m"],"coincident mouth corners")
+        return [indices["left"],indices["right"]],sites
 
     def jaw(self,key):
         """Opening of the jaw in degrees."""
@@ -496,7 +530,10 @@ class Skin:
         self.lean=1/np.sqrt(1+a*a+b*b)
         self.brow=strands(head.meshes["brows"],rest["brows"])
         self.brow_edges,self.brow_lengths=brow_edges(head.meshes["brows"],self.brow,self.brows)
-        self.corners=[int(np.argmin(np.linalg.norm(self.rest-[x,-84.,1617.5],axis=1))) for x in (24.,-24.)]
+
+    @cached_property
+    def corners(self):
+        return self.back[self.head.mouth[0]]
 
     def join(self,posed):
         """Points of the joined skin, and the widest gap between points that were one at rest."""
@@ -803,6 +840,10 @@ def smile(row):
     return min(up for up,_ in row["corners"])>=4 and min(out for _,out in row["corners"])>=3
 
 
+def rounded(row):
+    return max(out for _,out in row["corners"])<=-3
+
+
 # What the motion shows, in this order.
 PARTS=[
     ("blink",lambda r:shut(r)),
@@ -810,7 +851,7 @@ PARTS=[
     ("frown",lambda r:max(up for up,_ in r["corners"])<=-2),
     ("second blink",lambda r:shut(r)),
     ("ah",lambda r:r["open"]>=5),
-    ("oo",lambda r:max(out for _,out in r["corners"])<=-3),
+    ("oo",rounded),
     ("ee",lambda r:min(out for _,out in r["corners"])>=3),
     ("rest at the end",lambda r:max(abs(v) for c in r["corners"] for v in c)<=.1 and not shut(r)),
 ]
@@ -823,15 +864,16 @@ def shut(row):
 def played(rows):
     """The parts of the motion must come in order, and its two blinks take their time."""
     at,bad=0,[]
-    # Both corner pulls in the face demonstration hold from 1.3 + .685
-    # to 1.3 + .685 + .9 s. A small face can lose the whole smile in a
-    # single frame without reaching the speed of a closing lid.
-    held=[r for r in rows if np.float32(1.985)<=r["time_s"]<=np.float32(2.885)]
-    if not held:
-        bad.append("face motion: no samples of the held smile")
-    for r in held:
-        if not smile(r):
-            bad.append(f"face motion: lost the held smile at {r['time_s']:.4f} s")
+    # One good key on the way into an expression can pass the order
+    # check even if one side lets go during the hold. Compare times
+    # at the precision of the samples stored in glTF.
+    for name,here,begin,end in (("smile",smile,1.985,2.885),("oo",rounded,6.92,7.07)):
+        held=[r for r in rows if np.float32(begin)<=r["time_s"]<=np.float32(end)]
+        if not held:
+            bad.append(f"face motion: no samples of the held {name}")
+        for r in held:
+            if not here(r):
+                bad.append(f"face motion: lost the held {name} at {r['time_s']:.4f} s")
     for name,here in PARTS:
         found=next((i for i in range(at,len(rows)) if here(rows[i])),None)
         if found is None:
@@ -1025,10 +1067,15 @@ def main():
         glb.append(film.result())
     load(glb[:1],ACTIONS)
     head,skin=HEADS[glb[0]]
+    def samples(path):
+        h=head if path==glb[0] else Head(path)
+        need(h.mouth[1]==head.mouth[1],f"{path.name}: mouth corners changed between clips")
+        return len(h.times)
     for path,keys in zip(glb,clips):
-        times=len(Head(path).times) if path!=glb[0] else len(head.times)
+        times=samples(path)
         need(times==len(keys),f"{times} samples for {len(keys)} poses in {path.name}")
     film=Head(glb[-1])
+    need(film.mouth[1]==head.mouth[1],"mouth corners changed in face motion")
     clips.append([(f"{FILM}{t:.3f} s",film.jaw(i),{}) for i,t in enumerate(film.times)])
     jobs=[(path,i,key) for path,keys in zip(glb,clips) for i,key in enumerate(keys)
           if i or path in (glb[0],glb[-1])]
@@ -1053,7 +1100,7 @@ def main():
     version=run(args.program,"--version").strip()
     need(sha256(args.program.read_bytes()).hexdigest()==digest,"people executable changed during study")
     report=dict(command=sys.argv,program=str(args.program),version=version,example=args.example,
-                program_sha256=digest,
+                program_sha256=digest,mouth_corners=head.mouth[1],
                 files={g.name:dict(sha256=sha256(g.read_bytes()).hexdigest(),poses=k)
                        for g,k in zip(glb,clips)},units="mm",
                 limits=LIMITS,sink_limits={k:v[0] for k,v in BONE.items()},
