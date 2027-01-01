@@ -408,6 +408,90 @@ try {
   });
   assert.deepEqual(traced,[561,561]);
 
+  // A small receiver looking at the inside of a lit sheet. The
+  // camera looks through the back face. A second sheet with the other
+  // winding hides the receiver from the camera, as a closing lid does.
+  const indirect=await page.evaluate(async()=>{
+    const T=await import('three/webgpu');
+    const {createTracer,eyeSamples}=await import('/bounce.mjs');
+    const {illuminateChart}=await import('/cornea.mjs');
+    const {spread}=await import('/exposure.mjs');
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+    camera.position.z=1;
+    camera.updateMatrixWorld();
+    const mesh=new T.Mesh(new T.PlaneGeometry(.01,.01),new T.MeshStandardMaterial());
+    mesh.receiveShadow=true;
+    const wall=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshStandardMaterial());
+    wall.receiveShadow=true;
+    wall.position.z=.003;
+    wall.rotation.x=Math.PI;
+    scene.add(mesh,wall);
+    const uv=mesh.geometry.attributes.uv;
+    uv.setXY(0,.5,.5);
+    const site={uv},cells=new Map([[mesh,site]]);
+    const read=()=>{
+      const cast=createTracer(scene,cells);
+      return eyeSamples(site,camera,cast,spread(5),96,(hit,x,y,r,sum)=>{
+        if(hit.normal.z>-.999)throw Error('light from the wrong side');
+        for(let c=0;c<3;c++)sum[c]+=hit.share[c]*[.5,.25,.125][c];
+      });
+    };
+    const lit=read();
+    wall.rotation.x=0;
+    const covered=read();
+    wall.rotation.x=Math.PI;
+    // Keep the receiver until the *entire* chart leaves the guard
+    // plane. Turning off shadow reception must not reuse its last pose.
+    const guard=2*Math.tan(camera.fov*Math.PI/360);
+    camera.position.x=guard+.001;
+    camera.updateMatrixWorld();
+    const edge=read();
+    camera.position.x=guard+.1;
+    camera.updateMatrixWorld();
+    const outside=read();
+    camera.position.x=0;
+    camera.updateMatrixWorld();
+    mesh.receiveShadow=false;
+    const missing=read();
+    mesh.receiveShadow=true;
+    const restored=read();
+    const data=new Uint8Array(4*128*128),pixel=4*(64*128+64);
+    data.set([128,64,255,255],pixel);
+    const page=new T.DataTexture(data,128,128);
+    const map=new T.DataTexture(data.slice(),128,128);
+    const paint=samples=>{
+      illuminateChart({page,map},samples);
+      return Array.from(map.image.data.slice(pixel,pixel+4));
+    };
+    // The wet corners have their colour on the vertices. Their maps
+    // must carry light alone. A covered corner must forget all of it.
+    const rim=new T.DataTexture(new Uint8Array(data.length).fill(255),128,128);
+    const readRim=samples=>{
+      illuminateChart({map:rim,radius:6},samples);
+      const texels=rim.image.data;
+      return [pixel,pixel+4*6].map(i=>Array.from(texels.slice(i,i+4)));
+    };
+    const phases=[readRim(lit),readRim(covered),readRim(restored)];
+    const clipped=illuminateChart({page,map},[[.5,.5,7,7,7]]);
+    return {lit,covered,edge,outside,missing,restored,clipped,phases,first:paint(lit),dark:paint(covered),again:paint(lit),
+      original:Array.from(data.slice(pixel,pixel+4))};
+  });
+  assert.deepEqual(indirect.lit,[[.5,.5,.5,.25,.125]]);
+  assert.deepEqual(indirect.edge,indirect.lit);
+  assert.deepEqual(indirect.outside,[]);
+  assert.deepEqual(indirect.missing,[]);
+  assert.deepEqual(indirect.restored,indirect.lit);
+  assert.equal(indirect.clipped,2);
+  assert.deepEqual(indirect.covered,[]);
+  assert.deepEqual(indirect.first,[92,30,99,255]);
+  assert.deepEqual(indirect.dark,[0,0,0,255]);
+  assert.deepEqual(indirect.again,indirect.first);
+  assert.deepEqual(indirect.original,[128,64,255,255]);
+  const blank=[0,0,0,255];
+  assert.deepEqual(indirect.phases[0],[[188,137,99,255],blank]);
+  assert.deepEqual(indirect.phases[1],[blank,blank]);
+  assert.deepEqual(indirect.phases[2],indirect.phases[0]);
+
   // Two independently lit patches. Importance selection leaves three
   // lamps on one and only one on the other. The retained patches are
   // wide enough to cap the irradiance even at this 12 mm distance.
