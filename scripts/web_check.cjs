@@ -50,7 +50,7 @@ async function warnings(model,person,fit,motion){
 }
 // Compare the fitted surface in metres, before skinning. Native and
 // Wasm builds can round differently even for the same input document.
-function surface(bytes,fit){
+function unpack(bytes){
     const file=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     assert.equal(file.toString('ascii',0,4),'glTF');
     assert.equal(file.readUInt32LE(4),2);
@@ -58,6 +58,11 @@ function surface(bytes,fit){
     const end=20+file.readUInt32LE(12);
     const doc=JSON.parse(file.toString('utf8',20,end));
     assert.equal(end+8+file.readUInt32LE(end),file.length);
+    return {file,end,doc};
+}
+
+function surface(bytes,fit){
+    const {file,end,doc}=unpack(bytes);
     assert.equal(doc.asset.extras.shapeBasis,fit.basis_sha256);
     assert.equal(doc.meshes.length,1);
     assert.equal(doc.meshes[0].primitives.length,1);
@@ -198,6 +203,36 @@ async function portraitTarget(model,i){
     await verify(model.portrait(down),i+'-portrait-down');
 }
 
+async function fists(model,i){
+    // Stagger the fists so each knuckle target has to be present on
+    // its own. Keep the thumb separate from the long-finger curl.
+    const keys=[[],['left'],['left','right'],['right'],[]].map((sides,k)=>{
+        const angles_deg={};
+        for(const side of sides){
+            for(const digit of ['index','middle','ring','little'])angles_deg[side+'.'+digit]=90;
+            angles_deg[side+'.thumb']=40;
+        }
+        return {time_s:k*.25,pose:{support:'free',angles_deg}};
+    });
+    const bytes=model.animate(JSON.stringify({keys,easing:'linear'}),1,24);
+    await verify(bytes,i+'-fists');
+    const {doc}=unpack(bytes);
+    const mesh=doc.meshes[0];
+    const names=mesh.extras.targetNames;
+    const weights=doc.animations[0].channels.find(c=>c.target.path==='weights');
+    assert(weights);
+    const sampler=doc.animations[0].samplers[weights.sampler];
+    for(const side of ['L','R']){
+        const index=names.indexOf('Knuckles.'+side);
+        assert(index>=0);
+        const target=mesh.primitives[0].targets[index];
+        for(const key of ['POSITION','NORMAL']){
+            assert(doc.accessors[target[key]].sparse.count>0);
+        }
+    }
+    assert.equal(doc.accessors[sampler.output].count,25*names.length);
+}
+
 function openAtlas(options){
     assert.equal(options.anatomy.bytes,atlas.length);
     assert.equal(options.anatomy.sha256,hash(atlas));
@@ -284,6 +319,7 @@ async function exercises(library){
             if(i<2){
                 elbowStops(model,fit);
                 await portraitTarget(model,i);
+                await fists(model,i);
             }
             for(const pose of ['stand','piano']){
                 const bytes=model.pose(pose);

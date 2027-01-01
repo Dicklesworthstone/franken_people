@@ -1,4 +1,4 @@
-//! Pose-space displacements for the hips, knees, shoulders and elbows. The fields are
+//! Pose-space displacements for the hips, knees, shoulders, elbows and fingers. The fields are
 //! evaluated in material coordinates before the joint palette is applied.
 //! These artistic correctives limit volume loss, without enforcing constant
 //! volume or modelling a tissue constitutive law.
@@ -15,6 +15,7 @@ mod elbow;
 mod flank;
 mod hip;
 mod knee;
+mod knuckle;
 mod shoulder;
 pub(crate) use elbow::contact::{CEILING_DEG as ELBOW_MAX_DEG, measure as measure_elbow};
 pub use elbow::contact::{ElbowLimit, ElbowSection};
@@ -83,11 +84,14 @@ pub(crate) const NAMES: [&str; BREATH[1] + 1] = [
     "ClaspRollPos.R",
     "ClaspRollArc.L",
     "ClaspRollArc.R",
+    "Knuckles.L",
+    "Knuckles.R",
     "Ribs",
     "Belly",
 ];
 /// Channels whose weight is a volume of air in litres.
-pub(crate) const BREATH: [usize; 2] = [ROLL + 2 * elbow::CHANNELS, ROLL + 2 * elbow::CHANNELS + 1];
+pub(crate) const BREATH: [usize; 2] = [KNUCKLE[1] + 1, KNUCKLE[1] + 2];
+pub(crate) const KNUCKLE: [usize; 2] = [ROLL + 2 * elbow::CHANNELS, ROLL + 2 * elbow::CHANNELS + 1];
 pub(crate) type Channels = [f64; NAMES.len()];
 /// The first shoulder channel. Two follow for each elevation, then those of an arm at the flank
 /// and two per clavicle elevation and per elbow bend.
@@ -102,6 +106,7 @@ pub(crate) const ROLL: usize = ELBOW + 2 * elbow::BEND.len();
 #[derive(Default)]
 pub(crate) struct Bends {
     knees: OnceLock<Knees>,
+    knuckles: OnceLock<Pair>,
     hips: OnceLock<Pair>,
     shoulders: [OnceLock<Pair>; shoulder::REACH.len()],
     flanks: OnceLock<Pair>,
@@ -241,6 +246,8 @@ impl Body {
         let mut output = [0.; NAMES.len()];
         output[..4].copy_from_slice(&self.flexion_weights(frame));
         for (side, joint) in [4, 24].into_iter().enumerate() {
+            output[KNUCKLE[side]] =
+                knuckle::weight(frame, [crate::Side::Left, crate::Side::Right][side]);
             let q = frame.local[joint];
             let [bend, fold, deep] = knee::weights((q.x * q.w.signum()).max(0.));
             output[1 + 2 * side] = bend;
@@ -288,6 +295,11 @@ impl Body {
             if w != [0.; 3] {
                 let knees = self.bends.knees.get_or_init(|| Knees::fit(self));
                 knees.apply(out.to_mut(), side, w);
+            }
+            let closing = weights[KNUCKLE[side]];
+            if closing != 0. {
+                let field = self.bends.knuckles.get_or_init(|| knuckle::fit(self));
+                field.apply(out.to_mut(), side, closing);
             }
             let groin = [gl, gr][side];
             if groin != 0. {

@@ -1,4 +1,4 @@
-//! Normal morphs for the same hip, knee and shoulder channels as the surface.
+//! Normal morphs for the same pose channels as the surface.
 //! A blend of joint rotations misses the spatial change of weights across a fold.
 //! Measure the normals *after* skinning the reference bends, then express them
 //! before skinning so an ordinary glTF viewer can reproduce them.
@@ -6,8 +6,8 @@ use crate::{
     Body, Frame, JOINTS, Point, Side, Support,
     basis::Region,
     flexion::{
-        BREATH, COLLAR, ELBOW, FLANK, NAMES, REACH, ROLL, TURN, elbow_reference, flank_reference,
-        knee_knots, reach_reference, rolled,
+        BREATH, COLLAR, ELBOW, FLANK, KNUCKLE, NAMES, REACH, ROLL, TURN, elbow_reference,
+        flank_reference, knee_knots, reach_reference, rolled,
     },
     math::{Q, add, axis, cross, dot, mul, normals, rot, sub, unit},
     rig::{TRUNK, inverse},
@@ -216,7 +216,7 @@ impl Body {
         // Add only what the two forearm joints change when the palm
         // turns. Subtract the same bend with zero turn, even in the
         // straight arm, whose bind pose has a small bend of its own.
-        for (station, start) in (ROLL..BREATH[0]).step_by(6).enumerate() {
+        for (station, start) in (ROLL..KNUCKLE[0]).step_by(6).enumerate() {
             let bent = |degrees| {
                 let mut local = vec![Q::identity(); JOINTS];
                 for side in [Side::Left, Side::Right] {
@@ -249,6 +249,21 @@ impl Body {
             if let Some(field) = correction {
                 split(arc, &field, false);
             }
+        }
+
+        if used(KNUCKLE) {
+            // Sample the same four curled fingers as the skin corrective.
+            // A separate thumb rotation should not be baked into this field.
+            let mut local = vec![Q::identity(); JOINTS];
+            let grip = crate::hand::Digits {
+                thumb: [0.; 4],
+                fingers: [[72., 90., 58.5]; 4],
+            };
+            for side in [Side::Left, Side::Right] {
+                self.bend_digits(side, &grip, &mut local);
+            }
+            let pose = self.forward(local, Support::Free, [0.; 3]);
+            split(KNUCKLE, &self.normal_delta(&pose, &rest), false);
         }
 
         for channel in BREATH {

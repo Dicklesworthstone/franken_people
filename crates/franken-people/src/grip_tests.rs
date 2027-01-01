@@ -111,6 +111,38 @@ fn turned_over(b: &Body, frame: &Frame, side: Side) -> usize {
 }
 
 #[test]
+fn a_fist_brings_the_thumb_close_without_burying_the_index() {
+    for desc in [
+        "28y man 180cm 78kg",
+        "26y woman 165cm 60kg",
+        "28y woman 175cm 50kg",
+        "28y man 178cm 130kg",
+        "8y boy 128cm 26kg",
+    ] {
+        let b = fit(desc);
+        let mut pose = Pose::preset("stand").unwrap();
+        pose.edit("right.pronate=40").unwrap();
+        pose.edit("abduct=15").unwrap();
+        pose.edit("thumb=40").unwrap();
+        for name in ["index", "middle", "ring", "little"] {
+            pose.edit(&format!("{name}=90")).unwrap();
+        }
+        let frame = b.pose(&pose).unwrap();
+        for side in [Side::Left, Side::Right] {
+            let (gap, depth) = skins(&b, &frame, side, 0);
+            // Nearest vertices in mm, not a promise of fingertip
+            // contact. A raised thumb could pass the depth test alone.
+            let span_mm = 1000. * b.palm_length(side);
+            assert!(
+                gap < 0.03 * span_mm && depth == 0.,
+                "{desc} {side:?} gap {gap} depth {depth}"
+            );
+            assert_eq!(turned_over(&b, &frame, side), 0, "{desc} {side:?}");
+        }
+    }
+}
+
+#[test]
 fn the_web_of_the_thumb_does_not_turn_over() {
     for desc in PEOPLE {
         let b = fit(desc);

@@ -132,11 +132,54 @@ impl Body {
         }
     }
 
+    /// A thumb coming over four curled fingers has to clear their backs
+    /// before it can lie against them. This is an authored path for a
+    /// coordinated fist, in degrees. It does not solve arbitrary contacts.
+    fn fist_base(&self, side: Side, d: &Digits, length: f64) -> [f64; 2] {
+        let [across, lift, mcp, ip] = d.thumb;
+        // A straight finger, or open tips in a pinch leave the base joint under direct control.
+        let (curl, tips) = d
+            .fingers
+            .iter()
+            .fold((90_f64, 90_f64), |(bend, end), &[knuckle, middle, tip]| {
+                (bend.min(knuckle).min(middle), end.min(tip))
+            });
+        let thumb = 0.5 * (mcp / 0.75 + ip);
+        let closing =
+            smooth(tips, 27., 39.) * smooth(curl, 20., 33.) * smooth(thumb.max(across), 2., 15.);
+        if closing == 0. {
+            return [across, lift];
+        }
+        let at = |i: usize| self.joints[side.arm() + i].head_m;
+        // For a given palm length the index is nearer the resting
+        // thumb on a narrow hand. It needs a little more room to pass.
+        let span = dist(at(ROOTS[1]), at(ROOTS[4])) / length;
+        let arch = 22. + 42. * (0.65 - span);
+        // The tip reaches the ring and little fingers before the base
+        // reaches its full sweep on a tightly curled thumb. Leave travel
+        // at the tip and roll the base towards the first knuckle.
+        let room = ACROSS[1] - 24. * smooth(thumb, 33., 63.);
+        let across = across - closing * (across - room).max(0.);
+        let reach = 0.45 * (across.min(34.) - 5.) + 0.36 * (thumb - 40.).max(0.);
+        let over = 2.5 * (1. - smooth(curl, 56., 72.));
+        // An opposed thumb already clears the looser cylindrical grip.
+        // Once it sweeps farther or the fingertips curl under it, leave
+        // the full range for passing the side of the index.
+        let tuck = smooth(across, 22., 27.)
+            .max(smooth(curl, 53., 61.))
+            .max(smooth(thumb, 32., 44.));
+        let ceiling = 26. + (LIFT[1] - 26.) * tuck;
+        let clearance = (arch + reach + over).min(ceiling);
+        [across, lift + closing * (clearance - lift).max(0.)]
+    }
+
     /// Local rotations of the digits and of the two metacarpals that move.
     pub(crate) fn bend_digits(&self, side: Side, d: &Digits, q: &mut [Q]) {
         let base = side.arm();
         let thumb = self.thumb(side);
-        let [across, lift, mcp, ip] = d.thumb;
+        let length = self.palm_length(side);
+        let [_, _, mcp, ip] = d.thumb;
+        let [across, lift] = self.fist_base(side, d, length);
         q[base + 5] = compose(
             compose(axis(thumb.across, across), axis(thumb.lift, lift)),
             axis(thumb.along, turn(across, lift)),
@@ -144,7 +187,6 @@ impl Body {
         q[base + 6] = axis(thumb.bend, mcp);
         q[base + 7] = axis(thumb.bend, ip);
         let HandAxes { line, palm, radial } = self.hand_axes(side);
-        let length = self.palm_length(side);
         let tubercle = add(
             self.joints[base + 4].head_m,
             add(
@@ -157,13 +199,14 @@ impl Body {
             let out = sub(self.joints[root].head_m, tubercle);
             let out = unit(sub(out, mul(palm, dot(out, palm))));
             // A finger that bends alone points straight at the tubercle. Fingers that close
-            // together keep each other halfway.
+            // together fan less as the space between their pads runs out.
             let beside = [k.checked_sub(1), Some(k + 1)]
                 .into_iter()
                 .flatten()
                 .filter_map(|n| d.fingers.get(n))
                 .fold(0_f64, |m, f| m.max(f[0]));
-            let share = 0.5 + 0.5 * smooth(angles[0] - beside, 0., ALONE);
+            let together = 0.5 - 0.075 * smooth(angles[0].min(beside), 54., 69.);
+            let share = together + (1. - together) * smooth(angles[0] - beside, 0., ALONE);
             let bend = cross(unit(mix(line, out, share)), palm);
             for (i, &angle) in angles.iter().enumerate() {
                 q[root + i] = axis(bend, angle);
@@ -210,6 +253,48 @@ mod tests {
             .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
         assert!((high - low - TURN).abs() < 1e-12, "{corners:?}");
         assert_eq!(high, corners[1][1]);
+    }
+
+    #[test]
+    fn only_a_closing_hand_carries_the_thumb_over_the_fingers() {
+        let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
+        for side in [Side::Left, Side::Right] {
+            let length = b.palm_length(side);
+            let rise = |d: &Digits| b.fist_base(side, d, length)[1];
+            for preset in ["stand", "drive", "piano"] {
+                let d = Digits::of(&Pose::preset(preset).unwrap(), side);
+                assert_eq!(rise(&d), d.thumb[1]);
+            }
+            let fist = Digits {
+                thumb: [5., 3., 30., 40.],
+                fingers: [[72., 90., 58.5]; 4],
+            };
+            let carried = rise(&fist);
+            assert!(carried > fist.thumb[1] && carried < LIFT[1]);
+            for k in 0..4 {
+                for j in 0..3 {
+                    let mut uncurled = fist;
+                    uncurled.fingers[k][j] = 0.;
+                    assert_eq!(rise(&uncurled), fist.thumb[1]);
+                }
+            }
+            // A deep, opposed curl on a closed hand runs out of sweep.
+            let against = Digits {
+                thumb: [ACROSS[1], 6., 60., 80.],
+                ..fist
+            };
+            let [sweep, lift] = b.fist_base(side, &against, length);
+            assert!(sweep > 0. && sweep < ACROSS[1]);
+            assert!(lift > 6. && lift <= LIFT[1]);
+            let free = Digits {
+                fingers: [[0.; 3]; 4],
+                ..against
+            };
+            assert_eq!(b.fist_base(side, &free, length), [ACROSS[1], 6.]);
+            for thumb in [[5., LIFT[1], 30., 40.], [0.; 4]] {
+                assert_eq!(rise(&Digits { thumb, ..fist }), thumb[1]);
+            }
+        }
     }
 
     #[test]
