@@ -147,6 +147,45 @@ reach that band. The correction leaves clearance on each side of the
 crease. The control repeats selected poses with corrections removed and must
 detect a failure. Omit `--adults` on both commands for a shorter run.
 
+## Follow one knee through the bend
+
+In the live studio select **Left knee** or **Right knee**. A capture such as
+`--shots knee.L:90:0:3.375,knee.R:-90:0:3.375` follows the corresponding
+lower-leg transform. The shorter `knee` still selects the left side. A
+side-specific view needs that joint in the file.
+
+For the same 20 adults, export a separate knee sequence and measure it in
+Blender. Use fresh output directories. Copy all of `out/knees` between
+machines if necessary. The first command needs the CLI and NumPy. The
+second uses Blender's bundled Python and NumPy.
+
+```sh
+python3 -B scripts/check_knees.py export out/knees --people /path/to/people --jobs 2
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/check_knees.py -- read out/knees out/knee-geometry
+python3 -B scripts/test_knees.py
+```
+
+The file has 48 keys at 8 Hz. Both sides bend together from 0 to 130°
+in 5° steps plus 116°. Next, one knee holds 60° while the other takes
+ten bends including both sides of the 116° transition. Each side must
+refuse 131°. The reader checks the exported hinge rotation against the
+request and measures the angle between the two posed links separately.
+The latter includes their alignment at rest.
+
+Each leg keeps the same triangles within 0.56 thigh lengths of the
+knee at bind, with majority influence from that leg. Self-intersection
+and triangle orientation use the actual surface. For signed volume
+and cross sections, close each open end to the instantaneous centre
+of its rim. The two sets of four sections start from the knee along
+the thigh and calf at 12%, 18%, 24% and 30% of bind thigh length. At
+a deep bend each section keeps the part on its own side of the crease.
+Ratios use the same leg in extension.
+
+The control suppresses only `Knee`, `Fold` and `Deep` on both sides.
+It must expose at least one intersection across the batch. These
+surface measurements describe the sampled poses. They establish
+neither clearance between samples nor any pressure or injury limit.
+
 ## Run a pair
 
 Use a fresh output directory for each executable, a Python environment with NumPy,
