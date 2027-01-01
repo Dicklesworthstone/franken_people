@@ -207,6 +207,16 @@ fn facing(points: &[Point], normal: &[Point], f: &[u32; 3]) -> f64 {
     dot(own, near) / (dot(own, own) * dot(near, near)).sqrt().max(1e-30)
 }
 
+/// Use the direction of the adjacent skin to tell which way a fold faces.
+/// A narrow triangle can still have a reliable orientation.
+fn sound_faces(points: &[Point], rest: &[Point], faces: &[[u32; 3]]) -> Vec<[u32; 3]> {
+    faces
+        .iter()
+        .filter(|f| facing(points, rest, f) > 0.5)
+        .copied()
+        .collect()
+}
+
 /// Least height of a triangle in millimetres.
 fn height(points: &[Point], f: &[u32; 3]) -> f64 {
     let [a, b, c] = f.map(|i| points[i as usize]);
@@ -222,7 +232,7 @@ fn height(points: &[Point], f: &[u32; 3]) -> f64 {
 fn stiffen(
     points: &[Point],
     faces: &[[u32; 3]],
-    flat: &[[u32; 3]],
+    sound: &[[u32; 3]],
     shift: &mut Vec<Point>,
     free: &[bool],
 ) {
@@ -232,7 +242,7 @@ fn stiffen(
     const SLACK: f64 = 0.25;
     const ROUNDS: usize = 8;
     let start = shift.clone();
-    let risky: Vec<_> = flat
+    let risky: Vec<_> = sound
         .iter()
         .filter(|f| f.iter().any(|&i| free[i as usize]) && height(points, f) < THIN)
         .collect();
@@ -296,7 +306,7 @@ fn stiffen(
 fn support_folds(
     points: &[Point],
     faces: &[[u32; 3]],
-    flat: &[[u32; 3]],
+    sound: &[[u32; 3]],
     shift: &mut Vec<Point>,
     hinge: Point,
     opening_deg: f64,
@@ -304,7 +314,7 @@ fn support_folds(
 ) {
     let free: Vec<_> = shift.iter().map(|d| *d != [0.; 3]).collect();
     if opening_deg == 0. {
-        stiffen(points, faces, flat, shift, &free);
+        stiffen(points, faces, sound, shift, &free);
         return;
     }
     let turn = axis([1., 0., 0.], opening_deg);
@@ -317,12 +327,12 @@ fn support_folds(
         .enumerate()
         .map(|(i, &by)| travel(i, by))
         .collect();
-    stiffen(points, faces, flat, &mut motion, &free);
+    stiffen(points, faces, sound, &mut motion, &free);
     // The corner turns through a narrow wedge as the jaw opens.
     // Check its orientation *after* skinning, then transport only the
     // adjustment back into the pre-rotation shape.
     if opening_deg >= 16. {
-        let lip: Vec<_> = flat
+        let lip: Vec<_> = sound
             .iter()
             .copied()
             .filter(|f| {
@@ -402,17 +412,17 @@ fn even(
 fn turn_lining(
     points: &[Point],
     faces: &[[u32; 3]],
-    flat: &[[u32; 3]],
+    sound: &[[u32; 3]],
     half: &[Point],
     shift: &mut [Point],
 ) {
-    turn_surface(points, faces, flat, Some(half), shift, None)
+    turn_surface(points, faces, sound, Some(half), shift, None)
 }
 
 fn turn_surface(
     points: &[Point],
     faces: &[[u32; 3]],
-    flat: &[[u32; 3]],
+    sound: &[[u32; 3]],
     half: Option<&[Point]>,
     shift: &mut [Point],
     mobile: Option<&[bool]>,
@@ -425,7 +435,7 @@ fn turn_surface(
         .enumerate()
         .map(|(i, d)| mobile.map_or(*d != [0.; 3], |mask| mask[i]))
         .collect();
-    let moving: Vec<_> = flat
+    let moving: Vec<_> = sound
         .iter()
         .copied()
         .filter(|f| f.iter().any(|&i| free[i as usize]))
@@ -633,10 +643,12 @@ impl<'a> Acting<'a> {
     /// What every channel does to a part of the head.
     pub(super) fn bends(&self, part: &Part, mapped: &[Point]) -> Vec<Bend> {
         let rest = normals(mapped, &part.faces);
-        let flat: Vec<_> = part
-            .faces
+        let sound = sound_faces(mapped, &rest, &part.faces);
+        // Smooth the broad skin only. Keep the finer folds in the
+        // checks for a turn of the mouth or eyelid lining.
+        let flat: Vec<_> = sound
             .iter()
-            .filter(|f| facing(mapped, &rest, f) > 0.5 && height(mapped, f) > 0.03)
+            .filter(|f| height(mapped, f) > 0.03)
             .copied()
             .collect();
         let bend = |channel: Channel, half: Option<&[Point]>| {
@@ -647,13 +659,13 @@ impl<'a> Acting<'a> {
                 add(p, mul(sub(rot(turn, arm), arm), share(part, i, self.jaw)))
             });
             if let Some(half) = half {
-                turn_lining(mapped, &part.faces, &flat, half, &mut shift);
+                turn_lining(mapped, &part.faces, &sound, half, &mut shift);
             }
             if channel.of_mouth() {
                 support_folds(
                     mapped,
                     &part.faces,
-                    &flat,
+                    &sound,
                     &mut shift,
                     hinge,
                     channel.jaw_deg(),
@@ -891,25 +903,31 @@ mod tests {
 
     #[test]
     fn lining_can_turn_between_two_sound_knots() {
-        let (mut points, faces) = sheet();
-        points[2][1] = 0.05;
-        let half = vec![[0.; 3]; points.len()];
-        let mut full = half.clone();
-        full[1][1] = 0.44;
-        full[2][0] = -0.45;
-        let count = |shift: &[Point], t| {
-            let here: Vec<_> = shift.iter().map(|&d| mul(d, t)).collect();
-            turned(&after(&points, &here), &faces)
-        };
-        assert_eq!(count(&full, 0.), 0);
-        assert_eq!(count(&full, 1.), 0);
-        assert_eq!(count(&full, 0.52), 1);
-        turn_lining(&points, &faces, &faces, &half, &mut full);
-        for t in [0., 0.28, 0.52, 0.68, 1.] {
-            assert_eq!(count(&full, t), 0);
-        }
-        for i in [0, 3, 4] {
-            assert_eq!(full[i], [0.; 3]);
+        // Include a lining fold below the smoothing cut-off. The endpoints
+        // agree on the winding even if the interpolation passes through zero.
+        for (height_mm, rise_mm) in [(0.05, 0.44), (0.005, 0.044)] {
+            let (mut points, faces) = sheet();
+            points[2][1] = height_mm;
+            let half = vec![[0.; 3]; points.len()];
+            let mut full = half.clone();
+            full[1][1] = rise_mm;
+            full[2][0] = -0.45;
+            let count = |shift: &[Point], t| {
+                let here: Vec<_> = shift.iter().map(|&d| mul(d, t)).collect();
+                turned(&after(&points, &here), &faces)
+            };
+            assert_eq!(count(&full, 0.), 0);
+            assert_eq!(count(&full, 1.), 0);
+            assert_eq!(count(&full, 0.52), 1);
+            let sound = sound_faces(&points, &normals(&points, &faces), &faces);
+            assert!(sound.contains(&faces[0]));
+            turn_lining(&points, &faces, &sound, &half, &mut full);
+            for t in [0., 0.28, 0.52, 0.68, 1.] {
+                assert_eq!(count(&full, t), 0);
+            }
+            for i in [0, 3, 4] {
+                assert_eq!(full[i], [0.; 3]);
+            }
         }
     }
 
@@ -932,7 +950,9 @@ mod tests {
         let push = vec![[0.; 3], [0.; 3], [0., -0.02, 0.], [0.; 3], [0.; 3]];
         assert_eq!(turned(&after(&points, &push), &faces), 1);
         let mut shift = push.clone();
-        support_folds(&points, &faces, &faces, &mut shift, [0.; 3], 0., |_| 0.);
+        let sound = sound_faces(&points, &normals(&points, &faces), &faces);
+        assert!(height(&points, &faces[0]) < 0.03 && sound.contains(&faces[0]));
+        support_folds(&points, &faces, &sound, &mut shift, [0.; 3], 0., |_| 0.);
         assert_eq!(turned(&after(&points, &shift), &faces), 0);
         // Points that the shape leaves alone stay.
         assert!([0, 1, 3, 4].iter().all(|&i| shift[i] == [0.; 3]));
