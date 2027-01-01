@@ -887,7 +887,18 @@ python3 scripts/test_face.py out/face-man
 python3 scripts/check_pucker.py target/release/people out/pucker
 ```
 
-The [face check](../scripts/check_face.py) exports 868 poses: every action, every pair at half and full strength, 22 common groups of three and 17 whole expressions. It also takes every frame of the `face` motion, whose parts have to come in their order. It applies the shapes and joints itself and looks at the skin that comes out.
+The [face check](../scripts/check_face.py) exports 952 poses covering every action, every pair at half and full strength, groups of three and whole expressions. It also takes every frame of the `face` motion, whose parts have to come in their order. It applies the shapes and joints itself and looks at the skin that comes out.
+
+When a triangle turns against its neighbours, `fold_patches` lists the
+affected triangles by patch. The numbers index the joined skin in this
+export, starting at zero. Two turned triangles belong to the same patch
+if they share a vertex or a chain of turned triangles connects them.
+`rest_mm` and `posed_mm` give the mean of the triangle centres in the
+reference head frame before and after the action. Positive X is the
+person’s left. Use these positions to find the fold. The overall
+`fold_at` can land on the nose when both cheeks fold. The separate
+`thin_fold_patches` list locates warnings on triangles at most 0.03
+reference mm high at rest. Those warnings do not count as ordinary folds.
 
 Run it again with `--example woman` in a fresh folder for the second fit. Set `--jobs 2` to limit memory use. The check recovers rest from the bind transforms, since the first frame may already be moving. It traces the gap between the lips out from the centre at five depths relative to the fitted upper incisors. This keeps the trace on the same slit when a line also cuts a pocket above a mouth corner. The lip volume measurement still requires both walls within 15 mm at every sample. Each lid is measured against the globe in that frame. For `lid_follow` on its own, `lid_drop_mm` records the lower and upper edges at the eye axis relative to rest, in that order. Both must move down on the commanded side, the upper one farther. An unmoving eye, a closing blink and movement on the wrong side each fail this check.
 

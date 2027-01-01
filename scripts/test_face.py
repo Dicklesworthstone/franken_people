@@ -108,10 +108,33 @@ def check_slit(skin, rest):
         raise AssertionError("accepted a lip that runs through the head")
 
 
+def check_fold_patches():
+    """Two cheeks can fold together without a single fold on the nose."""
+    class Sheet:
+        # The first and second triangles meet through the last one.
+        faces = np.array([[0, 1, 2], [4, 5, 6], [7, 8, 9], [2, 3, 8], [2, 3, 4]])
+        rest = np.array([[30., 0., 0.], [31., 0., 0.], [30., 0., 1.], [30., 0., 2.],
+                         [31., 0., 2.], [32., 0., 2.], [31., 0., 3.],
+                         [-30., 0., 0.], [-30., 0., 1.], [-31., 0., 0.]])
+
+    points = Sheet.rest.copy()
+    points[:7, 2] += 2.
+    points[7:, 2] -= 1.
+    mask = np.array([True, True, True, False, True])
+    patches = check.fold_patches(Sheet, points, mask)
+    assert [p["triangles"] for p in patches] == [[0, 1, 4], [2]]
+    for p, step in zip(patches, (2., -1.), strict=True):
+        faces = Sheet.faces[p["triangles"]]
+        assert np.array_equal(p["rest_mm"], Sheet.rest[faces].mean((0, 1)))
+        assert np.allclose(np.subtract(p["posed_mm"], p["rest_mm"]), [0., 0., step])
+    assert check.fold_patches(Sheet, points, np.zeros(5, dtype=bool)) == []
+
+
 def main(folder):
     poses = Poses(folder)
     skin, rest = poses.skin, poses.rest
     check_pockets()
+    check_fold_patches()
     check_slit(skin, rest)
     fade = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
 
@@ -171,8 +194,15 @@ def main(folder):
     cheek = np.linalg.norm(skin.rest[skin.faces].mean(1) - [40., -70., 1650.], axis=1)
     a, b, c = skin.faces[np.argmin(np.where(skin.flat, cheek, np.inf))]
     over = 2 * ((skin.rest[b] + skin.rest[c]) / 2 - skin.rest[a])
-    plant("turned triangle", "folded triangles", "rest",
-          lambda p: shift(p, np.flatnonzero(skin.back == a), over))
+    def turn(posed):
+        return shift(posed, np.flatnonzero(skin.back == a), over)
+
+    plant("turned triangle", "folded triangles", "rest", turn)
+    posed, key = poses.get("rest")
+    row = check.measure(skin, turn(posed), key)
+    found = [i for p in row["fold_patches"] for i in p["triangles"]]
+    assert len(found) == len(set(found)) == row["folds"]
+    assert np.argmin(np.where(skin.flat, cheek, np.inf)) in found
 
     # Lips and teeth.
     plant("crossing lips", "lip inside lip", "rest", lambda p: move(p, lambda x, y, z: along(

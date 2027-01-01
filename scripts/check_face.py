@@ -570,6 +570,41 @@ def folds(skin,p,against):
     return int(turned.sum()),where,turned
 
 
+def fold_patches(skin,p,turned):
+    """Locate each reversal on the joined skin, before and after motion.
+
+    A folded strip often alternates with triangles that still face out.
+    Connect triangles through a shared vertex, even across a material seam.
+    """
+    ids=np.flatnonzero(turned).tolist()
+    incident={}
+    for i in ids:
+        for v in skin.faces[i]:
+            incident.setdefault(v,[]).append(i)
+    patches=[]
+    seen=set()
+    for start in ids:
+        if start in seen:
+            continue
+        group=[]
+        pending=[start]
+        seen.add(start)
+        while pending:
+            i=pending.pop()
+            group.append(i)
+            for v in skin.faces[i]:
+                for j in incident.pop(v,()):
+                    if j not in seen:
+                        seen.add(j)
+                        pending.append(j)
+        group.sort()
+        faces=skin.faces[group]
+        patches.append(dict(triangles=group,
+                            rest_mm=skin.rest[faces].mean((0,1)).tolist(),
+                            posed_mm=p[faces].mean((0,1)).tolist()))
+    return patches
+
+
 def lids(skin,posed,p,side,rims=None):
     """Free height of the eye, and the columns in which it shows in two places."""
     mesh,lo,hi,step=skin.globe[side]
@@ -684,7 +719,7 @@ def measure(skin,posed,key):
     name,jaw,strengths=key
     p,torn=skin.join(posed)
     against=facing(p,skin.faces)<0
-    turned,middle,_=folds(skin,p,against)
+    turned,middle,mask=folds(skin,p,against)
     thin=skin.sound&~skin.flat&against
     rims={}
     out=dict(key=name,jaw=jaw,strengths=strengths,torn=torn,folds=turned,fold_at=middle,
@@ -695,6 +730,10 @@ def measure(skin,posed,key):
              sink=sink(skin,p),brow=brow_height(skin,posed),brow_stretch=brow_stretch(skin,posed),
              # Up and outward, left and right.
              corners=[[float(m[2]),float(m[0]*s)] for m,s in zip((p-skin.rest)[skin.corners],(1,-1))])
+    if turned:
+        out["fold_patches"]=fold_patches(skin,p,mask)
+    if out["thin_folds"]:
+        out["thin_fold_patches"]=fold_patches(skin,p,thin)
     if len(strengths)==1 and next(iter(strengths)).split(".")[-1]=="lid_follow":
         out["lid_drop_mm"]={side:([round(r-v,6) for r,v in zip(skin.rims[side],now)] if now else None)
                             for side,now in rims.items()}
