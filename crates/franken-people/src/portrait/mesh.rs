@@ -110,7 +110,18 @@ pub(super) fn seat(body: &Body, p: Point) -> Point {
 
 /// The part on this body's own head, in millimetres.
 pub(super) fn fitted(body: &Body, part: &Part) -> Vec<Point> {
-    part.rest_mm.iter().map(|&p| seat(body, p)).collect()
+    let face = Surface::for_name(&part.sections[0].name) == Surface::Face;
+    let scale = body.shape.eye_scale();
+    part.rest_mm
+        .iter()
+        .map(|&p| {
+            let mut at = seat(body, p);
+            if face {
+                at[1] -= crate::expression::lid_bank(p, scale);
+            }
+            at
+        })
+        .collect()
 }
 
 /// What decides how a part looks on one person in one clip.

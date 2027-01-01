@@ -144,6 +144,15 @@ impl Shape {
         Ok(self)
     }
 
+    fn orbit_scale(&self) -> f64 {
+        self.head * (1. + 0.026 * self.female + 0.115 * self.juvenile)
+    }
+
+    /// Fitted millimetres per authored millimetre at the globe.
+    pub(crate) fn eye_scale(&self) -> f64 {
+        self.height / 1.8 * self.orbit_scale()
+    }
+
     /// Deform the same volumes on the inspection shell, portrait solids
     /// and their joint axes. Preserve an unbroken chart at the eyelids.
     fn cranial(&self, p: Point, neck: Point, authored: Point) -> Point {
@@ -168,7 +177,7 @@ impl Shape {
             centre[2],
         ];
         let eye = self.planes(add(anchor, self.face.shift(anchor)), neck, anchor);
-        let scale = self.head * (1. + 0.026 * self.female + 0.115 * self.juvenile);
+        let scale = self.orbit_scale();
         let rigid = add(eye, mul(sub(authored, pole), scale));
         // Carry the globe, lid banks and the tear lines together. Past
         // the folds blend back into the surrounding socket, brow and cheek.

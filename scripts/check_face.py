@@ -98,7 +98,7 @@ BONE={
 BROW,LID,LIPS=(-8,75,1680,1765),(12,52,1674,1702),(-26,70,1555,1690)
 ACTS={
     "brow_raise_inner":(BROW,4.),"brow_raise_outer":(BROW,4.),"brow_lower":(BROW,3.),
-    "lid_raise":(LID,1.5),"lid_close":(LID,5.),"lid_tighten":(LID,1.5),
+    "lid_raise":(LID,1.5),"lid_follow":(LID,5.),"lid_close":(LID,5.),"lid_tighten":(LID,1.5),
     "cheek_raise":((0,75,1605,1725),4.),"nose_wrinkle":((-8,40,1605,1728),3.),
     "upper_lip_raise":(LIPS,3.),"corner_pull":(LIPS,6.),"corner_depress":(LIPS,4.),
     "dimple":(LIPS,3.),"lip_stretch":(LIPS,4.),"lower_lip_depress":(LIPS,3.),
@@ -435,7 +435,11 @@ class Skin:
             lo,hi=((middle[0]+e[0],middle[2]+e[1]) for e in (lo,hi))
             self.globe[side]=(m,lo,hi,step)
         self.lid={}
-        self.open={side:lids(self,rest,self.rest,side)[0] for side in ("left","right")}
+        self.open={}
+        self.rims={}
+        for side in self.globe:
+            self.open[side]=lids(self,rest,self.rest,side,self.rims)[0]
+            need(self.rims[side] is not None,f"missing centre of resting {side} eye")
         self.front=foremost(self.rest,self.faces,*self.OVER_BONE)
         # Rays outside the silhouette miss, so adjacent infinities
         # have no slope. sink() ignores those non-finite estimates.
@@ -566,7 +570,7 @@ def folds(skin,p,against):
     return int(turned.sum()),where,turned
 
 
-def lids(skin,posed,p,side):
+def lids(skin,posed,p,side,rims=None):
     """Free height of the eye, and the columns in which it shows in two places."""
     mesh,lo,hi,step=skin.globe[side]
     # Reuse the ray grid only while the globe really holds that pose.
@@ -576,6 +580,11 @@ def lids(skin,posed,p,side):
     globe=skin.lid[side][1]
     cover=foremost(p,skin.faces,lo,hi,step)
     seen=np.isfinite(globe)&(globe<cover)
+    if rims is not None:
+        # Track the two margins separately at the eye axis. Free height
+        # alone cannot tell a downward glance from a partial blink.
+        centre=np.flatnonzero(seen[len(seen)//2])
+        rims[side]=[float(lo[1]+j*step[1]) for j in centre[[0,-1]]] if len(centre) else None
     # Every column shows one stretch of the eye. A second one is an eye that pokes through a lid.
     starts=(np.diff(np.pad(seen,((0,0),(1,0))).astype(int),axis=1)>0).sum(1)
     return float(seen.sum(1).max()*step[1]),int((starts>1).sum())
@@ -677,14 +686,18 @@ def measure(skin,posed,key):
     against=facing(p,skin.faces)<0
     turned,middle,_=folds(skin,p,against)
     thin=skin.sound&~skin.flat&against
+    rims={}
     out=dict(key=name,jaw=jaw,strengths=strengths,torn=torn,folds=turned,fold_at=middle,
              thin_folds=int(thin.sum()),overlap=overlap(skin,p),open=opening(skin,p),
              bitten=bitten(skin,posed,p),
              volume={k:float(lip.volume(p)/skin.volume[k])-1 for k,lip in skin.lips.items()},
-             eyes={s:lids(skin,posed,p,s) for s in ("left","right")},
+             eyes={s:lids(skin,posed,p,s,rims) for s in ("left","right")},
              sink=sink(skin,p),brow=brow_height(skin,posed),brow_stretch=brow_stretch(skin,posed),
              # Up and outward, left and right.
              corners=[[float(m[2]),float(m[0]*s)] for m,s in zip((p-skin.rest)[skin.corners],(1,-1))])
+    if len(strengths)==1 and next(iter(strengths)).split(".")[-1]=="lid_follow":
+        out["lid_drop_mm"]={side:([round(r-v,6) for r,v in zip(skin.rims[side],now)] if now else None)
+                            for side,now in rims.items()}
     # An open jaw takes the chin out of the window of this measure.
     if jaw<=6:
         out["step"]=step(skin,p)
@@ -771,6 +784,13 @@ def faults(skin_open,row):
     for side,(free,poke) in row["eyes"].items():
         limit(f"columns of the {side} eye that show twice",poke,LIMITS["poke"],"")
         asked=row["strengths"]
+        if "lid_drop_mm" in row:
+            drop=row["lid_drop_mm"][side]
+            if asked.get("lid_follow") or asked.get(side+".lid_follow"):
+                if drop is None or not 0<drop[0]<drop[1]:
+                    bad.append(f"{row['key']}: wrong follow travel of the {side} lids {drop} mm")
+            elif drop!=[0.,0.]:
+                bad.append(f"{row['key']}: follow moved the uncommanded {side} lids {drop} mm")
         if 1 in (asked.get("lid_close"),asked.get(side+".lid_close")):
             limit(f"free height of the shut {side} eye",free,LIMITS["shut"])
         elif list(asked)==[{"left":"right","right":"left"}[side]+".lid_close"]:

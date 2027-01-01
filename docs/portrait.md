@@ -859,11 +859,12 @@ these checks leaves photographic realism unverified.
 
 ## Move the face
 
-A pose can carry 34 facial actions. Each is named for what it does, and `people limits` lists it with the muscle behind it. Fourteen exist on both sides. Without a side, a name sets both.
+A pose can carry 36 facial actions. Each is named for what it does, and `people limits` lists it with the muscle behind it. Fifteen exist on both sides. Without a side, a name sets both.
 
 ```bash
 people portrait --example woman --express corner_pull=0.8 --express cheek_raise=0.5 -o smile.glb
 people portrait --example man --express left.lid_close=1 --express left.cheek_raise=0.7 -o wink.glb
+people portrait --example woman --set eyes_up=-20 --express lid_follow=0.8 -o glance.glb
 people pose --example man --detail person --express lip_seal=1 --set jaw=5 -o hum.glb
 ```
 
@@ -872,6 +873,8 @@ In a pose or clip file they stand under `"expression"`, as in `{"angles_deg":{"j
 An awake face holds a little tone. With every action at zero the eyes stared, white below the iris, and the corners of the mouth sulked. Every preset but `a-pose` and `t-pose` gives the face `corner_pull` 0.13, `cheek_raise` 0.12, `lid_tighten` 0.12 and `brow_raise_outer` 0.12 on both sides, and `lips_part` 0.1. So do the motions, which start from the presets. The lower lids then meet the lower edge of the iris, and the lips part a little. Blinks still close the lids fully. We chose these strengths by eye on photographs of a man and a woman in portrait light: raising the inner brow looked sad. We found no published value for them. The upper lid gets no `lid_close` at rest. With 0.07 its margin sat 2.7 to 2.9 mm over the middle of the cornea in the example man and woman, as low as in people in their fifties. Without it the margin sits 3.2 to 3.5 mm over it, at the low end of adults of 20 to 49 ([height of the upper lid](references.md#height-of-the-upper-lid)). Any `--express` replaces the tone, and the face motion starts without it.
 
 `people portrait --example woman --motion face -o face.glb` plays a blink, a smile, a frown, a second blink and the lip shapes of "ah", "oo" and "ee". It takes 8 seconds and rests after that if you ask for more. The blinks and the start of the smile have [measured times](references.md#timing-of-the-face).
+
+For a downward glance, `lid_follow` lowers both edges of the opening. The upper lid travels farther. Set it with `eyes_up` when keying the two by hand. [A target or a generated look](looking.md) supplies this movement automatically. `lid_close` takes over as the eye shuts. A wink on one side leaves the other side free to follow the gaze.
 
 Skin slides over the face, brows and lashes ride along, and lids travel over the eye. Two actions that need the same skin share it. A shut eye takes the lid back from `lid_raise`, for example, and `pucker` leaves little of `lip_stretch`. `lip_seal` holds the lips together while the jaw opens by up to 6°. An open jaw also changes the shape of the lips by itself.
 
@@ -885,7 +888,7 @@ python3 scripts/check_pucker.py target/release/people out/pucker
 
 The [face check](../scripts/check_face.py) exports 868 poses: every action, every pair at half and full strength, 22 common groups of three and 17 whole expressions. It also takes every frame of the `face` motion, whose parts have to come in their order. It applies the shapes and joints itself and looks at the skin that comes out.
 
-Run it again with `--example woman` in a fresh folder for the second fit. Set `--jobs 2` to limit memory use. The check recovers rest from the bind transforms, since the first frame may already be moving. It traces the gap between the lips out from the centre at five depths relative to the fitted upper incisors. This keeps the trace on the same slit when a line also cuts a pocket above a mouth corner. The lip volume measurement still requires both walls within 15 mm at every sample. Each lid is measured against the globe in that frame.
+Run it again with `--example woman` in a fresh folder for the second fit. Set `--jobs 2` to limit memory use. The check recovers rest from the bind transforms, since the first frame may already be moving. It traces the gap between the lips out from the centre at five depths relative to the fitted upper incisors. This keeps the trace on the same slit when a line also cuts a pocket above a mouth corner. The lip volume measurement still requires both walls within 15 mm at every sample. Each lid is measured against the globe in that frame. For `lid_follow` on its own, `lid_drop_mm` records the lower and upper edges at the eye axis relative to rest, in that order. Both must move down on the commanded side, the upper one farther. An unmoving eye, a closing blink and movement on the wrong side each fail this check.
 
 | It measures | Limit |
 |---|---|

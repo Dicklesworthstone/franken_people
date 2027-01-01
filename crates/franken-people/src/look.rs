@@ -28,9 +28,8 @@ const EYES_ALONE_DEG: f64 = 15.;
 /// The head starts this much later than the eyes and takes this long.
 const LATE_S: f64 = 0.05;
 const HEAD_S: f64 = 0.5;
-/// Part of the way to full closure, or to a raised lid, by which the lid follows each degree of the
-/// eye. The front of the eye travels 0.21 mm per degree.
-const CLOSE_PER_DEG: f64 = 0.032;
+/// The upper and lower margins follow the eye through the allowed 25 degrees down.
+const FOLLOW_DEG: f64 = 25.;
 const RAISE_PER_DEG: f64 = 0.11;
 
 pub(crate) const NOTE: &str = "Jumps of the eyes have the speed that Guadron and others 2023 measured, and blinks the rate at rest of Bentivoglio and others 1997. Where the eyes go is our choice.";
@@ -248,10 +247,13 @@ fn follow_lids(pose: &mut Pose, blink: f64) {
     for side in ["left", "right"] {
         let of = |name: &str| pose.expression.get(name).copied().unwrap_or(0.);
         let [close, raise] = ["lid_close", "lid_raise"].map(|k| format!("{side}.{k}"));
-        let down = (CLOSE_PER_DEG * -rise).clamp(0., 0.6);
-        let shut = 1. - (1. - of(&close)) * (1. - down) * (1. - blink);
+        let follow = format!("{side}.lid_follow");
+        let down = of(&follow).max((-rise / FOLLOW_DEG).clamp(0., 1.));
+        // An authored wink survives gaze unchanged. A real blink uses
+        // the remaining opening independently on each side.
+        let shut = of(&close) + (1. - of(&close)) * blink;
         let up = (of(&raise) + (RAISE_PER_DEG * rise).max(0.)).min(1.) * (1. - blink);
-        for (name, value) in [(close, shut), (raise, up)] {
+        for (name, value) in [(close, shut), (raise, up), (follow, down)] {
             if value > 0. || pose.expression.contains_key(&name) {
                 pose.expression.insert(name, value);
             }
@@ -459,6 +461,22 @@ mod tests {
     }
 
     #[test]
+    fn looking_down_carries_both_rims_without_counting_as_a_blink() {
+        let mut input = Pose::default();
+        input.edit("eyes_up=-20").unwrap();
+        input.express("left.lid_close=0.25").unwrap();
+        input.express("right.lid_follow=0.9").unwrap();
+        follow_lids(&mut input, 0.);
+        assert_eq!(input.expression["left.lid_follow"], 0.8);
+        assert_eq!(input.expression["right.lid_follow"], 0.9);
+        assert_eq!(input.expression["left.lid_close"], 0.25);
+        assert!(!input.expression.contains_key("right.lid_close"));
+        follow_lids(&mut input, 0.5);
+        assert_eq!(input.expression["left.lid_close"], 0.625);
+        assert_eq!(input.expression["right.lid_close"], 0.5);
+    }
+
+    #[test]
     fn both_eyes_fixate_without_turning_the_head() {
         let b = Body::fit(&parse(EXAMPLE_ADULT).unwrap()).unwrap();
         let eyes = ["left.eye", "right.eye"].map(|key| b.index(key).unwrap());
@@ -500,7 +518,8 @@ mod tests {
                 } else if offset[2] > 0. {
                     assert!(aimed.expression["right.lid_raise"] > 0.);
                 } else {
-                    assert!(aimed.expression["left.lid_close"] > 0.35);
+                    assert_eq!(aimed.expression["left.lid_close"], 0.35);
+                    assert!(aimed.expression["left.lid_follow"] > 0.);
                 }
             }
             assert!(convergence[0] > convergence[1]);

@@ -3,7 +3,7 @@
 use super::{mesh::seat, pack::Part, wet::RING as WET_RING};
 use crate::{
     Body, Point, Sample,
-    expression::{Base, Channel, Fit, brow_moved, channels, lash_turn, moved},
+    expression::{Base, Channel, Fit, Kind, Knot, brow_moved, channels, lash_turn, moved},
     gltf::{Buffer, extra_channel},
     math::{add, arc, axis, cross, dot, mul, normals, rot, sub},
 };
@@ -357,6 +357,136 @@ fn even(
     *shift = best.1;
 }
 
+/// Thin triangles in the recess behind each corner turn through nearly a
+/// right angle during a blink. Correct the last knot against the path from
+/// half closure, including the nearly closed states in which the rows turn
+/// most quickly. The lining should face the same way as the surrounding
+/// skin. Move the smallest amount along the gradient of projected area.
+fn turn_lining(
+    points: &[Point],
+    faces: &[[u32; 3]],
+    flat: &[[u32; 3]],
+    half: &[Point],
+    shift: &mut [Point],
+) {
+    use crate::math::{length, unit};
+    const LIMIT: f64 = 0.12;
+    const PATH: [f64; 8] = [0.28, 0.52, 0.68, 0.78, 0.86, 0.93, 0.98, 1.];
+    let moving: Vec<_> = flat
+        .iter()
+        .copied()
+        .filter(|f| f.iter().any(|&i| shift[i as usize] != [0.; 3]))
+        .collect();
+    let mut bent = points.to_vec();
+    let mut normal = vec![[0.; 3]; points.len()];
+    let mut dirty = vec![true; points.len()];
+    let mut near = dirty.clone();
+    let mut ring = vec![false; points.len()];
+    for f in &moving {
+        for &i in f {
+            ring[i as usize] = true;
+        }
+    }
+    let skin: Vec<_> = faces
+        .iter()
+        .copied()
+        .filter(|f| f.iter().any(|&i| ring[i as usize]))
+        .collect();
+    for _ in 0..60 {
+        // Changing a point changes its neighbours' normals and hence
+        // the facing of any triangle incident on those neighbours.
+        near.fill(false);
+        for f in &skin {
+            if f.iter().any(|&i| dirty[i as usize]) {
+                for &i in f {
+                    near[i as usize] = true;
+                }
+            }
+        }
+        let active: Vec<_> = moving
+            .iter()
+            .copied()
+            .filter(|f| f.iter().any(|&i| near[i as usize]))
+            .collect();
+        ring.fill(false);
+        for f in &active {
+            for &i in f {
+                ring[i as usize] = true;
+            }
+        }
+        let local: Vec<_> = skin
+            .iter()
+            .copied()
+            .filter(|f| f.iter().any(|&i| ring[i as usize]))
+            .collect();
+        for f in &local {
+            for &i in f {
+                ring[i as usize] = true;
+            }
+        }
+        let ids: Vec<_> = ring
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &used)| used.then_some(i))
+            .collect();
+        dirty.fill(false);
+        for t in PATH {
+            for &i in &ids {
+                bent[i] = add(points[i], add(mul(half[i], 1. - t), mul(shift[i], t)));
+                normal[i] = [0.; 3];
+            }
+            for f in &local {
+                let [a, b, c] = f.map(|i| bent[i as usize]);
+                let n = cross(sub(b, a), sub(c, a));
+                for &i in f {
+                    let dst = &mut normal[i as usize];
+                    *dst = add(*dst, n);
+                }
+            }
+            for &i in &ids {
+                normal[i] = unit(normal[i]);
+            }
+            for f in &active {
+                let [a, b, c] = f.map(|i| bent[i as usize]);
+                let n = cross(sub(b, a), sub(c, a));
+                let around = unit(f.iter().fold([0.; 3], |v, &i| add(v, normal[i as usize])));
+                let desired = LIMIT * length(n);
+                let actual = dot(around, n);
+                if actual >= desired {
+                    continue;
+                }
+                let [p, q, r] = f.map(|i| points[i as usize]);
+                let margin = 0.02 * length(cross(sub(q, p), sub(r, p)));
+                let k = sub(around, mul(unit(n), LIMIT));
+                let gradients = [sub(b, c), sub(c, a), sub(a, b)].map(|e| cross(e, k));
+                let free = |i: u32| shift[i as usize] != [0.; 3];
+                let denom = gradients
+                    .iter()
+                    .zip(f)
+                    .filter(|(_, i)| free(**i))
+                    .map(|(&g, _)| dot(g, g))
+                    .sum::<f64>();
+                if denom < 1e-20 {
+                    continue;
+                }
+                let step = 0.74 * (desired.max(margin) - actual) / denom;
+                for (&index, g) in f.iter().zip(gradients) {
+                    let i = index as usize;
+                    if shift[i] != [0.; 3] {
+                        let d = mul(g, step);
+                        bent[i] = add(bent[i], d);
+                        shift[i] = add(shift[i], mul(d, 1. / t));
+                        dirty[i] |= dot(d, d) >= 1e-12;
+                    }
+                }
+            }
+        }
+        if !dirty.iter().any(|&updated| updated) {
+            break;
+        }
+    }
+}
+
 impl<'a> Acting<'a> {
     pub(super) fn new(body: &'a Body, face: &Part, samples: &[Sample]) -> Option<Self> {
         let used = |c: &Channel| samples.iter().any(|s| c.weight(&s.frame.strengths) > 0.);
@@ -375,20 +505,47 @@ impl<'a> Acting<'a> {
     }
 
     /// Fitted displacement in millimetres of every point of a part.
-    fn shifts(&self, channel: Channel, part: &Part) -> Option<Vec<Point>> {
+    fn shifts(&self, channel: Channel, part: &Part, mapped: &[Point]) -> Option<Vec<Point>> {
+        use crate::{face::EYE_CENTRE, shape::smooth};
+        let kind = channel.kind();
+        let orbit =
+            matches!(kind, Kind::Close | Kind::Follow | Kind::Tight | Kind::LidUp).then(|| {
+                let mut centre = EYE_CENTRE;
+                centre[0] *= channel.side();
+                let eye = seat(self.body, centre);
+                (eye, centre[0] / eye[0])
+            });
         let mut any = false;
-        let shifts: Vec<_> = part
+        let shifts = part
             .rest_mm
             .iter()
             .enumerate()
             .map(|(i, &p)| {
-                match moved(self.base, channel, p, (share(part, i, self.jaw), &self.fit)) {
-                    Some(to) => {
-                        any = true;
-                        sub(seat(self.body, to), seat(self.body, p))
+                let Some(to) = moved(self.base, channel, p, (share(part, i, self.jaw), &self.fit))
+                else {
+                    return [0.; 3];
+                };
+                let mut d = sub(seat(self.body, to), seat(self.body, p));
+                if let Some((eye, unit)) = orbit {
+                    // The globe is rigid through the margins. Keep lid action
+                    // inside this person's socket even on a narrow face.
+                    let [x, _, z] = mul(sub(mapped[i], eye), unit);
+                    let across = smooth(x.abs(), 19.1, 16.);
+                    if kind == Kind::Follow && z < 0. {
+                        // Carry the lower bank through the turn of the globe,
+                        // without letting a steep cheek amplify its depth.
+                        let rigid = mul(sub(to, p), self.body.shape.eye_scale());
+                        let a = smooth(z, -3., -6.);
+                        d = mul(
+                            add(mul(d, 1. - a), mul(rigid, a)),
+                            smooth(z, -14., -6.) * across,
+                        );
+                    } else {
+                        d = mul(d, smooth(z.abs(), 13.45, 10.6) * across);
                     }
-                    None => [0.; 3],
                 }
+                any |= d != [0.; 3];
+                d
             })
             .collect();
         any.then_some(shifts)
@@ -403,13 +560,16 @@ impl<'a> Acting<'a> {
             .filter(|f| facing(mapped, &rest, f) > 0.5 && height(mapped, f) > 0.03)
             .copied()
             .collect();
-        let bend = |&channel: &Channel| {
-            let mut shift = self.shifts(channel, part)?;
+        let bend = |channel: Channel, half: Option<&[Point]>| {
+            let mut shift = self.shifts(channel, part, mapped)?;
             let (hinge, turn) = (self.fit.jaw(), axis([1., 0., 0.], channel.jaw_deg()));
             even(mapped, &part.faces, &flat, &mut shift, |i, p| {
                 let arm = sub(p, hinge);
                 add(p, mul(sub(rot(turn, arm), arm), share(part, i, self.jaw)))
             });
+            if let Some(half) = half {
+                turn_lining(mapped, &part.faces, &flat, half, &mut shift);
+            }
             if channel.of_mouth() {
                 support_folds(
                     mapped,
@@ -424,7 +584,34 @@ impl<'a> Acting<'a> {
             }
             Some(Bend::new(channel, part, mapped, &rest, shift))
         };
-        self.active.iter().filter_map(bend).collect()
+        let mut out: Vec<Bend> = Vec::new();
+        for &channel in &self.active {
+            // A clip may contain only the full blink. Its shape must
+            // agree with one exported alongside the half-closed knot.
+            let built;
+            let mut half = None;
+            if channel.kind() == Kind::Close && channel.knot == Knot::Full {
+                let prev = out
+                    .last()
+                    .filter(|b| b.channel.slot == channel.slot && b.channel.knot == Knot::Half);
+                built = if prev.is_none() {
+                    bend(
+                        Channel {
+                            knot: Knot::Half,
+                            ..channel
+                        },
+                        None,
+                    )
+                } else {
+                    None
+                };
+                half = prev.or(built.as_ref()).map(|b| b.shift.as_slice());
+            }
+            if let Some(b) = bend(channel, half) {
+                out.push(b);
+            }
+        }
+        out
     }
 
     /// Shapes of the strands that grow from moving skin. `skip` points come before them.
@@ -460,10 +647,20 @@ impl<'a> Acting<'a> {
                     // Keep the shaft's arc about the globe. The displacement
                     // belongs to the exported lid, even at the corners.
                     let to = moved(self.base, channel, s.rest, (0., &self.fit)).unwrap_or(s.rest);
-                    (
-                        by,
-                        axis([1., 0., 0.], (0.68 * lash_turn(s.rest, to)).to_degrees()),
-                    )
+                    // In downward gaze the shelf slides with the globe.
+                    // Its lashes turn less than during a rolling blink.
+                    let turn = lash_turn(s.rest, to);
+                    let angle = if channel.kind() == Kind::Follow {
+                        // The lower fringe fans forward as the margin
+                        // recedes. Follow the displacement of its pin.
+                        let low =
+                            crate::shape::smooth(s.rest[2] - crate::face::EYE_CENTRE[2], 0., -2.);
+                        let arc = by[2] / (self.body.shape.eye_scale() * crate::face::GLOBE_RADIUS);
+                        0.2 * turn + 0.95 * low * arc
+                    } else {
+                        0.68 * turn
+                    };
+                    (by, axis([1., 0., 0.], angle.to_degrees()))
                 } else {
                     let Some(by) = goes(s.rest) else { continue };
                     // The hair lies on the skin and turns with it, about the line of sight.
@@ -612,6 +809,30 @@ mod tests {
         ];
         let faces = vec![[0, 1, 2], [0, 2, 3], [2, 1, 3], [1, 0, 4]];
         (points, faces)
+    }
+
+    #[test]
+    fn lining_can_turn_between_two_sound_knots() {
+        let (mut points, faces) = sheet();
+        points[2][1] = 0.05;
+        let half = vec![[0.; 3]; points.len()];
+        let mut full = half.clone();
+        full[1][1] = 0.44;
+        full[2][0] = -0.45;
+        let count = |shift: &[Point], t| {
+            let here: Vec<_> = shift.iter().map(|&d| mul(d, t)).collect();
+            turned(&after(&points, &here), &faces)
+        };
+        assert_eq!(count(&full, 0.), 0);
+        assert_eq!(count(&full, 1.), 0);
+        assert_eq!(count(&full, 0.52), 1);
+        turn_lining(&points, &faces, &faces, &half, &mut full);
+        for t in [0., 0.28, 0.52, 0.68, 1.] {
+            assert_eq!(count(&full, t), 0);
+        }
+        for i in [0, 3, 4] {
+            assert_eq!(full[i], [0.; 3]);
+        }
     }
 
     fn after(points: &[Point], shift: &[Point]) -> Vec<Point> {

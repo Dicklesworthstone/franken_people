@@ -13,7 +13,9 @@ use std::{collections::BTreeMap, sync::OnceLock};
 mod lids;
 mod mouth;
 mod skin;
-pub(crate) use lids::{aperture as lid_margins, globe as eye_front, turn as lash_turn};
+pub(crate) use lids::{
+    aperture as lid_margins, bank as lid_bank, globe as eye_front, turn as lash_turn,
+};
 pub(crate) use mouth::{Fit, gather_corners};
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,7 +54,7 @@ impl Base {
 type Row = (Kind, &'static str, &'static str, &'static str);
 
 /// Actions of one side of the face.
-const PAIRED: [Row; 14] = [
+const PAIRED: [Row; 15] = [
     (
         Kind::BrowIn,
         "brow_raise_inner",
@@ -76,6 +78,12 @@ const PAIRED: [Row; 14] = [
         "lid_raise",
         "levator palpebrae",
         "widen the eye",
+    ),
+    (
+        Kind::Follow,
+        "lid_follow",
+        "upper and lower lid retractors",
+        "carry both lids down with the eyes",
     ),
     (
         Kind::Close,
@@ -184,6 +192,7 @@ pub(crate) enum Kind {
     BrowOut,
     BrowLow,
     LidUp,
+    Follow,
     Close,
     Tight,
     Cheek,
@@ -483,7 +492,14 @@ fn shared(channel: Channel, s: &Strengths) -> f64 {
         0. => 0.5 * (s[slot_of(kind, 0)] + s[slot_of(kind, 1)]),
         _ => s[slot_of(kind, channel.slot % 2)],
     };
-    let own = s[channel.slot];
+    let mut own = s[channel.slot];
+    // Raising the lid opposes its downward travel. Preserve each action
+    // through the other's range, including an authored wide-eyed glance.
+    if channel.kind() == Kind::LidUp {
+        own *= 1. - 0.285 * of(Kind::Follow);
+    }
+
+    let tight = || 1. - (1. - of(Kind::Tight)) * (1. - 0.85 * of(Kind::Cheek));
     match channel.kind() {
         Kind::Close => {
             let left = |kind, share: f64| 1. - share * of(kind);
@@ -492,7 +508,15 @@ fn shared(channel: Channel, s: &Strengths) -> f64 {
                 * left(Kind::Cheek, 0.05)
                 * left(Kind::BrowLow, 0.07)
         }
-        Kind::Tight => (1. - of(Kind::Close)) * (1. - (1. - own) * (1. - 0.85 * of(Kind::Cheek))),
+        // Closing already carries the upper rim to the lower one. Adding
+        // gaze travel on top would take the upper lid through its partner.
+        Kind::Follow => {
+            own * (1. - of(Kind::Close))
+                * (1. - 0.30 * tight())
+                * (1. - 0.045 * of(Kind::BrowLow))
+                * (1. - 0.10 * of(Kind::LidUp))
+        }
+        Kind::Tight => (1. - of(Kind::Close)) * tight() * (1. - 0.25 * of(Kind::Follow)),
         kind => match YIELDS.iter().find(|y| y.0 == kind) {
             Some((_, to)) => to.iter().fold(own, |own, &(by, lost)| {
                 // Most of the way is lost early, while both would still add up.
@@ -509,7 +533,9 @@ pub(crate) fn channels() -> impl Iterator<Item = Channel> {
         // Lids and jaws turn, and lips that gather thicken as they narrow. A straight line would
         // miss their middle.
         let knots: &[Knot] = match kind_of(slot) {
-            Kind::Close | Kind::Pucker | Kind::Seal | Kind::Jaw => &[Knot::Half, Knot::Full],
+            Kind::Close | Kind::Follow | Kind::Pucker | Kind::Seal | Kind::Jaw => {
+                &[Knot::Half, Knot::Full]
+            }
             // The left side also carries what the lips do when both sides act.
             kind if kind.mouth() && kind.paired() && slot % 2 == 0 => &[Knot::Only, Knot::Both],
             _ => &[Knot::Only],
@@ -537,6 +563,10 @@ pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -
     // Work on the left half. The authored face is not quite symmetric, so the lids are told
     // which eye they belong to.
     let q = [p[0] * side, p[1], p[2]];
+    if channel.kind() == Kind::Follow {
+        let [_, y, z] = lids::follow(side, channel.at(), q)?;
+        return Some([p[0], y, z]);
+    }
     if channel.kind() == Kind::Close {
         let rise = lids::rise(Kind::Close, side, channel.at(), q);
         let rise = base.cover.travel(side, channel.at(), q, rise);
@@ -580,7 +610,15 @@ pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -
     let dy = on_eye * (lids::globe(to) - lids::globe([q[0], q[2]]))
         + (1. - on_eye) * (base.relaxed.at([to[0] * side, to[1]]) - base.relaxed.at([p[0], p[2]]))
         + front * extra;
-    let out = [to[0] * side, p[1] + dy, to[1]];
+    let mut out = [to[0] * side, p[1] + dy, to[1]];
+    if brow {
+        // The medial canthus is tethered even when a raised brow is
+        // pulling the skin of the nose. Leave the depth of the recess
+        // alone, as well as the two margins that turn around it.
+        let centre = lids::EYE;
+        let r = (q[0] - centre[0] + 12.5).hypot(q[2] - centre[2] + 2.);
+        out = crate::math::mix(p, out, smooth(r, 1.75, 5.75));
+    }
     (out != p).then_some(out)
 }
 
@@ -588,7 +626,7 @@ pub(crate) fn moved(base: &Base, channel: Channel, p: Point, jaw: (f64, &Fit)) -
 /// hairs.
 pub(crate) fn brow_moved(base: &Base, channel: Channel, p: Point, fit: &Fit) -> Option<Point> {
     let to = moved(base, channel, p, (0., fit))?;
-    let share = if channel.kind() == Kind::Close {
+    let share = if matches!(channel.kind(), Kind::Close | Kind::Follow) {
         0.3
     } else {
         1.
@@ -690,6 +728,26 @@ mod tests {
             both.iter()
                 .all(|n| !n.contains("brow") && !n.contains("lid"))
         );
+    }
+
+    #[test]
+    fn a_blink_spends_only_its_own_eyes_follow_travel() {
+        for close in [0., 0.25, 0.5, 0.75, 1.] {
+            let w = weights(
+                &[
+                    ("left.lid_follow", 1.),
+                    ("left.lid_close", close),
+                    ("right.lid_follow", 1.),
+                ],
+                0.,
+            );
+            assert_eq!(
+                w["left.lid_follow"] + 0.5 * w["left.lid_follow.half"],
+                1. - close
+            );
+            assert_eq!(w["right.lid_follow"], 1.);
+            assert_eq!(w["right.lid_close"], 0.);
+        }
     }
 
     /// Two shapes in a row stand for the same strength as one.

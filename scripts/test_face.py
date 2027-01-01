@@ -140,7 +140,14 @@ def main(folder):
     plant("action without a shape", "moves only", "left.corner_pull", lambda p: rest)
     other, _ = poses.get("right.corner_pull")
     plant("action on the other side", "movement outside the region", "left.corner_pull", lambda p: other)
+    plant("missing follow", "wrong follow travel of the left lids", "left.lid_follow", lambda p: rest)
+    plant("follow reversed", "wrong follow travel of the right lids", "right.lid_follow",
+          lambda p: {**p, **{n: 2 * rest[n] - p[n] for n in skin.parts}})
+    following, _ = poses.get("lid_follow")
+    plant("both lids follow a one-sided glance", "follow moved the uncommanded right lids",
+          "left.lid_follow", lambda p: following)
     half, _ = poses.get("lid_close 0.5")
+    plant("blink instead of follow", "wrong follow travel of the left lids", "lid_follow", lambda p: half)
     plant("lids that stay open", "free height of the shut left eye", "lid_close", lambda p: half)
     both, _ = poses.get("lid_close")
     plant("wink that shuts both eyes", "change of the right eye", "left.lid_close", lambda p: both)

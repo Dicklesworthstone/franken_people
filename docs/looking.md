@@ -36,7 +36,7 @@ Both eyes meet at the place they look at. The head turns along when `at_m` is mo
 
 **Blinks.** 17 a minute is the rate of [150 people at rest](https://doi.org/10.1002/mds.870120629). They blinked 26 times a minute in conversation and 4.5 times while reading, so set `blinks_per_min` for those. Lids close faster than they open, with the same times as [the face motion](portrait.md). The pauses between blinks are random with a long tail, and at least 0.8 seconds pass between two starts. That is our choice. A blink close to a large jump moves onto it.
 
-**Lids and head.** The upper lid follows the eye up and down. The head takes half of a large turn and starts 0.05 seconds after the eyes. These amounts are our choice, and so is where the eyes go: four in five rests stay within about 2 degrees of the place, and the others go 9 to 16 degrees to one side for about a second.
+**Lids and head.** The upper lid rises as the eye looks up. On a downward glance both margins descend. `lid_follow` reaches 1 at 25° down. The opening narrows as the upper edge travels farther than the lower one. A blink closes the remaining gap, and `lid_close` still works for an independent wink. The head takes half of a large turn and starts 0.05 seconds after the eyes. These amounts are our choice, and so is where the eyes go: four in five rests stay within about 2 degrees of the place, and the others go 9 to 16 degrees to one side for about a second.
 
 **Fingers.** Hands that hang are loosely curled, the little finger most. The middle joints of the fingers bend most, as [Lee and Jung, 2014](https://doi.org/10.1080/10803548.2014.11077038) found in resting hands. In a walk the fingers trail the arm by a few degrees. The angles are our choice.
 

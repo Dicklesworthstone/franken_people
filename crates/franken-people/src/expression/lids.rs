@@ -57,11 +57,75 @@ pub(crate) fn globe([x, z]: [f64; 2]) -> f64 {
     EYE[1] - pole + delta * EDGE / (pole * (1. + 0.54 * delta)) - cap
 }
 
+/// Additional forward depth on the skin where the lashes emerge, in
+/// fitted mm. The globe and wet edge keep their fitted locations. A small
+/// head still needs a rim, so its bank gains depth as eye scale falls.
+/// Apply this once at rest and carry it with the skin in every expression.
+pub(crate) fn bank([x, y, z]: Point, scale: f64) -> f64 {
+    let u = x.abs() - EYE[0];
+    let v = z - EYE[2];
+    if u.abs() >= 13. || v.abs() >= 11. || y > -55. {
+        return 0.;
+    }
+    let [upper, lower] = aperture(u, x.signum());
+    let h = (v - upper).max(lower - v);
+    let depth = globe([x.abs(), z]) - y;
+    let falloff = smooth(h, 4.4, 1.4) * smooth(u.abs(), 13., 10.6);
+    let shrink = 1. - scale;
+    if lower - v > v - upper {
+        let bank = smooth(h, 0.10, 0.62) * smooth(depth, 0.22, 1.01);
+        let change = 0.18 * bump(u, 0., 5.7) + 1.15 * shrink - 0.13 * smooth(u, 7., 10.);
+        falloff * bank * change
+    } else {
+        // Keep the upper surface a single slope through a blink. Gating
+        // on height alone leaves a second lip across the lash shafts.
+        // The nasal end rolls further forward as the lids meet.
+        let bank = smooth(depth, 0.27, 1.65) * smooth(h, -0.35, 0.);
+        let change = 1.67 * shrink - 0.09 - 0.10 * smooth(u, -3., -9.);
+        falloff * bank * change
+    }
+}
+
 /// The edges at which the lids meet, a little outside the opening. They join at both corners.
 fn edges(u: f64, side: f64) -> [f64; 2] {
     let [upper, lower] = aperture(u, side);
     let rim = RIM * smooth(upper - lower, 0., 3.);
     [upper + rim, lower - rim]
+}
+
+/// In downgaze the lower lid slides down with the upper one. Move each
+/// rim by its wet edge's displacement over the globe. Applying the blink
+/// warp to each layer separately instead rolls the lower lid *up*.
+pub(super) fn follow(side: f64, at: f64, [x, y, z]: Point) -> Option<Point> {
+    let (u, v) = (x - EYE[0], z - EYE[2]);
+    if y >= -40. || v.abs() > 24. || u.abs() > WIDE {
+        return None;
+    }
+    let [hi, lo] = edges(u, side);
+    if hi <= lo {
+        return None;
+    }
+    let [upper, lower] = aperture(u, side);
+    let [up, down] = travel(Kind::Follow, u, at, [hi, lo]);
+    // Carry the full thickness of each rim. Blend only in the lining
+    // behind the opening. Fade out over the longer slope of the cheek
+    // and the shorter fold above the eye.
+    let open = upper - lower;
+    let edge = 0.25 * smooth(open, 0., 4.);
+    let t = ((v - lower - edge) / (open - 2. * edge)).clamp(0., 1.);
+    let blend = |a: f64, b: f64| b + t * (a - b);
+    let hold = if v >= hi {
+        smooth(v - hi, 8., 1.6)
+    } else {
+        smooth(v, -21., -16.)
+    };
+    let dz = blend(up, down) * hold;
+    if dz == 0. {
+        return None;
+    }
+    let depth = |v: f64, d: f64| globe([x, EYE[2] + v + d]) - globe([x, EYE[2] + v]);
+    let dy = blend(depth(upper, up), depth(lower, down)) * hold;
+    Some([x, y + dy, z + dz])
 }
 
 /// How far up each edge goes when an action is on.
@@ -75,6 +139,18 @@ fn travel(kind: Kind, u: f64, at: f64, [upper, lower]: [f64; 2]) -> [f64; 2] {
             // Over the pupil they have almost parallel faces.
             let slit = (SLIT + 0.03 * smooth(u.abs(), 3.7, 8.8)).min(0.1 * open);
             [at * (MEET * open + slit - open), at * (MEET * open - slit)]
+        }
+        Kind::Follow => {
+            // At 25 degrees down the upper rim travels 5.45 mm and the
+            // lower 2.95 mm on the reference head. The upper travel
+            // has a broad centre. Keep more arch in the lower rim.
+            let t = (u.abs() / 12.63).min(1.);
+            let arch = 1. - t * t;
+            let top = 0.33 * arch + 0.67 * free;
+            let bottom = 0.35 * top + 0.65 * arch;
+            // Leave the corners attached as the centre slides.
+            let tie = 1. - 0.86 * smooth(u.abs(), 7.2, 11.9);
+            [-at * 5.45 * top * tie, -at * 2.95 * bottom * tie]
         }
         Kind::LidUp => [1.9 * free, 0.],
         Kind::Tight => [0., 1.9 * free * (1. - 0.012 * u)],
@@ -262,6 +338,25 @@ pub(super) fn clear_of(side: f64, x: f64, z: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looking_down_tracks_both_edges_over_the_globe() {
+        for side in [-1., 1.] {
+            let [upper, lower] = aperture(0., side);
+            for at in [0.5, 0.8, 1.] {
+                for (height, travel) in [(upper, 5.45), (lower, 2.95)] {
+                    let z = EYE[2] + height;
+                    let x = EYE[0];
+                    let p = [x, globe([x, z]) - 0.25, z];
+                    let to = follow(side, at, p).unwrap();
+                    assert!((to[2] - z + at * travel).abs() < 1e-9);
+                    assert!((globe([x, to[2]]) - to[1] - 0.25).abs() < 1e-9);
+                    assert!(follow(side, 0., p).is_none());
+                }
+            }
+            assert!(follow(side, 1., [EYE[0] + 14., -72., EYE[2]]).is_none());
+        }
+    }
 
     /// The recipe of the resting lids and the copy above must change together. The heights come
     /// from `aperture` in the recipe.
