@@ -184,6 +184,18 @@ async function portraitTarget(model,i){
     }
     assert.equal(model.look_at(source,...goal),aimed);
     await verify(model.portrait(aimed),i+'-portrait-target');
+    // A downward target drives both free edges. An independent wink
+    // remains on the authored side. Exercise the portrait exporter too.
+    const low=JSON.stringify({expression:{'left.lid_close':.25}});
+    const down=model.look_at(low,0,-1,goal[2]-.24);
+    const {angles_deg:{eyes_up:pitch},expression:lids}=JSON.parse(down);
+    assert(pitch<0&&pitch>=-25);
+    for(const side of ['left','right']){
+        assert(Math.abs(lids[side+'.lid_follow']+pitch/25)<1e-9);
+    }
+    assert.equal(lids['left.lid_close'],.25);
+    assert.equal(lids['right.lid_close']??0,0);
+    await verify(model.portrait(down),i+'-portrait-down');
 }
 
 function openAtlas(options){
