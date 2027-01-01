@@ -14,12 +14,13 @@ import sys
 
 import numpy as np
 
-from check_profile import Export, meridian
+from check_profile import Export, MissingSection, meridian
 
 # Positions along the 64.2 mm reference eye spacing used by check_profile.
 # Integer columns and rows permit exact indexing of both sides of a chord.
 X = np.arange(20, 63, 2)
 Y = np.arange(-46, 33)
+UNSCORED = (Y[:, None] < -32) & (X[None, :] > 50)
 # Geometric limits, not population percentiles. On a 24 mm chord a 0.5 mm
 # rise corresponds to a 144 mm radius. A 20 degree turn across 3 mm gives a
 # ridge of radius about 9 mm. Allow isolated high curvature near a brow.
@@ -55,7 +56,7 @@ def frontal_grid(points, faces, sign, unit):
     for j, x in enumerate(sign*X*unit):
         try:
             grid[:, j] = meridian(points, faces, x, Y*unit)
-        except AssertionError:
+        except MissingSection:
             if outside is None:
                 outside = outside_cheek(points, faces, sign, unit)
             inside = ~outside[:, j]
@@ -71,9 +72,8 @@ def measure_grid(surface, unit, outside=None):
     # Require every measured chord and its full stencil. Only the unscored
     # lower outer corners can fall outside the silhouette. Keep those null
     # in both maps, including turns that would need the missing samples.
-    corner = (Y[:, None] < -32) & (X[None, :] > 50)
-    if (surface.shape != corner.shape or outside.shape != corner.shape
-            or np.any(outside & ~corner) or np.any(outside[:, :-1] & ~outside[:, 1:])
+    if (surface.shape != UNSCORED.shape or outside.shape != UNSCORED.shape
+            or np.any(outside & ~UNSCORED) or np.any(outside[:, :-1] & ~outside[:, 1:])
             or not np.array_equal(np.isnan(surface), outside) or np.isinf(surface).any()):
         raise ValueError("incomplete frontal grid")
 
@@ -145,6 +145,29 @@ def negative_controls():
         except ValueError:
             continue
         raise ValueError("accepted an incomplete section")
+    # An outline ending before the last column no longer contains
+    # the brow-to-temple stencil. Record the holes on the correct side.
+    narrow = plane.copy()
+    narrow[1:3, 0] = 61.
+    tiles = np.array([[0, 1, 2], [0, 2, 3]])
+    try:
+        meridian(narrow*.001, tiles, .062, Y*.001)
+    except MissingSection as error:
+        if error.axis != "x" or error.at != .062 or error.ys != (Y*.001).tolist():
+            raise ValueError("lost a missing section")
+    else:
+        raise ValueError("accepted a section beyond the outline")
+    # Leave the entire jaw off a flat sheet, and stop it short on
+    # the left. The right cheek is still measurable, including its fault.
+    narrow[[0, 3], 0] = -70.
+    partial = sections(narrow*.001, tiles, {}, .001)
+    missing = partial["missing_sections"]
+    if (not partial["exit"] or "profile" in partial or "left" in partial
+            or len(missing["left"]["outside_xy_m"]) != len(Y) - np.sum(Y < -32)
+            or missing["profile"]["axis"] != "x"
+            or "right flat cheek" not in partial["errors"]
+            or "malar_projection_m" in partial["right"]):
+        raise ValueError("lost a valid cheek or accepted an incomplete head")
     origin = np.zeros(3)
     if not np.isclose(included([1., 0., 0.], origin, [0., 1., 0.]), np.pi/2):
         raise ValueError("incorrect angle between perpendicular segments")
@@ -154,7 +177,7 @@ def negative_controls():
         pass
     else:
         raise ValueError("measured a jaw angle with a missing side")
-    return 4 + len(holes)
+    return 6 + len(holes)
 
 
 def included(a, b, c):
@@ -207,7 +230,7 @@ def lower_face(face, faces, ears, unit):
         depths = tragus[2]+np.arange(10, 21, 2.5)*unit
         levels = np.arange(-115, -52)*unit
         lateral = face[:, [2, 1, 0]]*[1, 1, sign]
-        spans = np.stack([meridian(lateral, faces, z, levels) for z in depths])
+        spans = np.stack([meridian(lateral, faces, z, levels, axis="z") for z in depths])
         rise = spans[:, 14:] - spans[:, :-14]
         middle = levels[7:-7]
         peak = np.argmax(np.where((middle >= -105*unit) & (middle <= -65*unit), rise, -np.inf), axis=1)
@@ -252,19 +275,49 @@ def inspect(path):
     for name, part_name in (("left", "pinna_L"), ("right", "pinna_R")):
         part = Export(path, shared_meshes=[part_name], blob=model.blob)
         ears[name] = (part.skin(0, 0.)[0]-eyes.mean(axis=0)) @ head
-    profile = lower_face(face, model.faces, ears, unit)
-    info["profile"] = profile
-    info["subnasal_yz_m"] = profile["subnasal_m"][1:]
-    errors = []
+    info.update(sections(face, model.faces, ears, unit))
+    return info
+
+
+def sections(face, faces, ears, unit):
+    """Measure the jaw and each cheek independently. A missed section still fails the head."""
+    info, missing, errors = {}, {}, []
+
+    def failure(site, error):
+        errors.append(f"{site} {error}")
+        if isinstance(error, MissingSection):
+            missing[site] = dict(axis=error.axis, at_m=error.at, heights_m=error.ys)
+
+    try:
+        profile = lower_face(face, faces, ears, unit)
+    except (MissingSection, ValueError) as error:
+        failure("profile", error)
+    else:
+        info["profile"] = profile
+        info["subnasal_yz_m"] = profile["subnasal_m"][1:]
+
     for sign, name in ((1., "left"), (-1., "right")):
-        grid, outside = frontal_grid(face, model.faces, sign, unit)
-        data = measure_grid(grid, unit, outside)
-        # Project the malar contour under the outer canthus relative
-        # to a vertical through the subnasal point, in the head frame.
-        malar = grid[(Y >= -32) & (Y <= -18), X.tolist().index(46)]
-        data["malar_projection_m"] = float(malar.max()-profile["subnasal_m"][2])
+        outside = None
+        try:
+            grid, outside = frontal_grid(face, faces, sign, unit)
+            data = measure_grid(grid, unit, outside)
+        except (MissingSection, ValueError) as error:
+            failure(name, error)
+            if outside is not None:
+                # Only report samples required by the original measurement.
+                rows, cols = np.nonzero(outside & ~UNSCORED)
+                if len(rows):
+                    xy = np.column_stack([sign*X[cols], Y[rows]]) * unit
+                    missing[name] = dict(outside_xy_m=xy.tolist())
+            continue
+        if "profile" in info:
+            # The malar projection requires a measured subnasal point.
+            malar = grid[(Y >= -32) & (Y <= -18), X.tolist().index(46)]
+            data["malar_projection_m"] = float(malar.max()-profile["subnasal_m"][2])
         info[name] = data
         errors.extend(name+" "+error for error in faults(data))
+    if missing:
+        info["missing_sections"] = missing
     return dict(info, errors=errors, exit=int(bool(errors)))
 
 

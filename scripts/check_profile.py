@@ -19,7 +19,18 @@ from check_motion_surface import Export
 ANGLES = (0, 7, 15, 24, 32)
 
 
-def meridian(points, faces, x, heights):
+class MissingSection(AssertionError):
+    """No intersection at these heights in one vertical slice of the head."""
+
+    def __init__(self, axis, at, ys):
+        self.axis = axis
+        self.at = float(at)
+        self.ys = ys.tolist()
+        super().__init__(f"missing skin along vertical section {axis}={at:.9g} m "
+                         f"at {len(ys)} heights from {ys.min():.9g} to {ys.max():.9g} m")
+
+
+def meridian(points, faces, x, heights, *, axis="x"):
     """First hit of a frontal ray, including where the section turns back."""
     d = points[:, 0] - x
     side = d[faces] > 0
@@ -35,7 +46,9 @@ def meridian(points, faces, x, heights):
     front = np.full(len(heights), -np.inf)
     t = (heights[rows]-a[k, 0]) / (b[k, 0]-a[k, 0])
     np.maximum.at(front, rows, a[k, 1] + t*(b[k, 1]-a[k, 1]))
-    assert np.isfinite(front).all(), "missing skin along vertical section"
+    missed = ~np.isfinite(front)
+    if missed.any():
+        raise MissingSection(axis, x, heights[missed])
     return front
 
 

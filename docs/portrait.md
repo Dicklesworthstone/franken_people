@@ -927,6 +927,14 @@ The [midface check](../scripts/check_midface.py) reads the skinned triangles. In
 
 Run `python3 scripts/study_midface.py target/release/people out/midface` with a fresh output directory to repeat the study on eight heads. Each gets five views in window light, first plain and then with skin detail. Compare the same pose and framing across each pair. At the lower outside corner of the extra depth map, a ray can pass beyond a narrow face. The file records these misses as `null` and counts them in `outside_samples`. An independent horizontal cut must confirm that the ray cleared the silhouette. A gap inside the face or a missing sample in either measurement fails the check.
 
+A failed head keeps its other complete sections. Look in `missing_sections` for
+the missed heights of a vertical cut, or for required points outside the
+silhouette on either side. The coordinates are metres from the eye midpoint.
+The frontal cuts hold X fixed and the jaw cuts hold Z fixed. Without the
+profile there is no subnasal point, so the cheek maps omit
+`malar_projection_m`. The head still fails even if the surviving sections
+all pass.
+
 In the exported head frame, Y points up and Z points forward. The central profile estimates the root, tip and base of the nose and the most prominent part of the chin. The cheek measurement uses the most forward point below the outer corner of the eye, relative to the base of the nose. On each side the check locates the projection at the ear entrance and cuts five vertical sections in front of it. The median height of the sharpest widening from neck to jaw gives the lower corner on the middle section. The angle at that corner runs from the ear to the chin.
 
 Use the recorded locations and the [published measurements](references.md#facial-profile) to interpret a change in the drawing. The software finds turns in the skin. The studies used people to locate landmarks. A turn may fall in the wrong place, especially on a full cheek or neck. None of the profile angles or breadths is a pass condition.
