@@ -309,6 +309,32 @@ measurements and the pictures. These values describe shape. They give no
 bound between samples and say nothing about force or how firmly the thumb
 presses a fingertip. The pinch tests measure that gap separately.
 
+[The fist clip](../scripts/fist-motion.json) takes 2.5 seconds. The wrists
+have different rotations. All four fingers curl together, the thumb passes
+the side of the index and the hand opens again. Watch the first web and
+the space under the thumb on the way in as well as on the way out.
+
+```sh
+people animate "28y man 180cm 78kg" --detail person --hair none \
+  --clip scripts/fist-motion.json --fps 24 -o fist.glb
+blender -b --factory-startup --disable-autoexec --python-exit-code 4 \
+  -P scripts/check_fingers.py -- fist.glb
+node scripts/studio.mjs fist.glb --capture out/right-fist --light portrait \
+  --shots hand.R:18:-13:0:0.76,hand.R:32:-26:0.85:0.63,hand.R:56:-44:1.35:0.57,hand.R:31:-20:2.5:0.76 \
+  --clay --stage off --photo 28 --bounce 12 --film 16 --shutter 80 --width 490 --height 454
+```
+
+At 24 Hz the fist export has 61 keys. The reader inspects 121 positions
+including the halfway points. It expects nail plates with the same rig
+and times as the skin. For a neutral anatomical inspection export, pass
+`--matte` after Blender's `--` and before the files. The reader checks
+the material and requires a single skin surface without separate nails.
+
+[The arm check](../scripts/check_arms.py) measures the bones separately.
+The two thumb-to-index readings are gaps in millimetres between the distal
+thumb and the middle bone of the index finger. A reading of 6 mm is the
+search limit. The skin can touch even when the bones are farther apart.
+
 ## Body versions 12 and 13
 
 These are measurements on the exported standing meshes. At 60% of each

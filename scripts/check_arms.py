@@ -50,10 +50,9 @@ ELBOWS = {
     for angle in (0, 45, 90, 120, "stop")
     for left, right in ((-75, 80), (80, -75))
 }
-# Leave the remaining raised-arm and fist faults visible. A listed fault
+# Leave the remaining raised-arm faults visible. A listed fault
 # must still occur on the exports, or the summary fails until it is removed.
-SKIN_FAULT = {"raised": "fp-tzw", "fist": "fp-fv1h"}
-CROSS_FAULT = {("thin", "fist"): "fp-fv1h"}
+SKIN_FAULT = {"raised": "fp-tzw"}
 FINGERS = range(2, 6)
 WRIST = ["SCAPHOID", "LUNATE", "TRIQUETRUM", "PISIFORM", "TRAPEZIUM", "TRAPEZOID", "CAPITATE", "HAMATE"]
 HAND = WRIST + [f"METACARPAL_{i}" for i in range(1, 6)] + [f"PROXIMAL_PHALANX_{i}" for i in range(1, 6)] + [
@@ -222,7 +221,7 @@ def gap(one, two):
     return -deep if deep else float(best)
 
 
-def check(bones, crossing=False):
+def check(bones):
     wanted = {f"{name}_{s}" for name in ARM + HAND + SMALL for s in "LR"}
     need(len(HAND) == 27, "a hand has 27 bones")
     need(set(bones) == wanted, f"missing or foreign: {sorted(set(bones) ^ wanted)[:4]}")
@@ -233,6 +232,7 @@ def check(bones, crossing=False):
         need(len(np.unique(key)) == len(key) and np.array_equal(np.sort(key), np.sort(back)), f"{name} is open")
         need(volume(points, faces) > 0, f"{name} is inside out")
     worst, touch, tested = (np.inf, None), {}, 0
+    thumb_index = {}
     for side in "LR":
         # Keys below have no side suffix. Never use the other arm's
         # measurement if this pair falls outside the broad search.
@@ -251,6 +251,15 @@ def check(bones, crossing=False):
                 gaps[a, b] = gaps[b, a] = d = gap(parts[a], parts[b])
                 tested += 1
                 worst = min(worst, (float(d), f"{a}_{side} {b}_{side}"))
+        # The thumb tip passes the middle segment of the index in a fist.
+        # Keep each side visible even if a different pair is closer. A gap
+        # beyond the search radius is reported at the radius.
+        pair = ("DISTAL_PHALANX_1", "MIDDLE_PHALANX_2")
+        if pair in gaps:
+            thumb_index[side] = float(gaps[pair])
+        else:
+            thumb_index[side] = float(gap(parts[pair[0]], parts[pair[1]]))
+            tested += 1
         # Both forearm bones stay on the humerus and beside each other at both ends.
         (u, uf), (r, _) = parts["ULNA"], parts["RADIUS"]
         down = r[np.linalg.norm(r - parts["HUMERUS"][0].mean(0), axis=1).argmax()] - r.mean(0)
@@ -266,11 +275,12 @@ def check(bones, crossing=False):
                 gaps[a, b] = gap(parts[a], parts[b])
                 tested += 1
             touch[f"{a}_{side} on {b}_{side}"] = gaps[a, b]
-    need(crossing or worst[0] > -CROSS_MM, f"{worst[1]} cross by {-worst[0]:.2f} mm")
+    need(worst[0] > -CROSS_MM, f"{worst[1]} cross by {-worst[0]:.2f} mm")
     loose = max(touch, key=touch.get)
     need(touch[loose] < REACH_MM, f"{loose}: no contact within {REACH_MM:g} mm")
     need(touch[loose] < TOUCH_MM, f"{loose}: {touch[loose]:.2f} mm apart")
     return {"ulna_humerus_mm": {s: float(touch[f"ULNA_{s} on HUMERUS_{s}"]) for s in "LR"},
+            "thumb_index_mm": thumb_index, "gap_cap_mm": REACH_MM,
             "pairs": tested, "closest_mm": round(worst[0], 2), "closest": worst[1],
             "loosest_mm": round(float(touch[loose]), 2), "loosest": loose}
 
@@ -344,10 +354,9 @@ def part(exe, folder, who, pose, stops):
         coverage(cover, bones, row["sha256"], skin.returncode)
         row["undecided"] = cover["ambiguous"] - cover["overlapped"]
         row.update({k: cover[k] for k in ("tested", "outside", "overlapped", "atlas_sha256")})
-        listed = [t for t, known in (("skin", SKIN_FAULT.get(pose)), ("cross", CROSS_FAULT.get((who, pose)))) if known]
-        row |= check(bones, "cross" in listed)
-        found = [t for t, wrong in (("skin", cover["outside"] + cover["overlapped"] > 0), ("cross", row["closest_mm"] <= -CROSS_MM)) if wrong]
-        need("skin" not in found or "skin" in listed, f"{cover['outside']} points outside the skin and "
+        row |= check(bones)
+        found = ["skin"] if cover["outside"] or cover["overlapped"] else []
+        need(not found or pose in SKIN_FAULT, f"{cover['outside']} points outside the skin and "
              f"{cover['overlapped']} where it overlaps itself, most of {cover['records'][0]['name']}")
         undecided = cover["ambiguous"] - cover["overlapped"]
         need(undecided <= UNDECIDED * cover["tested"], f"rays through the skin disagree about {undecided} points")
@@ -395,14 +404,12 @@ def main():
     if good:
         accepted, tried = refuse(args.folder / f"{good['person']}-{good['pose']}.glb")
         summary |= {"damaged": tried, "damage_accepted": accepted}
-    known = {}
+    known, seen = {}, set()
     for r in rows:
-        for kind in r.get("known", []):
-            item = SKIN_FAULT[r["pose"]] if kind == "skin" else CROSS_FAULT[r["person"], r["pose"]]
-            known.setdefault(item, []).append(f"{r['person']}-{r['pose']} {kind}")
-    seen = {r["pose"] for r in rows if "skin" in r.get("known", [])}
-    seen |= {(r["person"], r["pose"]) for r in rows if "cross" in r.get("known", [])}
-    listed = [] if args.elbows else [*SKIN_FAULT, *CROSS_FAULT]
+        if "skin" in r.get("known", []):
+            seen.add(r["pose"])
+            known.setdefault(SKIN_FAULT[r["pose"]], []).append(f"{r['person']}-{r['pose']} skin")
+    listed = [] if args.elbows else list(SKIN_FAULT)
     summary |= {"known_faults": known, "clean": sum(r["ok"] and not r["known"] for r in rows),
                 "repaired_but_listed": [str(k) for k in listed if k not in seen]}
     summary["ok"] = (bool(good) and summary["passed"] == len(work) and not summary["damage_accepted"]

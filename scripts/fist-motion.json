@@ -1,0 +1,101 @@
+{
+  "keys": [
+    {
+      "time_s": 0,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 8,
+          "left.arm_twist": -14,
+          "left.elbow": 17,
+          "left.index": 20,
+          "left.little": 35,
+          "left.middle": 27,
+          "left.pronate": 12,
+          "left.ring": 32,
+          "left.thumb": 15,
+          "left.thumb_across": 5,
+          "left.thumb_lift": 3,
+          "left.wrist": 4,
+          "right.abduct": 8,
+          "right.arm_twist": -14,
+          "right.elbow": 17,
+          "right.index": 20,
+          "right.little": 35,
+          "right.middle": 27,
+          "right.pronate": 12,
+          "right.ring": 32,
+          "right.thumb": 15,
+          "right.thumb_across": 5,
+          "right.thumb_lift": 3,
+          "right.wrist": 4
+        }
+      }
+    },
+    {
+      "time_s": 1.25,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 15,
+          "left.arm_twist": -14,
+          "left.elbow": 17,
+          "left.index": 90,
+          "left.little": 90,
+          "left.middle": 90,
+          "left.pronate": 12,
+          "left.ring": 90,
+          "left.thumb": 40,
+          "left.thumb_across": 5,
+          "left.thumb_lift": 3,
+          "left.wrist": 4,
+          "right.abduct": 15,
+          "right.arm_twist": -14,
+          "right.elbow": 17,
+          "right.index": 90,
+          "right.little": 90,
+          "right.middle": 90,
+          "right.pronate": 40,
+          "right.ring": 90,
+          "right.thumb": 40,
+          "right.thumb_across": 5,
+          "right.thumb_lift": 3,
+          "right.wrist": 4
+        }
+      }
+    },
+    {
+      "time_s": 2.5,
+      "pose": {
+        "support": "free",
+        "angles_deg": {
+          "left.abduct": 8,
+          "left.arm_twist": -14,
+          "left.elbow": 17,
+          "left.index": 20,
+          "left.little": 35,
+          "left.middle": 27,
+          "left.pronate": 12,
+          "left.ring": 32,
+          "left.thumb": 15,
+          "left.thumb_across": 5,
+          "left.thumb_lift": 3,
+          "left.wrist": 4,
+          "right.abduct": 8,
+          "right.arm_twist": -14,
+          "right.elbow": 17,
+          "right.index": 20,
+          "right.little": 35,
+          "right.middle": 27,
+          "right.pronate": 12,
+          "right.ring": 32,
+          "right.thumb": 15,
+          "right.thumb_across": 5,
+          "right.thumb_lift": 3,
+          "right.wrist": 4
+        }
+      }
+    }
+  ],
+  "easing": "linear"
+}

@@ -1,10 +1,13 @@
 """Measure both hands in a grip that closes and opens again.
 
 blender -b --factory-startup --python-exit-code 4 -P scripts/check_fingers.py -- animation.glb
-Use a whole person exported with finger-motion.json. All positions are in glTF
+Use a whole person exported with finger-motion.json or fist-motion.json.
+Pass --matte before the paths only for the neutral inspection surface,
+which has no separate nail material. All positions are in glTF
 coordinates, scaled to millimetres. These are geometric checks at the keys and
 midpoints. They cannot establish a continuous collision bound or a contact force.
 """
+import argparse
 from collections import Counter
 import hashlib
 import json
@@ -86,22 +89,41 @@ def turned_over(rest, posed, faces, turns, indices, weights):
     return int(np.sum(np.einsum('ij,ij->i', carried, posed) <= 0))
 
 
+def require_matte(doc):
+    body, = [m for m in doc['meshes'] if m['name'] == 'body']
+    primitive, = body['primitives']
+    index = primitive.get('material')
+    if type(index) is not int or not 0 <= index < len(doc['materials']):
+        raise ValueError('expected an explicit inspection material')
+    material = doc['materials'][index]
+    if material.get('name') != 'Neutral anatomical inspection' or any(
+            m['name'] == 'nails' for m in doc['meshes']):
+        raise ValueError('expected one matte hand surface with no nail draw')
+
+
 class Hands:
-    def __init__(self, glb):
+    def __init__(self, glb, *, matte=False):
         if not __debug__:
             raise ValueError('run without -O to enable consistency checks')
         skin = Export(glb, shared_meshes=['body'])
-        nails = Export(glb, shared_meshes=['nails'], blob=skin.blob)
-        if not (np.array_equal(skin.times, nails.times) and np.array_equal(skin.binds, nails.binds)):
-            raise ValueError('different key times or rig on nails and hand')
-        self.draws = [skin, nails]
+        self.draws = [skin]
+        self.matte = matte
+        if matte:
+            require_matte(skin.doc)
+        else:
+            if not any(m['name'] == 'nails' for m in skin.doc['meshes']):
+                raise ValueError('missing nails. Use --matte only for the neutral inspection surface')
+            nails = Export(glb, shared_meshes=['nails'], blob=skin.blob)
+            if not (np.array_equal(skin.times, nails.times) and np.array_equal(skin.binds, nails.binds)):
+                raise ValueError('different key times or rig on nails and hand')
+            self.draws.append(nails)
         self.model = skin
         self.names = [skin.nodes[k]['name'] for k in skin.joints]
         self.rest = np.linalg.inv(skin.binds)[:, :3, 3] * 1000
-        indices = np.vstack((skin.indices, nails.indices))
-        weights = np.vstack((skin.weights, nails.weights))
-        vertices = np.vstack((skin.vertices, nails.vertices))
-        faces = np.vstack((skin.faces, nails.faces + len(skin.vertices)))
+        indices = np.vstack([part.indices for part in self.draws])
+        weights = np.vstack([part.weights for part in self.draws])
+        vertices = np.vstack([part.vertices for part in self.draws])
+        faces = skin.faces if matte else np.vstack((skin.faces, nails.faces + len(skin.vertices)))
         selected = np.any((field(indices, self.names, 'L') | field(indices, self.names, 'R')) &
                           (weights > 0), axis=1)
         keep = selected[faces].any(axis=1)
@@ -188,27 +210,32 @@ class Hands:
         if not 0 < length < end:
             raise ValueError('invalid shaft or missing tip on ' + name)
         nail = self.plate & (self.regions == name)
-        if not nail.any():
-            raise ValueError('no nail for ' + name)
-        plate = np.unique(self.faces[nail])
-        nail_width = float(np.ptp(u[plate]))
-        nail_length = float(np.ptp(s[plate]))
+        if not self.matte:
+            if not nail.any():
+                raise ValueError('no nail for ' + name)
+            plate = np.unique(self.faces[nail])
+            nail_width = float(np.ptp(u[plate]))
+            nail_length = float(np.ptp(s[plate]))
+            if not (nail_width > 0 and nail_length > 0):
+                raise ValueError('collapsed nail on ' + name)
         # Intersect the fitted triangles with transverse planes near the
         # shaft, pad and tip. Keep the distal part of this finger only.
         faces = self.faces[self.regions == name]
         cut = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
         joint = float(np.dot(pip - root, along))
-        if not 0 < joint < length or not (nail_width > 0 and nail_length > 0):
-            raise ValueError('invalid middle joint or nail on ' + name)
+        if not 0 < joint < length:
+            raise ValueError('invalid middle joint on ' + name)
         span = length - joint
         self.bounds[name] = (s >= joint - .5*span) & (s <= length + .5*span)
         middle, pad, tip = (diameter(cut, u, v, s, station) for station in
                             [joint + .45*span, length + .56*(end-length), length + .90*(end-length)])
-        return dict(name=name, root_to_tip_mm=float(end), middle_mm=middle, pad_mm=pad, tip_mm=tip,
-                    pad_to_middle=pad[0]/middle[0], tip_to_pad=tip[0]/pad[0],
-                    nail_width_mm=nail_width, nail_length_mm=nail_length,
-                    nail_to_pad=nail_width/pad[0], nail_to_tip_mm=float(end-s[plate].max()),
-                    plate_mm2=float(self.area[nail].sum()), plate_faces=int(nail.sum()))
+        data = dict(name=name, root_to_tip_mm=float(end), middle_mm=middle, pad_mm=pad, tip_mm=tip,
+                    pad_to_middle=pad[0]/middle[0], tip_to_pad=tip[0]/pad[0])
+        if not self.matte:
+            data.update(nail_width_mm=nail_width, nail_length_mm=nail_length,
+                        nail_to_pad=nail_width/pad[0], nail_to_tip_mm=float(end-s[plate].max()),
+                        plate_mm2=float(self.area[nail].sum()), plate_faces=int(nail.sum()))
+        return data
 
     def at(self, key, f):
         # Include every exported shape channel as well as joint motion.
@@ -257,24 +284,25 @@ def failures_in(motion, bind, samples):
     return failures
 
 
-def study(path):
-    q = Hands(path)
+def study(path, *, matte=False):
+    q = Hands(path, matte=matte)
     bind = q.report(q.points)
     samples = [dict(key=i, fraction=f, seconds=t, **q.report(*q.at(i, f)))
                for i, f, t in motion_samples(q.model.times, 'hand')]
     failures = failures_in(q.motion, bind, samples)
-    return dict(path=path.name, sha256=hashlib.sha256(q.model.blob).hexdigest(),
+    return dict(path=path.name, matte=matte, sha256=hashlib.sha256(q.model.blob).hexdigest(),
                 vertices=len(q.points), triangles=len(q.faces), bind=bind,
                 digits=q.digits, motion=q.motion, poses=samples, passed=not failures, failures=failures)
 
 
 if __name__ == '__main__':
     passed = True
-    paths = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    if not paths:
-        raise SystemExit('supply a whole-person GLB after --')
-    for arg in paths:
-        data = study(Path(arg))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--matte', action='store_true', help='require a neutral inspection surface')
+    parser.add_argument('paths', nargs='+', type=Path)
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+    for path in args.paths:
+        data = study(path, matte=args.matte)
         print(json.dumps(data, allow_nan=False), flush=True)
         passed &= data['passed']
     if not passed:

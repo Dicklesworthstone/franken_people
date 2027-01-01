@@ -3,10 +3,23 @@ import unittest
 
 import numpy as np
 
-from check_fingers import diameter, failures_in, flexion, normals, paired_faces, turned_over
+from check_fingers import diameter, failures_in, flexion, normals, paired_faces, require_matte, turned_over
 
 
 class HandChecks(unittest.TestCase):
+    def test_only_the_matte_surface_can_omit_the_plates(self):
+        body = dict(name='body', primitives=[dict(material=0)])
+        matte = dict(name='Neutral anatomical inspection')
+        require_matte(dict(meshes=[body], materials=[matte]))
+        with self.assertRaises(ValueError):
+            require_matte(dict(meshes=[body], materials=[dict(name='Body skin'), matte]))
+        with self.assertRaises(ValueError):
+            require_matte(dict(meshes=[body, dict(name='nails')], materials=[matte]))
+        for index in (None, False, -1, 1):
+            body['primitives'][0]['material'] = index
+            with self.assertRaises(ValueError):
+                require_matte(dict(meshes=[body], materials=[matte]))
+
     def test_motion_is_relative_and_quaternion_sign_is_free(self):
         a = np.deg2rad([30, 90, 30]) / 2
         keys = np.column_stack([np.sin(a), np.zeros((3, 2)), np.cos(a)])
