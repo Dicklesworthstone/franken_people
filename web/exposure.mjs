@@ -4,7 +4,7 @@ import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { createComb, createStrands } from '/fibre.mjs';
-import { choose, projectedCone, createTracer, within } from '/bounce.mjs';
+import { choose, reflectedCone, createTracer, within } from '/bounce.mjs';
 import { createCamera, settings } from '/camera.mjs';
 import { balance } from '/scene.mjs';
 
@@ -37,6 +37,16 @@ const SEARCH = 12;
 export function proposals(count, close, radius) {
   const focus = Math.min(8, (radius / close) ** 2);
   return Math.max(SEARCH, Math.min(Math.ceil(SEARCH * focus), Math.ceil(4096 / count)));
+}
+
+/** The initial search traces candidate light paths before choosing
+ * which ones to draw. In a wide portrait each hit in a small search can stand for a
+ * whole ear. Aim for one ray per 7 mm square of the region in view,
+ * bounded by the close-up search budget. Keep explicit control runs exact. */
+export function reflectionRays(count, close, radius, search) {
+  if (search !== undefined) return count * search;
+  const area = Math.PI * (close / .007) ** 2;
+  return Math.max(count * proposals(count, close, radius), Math.min(4096, Math.ceil(area)));
 }
 
 /** Points that fill a cube of any dimension evenly, however many are taken (Roberts, 2018). */
@@ -483,10 +493,10 @@ export async function createExposure(renderer, canvas) {
       const close = Math.min(.75 * pitch * height * distance, radius);
       const sources = [...lamps, null], light = sources.map(l => l ? l.lux : 4 * sky.lux);
       const total = light.reduce((a, b) => a + b, 0), landed = [];
-      let rays = 0;
+      let rays = 0, covered = 0;
       // Many rays pass the person by. They count, but need no frame.
-      const attempts = search ?? proposals(bounce, close, radius);
-      while (rays < attempts * bounce) {
+      const target = reflectionRays(bounce, close, radius, search);
+      while (rays < target) {
         const [s, t, u, v, pick, edge, turn, keep] = chance(rays++);
         let k = 0, left = pick * total;
         while (k < sources.length - 1 && left >= light[k]) left -= light[k++];
@@ -512,14 +522,23 @@ export async function createExposure(renderer, canvas) {
         const color = spot.color.toArray().map((c, i) => c * hit.share[i]), at = hit.point.addScaledVector(hit.normal, 1e-3);
         // Each ray stands for a piece of the surface.
         const piece = hit.distance ** 2 / density / Math.max(.05, -along.dot(hit.normal));
-        landed.push({at, normal: hit.normal, color, power, beam: projectedCone(edge), piece, keep, ahead: [turn, s]});
+        covered += piece;
+        const {beam, gain} = reflectedCone(edge);
+        landed.push({at, normal: hit.normal, color, power: gain * power, beam, piece, keep, ahead: [turn, s]});
       }
       // Ask what the picture shows, and give most lamps to the places that matter there.
       const seen = receivers(camera, cast);
       const halfWidth = piece => .5 * Math.sqrt(piece / rays);
-      const reached = piece => Math.max(.003, halfWidth(piece));
+      // A lamp near a receiver can win a slot on almost every pass.
+      // Its odds then reflect that one receiver, even though the lamp
+      // still represents a patch of the wider surface. Keep at least
+      // half the average spacing there, up to the width of the filter.
+      const spacing = Math.sqrt(covered / (rays * bounce));
+      const pitchM = Math.min(EVEN[0], EVEN[1] * pitch * height * distance);
+      const footprint = bounce < landed.length ? Math.min(pitchM, .5 * spacing) : 0;
+      const reached = piece => Math.max(.003, footprint, halfWidth(piece));
       const kept = choose(landed.map(l => ({at: l.at, normal: l.normal, color: l.color.map(c => l.power * c),
-        halfWidth: halfWidth(l.piece), limit: reached(l.piece), keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
+        halfWidth: halfWidth(l.piece), limit: Math.max(.003, halfWidth(l.piece)), footprint, keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
         const l = landed[index], hue = l.color.map((c, i) => c * tint[i]);
         // The renderer takes no colour above 1.
         const top = Math.max(...hue) || 1;

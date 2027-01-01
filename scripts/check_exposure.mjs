@@ -434,7 +434,8 @@ try {
       point:{x:sides[i%2],y:0,z:0},normal:{x:0,y:0,z:1}
     }));
     const sparse=choose(lamps,seen,4),full=choose(lamps,seen,8);
-    return {samples:nominal.length,shift:Math.max(...nominal.map((p,i)=>p.distanceTo(shifted[i]))),
+    const wide=choose(lamps.map(l=>({...l,footprint:.017})),seen,4);
+    return {wide,samples:nominal.length,shift:Math.max(...nominal.map((p,i)=>p.distanceTo(shifted[i]))),
       sparse,full,empty:choose([],seen,4),dark:choose(lamps,[],4)};
   });
   assert.equal(bounce.samples,2048);
@@ -451,6 +452,16 @@ try {
     }
     record('mean power on the two patches, channel '+c,(light[0]+light[1])/2,1,1e-10);
     record('local error on the two patches, channel '+c,Math.max(...light.map(x=>Math.abs(1-x))),0,.1);
+  }
+
+  // The retained lamps can cover more ground than the original ray hits.
+  // The larger near limit affects the fit and the draw, but must not
+  // bias which candidates were selected from the original trace.
+  assert.deepEqual(bounce.wide.map(p=>[p.index,p.odds]),bounce.sparse.map(p=>[p.index,p.odds]));
+  for(let c=0;c<3;c++){
+    let sum=0;
+    for(const {odds,tint} of bounce.wide)sum+=tint[c]/odds*(.012/.017)**2/8;
+    record('mean power with wider patches, channel '+c,sum,1,1e-10);
   }
 
   // The shadow pass crops wide cones. Use the same angular falloff
@@ -480,6 +491,34 @@ try {
     record('first lamp share, '+name,a,expected,1e-9);
     record('total lamp share, '+name,a+b,1,1e-9);
   }
+
+  // The very wide reflection from a point on an ear once drew a bright
+  // diagonal on the temple. Test the hard edge of the raw projection
+  // above, then check the solid angle of every softened cone below.
+  const reflection=await page.evaluate(async()=>{
+    const {cone,reflectedCone}=await import('/bounce.mjs');
+    const {reflectionRays}=await import('/exposure.mjs');
+    let width=1,drift=0,power=0;
+    const n=16384;
+    for(let i=0;i<=n;i++){
+      const t=i/n,[a,b]=cone(t),{beam:[outer,inner],gain}=reflectedCone(t);
+      if(!(outer>=Math.cos(1.5)&&inner<=1&&inner>outer&&gain>=0&&Number.isFinite(gain)))throw Error('bad beam at '+t);
+      const sent=gain*(2-outer-inner);
+      width=Math.min(width,inner-outer);
+      drift=Math.max(drift,Math.abs(sent-(2-a-b)));
+      power+=sent*(i===0||i===n ? .5 : 1);
+    }
+    // Directions at two adjacent pixels on a fitted head with a softbox.
+    const {beam:[outer,inner],gain}=reflectedCone(.041408671516165896);
+    const at=c=>{const x=Math.min(1,Math.max(0,(c-outer)/(inner-outer)));return gain*x*x*(3-2*x);};
+    return {width,drift,power:power/n,step:at(.087)-at(.048),
+      rays:[reflectionRays(20,.28,.3),reflectionRays(32,.02,.3),reflectionRays(512,.29,.3),reflectionRays(20,.28,.3,1)]};
+  });
+  assert(reflection.width>0);
+  record('error in reflected solid angle per lamp in units of pi',reflection.drift,0,1e-12);
+  record('mean reflected solid angle in units of pi',reflection.power,1,1e-5);
+  record('change across grazing incidence',reflection.step,0,.1);
+  assert.deepEqual(reflection.rays,[4096,3072,6144,20]);
 
   // The last visible skin sample under an occluder should get the same
   // diffuse light as a surface continuing with its colour and irradiance.

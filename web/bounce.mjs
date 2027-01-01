@@ -156,7 +156,8 @@ export function createTracer(scene) {
  *
  * Every place has {at, normal, color, limit, keep}: its light in red, green and blue, the distance below which it grows
  * no brighter, and a number from 0 to 1 that stays with its ray. Optional `halfWidth` is the radius of the
- * patch before imposing that minimum distance. Optional `beam` holds the cosines at the outer and
+ * patch before imposing that minimum distance. Optional `footprint` puts a lower bound on that
+ * radius when fitting the retained lamps. Optional `beam` holds the cosines at the outer and
  * inner edge of the projected cone. Keeping the number with the ray helps a lamp stay put as a film moves on
  * a little. Returns {index, odds, tint} for about `count` of them. Divide the light by the odds and multiply it by the
  * tint. Correct each colour for its total contribution to the sampled points, relative to the light at each point.
@@ -227,8 +228,8 @@ export function choose(places, seen, count) {
     const row = new Float64Array(seen.length), residual = new Float64Array(seen.length).fill(-1);
     const store = kept.length * row.byteLength <= 2 * 1024 * 1024;
     const fill = ({index, odds}) => {
-      const {limit, halfWidth = 0} = places[index];
-      const reach = Math.max(limit, halfWidth / Math.sqrt(odds));
+      const {limit, halfWidth = 0, footprint = 0} = places[index];
+      const reach = Math.max(limit, footprint, halfWidth / Math.sqrt(odds));
       for (let k = 0; k < row.length; k++) {
         row[k] = light[k] ? given(index, seen[k], reach) / light[k] / odds : 0;
       }
@@ -300,11 +301,24 @@ export function cone(t) {
 }
 
 /** Cosines of the cone we can actually project. Clamp the inner edge
- * too, since a very wide cone can lose its penumbra when cropped. */
+ * too. This raw projection can lose its penumbra when cropped. */
 export function projectedCone(edge) {
   const [outer, inner] = cone(edge);
   const rim = Math.max(Math.cos(1.5), Math.min(Math.cos(.02), outer));
   return [rim, Math.max(rim, inner)];
+}
+
+/** A shadow map clips both edges of a wide cone to the same angle.
+ * Keep the original ratio of their cosines when the outer edge moves.
+ * The integral of smoothstep over its ramp is half the ramp width.
+ * Thus a cone with edge cosines a and b subtends π(2 − a − b) weighted
+ * steradians. Preserve this power in both the estimate and the draw. */
+export function reflectedCone(edge) {
+  const beam = projectedCone(edge);
+  const [outer] = beam;
+  if (outer > Math.cos(1.5) && outer < Math.cos(.02)) return {beam, gain: 1};
+  const [a, b] = cone(edge), inner = Math.min(1, SOFT * outer);
+  return {beam: [outer, inner], gain: (2 - a - b) / (2 - outer - inner)};
 }
 
 /** A direction inside a cone about `axis`, spread evenly over its solid angle. */
