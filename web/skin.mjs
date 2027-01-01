@@ -147,8 +147,11 @@ export function createSkin(device) {
         let angle = 2.3999632 * f32(k) + turn;
         let q = vec2i(floor(vec2f(p.xy) + 0.5 + r / pitch * vec2f(cos(angle), sin(angle))));
         if (any(q < vec2i(0)) || any(q >= vec2i(view.size))) { continue; }
-        let j = u32(q.y) * view.size.x + u32(q.x);
-        if (place[j].x < 1e-3) { continue; }
+        let at = u32(q.y) * view.size.x + u32(q.x);
+        // Where a lash, hair or the globe hides the continuation of the skin,
+        // extend the local diffuse light. Discarding missing taps puts the whole
+        // weight on the visible side and pulls a band of light towards the edge.
+        let j = select(i, at, place[at].x >= 1e-3);
         // Skin that is near in the picture but not in depth is far away through the body.
         let weight = profile(length(vec2f(r, away(j) - z))) / dot(profile(r), vec3f(1.0 / 3.0));
         lit += weight * (light[j].rgb - shine[j].rgb);

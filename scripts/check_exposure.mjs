@@ -481,6 +481,46 @@ try {
     record('total lamp share, '+name,a+b,1,1e-9);
   }
 
+  // The last visible skin sample under an occluder should get the same
+  // diffuse light as a surface continuing with its colour and irradiance.
+  // The other side has a gradient, so dropping taps would bias this edge.
+  const edge=await page.evaluate(async()=>{
+    const {createStudio}=await import('/scene.mjs');
+    const {createSkin}=await import('/skin.mjs');
+    const canvas=document.body.appendChild(document.createElement('canvas'));
+    const {renderer}=await createStudio(canvas,new URLSearchParams('photo&staging=none'),()=>{});
+    const device=renderer.backend.device,spread=createSkin(device),usage=GPUBufferUsage;
+    const width=65,height=17,size=width*height*16;
+    async function sample(hidden){
+      const values=new Float32Array(width*height*4);
+      function input(at){
+        for(let i=0;i<width*height;i++)values.set(at(i%width-32),4*i);
+        const buffer=device.createBuffer({size,usage:usage.STORAGE|usage.COPY_DST|usage.COPY_SRC});
+        device.queue.writeBuffer(buffer,0,values);
+        return buffer;
+      }
+      const place=input(x=>hidden&&x<0?[0,0,0,0]:[1,.5,0,0]);
+      const colour=input(()=>[1,1,1,0]),shine=input(()=>[.04,.03,.02,0]);
+      const light=input(x=>{
+        const value=.2+.04*Math.max(x,0);
+        return hidden&&x<0?[1,0,1,0]:[value+.04,value+.03,value+.02,0];
+      });
+      spread({light,colour,shine,place,width,height,pitch:.00008,near:.75,far:1.25});
+      const copy=device.createBuffer({size,usage:usage.COPY_DST|usage.MAP_READ});
+      const encoder=device.createCommandEncoder();
+      encoder.copyBufferToBuffer(light,0,copy,0,size);
+      device.queue.submit([encoder.finish()]);
+      await copy.mapAsync(GPUMapMode.READ);
+      const at=4*(width*8+32),out=Array.from(new Float32Array(copy.getMappedRange()).slice(at-4,at+3));
+      for(const buffer of [light,colour,shine,place,copy])buffer.destroy();
+      return out;
+    }
+    return {visible:await sample(true),continued:await sample(false)};
+  });
+  assert.deepEqual(edge.visible.slice(0,3),[1,0,1]);
+  assert(edge.continued[4]>.24,'skin gradient did not spread');
+  for(let i=4;i<7;i++)record('diffuse edge channel '+(i-4),edge.visible[i],edge.continued[i],1e-6);
+
   // A uniform unit sky gives unit illuminance to a matte patch whatever
   // its tilt. Check oblique and vertical receivers as well as level ones.
   const skies=await page.evaluate(async()=>{
