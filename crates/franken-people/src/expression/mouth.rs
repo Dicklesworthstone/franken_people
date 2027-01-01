@@ -52,13 +52,13 @@ struct Pulls {
 
 fn pulls(kind: Kind) -> Pulls {
     let (both, upper, lower): (&[Pull], &[Pull], &[Pull]) = match kind {
-        // At full strength the corner of the lips moves 12 mm in the example woman and 15 mm in
-        // the example man, within the four grades of smile in 3D scans (9.2 to 16 mm).
+        // Most of the rise comes from beside the mouth. A gentler
+        // pull travels up the cheek. The lid has its own action.
         Kind::CornerUp => (
             &const {
                 [
-                    pull([27., 1617.], [20., 25., 20., 27.], [9.3, 10.5]),
-                    pull([39., 1649.], [18., 20., 20., 21.], [0.6, 5.1]),
+                    pull([27., 1617.], [20., 25., 20., 27.], [9.3, 8.7]),
+                    pull([39., 1649.], [21., 23., 24., 21.], [0.6, 2.9]),
                 ]
             },
             &[],
@@ -139,13 +139,19 @@ fn flow(kind: Kind, p: Place) -> [f64; 2] {
     };
     match kind {
         Kind::CornerUp => {
-            // The lids are left alone. A raised cheek is an action of its own.
-            let keep = smooth(lids::clear_of(1., r, z), 1., 12.);
+            // Both lips carry the middle with a raised corner. Share
+            // the load across the midline so a half smile still has a
+            // quiet side. Taper before reaching the lower eyelid.
+            let centre = smooth(r, -15., 15.) * smooth(r.abs(), 22., 14.) * bump(r, 0., 8.);
+            let strip = centre * bump(d, 0., if d < 0. { 22. } else { 27. });
+            by[1] += 3.5 * strip;
+            by[0] -= 0.02 * strip * r;
+            let keep = smooth(lids::clear_of(1., r, z), 1., 21.);
             by = by.map(|b| b * keep);
         }
         Kind::ChinUp => by[1] *= smooth(d, 16., 1.),
         Kind::LipDown => by[1] += 0.5 * level,
-        Kind::Part => by[1] += arch * (1.5 * above - 3.4 * below) + level,
+        Kind::Part => by[1] += arch * (1.5 * above - 4. * below) + level,
         Kind::Pucker => by[0] += gather(0.355),
         Kind::Funnel => {
             by[0] += gather(0.2);
@@ -193,7 +199,13 @@ fn relief(kind: Kind, x: f64, p: Place) -> f64 {
     match kind {
         Kind::CornerUp => {
             let corner = bump(r, 27.5, 3.4) * bump(d, 0.3, 4.2);
-            fold(1.9, 2.55) + 1.65 * corner
+            let cheek = height * (0.5 * bump(side, -0.4, 5.) - 1.35 * bump(side, 9.5, 7.5));
+            let carry = bump(r, 0., 14.)
+                * bump(d, 2., 12.)
+                * smooth(r, -16., 16.)
+                * smooth(r.abs(), 22., 15.);
+            let philtrum = bump(r, 4.8, 3.8) * bump(d, 12., 5.8);
+            cheek + 1.04 * corner - 0.18 * carry + 0.16 * philtrum
         }
         Kind::LipUp => fold(0.8, 0.7),
         Kind::CornerDown => {
@@ -315,6 +327,10 @@ impl<'a> Fit<'a> {
             size: Field::new([-36., 1590.], 2., [36, 29], 0, cells),
             seat: Box::new(seat),
         }
+    }
+
+    pub(crate) fn margin(&self, x: f64) -> Point {
+        (self.seat)([x, -94. + 0.013 * x * x, seam(x)])
     }
 
     pub(crate) fn jaw(&self) -> Point {
@@ -626,7 +642,19 @@ pub(super) fn moved(
     }
     // Cheeks and chin bulge where they are pushed together.
     if kind == Kind::CornerUp || kind == Kind::Stretch {
-        let sinks = 5. * (1. - close_to_lip(here)) * give(slopes(z).1);
+        let spread = if kind == Kind::CornerUp {
+            // Carry the pad forward. A crease continuing all the way
+            // up the cheek would pull a trough under the nose.
+            deep -= 0.85
+                * strength
+                * bump(r, 34., 17.)
+                * bump(z, 1642., 14.)
+                * smooth(lids::clear_of(1., r, z), 1., 15.);
+            5. - 4.45 * smooth(z, 1620., 1645.)
+        } else {
+            5.
+        };
+        let sinks = spread * (1. - close_to_lip(here)) * give(slopes(z).1);
         // Stretched skin sinks in, but its inside already lies on the teeth.
         deep += if sinks > 0. {
             sinks * smooth(behind, 6., 1.)
@@ -653,6 +681,12 @@ pub(super) fn moved(
         deep += cheek * (roll - deep);
     }
     let mut result = [to[0], y + reach * (follow + deep), to[1]];
+    if kind == Kind::Press {
+        // Press the two rolls together without compressing the thin
+        // gap at their seal. Depth alone cannot tell the banks apart.
+        let edge = smooth(r.abs(), 22., 16.) * smooth(d.abs(), 4.5, 1.) * smooth(behind, 9., 5.);
+        result[2] += 0.04 * strength * edge * (1. - 2. * smooth(jaw, 0.15, 0.50));
+    }
     if kind == Kind::ChinUp {
         // The chin lifts the seal as a unit. Applying the cheek's
         // varying depth correction across both faces of this thin

@@ -1,5 +1,6 @@
 //! Write the facial actions of a clip as morph targets of the detailed head. Skin, tear lines,
 //! brows and lashes each get the shapes that move them, and share one set of strengths.
+mod lip;
 use super::{mesh::seat, pack::Part, wet::RING as WET_RING};
 use crate::{
     Body, Point, Sample,
@@ -57,7 +58,7 @@ pub(super) struct Strand {
 
 /// Fitted displacements of the points of a part, and the changes of their normals.
 pub(super) struct Bend {
-    channel: Channel,
+    driver: Driver,
     shift: Vec<Point>,
     turned: Vec<Point>,
 }
@@ -77,13 +78,28 @@ impl Bend {
                 return None;
             }
             turn_rings(mapped, &mut shift);
-            Some(Self::new(motion.channel, part, mapped, &rest, shift))
+            Some(Self::driven(
+                motion.driver.clone(),
+                part,
+                mapped,
+                &rest,
+                shift,
+            ))
         };
         face.iter().filter_map(follow).collect()
     }
 
     fn new(
         channel: Channel,
+        part: &Part,
+        mapped: &[Point],
+        rest: &[Point],
+        shift: Vec<Point>,
+    ) -> Self {
+        Self::driven(Driver::Face(channel), part, mapped, rest, shift)
+    }
+    fn driven(
+        driver: Driver,
         part: &Part,
         mapped: &[Point],
         rest: &[Point],
@@ -97,7 +113,7 @@ impl Bend {
         let turned = normals(&bent, &part.faces);
         let turned = turned.iter().zip(rest).map(|(&n, &r)| sub(n, r)).collect();
         Self {
-            channel,
+            driver,
             shift,
             turned,
         }
@@ -108,8 +124,10 @@ impl Bend {
     }
 }
 
+#[derive(Clone)]
 enum Driver {
     Face(Channel),
+    Lip(&'static str, std::sync::Arc<[f64]>),
     Fold(super::lake::Lift),
 }
 
@@ -117,6 +135,7 @@ impl Driver {
     fn name(&self) -> String {
         match self {
             Self::Face(c) => c.name(),
+            Self::Lip(name, _) => name.to_string(),
             Self::Fold(fold) => format!("{}.semilunar_fold", fold.side.name()),
         }
     }
@@ -125,6 +144,7 @@ impl Driver {
         match self {
             Self::Face(c) => c.weight(&s.frame.strengths),
             Self::Fold(fold) => fold.weights[i],
+            Self::Lip(_, weights) => weights[i],
         }
     }
 }
@@ -140,6 +160,7 @@ pub(super) struct Acting<'a> {
     body: &'a Body,
     base: &'static Base,
     active: Vec<Channel>,
+    samples: &'a [Sample],
     jaw: u8,
     fit: Fit<'a>,
 }
@@ -297,6 +318,22 @@ fn support_folds(
         .map(|(i, &by)| travel(i, by))
         .collect();
     stiffen(points, faces, flat, &mut motion, &free);
+    // The corner turns through a narrow wedge as the jaw opens.
+    // Check its orientation *after* skinning, then transport only the
+    // adjustment back into the pre-rotation shape.
+    if opening_deg >= 16. {
+        let lip: Vec<_> = flat
+            .iter()
+            .copied()
+            .filter(|f| {
+                f.iter().any(|&i| {
+                    let i = i as usize;
+                    free[i] && (points[i][0].abs() < 35.) && weight(i) > 0.05
+                })
+            })
+            .collect();
+        turn_surface(points, faces, &lip, None, &mut motion, Some(&free));
+    }
     let angle = opening_deg.to_radians().sin_cos();
     for (i, by) in shift.iter_mut().enumerate() {
         if free[i] {
@@ -369,14 +406,31 @@ fn turn_lining(
     half: &[Point],
     shift: &mut [Point],
 ) {
+    turn_surface(points, faces, flat, Some(half), shift, None)
+}
+
+fn turn_surface(
+    points: &[Point],
+    faces: &[[u32; 3]],
+    flat: &[[u32; 3]],
+    half: Option<&[Point]>,
+    shift: &mut [Point],
+    mobile: Option<&[bool]>,
+) {
     use crate::math::{length, unit};
     const LIMIT: f64 = 0.12;
     const PATH: [f64; 8] = [0.28, 0.52, 0.68, 0.78, 0.86, 0.93, 0.98, 1.];
+    let free: Vec<_> = shift
+        .iter()
+        .enumerate()
+        .map(|(i, d)| mobile.map_or(*d != [0.; 3], |mask| mask[i]))
+        .collect();
     let moving: Vec<_> = flat
         .iter()
         .copied()
-        .filter(|f| f.iter().any(|&i| shift[i as usize] != [0.; 3]))
+        .filter(|f| f.iter().any(|&i| free[i as usize]))
         .collect();
+    let path = if half.is_some() { &PATH[..] } else { &[1.][..] };
     let mut bent = points.to_vec();
     let mut normal = vec![[0.; 3]; points.len()];
     let mut dirty = vec![true; points.len()];
@@ -430,9 +484,15 @@ fn turn_lining(
             .filter_map(|(i, &used)| used.then_some(i))
             .collect();
         dirty.fill(false);
-        for t in PATH {
+        for &t in path {
             for &i in &ids {
-                bent[i] = add(points[i], add(mul(half[i], 1. - t), mul(shift[i], t)));
+                bent[i] = add(
+                    points[i],
+                    add(
+                        mul(half.map_or([0.; 3], |mid| mid[i]), 1. - t),
+                        mul(shift[i], t),
+                    ),
+                );
                 normal[i] = [0.; 3];
             }
             for f in &local {
@@ -459,11 +519,10 @@ fn turn_lining(
                 let margin = 0.02 * length(cross(sub(q, p), sub(r, p)));
                 let k = sub(around, mul(unit(n), LIMIT));
                 let gradients = [sub(b, c), sub(c, a), sub(a, b)].map(|e| cross(e, k));
-                let free = |i: u32| shift[i as usize] != [0.; 3];
                 let denom = gradients
                     .iter()
                     .zip(f)
-                    .filter(|(_, i)| free(**i))
+                    .filter(|(_, i)| free[**i as usize])
                     .map(|(&g, _)| dot(g, g))
                     .sum::<f64>();
                 if denom < 1e-20 {
@@ -472,7 +531,7 @@ fn turn_lining(
                 let step = 0.74 * (desired.max(margin) - actual) / denom;
                 for (&index, g) in f.iter().zip(gradients) {
                     let i = index as usize;
-                    if shift[i] != [0.; 3] {
+                    if free[i] {
                         let d = mul(g, step);
                         bent[i] = add(bent[i], d);
                         shift[i] = add(shift[i], mul(d, 1. / t));
@@ -488,7 +547,7 @@ fn turn_lining(
 }
 
 impl<'a> Acting<'a> {
-    pub(super) fn new(body: &'a Body, face: &Part, samples: &[Sample]) -> Option<Self> {
+    pub(super) fn new(body: &'a Body, face: &Part, samples: &'a [Sample]) -> Option<Self> {
         let used = |c: &Channel| samples.iter().any(|s| c.weight(&s.frame.strengths) > 0.);
         let active: Vec<_> = channels().filter(used).collect();
         let jaw = body.index("jaw").ok()?;
@@ -496,12 +555,32 @@ impl<'a> Acting<'a> {
             body,
             base: base(face, jaw as u8),
             active,
+            samples,
             jaw: jaw as u8,
             fit: Fit::new(
                 move |p| seat(body, p),
                 mul(body.joints()[jaw].head_m, 1000.),
             ),
         })
+    }
+
+    // Fitting the inner brow point by point spreads the roots of the
+    // hairs as the moving skin leaves the rigid part of the eye socket.
+    // Carry hair and skin together. Measure the rise and sideways pull
+    // in eye diameters. Keep depth on the fitted contour of the brow.
+    fn carried(&self, kind: Kind, p: Point, to: Point) -> Point {
+        use crate::shape::smooth;
+        let mut by = sub(seat(self.body, to), seat(self.body, p));
+        if matches!(kind, Kind::BrowIn | Kind::BrowOut | Kind::BrowLow) {
+            let bank = smooth(p[2], 1691., 1699.)
+                * smooth(p[2], 1726., 1710.)
+                * smooth(p[0].abs(), 5., 14.);
+            let same = mul(sub(to, p), self.body.shape.eye_scale());
+            for i in [0, 2] {
+                by[i] += bank * (same[i] - by[i]);
+            }
+        }
+        by
     }
 
     /// Fitted displacement in millimetres of every point of a part.
@@ -525,7 +604,7 @@ impl<'a> Acting<'a> {
                 else {
                     return [0.; 3];
                 };
-                let mut d = sub(seat(self.body, to), seat(self.body, p));
+                let mut d = self.carried(kind, p, to);
                 if let Some((eye, unit)) = orbit {
                     // The globe is rigid through the margins. Keep lid action
                     // inside this person's socket even on a narrow face.
@@ -591,9 +670,7 @@ impl<'a> Acting<'a> {
             let built;
             let mut half = None;
             if channel.kind() == Kind::Close && channel.knot == Knot::Full {
-                let prev = out
-                    .last()
-                    .filter(|b| b.channel.slot == channel.slot && b.channel.knot == Knot::Half);
+                let prev=out.last().filter(|b| matches!(b.driver,Driver::Face(c)if c.slot==channel.slot && c.knot==Knot::Half));
                 built = if prev.is_none() {
                     bend(
                         Channel {
@@ -611,6 +688,7 @@ impl<'a> Acting<'a> {
                 out.push(b);
             }
         }
+        lip::add_thickness(self, part, mapped, &rest, &mut out);
         out
     }
 
@@ -630,12 +708,12 @@ impl<'a> Acting<'a> {
             let mut turned = shift.clone();
             let mut any = false;
             let skin = face.iter().find(|bend| {
-                (bend.channel.slot, bend.channel.knot) == (channel.slot, channel.knot)
+                matches!(bend.driver,Driver::Face(c) if (c.slot,c.knot)==(channel.slot,channel.knot))
             });
             for s in strands {
                 let goes = |p: Point| {
                     let to = brow_moved(self.base, channel, p, &self.fit)?;
-                    Some(sub(seat(self.body, to), seat(self.body, p)))
+                    Some(self.carried(channel.kind(), p, to))
                 };
                 let [first, end] = s.points.map(|i| i - skip);
                 let (by, turn) = if let Some(pin) = s.lid {
@@ -706,7 +784,7 @@ impl Shapes {
         for b in bends {
             if from.iter().any(|&i| b.moves(i)) {
                 shapes.push(
-                    Driver::Face(b.channel),
+                    b.driver.clone(),
                     from.iter().map(|&i| b.shift[i]),
                     from.iter().map(|&i| b.turned[i]),
                     from.len(),
@@ -863,6 +941,43 @@ mod tests {
         let mut shift = easy.clone();
         support_folds(&points, &faces, &faces, &mut shift, [0.; 3], 0., |_| 0.);
         assert_eq!(shift, easy);
+    }
+
+    #[test]
+    fn a_sound_corner_can_turn_only_after_the_jaw_moves() {
+        let (_, faces) = sheet();
+        let points = [
+            [0., 0., 0.],
+            [4., 0., 0.],
+            [2., 1., 0.],
+            [2., 4., 0.],
+            [2., -4., 0.],
+        ];
+        assert!(faces.iter().all(|f| height(&points, f) > 0.5));
+        let hinge = [0., 0., -4.];
+        let weight = |i: usize| if i == 2 { 0.6 } else { 0. };
+        let open = 32_f64;
+        let turn = axis([1., 0., 0.], open);
+        let carried = |p: Point| {
+            let arm = sub(p, hinge);
+            mul(sub(rot(turn, arm), arm), weight(2))
+        };
+        let folds = |shift: &[Point]| {
+            let mut posed = after(&points, shift);
+            posed[2] = add(posed[2], carried(posed[2]));
+            turned(&posed, &faces)
+        };
+        let mut shift = vec![[0.; 3]; points.len()];
+        shift[2] = Fit::before_jaw(
+            weight(2),
+            open.to_radians().sin_cos(),
+            sub([0., -1.1, 0.], carried(points[2])),
+        );
+        assert_eq!(turned(&after(&points, &shift), &faces), 0);
+        assert_eq!(folds(&shift), 1);
+        support_folds(&points, &faces, &faces, &mut shift, hinge, open, weight);
+        assert_eq!(folds(&shift), 0);
+        assert!([0, 1, 3, 4].iter().all(|&i| shift[i] == [0.; 3]));
     }
 
     #[test]
@@ -1058,8 +1173,11 @@ mod tests {
         let acting = Acting::new(&body, face, &samples).unwrap();
         let mut most = BTreeMap::new();
         for bend in acting.bends(face, &mapped) {
-            let side = bend.channel.side();
-            let name = bend.channel.name();
+            let Driver::Face(channel) = bend.driver else {
+                continue;
+            };
+            let side = channel.side();
+            let name = channel.name();
             let far = bend.shift.iter().zip(&face.rest_mm);
             for (&d, p) in far {
                 // Lips are one piece, so one side takes a little of the other along.
