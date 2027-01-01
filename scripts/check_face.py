@@ -1,6 +1,6 @@
 """Pose the detailed head with every facial action and check the skin of the exported files.
 
-python3 scripts/check_face.py target/release/people out/face-check [--example man]
+python3 scripts/check_face.py target/release/people out/face-check [--example man | --person "26y woman 165cm 60kg face 256"]
 Requires NumPy. The folder must be new. The clips hold each action and every pair of actions at
 half and full strength, common groups of three, and whole expressions. One more file plays the
 `face` motion, and every frame of it counts as a pose. The check applies the exported shapes,
@@ -863,20 +863,25 @@ HEADS={}
 FILM="face motion "
 
 
+def subject(example):
+    """Pass a named example or a complete synthetic description as one argument."""
+    return ("--example",example) if example in ("man","woman") else (example,)
+
+
 def export(program,example,keys,out,name):
     clip=dict(easing="linear",keys=[dict(time_s=round(.4*i,3),pose=dict(
         support="free",angles_deg={"jaw":float(jaw)},expression=spread(s))) for i,(_,jaw,s) in enumerate(keys)])
     file=out/f"{name}.json"
     file.write_text(json.dumps(clip))
     glb=out/f"{name}.glb"
-    run(program,"portrait","--example",example,"--hair","none","--clip",str(file),"--fps","1","-o",str(glb))
+    run(program,"portrait",*subject(example),"--hair","none","--clip",str(file),"--fps","1","-o",str(glb))
     return glb
 
 
 def play(program,example,out):
     """A file with the `face` motion."""
     glb=out/"motion.glb"
-    run(program,"portrait","--example",example,"--hair","none","--motion","face","--fps","24","-o",str(glb))
+    run(program,"portrait",*subject(example),"--hair","none","--motion","face","--fps","24","-o",str(glb))
     return glb
 
 
@@ -907,9 +912,15 @@ def main():
     ask=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("program",type=Path)
     ask.add_argument("out",type=Path)
-    ask.add_argument("--example",choices=("man","woman"),default="man")
+    who=ask.add_mutually_exclusive_group()
+    who.add_argument("--example",choices=("man","woman"),default="man")
+    who.add_argument("--person",metavar="DESCRIPTION",help="synthetic description, also saved in the report")
     ask.add_argument("--jobs",type=int,default=min(8,os.cpu_count() or 1))
     args=ask.parse_args()
+    if args.person is not None:
+        if not args.person.strip() or args.person.lstrip().startswith("-") or args.person in ("man","woman"):
+            ask.error("provide a complete synthetic description or use --example")
+        args.example=args.person
     if args.jobs<1:
         ask.error("--jobs must be positive")
     args.program=args.program.resolve(strict=True)
