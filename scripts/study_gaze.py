@@ -20,7 +20,10 @@ MAN = "34y man 5ft 11in 185lb 12% body fat long legs"
 WOMAN = "26y woman 165cm 60kg"
 SUBJECTS = {"woman": (WOMAN, "warm"), "man": (MAN, "warm"),
             "woman7": (WOMAN+" face 7", "light"), "man14": ("28y man 180cm 78kg face 14", "deep")}
-CLIPS = {"blink": "lid-motion.json", "limits": "gaze-limits.json"}
+CLIPS = {"blink": "lid-motion.json", "limits": "gaze-limits.json", "follow": "lid-follow.json"}
+SAMPLES = {"blink": 33, "limits": 25, "follow": 58}
+STILL_TIMES = {"limits": [0, 1.75, 2, 2.25, 2.5, 2.75],
+               "follow": [0, 1, 1.25, 1.875, 5.5, 6.625]}
 CASES = {
     "stand": [],
     "shut": ["--express", "lid_close=1"],
@@ -46,9 +49,26 @@ def wet_clip():
     return dict(easing="linear", keys=keys)
 
 
+def verify_follow(label, row, path):
+    """Bind both eyes to the scheduled clip. Missing stations must fail."""
+    times = [i/FPS for i in range(58)]
+    require(row["file"] == path.name and matches(path, row["sha256"])
+            and matches(HERE / CLIPS["follow"], row["clip_sha256"])
+            and row["samples"] == len(times) and row["passed"] and not row["failures"],
+            f"wrong {label} input or clock")
+    if label == "margins":
+        fields = ("film_L", "film_R", "tear_L", "tear_R")
+        key = "mesh"
+    else:
+        fields, key = ("L", "R"), "side"
+    expected = [(t, s) for t in times for s in fields]
+    actual = [(r["time_s"], r[key]) for r in row["poses"]]
+    require(sorted(actual) == sorted(expected), f"incomplete {label} measurements")
+
+
 def verify_lids(label, rows, models):
-    """Check that both clips were sampled in order, including their last key."""
-    for (case, count), row in zip((("blink", 33), ("limits", 25)), rows, strict=True):
+    """Check that all three clips were sampled in order, including their last key."""
+    for (case, count), row in zip(SAMPLES.items(), rows, strict=True):
         require(row["file"] == models[case].name and matches(models[case], row["sha256"]),
                 f"wrong {label} input for {case}")
         times = [i/(2*FPS) for i in range(2*count-1)]
@@ -74,7 +94,7 @@ def verify_lids(label, rows, models):
 
 def verify_wet(rows, models):
     """Every saved line must have been checked at the keys and halfway between."""
-    expected = {"blink": 33, "limits": 25, "sweep": 126}
+    expected = dict(SAMPLES, sweep=126)
     for (case, count), row in zip(expected.items(), rows, strict=True):
         require(row["file"] == models[case].name and matches(models[case], row["sha256"]),
                 f"wrong wet check input for {case}")
@@ -105,27 +125,32 @@ def subject(folder, name, program, blender):
     py = [sys.executable, "-B"]
     bpy = [blender, "-b", "-noaudio", "--factory-startup", "--disable-autoexec", "-t", "2",
            "--python-exit-code", "4", "-P"]
+    clips = [models[name] for name in CLIPS]
     checks = [
         ("neutral", [*py, HERE/"check_lids.py", "--adult", models["stand"]]),
         ("gaze", [*py, HERE/"check_gaze.py", models["blink"]]),
         ("range", [*py, HERE/"check_gaze.py", "--limits", models["limits"]]),
+        ("follow", [*py, HERE/"check_gaze.py", "--follow", models["follow"]]),
+        ("margins", [*py, HERE/"check_margin.py", "--follow", models["follow"]]),
         ("solids", [*bpy, HERE/"check_portrait.py", "--",
                     models["stand"], models["shut"], models["squint"]]),
         ("lashes", [*bpy, HERE/"check_lashes.py", "--", models["stand"]]),
-        ("roots", [*bpy, HERE/"check_lashes.py", "--", "--motion", models["blink"], models["limits"]]),
-        ("folds", [*bpy, HERE/"check_portrait.py", "--", "--lid-motion", models["blink"], models["limits"]]),
+        ("roots", [*bpy, HERE/"check_lashes.py", "--", "--motion", *clips]),
+        ("folds", [*bpy, HERE/"check_portrait.py", "--", "--lid-motion", *clips]),
         ("corners", [*bpy, HERE/"check_portrait.py", "--", "--corner-motion",
-                     models["blink"], models["limits"]]),
+                     *clips]),
         ("wet", [*bpy, HERE/"check_portrait.py", "--", "--wet-motion",
-                 models["blink"], models["limits"], models["sweep"]]),
+                 *clips, models["sweep"]]),
     ]
     result = dict(subject=name, files=records, checks=[], exit_status=0)
     for label, args in checks:
         try:
             raw = command(folder, label, *args)
             rows = [json.loads(line) for line in raw.read_bytes().splitlines() if line.startswith(b"{")]
-            count = {"solids": 3, "roots": 2, "folds": 2, "corners": 2, "wet": 3}.get(label, 1)
+            count = {"solids": 3, "roots": 3, "folds": 3, "corners": 3, "wet": 4}.get(label, 1)
             require(len(rows) == count and all(r["passed"] for r in rows), "missing or failed report")
+            if label in ("follow", "margins"):
+                verify_follow(label, rows[0], models["follow"])
             if label == "wet":
                 verify_wet(rows, models)
             if label in ("roots", "folds", "corners"):
@@ -142,7 +167,7 @@ def subject(folder, name, program, blender):
 def photograph(folder, name, case):
     motion = case == "blink"
     light = "portrait" if motion else "window"
-    times = [0] if motion else [0, 1.75, 2, 2.25, 2.5, 2.75]
+    times = [0] if motion else STILL_TIMES[case]
     shots = ",".join(f"iris:5:0:{t}:1.18:7" for t in times)
     destination = folder / (case+"-study")
     file = folder / (case+".glb")
@@ -176,7 +201,7 @@ def inspect_capture(folder, name, case):
         raise RuntimeError("enable assertions for renderer verification")
     motion = case == "blink"
     light = "portrait" if motion else "window"
-    times = [i/FPS for i in range(32)] if motion else [0, 1.75, 2, 2.25, 2.5, 2.75]
+    times = [i/FPS for i in range(32)] if motion else STILL_TIMES[case]
     destination = folder / (case+"-study")
     file = folder / (case+".glb")
     source = destination / "capture.json"
@@ -240,7 +265,7 @@ def main():
         report.update(program_sha256=digest(program), blender_sha256=digest(blender))
         report["scripts"] = {file: digest(HERE/file) for file in (
             "study_gaze.py", "study_files.py", "study_command.py", "body_views.py", "check_lids.py", "check_gaze.py",
-            "check_portrait.py", "check_lashes.py", "check_face.py", "check_motion_surface.py")}
+            "check_portrait.py", "check_margin.py", "check_lashes.py", "check_face.py", "check_motion_surface.py")}
         sweep = dest/"sweep.json"
         store(sweep, wet_clip())
         clips = {file: HERE/file for file in CLIPS.values()}

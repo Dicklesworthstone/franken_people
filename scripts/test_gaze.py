@@ -44,10 +44,10 @@ class GazeTests(unittest.TestCase):
                 if i == 27:
                     self.assertEqual(expression[side+".lid_tighten"], 1)
 
-    def test_lid_reports_need_both_exports_and_each_midpoint(self):
-        models = {name: Path(name+".glb") for name in ("blink", "limits")}
+    def test_lid_reports_need_all_exports_and_each_midpoint(self):
+        models = {name: Path(name+".glb") for name in ("blink", "limits", "follow")}
         roots, folds = [], []
-        for name, count in zip(models, (33, 25), strict=True):
+        for name, count in zip(models, (33, 25, 58), strict=True):
             header = dict(file=name+".glb", sha256=name, keys=count, passed=True)
             times = [i/16 for i in range(2*count-1)]
             roots.append(dict(header, strands=364, samples=len(times), times_s=times, failures=[]))
@@ -72,10 +72,10 @@ class GazeTests(unittest.TestCase):
                 study.verify_lids("folds", folds, models)
 
     def test_corners_need_both_eyes_and_all_midpoints_on_the_same_file(self):
-        models = {name: Path(name+".glb") for name in ("blink", "limits")}
+        models = {name: Path(name+".glb") for name in ("blink", "limits", "follow")}
         rows = [dict(file=name+".glb", sha256=name, keys=n, passed=True, corners={
             side: dict(times_s=[i/16 for i in range(2*n-1)], min_radial_gap_mm=.1, failures=[])
-            for side in "LR"}) for name, n in zip(models, (33, 25), strict=True)]
+            for side in "LR"}) for name, n in zip(models, (33, 25, 58), strict=True)]
         with patch("study_files.digest", lambda path: path.stem):
             study.verify_lids("corners", rows, models)
             with self.assertRaisesRegex(ValueError, "wrong corners input"):
@@ -91,11 +91,11 @@ class GazeTests(unittest.TestCase):
                     study.verify_lids("corners", rows, models)
 
     def test_wet_report_rejects_omitted_samples_and_substituted_meshes(self):
-        models = {name: Path(name+".glb") for name in ("blink", "limits", "sweep")}
+        models = {name: Path(name+".glb") for name in ("blink", "limits", "follow", "sweep")}
         rows = [dict(file=name+".glb", sha256=name, keys=n, lines={
             id_: dict(samples=2*n-1, failures=[], volume_m3=[1e-10, 2e-10])
             for id_ in ("film_L", "film_R", "tear_L", "tear_R")})
-            for name, n in zip(models, (33, 25, 126), strict=True)]
+            for name, n in zip(models, (33, 25, 58, 126), strict=True)]
         with patch("study_files.digest", lambda path: path.stem):
             study.verify_wet(rows, models)
             with self.assertRaises(ValueError):
@@ -144,6 +144,58 @@ class GazeTests(unittest.TestCase):
         slit = shut.copy()
         slit[12, 30:32] = True
         self.assertEqual(failures(slit, shut, 1.), {"shut_mm"})
+
+    def test_glance_does_not_pass_for_a_static_eye_blink_or_split_opening(self):
+        def slit(a, b):
+            mask = np.zeros((140, 220), dtype=bool)
+            mask[10:130, a:b] = True
+            return mask
+
+        base = slit(80, 160)
+
+        def failures(mask, close=0):
+            values = gaze.follow_profile(mask, base, np.radians(-20.), close, 0.)
+            return {k for k, v in values.items() if k in gaze.FOLLOW and v > gaze.FOLLOW[k]}
+
+        self.assertFalse(failures(slit(56, 116)))
+        self.assertFalse(failures(slit(78, 108), .5))
+        self.assertFalse(failures(slit(0, 0), 1))
+        self.assertIn("shut_mm", failures(slit(99, 102), 1))
+        self.assertIn("gap_error_mm", failures(slit(56, 116), .5))
+        for a, b in [(80, 160), (83, 143), (104, 184)]:
+            self.assertIn("lower_error_mm", failures(slit(a, b)))
+        cut = slit(56, 116)
+        cut[30, 70] = False
+        self.assertIn("split_columns", failures(cut))
+        cut = slit(56, 116)
+        cut[:, 161:166] = True
+        self.assertIn("outside_mm2", failures(cut))
+        with self.assertRaisesRegex(gaze.face.Fault, "opening"):
+            failures(slit(0, 0))
+
+    def test_follow_owns_its_clip_and_its_denominator(self):
+        clip = study.read(study.HERE / study.CLIPS["follow"])
+        times = np.arange(58) / 8
+        for key in clip["keys"]:
+            pose = key["pose"]
+            for side in ("left", "right"):
+                self.assertEqual(pose["expression"][side+".lid_follow"], -pose["angles_deg"]["eyes_up"]/25)
+        for side in "LR":
+            commands = list(gaze.schedule(clip["keys"], side, times))
+            self.assertAlmostEqual(commands[8][1], np.radians(-20))
+            self.assertEqual([i for i, r in enumerate(commands) if r[2] == 1.], [15, 24, 33])
+        with patch("study_files.digest", lambda path: path.stem):
+            for label, field, names in [("follow", "side", "LR"),
+                                        ("margins", "mesh", ("tear_L", "film_L", "tear_R", "film_R"))]:
+                poses = [{"time_s": t, field: s} for t in times for s in names]
+                model = Path("follow.glb")
+                row = dict(file=model.name, sha256="follow", clip_sha256="lid-follow", passed=True,
+                           samples=58, failures=[], poses=poses)
+                study.verify_follow(label, row, model)
+                for bad in [dict(sha256="old"), dict(clip_sha256="blink"), dict(poses=poses[:-1]),
+                            dict(poses=poses[:-1] + [poses[0]]), dict(samples=1)]:
+                    with self.assertRaises(ValueError):
+                        study.verify_follow(label, row | bad, model)
 
     def test_exact_clip_clocks_and_commands(self):
         def keys(clip):

@@ -359,9 +359,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resting", action="store_true", help="measure a static adult looking ahead")
     mode.add_argument("--limits", action="store_true", help="expect the gaze-limits clip")
+    mode.add_argument("--follow", action="store_true", help="expect the lid-follow clip")
     parser.add_argument("paths", nargs="+", type=Path)
     args = parser.parse_args()
-    clip = Path(__file__).with_name("gaze-limits.json" if args.limits else "lid-motion.json")
+    name = "gaze-limits.json" if args.limits else "lid-motion.json"
+    clip = Path(__file__).with_name("lid-follow.json" if args.follow else name)
     failed = False
     for path in args.paths:
         try:
