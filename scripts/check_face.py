@@ -199,6 +199,14 @@ def crowns(names):
     return expected
 
 
+# End of the mouth-width measurement on each native head, before fitting.
+# A vertex number alone is not stable between versions of the sculpture.
+MOUTH_CORNER_MM={
+    "frankenpeople.body/17.2":(23.4,-89.7,1619.),
+    "frankenpeople.body/18":(25.8,-91.1,1619.),
+}
+
+
 class Head:
     """The exported head at every key, in the frame of the resting authored head."""
     def __init__(self,path):
@@ -249,6 +257,10 @@ class Head:
         A different set of actions can split the skin differently. Accept
         copies of the same bind vertex, never two competing material sites.
         """
+        model=self.extras.get("model")
+        need(isinstance(model,str) and model in MOUTH_CORNER_MM,
+             f"unknown mouth landmark chart {model!r}")
+        left,y,z=MOUTH_CORNER_MM[model]
         indices,sites={},{}
         offset=0
         for name in self.skin:
@@ -262,10 +274,10 @@ class Head:
                 need(type(source) is int and source>=0 and isinstance(p,list) and len(p)==3
                      and all(type(x) in (int,float) for x in p),f"{name}: invalid {side} corner source")
                 # The mouth-width landmark in the native Sculta chart, before fitting.
-                x=23.4 if side=="left" else -23.4
-                need(np.linalg.norm(np.subtract(p,[x,-89.7,1619.]))<1.5,
+                x=left if side=="left" else -left
+                need(np.linalg.norm(np.subtract(p,[x,y,z]))<1.5,
                      f"{name}: wrong {side} mouth landmark")
-                site=dict(source=source,rest_mm=p,bind_m=mesh.points[i].tolist())
+                site=dict(model=model,source=source,rest_mm=p,bind_m=mesh.points[i].tolist())
                 need(sites.setdefault(side,site)==site,f"{name}: conflicting {side} mouth corners")
                 indices[side]=offset+i
             offset+=len(mesh.points)

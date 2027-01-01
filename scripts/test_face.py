@@ -67,8 +67,11 @@ def check_corners():
     left = dict(vertex=0, source=101, restMm=[23.4, -89.7, 1619.])
     right = dict(vertex=2, source=202, restMm=[-23.4, -89.7, 1619.])
 
-    def mouth(*parts):
+    old, new = "frankenpeople.body/17.2", "frankenpeople.body/18"
+
+    def mouth(*parts, model=old):
         head = check.Head.__new__(check.Head)
+        head.extras = {} if model is None else {"model": model}
         head.skin = list(range(len(parts)))
         head.meshes = {i: SimpleNamespace(corners=marks, faces=np.array([[0, 1, 2]]),
                                          points=np.array([[.017, 1.6, .09], [0., 1.6, .1], [-.02, 1.6, .09]]))
@@ -79,6 +82,18 @@ def check_corners():
     assert ids == [0, 2]
     assert mouth(dict(right=right), dict(left=left)) == ([3, 2], sites)
     assert mouth(dict(right=right), dict(left=left, right=right))[1] == sites
+    first = dict(left=left, right=right)
+    second = dict(left=dict(left, restMm=[24.837, -90.616, 1618.772]),
+                  right=dict(right, restMm=[-25.017, -90.354, 1618.393]))
+    assert mouth(second, model=new)[0] == ids
+    assert mouth(second, model=new)[1]["left"]["model"] == new
+    for marks, model in [(first, new), (second, old), (first, None), (second, "unlisted")]:
+        try:
+            mouth(marks, model=model)
+        except check.Fault as error:
+            assert "landmark" in str(error), error
+        else:
+            raise AssertionError(f"accepted a different head chart for {model}")
     for damaged, message in [
         ({}, "missing authored"),
         (dict(left=dict(left, vertex=-1), right=right), "missing left"),
