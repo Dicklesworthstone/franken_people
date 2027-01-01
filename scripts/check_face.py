@@ -977,7 +977,9 @@ def spread(strengths):
     out={}
     names=[a["name"] for a in ACTIONS]
     for name,s in strengths.items():
-        out.update({n:s for n in names if n==name or n.split(".")[-1]==name})
+        matched={n:s for n in names if n==name or n.split(".")[-1]==name}
+        need(matched,f"no face action matches {name!r}")
+        out.update(matched)
     return out
 
 

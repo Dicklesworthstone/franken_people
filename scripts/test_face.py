@@ -37,6 +37,31 @@ class Poses:
         return self.heads[file].pose(i), key
 
 
+def check_actions():
+    """A missing action list or one misspelled key must not produce a weaker pose."""
+    saved = check.ACTIONS.copy()
+    try:
+        check.ACTIONS.clear()
+        assert check.spread({}) == {}
+        for requested, missing, names in (
+            ({"pucker": .7}, "pucker", []),
+            ({"pucker": .7, "funel": .5}, "funel", ["pucker", "funnel"]),
+        ):
+            check.ACTIONS[:] = [{"name": n} for n in names]
+            try:
+                check.spread(requested)
+            except check.Fault as error:
+                assert missing in str(error)
+            else:
+                raise AssertionError(f"silently dropped {missing}")
+        left, right = "left.corner_pull", "right.corner_pull"
+        check.ACTIONS[:] = [{"name": n} for n in (left, right)]
+        assert check.spread({left: .8}) == {left: .8}
+        assert check.spread({"corner_pull": .6}) == {left: .6, right: .6}
+    finally:
+        check.ACTIONS[:] = saved
+
+
 def check_corners():
     """The same chart sites must survive a different draw order and a duplicated edge."""
     left = dict(vertex=0, source=101, restMm=[23.4, -89.7, 1619.])
@@ -209,6 +234,7 @@ def check_fold_patches():
 def main(folder):
     poses = Poses(folder)
     skin, rest = poses.skin, poses.rest
+    check_actions()
     check_corners()
     check_pockets()
     check_ray_windows()
