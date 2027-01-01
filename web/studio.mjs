@@ -204,7 +204,8 @@ async function boot() {
   const brows=photo||clay||options.has('true-hair')?null:fineHair(model.scene,samples);
   let thinHair=null;
   const flat=options.has('flat-iris');
-  const throughEyes=flat||clay||corneaKey?null:bindEyes(model,T);
+  const bounce=photo?q('bounce',0):0;
+  const throughEyes=flat||clay||corneaKey?null:bindEyes(model,T,bounce>0);
   const surfaceDraws=splitInspection(model);
   const mixer=new T.AnimationMixer(model.scene);
   const clip=model.animations[0];
@@ -313,7 +314,7 @@ async function boot() {
     if(whole)backdrop=stage(scene,focus,box.min.y,height,path,0);
     exposing.bare(scene);
     bounds=box.getBoundingSphere(new T.Sphere());
-    still={...rig(setup,whole?1.5*height:1,turn),count:photo,bounce:q('bounce',0),
+    still={...rig(setup,whole?1.5*height:1,turn),count:photo,bounce,
       iso:options.has('camera')?q('camera',0)||SENSITIVITY[setup]:undefined,reach:whole?3*height+path.length():undefined};
     if(corneaKey){
       if(corneas!==2 || clay || still.bounce)throw Error('The key diagnostic needs both corneas and no bounce');

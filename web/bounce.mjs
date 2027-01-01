@@ -88,8 +88,11 @@ function average(map) {
  * Returns cast(from, along), which gives the first place that a ray meets from outside, or null:
  * the point, the normal of its triangle and the share of red, green and blue that it sends back.
  */
-export function createTracer(scene) {
+export function createTracer(scene, eyes) {
   const parts = [], p = new T.Vector3();
+  // A mesh can stop receiving shadows between frames. Never leave
+  // its last pose available to the reflection pass.
+  if (eyes) for (const eye of eyes.values()) eye.at = null;
   scene.updateMatrixWorld(true);
   scene.traverse(mesh => {
     const m = mesh.material;
@@ -99,6 +102,9 @@ export function createTracer(scene) {
     for (let i = 0; i < position.count; i++) mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld).toArray(at, 3 * i);
     const index = mesh.geometry.index?.array ?? Uint32Array.from({length: position.count}, (_, i) => i);
     const map = average(m.map), tint = m.color.toArray().map((v, k) => v * map[k]);
+    // Share this snapshot with the receivers on a moving eye.
+    const site = eyes?.get(mesh);
+    if (site) Object.assign(site, {at, index});
     parts.push({at, index, ...tree(at, index), tint, color: m.vertexColors ? color : null, both: m.side === T.DoubleSide});
   });
 
@@ -327,4 +333,63 @@ export function within(axis, cosine, u, v) {
   const side = new T.Vector3(...(Math.abs(axis.y) < .9 ? [0, 1, 0] : [1, 0, 0])).cross(axis).normalize();
   return axis.clone().multiplyScalar(y).addScaledVector(side, r * Math.cos(a))
     .addScaledVector(axis.clone().cross(side), r * Math.sin(a));
+}
+
+/** Irradiance divided by pi on the visible side of the globe and its wet margins.
+ * A forward sample can stand in for a large patch of skin a few mm
+ * from the eye. A single hit then dominates a turn. Instead start on
+ * the receiver and look for nearby surfaces in cosine-weighted directions.
+ * Work on the same posed triangles that cast() uses for shadows. */
+export function eyeSamples({at, index, uv}, camera, cast, sample, paths, illuminate) {
+  if (!at) return [];
+  // The paired chart can be outside the view on a tight close-up.
+  // Only skip a whole surface beyond one plane. Allow a wide margin
+  // for the lens, jitter and shutter. Do not trim a partly visible eye.
+  if (camera.isPerspectiveCamera) {
+    const p = new T.Vector3();
+    const slope = 2 * Math.tan(camera.fov * Math.PI / 360);
+    let outside = 31;
+    for (let i = 0; outside && i < at.length; i += 3) {
+      p.fromArray(at, i).applyMatrix4(camera.matrixWorldInverse);
+      const h = -p.z * slope, w = h * camera.aspect;
+      outside &= (p.z >= 0 ? 16 : 0) | (p.x < -w ? 8 : 0) | (p.x > w ? 4 : 0)
+        | (p.y < -h ? 2 : 0) | (p.y > h ? 1 : 0);
+    }
+    if (outside) return [];
+  }
+  const normals = new Float32Array(at.length);
+  const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
+  for (let i = 0; i < index.length; i += 3) {
+    p.fromArray(at, 3 * index[i]);
+    a.fromArray(at, 3 * index[i + 1]).sub(p);
+    b.fromArray(at, 3 * index[i + 2]).sub(p);
+    a.cross(b);
+    for (let j = i; j < i + 3; j++) {
+      const k = 3 * index[j];
+      normals[k] += a.x;
+      normals[k + 1] += a.y;
+      normals[k + 2] += a.z;
+    }
+  }
+  const sites = [];
+  // Follow material sites rather than screen pixels. Keep the same
+  // sequence at each as lids and bones move, even when another is hidden.
+  for (let i = 0; i < uv.count; i += 7) {
+    p.fromArray(at, 3 * i);
+    a.fromArray(normals, 3 * i).normalize();
+    b.subVectors(p, camera.position);
+    if (a.dot(b) >= 0) continue;
+    // Test from outside. A cast starting under the lid can pass
+    // through its back face. Allow 60 microns at a shared vertex.
+    const near = b.length() - .00006;
+    if ((cast(camera.position, b.normalize())?.distance ?? Infinity) < near) continue;
+    const sum = [0, 0, 0];
+    for (let j = 0; j < paths; j++) {
+      const [u, v, x, y, select] = sample(8192 * i + j);
+      const hit = cast(p, within(a, 0, 1 - Math.sqrt(u), v));
+      if (hit) illuminate(hit, x, y, select, sum);
+    }
+    sites.push([uv.getX(i), uv.getY(i), ...sum.map(c => c / paths)]);
+  }
+  return sites;
 }

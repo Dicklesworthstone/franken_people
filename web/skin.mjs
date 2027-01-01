@@ -2,20 +2,21 @@
 // soft and red, and pores hardly show except in the shine. This spreads the light in a finished photograph.
 // Light that skin gets from a surface nearby comes from few lamps, each with an edge of its own. That is evened out here too.
 import * as T from 'three/webgpu';
+import { reflectedChart } from '/cornea.mjs';
 
 /** How far red, green and blue spread, in metres: the d of Burley's profile. Light leaves 2.5 d away on average.
  * Found by scripts/skin_light.py, which walks photons through skin. */
 export const SPREAD = [.51e-3, .23e-3, .18e-3];
 
 /**
- * Two plain scenes with everything in `scene`, in whatever pose it takes. `colour` shows the skin's own colour
+ * Plain scenes with everything in `scene`, in whatever pose it takes. `colour` shows the skin's own colour
  * and nothing else. `place` has skin in red and green on black, and its fog takes the green away with distance.
  * `facing` shows where skin faces: red, green and blue go from 0 to 1 as its normal turns from -x, -y and -z to +x, +y and +z.
  * What is not made of `skins` hides whatever lies behind it.
  */
 export function createCoats(scene, skins) {
-  // Only lit materials will do. FrankenThreeD draws unlit ones another way, and from then on it also draws
-  // everything else that shares their vertices that way, without its shadows.
+  // Keep the skin measurements on the lit path, including the occluders.
+  // The drawing path chosen for the first upload also affects later shadows.
   const matte = options => new T.MeshStandardMaterial({roughness: 1, ...options});
   // The near wall of the studio shows only from inside. It must not hide the person here either.
   const covers = new Map();
@@ -25,13 +26,17 @@ export function createCoats(scene, skins) {
     return covers.get(side);
   }
   function twin(paint) {
-    const root = new T.Scene(), coats = new Map(skins.map(m => [m, paint(m)]));
+    const coats = new Map(skins.map(m => [m, paint(m)]));
+    return copy(node => coats.get(node.material) ?? cover(node));
+  }
+  function copy(material) {
+    const root = new T.Scene();
     root.background = new T.Color(0);
     // The renderer adds a studio of its own to a scene without light, and to one with more than this.
     root.add(new T.AmbientLight(0xffffff, .08));
     scene.traverse(node => {
       if (!node.isMesh) return;
-      const mesh = new node.constructor(node.geometry, coats.get(node.material) ?? cover(node));
+      const mesh = new node.constructor(node.geometry, material(node));
       if (node.isSkinnedMesh) {
         mesh.skeleton = node.skeleton;
         mesh.bindMode = node.bindMode;
@@ -56,7 +61,29 @@ export function createCoats(scene, skins) {
     sky.position.set(...axis);
     facing.add(sky);
   }
-  return {colour, place, facing};
+  // Already lit: applying even a diffuse lamp here would shade the
+  // reflected light twice. Keep this pass separate, after the three
+  // lit coats. Other surfaces occlude it, including the moving lids.
+  function eyeLayer() {
+    const cells = new Map();
+    scene.traverse(node => {
+      if (!node.isMesh || !node.receiveShadow) return;
+      const chart = reflectedChart(T, node);
+      if (chart) cells.set(node, chart);
+    });
+    if (!cells.size) return {cells};
+    const black = new Map();
+    const image = copy(node => {
+      const {side, color, vertexColors} = [node.material].flat()[0];
+      const eye = cells.get(node);
+      if (eye) return new T.MeshBasicMaterial({color, vertexColors, side, map: eye.map});
+      if (!black.has(side)) black.set(side, new T.MeshBasicMaterial({color: 0, side}));
+      return black.get(side);
+    });
+    return {cells, image};
+  }
+  let eyes;
+  return {colour, place, facing, get eyes() { return eyes ??= eyeLayer(); }};
 }
 
 /**

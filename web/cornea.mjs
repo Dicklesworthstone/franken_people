@@ -120,10 +120,8 @@ function chart(T,mesh){
   const ctx=new OffscreenCanvas(n,n).getContext('2d');
   ctx.drawImage(map.image,0,0);
   const source=ctx.getImageData(0,0,n,n).data;
-  const data=new Uint8Array(source),texture=new T.DataTexture(data,n,n);
-  for(const key of ['channel','wrapS','wrapT','magFilter','minFilter','anisotropy','generateMipmaps',
-    'flipY','rotation','matrixAutoUpdate','colorSpace'])texture[key]=map[key];
-  for(const key of ['offset','repeat','center','matrix'])texture[key].copy(map[key]);
+  const data=new Uint8Array(source),texture=chartTexture(T,map,data);
+  charts.add(texture);
   mesh.material=mesh.material.clone();
   mesh.material.map=texture;
   return at=>{
@@ -141,6 +139,109 @@ const srgb=Uint8Array.from({length:65536},(_,i)=>{
   const v=i/65535;
   return Math.round(255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055));
 });
+
+/** A separate image for light reflected onto the globe. The bind routine
+ * checks the 32 mm chart, its orientation and its rigid joint.
+ * Leave flat irises, clay studies and other materials alone. */
+const charts=new WeakSet();
+
+function chartTexture(T,map,data){
+  const texture=new T.DataTexture(data,map.image.width,map.image.height);
+  for(const key of ['channel','wrapS','wrapT','magFilter','minFilter','anisotropy','generateMipmaps',
+    'flipY','rotation','matrixAutoUpdate','colorSpace'])texture[key]=map[key];
+  for(const key of ['offset','repeat','center','matrix'])texture[key].copy(map[key]);
+  return texture;
+}
+
+// The corners and films have vertex pigment but no painted maps.
+// Give each wet surface its own chart in the resting face plane.
+// Assign UVs once at load, before the first deformation upload. The
+// incident light can then change without touching any bound attribute.
+const margins=new WeakMap();
+
+function bindMargin(T,mesh){
+  const m=mesh.material;
+  if(!mesh.isSkinnedMesh||!['Lacrimal caruncle','Tear meniscus'].includes(m?.name))return;
+  const attrs=mesh.geometry.attributes;
+  if(attrs.uv||m.map||m.transparent||!m.vertexColors||!attrs.color)return;
+  const p=attrs.position;
+  const box=new T.Box3().setFromBufferAttribute(p);
+  const centre=box.getCenter(new T.Vector3());
+  const size=box.getSize(new T.Vector3());
+  const width=Math.max(.004,size.x,size.y)*1.1;
+  const uv=new T.BufferAttribute(new Float32Array(p.count*2),2);
+  for(let i=0;i<p.count;i++)uv.setXY(i,
+    .5+(p.getX(i)-centre.x)/width,.5+(p.getY(i)-centre.y)/width);
+  mesh.geometry.setAttribute('uv',uv);
+  margins.set(mesh,{uv,radius:m.name==='Tear meniscus'?6:12});
+}
+
+export function reflectedChart(T,mesh){
+  if(margins.has(mesh)){
+    const n=128;
+    const data=new Uint8Array(n*n*4).fill(255);
+    const map=new T.DataTexture(data,n,n);
+    map.colorSpace=T.SRGBColorSpace;
+    map.minFilter=map.magFilter=T.LinearFilter;
+    map.needsUpdate=true;
+    return {...margins.get(mesh),map};
+  }
+  const page=mesh.material?.map;
+  if(!charts.has(page))return;
+  return {page,uv:mesh.geometry.attributes.uv,map:chartTexture(T,page,new Uint8Array(page.image.data))};
+}
+
+// Only the arriving light varies slowly. Spread it on the chart first,
+// then multiply by the full detail of the iris and the fine vessels
+// in the white. These samples have already passed the visibility test.
+export function illuminateChart({page,map,radius=11},samples){
+  const edge=128; // on the globe one cell covers .25 mm
+  if(!samples.length){
+    const dst=map.image.data;
+    for(let i=0;i<dst.length;i+=4)dst[i]=dst[i+1]=dst[i+2]=0;
+    map.needsUpdate=true;
+    return 0;
+  }
+  const layer=new Float32Array(4*edge*edge);
+  for(const [u,v,r,g,b] of samples){
+    const a=u*edge-.5, d=v*edge-.5;
+    for(let y=Math.max(0,Math.ceil(d-radius));y<=Math.min(edge-1,d+radius);y++){
+      for(let x=Math.max(0,Math.ceil(a-radius));x<=Math.min(edge-1,a+radius);x++){
+        const w=Math.max(0,1-((x-a)**2+(y-d)**2)/(radius*radius))**3;
+        const i=4*(y*edge+x);
+        layer[i]+=r*w;layer[i+1]+=g*w;layer[i+2]+=b*w;layer[i+3]+=w;
+      }
+    }
+  }
+  for(let i=0;i<layer.length;i+=4){
+    const weight=layer[i+3]||1;
+    for(let k=i;k<i+3;k++)layer[k]/=weight;
+  }
+  // Keep the receiver in the same sRGB texture format and count
+  // any channels that would exceed the available range before upload.
+  let clipped=0;
+  const src=page?.image.data,dst=map.image.data,n=map.image.width;
+  for(let y=0;y<n;y++){
+    const v=Math.max(0,Math.min(edge-1,(y+.5)*edge/n-.5));
+    const q=Math.min(edge-2,v|0),dy=v-q;
+    for(let x=0;x<n;x++){
+      const u=Math.max(0,Math.min(edge-1,(x+.5)*edge/n-.5));
+      const p=Math.min(edge-2,u|0),dx=u-p;
+      for(let c=0;c<3;c++){
+        const k=4*(q*edge+p)+c,next=k+4*edge;
+        const lo=layer[k]+dx*(layer[k+4]-layer[k]);
+        const hi=layer[next]+dx*(layer[next+4]-layer[next]);
+        const i=4*(y*n+x)+c;
+        // Vertex pigmentation of the margins is applied at draw time.
+        const value=(src?linear[src[i]]:65535)*(lo+dy*(hi-lo));
+        if(value>65535)clipped++;
+        dst[i]=srgb[Math.round(Math.min(65535,value))];
+      }
+    }
+  }
+  map.needsUpdate=true;
+  return clipped;
+}
 
 // Trace a regular grid of rays. Interpolate their points on the iris,
 // then bilinearly sample the original pigment at each texel. Repeated
@@ -240,11 +341,12 @@ function bindGlobe(mesh,T){
   return {side:eye.name.at(-1),draw};
 }
 
-export function corneas(model,T){
+export function corneas(model,T,reflected=false){
   const cells=new Map();
   const asset=model.asset;
   if(asset?.generator==='FrankenPeople'&&asset.extras?.irisChart==='frankenpeople.iris/1'){
     model.scene.traverse(mesh=>{
+      if(reflected)bindMargin(T,mesh);
       if(mesh.isSkinnedMesh&&mesh.material?.name==='Corneal film and sclera'){
         const {side,draw}=bindGlobe(mesh,T);
         if(cells.has(side))throw Error('Duplicate eye');

@@ -4,7 +4,8 @@ import * as T from 'three/webgpu';
 import { createGpuAnimationOutput } from '/ingest/animation_output.mjs';
 import { createCoats, createSkin, createThrough } from '/skin.mjs';
 import { createComb, createStrands } from '/fibre.mjs';
-import { choose, reflectedCone, createTracer, within } from '/bounce.mjs';
+import { choose, reflectedCone, createTracer, eyeSamples, within } from '/bounce.mjs';
+import { illuminateChart } from '/cornea.mjs';
 import { createCamera, settings } from '/camera.mjs';
 import { balance } from '/scene.mjs';
 
@@ -270,12 +271,12 @@ export async function createExposure(renderer, canvas) {
   // `glow` and `gloss` are the parts of the first two that came by way of another surface.
   let frame, image, sum, shine, colour, place, facing, glow, gloss, groups, coats, strands;
 
-  const mattes = new WeakMap();
+  const mattes = new WeakMap(), occluders = new WeakMap();
   /** The same material without any shine. Materials of other kinds stay as they are. */
-  function matte(m) {
+  function matte(m, pool = mattes) {
     if (!m?.isMeshStandardMaterial) return m;
-    if (!mattes.has(m)) mattes.set(m, new T.MeshLambertMaterial());
-    const plain = mattes.get(m);
+    if (!pool.has(m)) pool.set(m, new T.MeshLambertMaterial());
+    const plain = pool.get(m);
     for (const key of ['map', 'normalMap', 'vertexColors', 'side', 'shadowSide', 'transparent', 'opacity', 'alphaTest',
       'depthWrite', 'visible']) plain[key] = m[key];
     plain.color.copy(m.color);
@@ -412,6 +413,8 @@ export async function createExposure(renderer, canvas) {
         device.queue.copyExternalImageToTexture({source: canvas, origin: [right, down]}, {texture: ['store', 'ways'].includes(through) ? image : frame, colorSpace: 'srgb'},
           [width, height]);
         if (buffer) run(add, buffer, weight);
+        // The globe shares pixels with skin but must not diffuse through it.
+        if (through === 'eye') run(add, gloss, weight);
         if (through === 'comb') comb({ways: image, lit: frame, sum, shine, camera, lamp: spot.position, weight, pitch, distance, ...tress});
         if (through === 'add') addThrough({frame, transmitted: image, place, facing, sum, camera, lamp: spot.position, weight, pitch, near: haze[0], far: haze[1]});
       }
@@ -488,7 +491,8 @@ export async function createExposure(renderer, canvas) {
       camera.updateMatrixWorld();
       // The last frame has left the skin without its colour, and black skin reflects nothing.
       bright();
-      const cast = createTracer(scene), chance = spread(8), area = cosine => 2 * Math.PI * (1 - cosine);
+      const eyes = own.length ? coats.eyes : null;
+      const cast = createTracer(scene, eyes?.cells), chance = spread(8), area = cosine => 2 * Math.PI * (1 - cosine);
       const view = camera.getWorldDirection(new T.Vector3()).multiplyScalar(distance).add(camera.position);
       const close = Math.min(.75 * pitch * height * distance, radius);
       const sources = [...lamps, null], light = sources.map(l => l ? l.lux : 4 * sky.lux);
@@ -536,9 +540,10 @@ export async function createExposure(renderer, canvas) {
       const spacing = Math.sqrt(covered / (rays * bounce));
       const pitchM = Math.min(EVEN[0], EVEN[1] * pitch * height * distance);
       const footprint = bounce < landed.length ? Math.min(pitchM, .5 * spacing) : 0;
-      const reached = piece => Math.max(.003, footprint, halfWidth(piece));
+      const NEAR_PATCH = .003;
+      const reached = piece => Math.max(NEAR_PATCH, footprint, halfWidth(piece));
       const kept = choose(landed.map(l => ({at: l.at, normal: l.normal, color: l.color.map(c => l.power * c),
-        halfWidth: halfWidth(l.piece), limit: Math.max(.003, halfWidth(l.piece)), footprint, keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
+        halfWidth: halfWidth(l.piece), limit: Math.max(NEAR_PATCH, halfWidth(l.piece)), footprint, keep: l.keep, beam: l.beam})), seen, bounce).map(({index, odds, tint}) => {
         const l = landed[index], hue = l.color.map((c, i) => c * tint[i]);
         // The renderer takes no colour above 1.
         const top = Math.max(...hue) || 1;
@@ -556,6 +561,51 @@ export async function createExposure(renderer, canvas) {
         sent += light;
         lost += light * Math.max(0, 1 - (l.ahead / l.limit) ** 2);
       }
+      let eyeLight;
+      if (eyes?.cells.size && total > 0) {
+        // Same lamps, colours and intensity law as the forward paths.
+        // The hit sends back its incident light times albedo / pi.
+        function illuminate(hit, x, y, select, sum) {
+          let k = 0, left = select * total;
+          while (k < light.length - 1 && left >= light[k]) left -= light[k++];
+          if (!light[k]) return;
+          kindle(sources[k], x, y);
+          const to = spot.position.clone().sub(hit.point), range = to.length();
+          const cosine = to.normalize().dot(hit.normal);
+          if (cosine <= 0 || (cast(hit.point, to)?.distance ?? Infinity) < range) return;
+          // The forward lamps cannot get brighter inside 3 mm.
+          // A cosine ray already includes the inverse square law in
+          // the solid angle of its hit. Bound it in the same units.
+          const falloff = Math.min(1, (hit.distance / NEAR_PATCH) ** 2);
+          const gain = falloff * spot.intensity * cosine * total / (light[k] * range * range * Math.PI);
+          const {r, g, b} = spot.color;
+          sum[0] += gain * hit.share[0] * r;
+          sum[1] += gain * hit.share[1] * g;
+          sum[2] += gain * hit.share[2] * b;
+        }
+        const sample = spread(5);
+        const paths = Math.min(384, Math.max(32, Math.round(96 * Math.sqrt(bounce / 20))));
+        const charts = new Map();
+        let sites = 0, rimSites = 0, clippedChannels = 0;
+        for (const [node, eye] of eyes.cells) {
+          const lit = eyeSamples(eye, camera, cast, sample, paths, illuminate);
+          if (eye.radius) rimSites += lit.length;
+          eye.active = lit.length > 0;
+          charts.set(node, lit);
+          sites += lit.length;
+        }
+        if (sites) {
+          for (const [node, lit] of charts) clippedChannels += illuminateChart(eyes.cells.get(node), lit);
+        }
+        // Keep the lamp exposure even for unlit material. At unit
+        // exposure the studio applies a gain to a dark picture.
+        renderer.toneMappingExposure = 1 / HEADROOM;
+        const draws = sites ? Math.min(count, 12) : 0;
+        for (let i = 0; i < draws; i++) {
+          await expose(i, HEADROOM / draws, [[glow, eyes.image, null, 'eye']]);
+        }
+        eyeLight = {sites, rimSites, paths, draws, clippedChannels};
+      }
       // One lamp stands for a wide area, and in anything glossy it would show as a dot. So only matte light counts.
       // FrankenThreeD keeps the shine at grazing angles even where `specularIntensity` is 0. So change the materials.
       // The shadow map of a lamp so near does not show how thick a part is. Matte materials let nothing through either.
@@ -564,7 +614,15 @@ export async function createExposure(renderer, canvas) {
       scene.traverse(o => {
         if (![o.material].flat().some(m => m?.isMeshStandardMaterial)) return;
         worn.push([o, o.material]);
-        o.material = Array.isArray(o.material) ? o.material.map(matte) : matte(o.material);
+        // The two eyes can share a material even when only one is in frame.
+        // Save the black occluder separately so preparing the second one
+        // cannot re-enable forward light on the first.
+        if (eyeLight?.sites && eyes.cells.get(o)?.active) {
+          o.material = matte(o.material, occluders);
+          o.material.color.set(0);
+        } else {
+          o.material = Array.isArray(o.material) ? o.material.map(m => matte(m)) : matte(o.material);
+        }
       });
       const lit = () => { for (const {m, color} of own) matte(m).color.copy(color); };
       const unlit = () => { for (const {m} of own) matte(m).color.set(0); };
@@ -592,7 +650,7 @@ export async function createExposure(renderer, canvas) {
       spot.penumbra = 0;
       bright();
       spot.target.position.copy(aim);
-      return {frames: kept.length, rays, landed: landed.length, lost: sent ? lost / sent : 0};
+      return {frames: kept.length, eyeLight, rays, landed: landed.length, lost: sent ? lost / sent : 0};
     }
 
     // Each lamp sample stands for a piece of a window or of the sky. A wet eye or grazing skin would
@@ -685,7 +743,7 @@ export async function createExposure(renderer, canvas) {
     if (own.length) {
       restore();
       const skin = {colour, place, width, height, pitch, near, far};
-      if (reflected?.frames) {
+      if (reflected?.frames || reflected?.eyeLight?.draws) {
         spreadLight({light: glow, shine: gloss, ...skin, reach: Math.min(EVEN[0], EVEN[1] * pitch * height * distance)});
         pour(glow, sum);
         pour(gloss, shine);
