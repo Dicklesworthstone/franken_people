@@ -35,6 +35,7 @@ if (opt.help || (editing ? !opt.forms || args.length || opt.capture || opt.shots
   console.log('--live-sampling draws a capture at the live viewer’s canvas size, then saves it at the requested width and height.');
   console.log('--hide-scalp-hair omits the scalp strands from a head capture. Keep the brows, lashes, skin tint and framing for comparison.');
   console.log('--true-hair draws brows and lashes of a live picture at their true width, where thin ones break into dots. Use it to compare.');
+  console.log('iris.L and iris.R follow the left and right eye joints. iris keeps the original left crop.');
   console.log('--cornea-key isolates the first lamp on a black cornea for measurements. Use --linear --bounce 0 with iris shots.');
   console.log('--flat-iris keeps the exported eye map fixed to compare with the view through the cornea.');
   console.log('More frames hold light that skin, floor and wall have reflected once: twice as many for a still, half as many for each picture of a film. --bounce 0 leaves it out.');
@@ -64,7 +65,7 @@ if(opt.photo!==undefined && !(Number.isInteger(+opt.photo) && +opt.photo>=16 && 
 if(opt.photo!==undefined && (editing || opt.preset!=='studio' || opt.staging!==undefined))throw Error('--photo needs the studio preset and stages its own shadows');
 if(opt.linear && (!opt.capture || !opt.photo || opt.film))throw Error('--linear requires stills with --capture and --photo');
 if(opt['cornea-key'] && (!opt.linear || opt.clay || opt.bounce!=='0' ||
-  !opt.shots?.split(',').every(s=>s.split(':')[0]==='iris')))
+  !opt.shots?.split(',').every(s=>['iris','iris.L','iris.R'].includes(s.split(':')[0]))))
   throw Error('--cornea-key needs --linear, --bounce 0 and iris shots on the original materials');
 const lensOptions=new URLSearchParams();
 for(const key of ['aperture-mm','focus-m']){

@@ -83,23 +83,29 @@ def bilinear(image, xy):
 
 class Eye:
     """The executed neutral frame in glTF metres, including the joint of the rotating globe."""
-    def __init__(self, path):
+    def __init__(self, path, side="L"):
+        need(side in ("L", "R"), "invalid eye side")
+        self.side = side
+        joint = 105 if side == "L" else 106
         self.head = head = face.Head(path)
         need(head.times[0] == 0., "missing first key")
         world = head.skeleton(0)
         self.joints = world @ head.bind
-        self.pivot = world[105, :3, 3]
-        self.mm = float(np.linalg.norm(world[106, :3, 3]-self.pivot)/64.2)
-        need(head.nodes[105]["name"] == "eye.L" and self.mm > 0., "missing eye")
+        self.pivot = world[joint, :3, 3]
+        self.mm = float(np.linalg.norm(world[106, :3, 3]-world[105, :3, 3])/64.2)
+        need(head.nodes[105]["name"] == "eye.L" and head.nodes[106]["name"] == "eye.R"
+             and self.mm > 0., "missing eye")
+        self.focus = self.pivot + 10*self.mm*world[head.parent[joint], :3, 2]
+        self.chart = .5*(world[105, :3, 3]+world[106, :3, 3]) + self.mm*np.array([32., 0., 10.])
         file = face.File(path)
-        mesh, = (m for m in file.doc["meshes"] if m.get("name") == "globe_L")
+        mesh, = (m for m in file.doc["meshes"] if m.get("name") == "globe_"+side)
         prim, = mesh["primitives"]
         n = file.table(prim["attributes"]["NORMAL"]).astype(float)
-        globe = head.meshes["globe_L"]
+        globe = head.meshes["globe_"+side]
         need(not globe.shapes and np.all(globe.weights[:, 0] == 1.)
-             and np.all(globe.joints[:, 0] == 105), "expected a rigid globe")
+             and np.all(globe.joints[:, 0] == joint), "expected a rigid globe")
         self.points = globe.at([], self.joints)
-        self.normals = unit(n @ self.joints[105, :3, :3].T)
+        self.normals = unit(n @ self.joints[joint, :3, :3].T)
         self.faces = globe.faces
         # The front pole is at the centre of the pupil in the neutral view.
         self.pole = self.points[np.argmax(self.points[:, 2])]
@@ -117,11 +123,11 @@ class Eye:
             coords = np.column_stack([x, -1./camera.depth(p), y])
             return face.foremost(coords, mesh.faces, (0, 0), np.array(light.shape[::-1])-1, (1, 1)).T
 
-        cover = [*self.head.skin, "corner_L", "tear_L", "film_L"]
-        visible = first("globe_L") < np.minimum.reduce([first(k) for k in cover])
+        cover = [*self.head.skin, "corner_"+self.side, "tear_"+self.side, "film_"+self.side]
+        visible = first("globe_"+self.side) < np.minimum.reduce([first(k) for k in cover])
         centre = camera.project(self.pole)[0]
         scale = self.mm * camera.focal / camera.depth(self.pole)
-        return shade_bands(visible, light, centre, scale)
+        return shade_bands(visible, light, centre, scale, self.side)
 
     def reflections(self, frame, light):
         """Intersect reflected viewing rays with the plane of the lamp."""
@@ -150,14 +156,16 @@ class Eye:
         return spans
 
 
-def shade_bands(visible, light, centre, scale):
+def shade_bands(visible, light, centre, scale, side="L"):
     """Compare like columns away from the iris and both corners.
 
     Sample 0.4 to 0.8 reference mm below the upper border, then 0.25 mm
     either side of mid-height. The medians suppress individual small vessels.
     """
     bands = {}
-    for label, sign in (("nasal", -1), ("temporal", 1)):
+    need(side in ("L", "R"), "invalid eye side")
+    outward = 1 if side == "L" else -1
+    for label, sign in (("nasal", -outward), ("temporal", outward)):
         rows = []
         for i in range(light.shape[1]):
             if not 7.5 <= sign*(i-centre)/scale <= 10.:
@@ -246,15 +254,37 @@ def faults(shadow, reflection):
             yield f"{axis} catchlight span differs by more than 10%"
 
 
-def report(path, ordinary, isolated):
-    eye = Eye(path)
+def neutral(shots, side):
+    """Select the same eye even if a pair of exposures lists the sides in different orders."""
+    if side is None:
+        i, shot = 0, shots[0]
+    else:
+        pairs = [(i, s) for i, s in enumerate(shots)
+                 if s["shot"]["view"] == "iris."+side and s["shot"]["time"] == 0]
+        need(len(pairs) == 1, "expected one neutral shot for iris."+side)
+        i, shot = pairs[0]
+    view = shot["shot"]["view"]
+    need(view in ("iris", "iris.L", "iris.R") and shot["result"]["view"] == view
+         and shot["file"] == f"{i:03}-{view}.png" and shot["shot"]["time"] == shot["result"]["time"] == 0,
+         "expected neutral iris shot")
+    return shot
+
+
+def report(path, ordinary, isolated, side=None):
     images = []
     for folder in (ordinary, isolated):
         data = read(folder / "capture.json")
         need(matches(path, data["hashes"]["/person"]), "different eye model")
-        need(data["shots"][0]["file"] == "000-iris.png", "expected neutral iris shot")
-        images.append(meter(folder, data["shots"][0], data["viewport"]))
+        images.append(meter(folder, neutral(data["shots"], side), data["viewport"]))
     (full, light), (key, specular) = images
+    view = full["view"]
+    need(view == key["view"] and light.shape == specular.shape, "unmatched eye or viewport")
+    eye = Eye(path, "R" if view == "iris.R" else "L")
+    # The key camera looks upwards to see the entire panel. Only its target is shared.
+    target = eye.chart if view == "iris" else eye.focus
+    for frame in (full, key):
+        focus = np.asarray(frame["optical"]["focus"])
+        need(focus.shape == (3,) and np.linalg.norm(focus-target) < 1e-7, "wrong eye focus")
     need(key["photograph"].get("diagnostic") == "cornea-key"
          and not full["photograph"].get("diagnostic") and key["photograph"]["bounce"] == 0
          and key["photograph"]["sky"]["lux"] == 0 and full["lights"][0] == key["lights"][0]
@@ -265,7 +295,7 @@ def report(path, ordinary, isolated):
     need(set(shade) == {"nasal", "temporal"} and set(reflection) == {"horizontal", "vertical"},
          "incomplete sclera or panel measurement")
     failures = list(faults(shade, reflection))
-    return dict(setup=full["setup"], lights=full["lights"], shadow=shade, spans=reflection,
+    return dict(view=view, side=eye.side, setup=full["setup"], lights=full["lights"], shadow=shade, spans=reflection,
                 limits=LIMITS, failures=failures, passed=not failures)
 
 
@@ -274,9 +304,10 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("ordinary", type=Path)
     parser.add_argument("isolated", type=Path)
+    parser.add_argument("--side", choices=("L", "R"), help="select a named iris in a paired capture")
     args = parser.parse_args()
     try:
-        row = report(args.model, args.ordinary, args.isolated)
+        row = report(args.model, args.ordinary, args.isolated, args.side)
         line = json.dumps(row, allow_nan=False)
     except (OSError, face.Fault, ValueError, KeyError, IndexError, np.linalg.LinAlgError) as err:
         row = dict(passed=False, failures=[str(err)])

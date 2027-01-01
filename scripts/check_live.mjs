@@ -75,12 +75,20 @@ try{
   const paused=await now();
   check('seeking pauses a moving subject',!paused.playing&&paused.shown.time>0);
   const camera=page.getByRole('combobox',{name:'Camera'});
-  const angle=hands?'thumb.R':await camera.locator('option').nth(1).getAttribute('value');
+  const hasEyes=!hands&&await camera.locator('option[value="iris"]').count()>0;
+  const angle=hands?'thumb.R':hasEyes?'iris.R':await camera.locator('option').nth(1).getAttribute('value');
   if(hands){
     check('one left hand entry',await camera.getByRole('option',{name:'Left hand',exact:true}).count()===1);
     for(const side of ['shoulder.L','shoulder.R','elbow.L','elbow.R','knee.L','knee.R','hand.R','fingertip.R','fingertip.L','thumb.L','hand']){
       await camera.selectOption(side);await wait();
       check('switch to '+side,(await now()).shown.view===side);
+    }
+  }
+  if(hasEyes){
+    for(const side of ['L','R']){
+      const view='iris.'+side;
+      await camera.selectOption(view);await wait();
+      check('follow '+view,(await now()).shown.view===view);
     }
   }
   await camera.selectOption(angle);await wait();
@@ -89,6 +97,8 @@ try{
   await Promise.all([page.waitForNavigation(),light.selectOption('window')]);
   await ready();
   const before=(await now()).shown;
+  if(hasEyes)check('tracks right eye after navigation',await page.evaluate(()=>
+    window.study.first.optical.tracking?.joint==='eye.R'));
   if(hands)check('tracks right thumb after navigation',await page.evaluate(()=>
     window.study.first.optical.tracking.joint==='finger1-3.R'));
   check('light changes at the same pose',before.time===paused.shown.time&&before.view===angle

@@ -62,9 +62,36 @@ class ReflectionTests(unittest.TestCase):
         errors = list(optical.faults(result, {}))
         self.assertEqual(len(errors), 1)
         self.assertIn("temporal", errors[0])
+        right = optical.shade_bands(visible, image, 120., 10., "R")
+        self.assertEqual(right["nasal"], result["temporal"])
+        self.assertEqual(right["temporal"], result["nasal"])
+        with self.assertRaises(Fault):
+            optical.shade_bands(visible, image, 120., 10., "unknown")
         visible[:, 30] = False
         with self.assertRaises(Fault):
             optical.shade_bands(visible, image, 120., 10.)
+
+    def test_select_named_neutral_eye_and_require_matching_request_result_and_file(self):
+        def entry(i, view, time=0):
+            return dict(shot=dict(view=view, time=time), result=dict(view=view, time=time),
+                        file=f"{i:03}-{view}.png")
+
+        left, right = entry(0, "iris.L"), entry(2, "iris.R")
+        pair = [left, entry(1, "iris.R", .5), right]
+        self.assertIs(optical.neutral(pair, "R"), right)
+        self.assertIs(optical.neutral(pair, "L"), left)
+        original = entry(0, "iris")
+        self.assertIs(optical.neutral([original], None), original)
+        for invalid in ([original], [left], pair+[entry(3, "iris.R")],
+                        pair[:2]+[dict(right, result=left["result"])],
+                        pair[:2]+[dict(right, result=dict(view="iris.R", time=.5))],
+                        pair[:2]+[dict(right, file="002-iris.L.png")],
+                        pair[:2]+[entry(1, "iris.R")]):
+            with self.assertRaises(Fault):
+                optical.neutral(invalid, "R")
+        for invalid in (entry(0, "iris", .5), entry(0, "ear"), dict(original, file="001-iris.png")):
+            with self.assertRaises(Fault):
+                optical.neutral([invalid], None)
 
     def test_luminance_reader_rejects_a_different_buffer(self):
         with TemporaryDirectory() as root:

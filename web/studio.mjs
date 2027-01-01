@@ -286,6 +286,23 @@ async function boot() {
     brow:[30,12,10,54], close:[0,-24,6,184], bust:[0,-8,-20,320],
     planes:[0,-8,12,210], profile:[0,-8,-57,273], head:[0,-23,-51,328]
   };
+  // The historical iris shot is centred in the authored head chart.
+  // A named side follows its own eye pivot, including a turn of the
+  // head. Keep the focus in front of the joint as the globe rotates.
+  for(const side of ['L','R']){
+    const key='iris.'+side;
+    targets[key]=side==='L'?eye:other;
+    tracking[key]='eye.'+side;
+    studies[key]=[0,0,studies.iris[2],studies.iris[3]];
+  }
+  function studyFocus(view,x,y,z){
+    const offset=new T.Vector3(x,y,z);
+    const pivot=targets[view];
+    if(!pivot)return reference().addScaledVector(offset,mm);
+    const c=vertex(pivot);
+    offset.applyQuaternion(pivot.parent.getWorldQuaternion(new T.Quaternion()));
+    return c.addScaledVector(offset,mm);
+  }
   // A walk leaves the origin, so whole-body views travel with it.
   const path=journey(clip);
   const turn=q('turn',0),rate=q('turn-rate',0);
@@ -343,7 +360,7 @@ async function boot() {
     if((view.includes('.')||view==='shoulder'||view==='elbow')&&!targets[view])
       throw Error('Missing joint for '+view);
     const [x,y,z,size]=study?studies[view]:views[view];
-    const c=study?reference().addScaledVector(new T.Vector3(x,y,z),mm):
+    const c=study?studyFocus(view,x,y,z):
       targets[view]?limb(view):
       // Forward arms change the depth of the box. Paired captures can
       // keep the standing depth without moving the mesh or the lights.
@@ -598,6 +615,10 @@ async function boot() {
         const key=name+'.'+side;
         if(targets[key])angles[key==='hand.L'?'hand':key]=(side==='L'?'Left ':'Right ')+name;
       }
+    }
+    if(angles&&eye&&other){
+      angles['iris.L']='Left iris';
+      angles['iris.R']='Right iris';
     }
     const front=()=>Object.assign(seen,{view:'face',scale:1.25,azimuth:0,elevation:0});
     if(portrait){

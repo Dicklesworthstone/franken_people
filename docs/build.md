@@ -182,6 +182,21 @@ In the studio preset, choose **Photograph** to hold the displayed pose and sum t
 
 Shots use `view:azimuth:elevation:seconds:scale`. On a whole body, `shoulder`, `elbow`, `hand`, `thumb` and `fingertip` follow the posed joint. They default to the left. Use `.L` or `.R` to require that side. For example, `--clay --shots shoulder.R:-157:24:0,shoulder.R:-157:24:1.25` follows the right upper arm from behind into a squat. Both shoulder and elbow views require the joint. Their centres are rig pivots. For a `people portrait` export, use `head` for the live framing, `portrait` for a tighter crop, or a detail such as `ear`. Inspect the output PNGs together with `capture.json` for input digests and warnings. `requested` holds the preset that was asked for. `executed` holds what the renderer drew. The command exits with 1 when shadows, environment light or skin scattering were requested and did not run. Pass `--allow-missing` to accept that.
 
+Choose **Left iris** or **Right iris** to follow the corresponding eye pivot as the head moves. `iris` keeps the original crop near the left eye. For a neutral portrait with both eye joints, record both sides under the same lamp and measure them separately. The second exposure looks up at the key so the upper lid need not hide the edge of the reflection.
+
+```sh
+node scripts/studio.mjs out/head.glb --capture out/eyes --light portrait \
+  --shots iris.L:0:0:0:1.18:7,iris.R:0:0:0:1.18:7 --width 632 --height 458 \
+  --photo 128 --bounce 32 --linear --stage off
+node scripts/studio.mjs out/head.glb --capture out/key --light portrait \
+  --shots iris.L:17:-12:0:1.18:7,iris.R:17:-12:0:1.18:7 --width 632 --height 458 \
+  --photo 384 --bounce 0 --linear --stage off --cornea-key
+python3 scripts/check_catchlight.py out/head.glb out/eyes out/key --side L
+python3 scripts/check_catchlight.py out/head.glb out/eyes out/key --side R
+```
+
+The measurements use the linear buffers, the posed globe and the lid on that side. The two bands run towards the nose and the temple, so their order on screen reverses between eyes. Check each side’s failures even if the other eye passes.
+
 For a still or film at the live viewer’s sampling density, add `--live-sampling` to a capture. For example, use this with a head exported by `people portrait`.
 
 ```sh
