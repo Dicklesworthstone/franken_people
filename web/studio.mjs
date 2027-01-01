@@ -259,11 +259,11 @@ async function boot() {
   const mm=eye&&other?vertex(eye).distanceTo(vertex(other))/PORTRAIT.spacing:.001;
   // A standing wrist is substantially closer to the hip than a bind-pose
   // wrist. Follow the posed limb through the shot, including root travel.
-  const targets={knee:joint('lowerleg01'),foot:joint('foot'),toes:joint('toe2-3')};
-  // An explicit side always needs its own transform. Only the older
-  // unsuffixed hand views have a fixed fallback for models without a rig.
+  const targets={foot:joint('foot'),toes:joint('toe2-3')};
+  // An explicit side always needs its own transform. Keep the fixed
+  // fallback for unsuffixed hand and knee views of models without a rig.
   const anchors={hand:'finger3-1',thumb:'finger1-3',fingertip:'finger3-3',
-    elbow:'lowerarm01',shoulder:'upperarm01'};
+    elbow:'lowerarm01',shoulder:'upperarm01',knee:'lowerleg01'};
   const tracking={};
   for(const [view,name] of Object.entries(anchors)){
     for(const side of ['L','R']){
@@ -539,7 +539,7 @@ async function boot() {
     }
     const seen={...opening};
     if(seen.view==='hand.L')seen.view='hand';
-    if(seen.view==='shoulder'||seen.view==='elbow')seen.view+='.L';
+    if(seen.view==='shoulder'||seen.view==='elbow'||(seen.view==='knee'&&targets.knee))seen.view+='.L';
     let time=opening.time,then=performance.now(),frames=0,shown=opening;
     let playing=!!clip?.duration&&!options.has('paused')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.study.live=()=>({...seen,time,playing,frames,shown,
