@@ -2,7 +2,7 @@
   "columns": 432,
   "jobs": {
     "anterior_arches": {
-      "obj": "36073e21d8bb17f1c35f3318e3b5fbaaa8a1462a20e81e52c2561d3043bc2333",
+      "obj": "80b7c27e4b0677972a22eaadb1da644b1bb4a3d8916f9ace3faa66e70fd12716",
       "parts": {
         "lower_1_L": [
           512,
@@ -85,7 +85,7 @@
           1
         ]
       },
-      "source": "a562875a5a99ff27151629836c550d95a77d650590671f863f92878f1cc112bc"
+      "source": "251627ba940dbb5365b0483cc185572e2308c046ca2e5a1abdbada7efeb3d3a1"
     },
     "base_of_nose": {
       "obj": "02ff92412fad706676f03857c74e9279dcab33ddd3f2e8b4ce79ee5a3a2ebfe7",
@@ -196,7 +196,7 @@
   "length_unit": "micrometre",
   "rows": 379,
   "sculta": "sculta 0.4.8-dev",
-  "sha256": "5b8d8dd167eecf94b933752dd579fe040afa6e81b089bd9e79d0d29eefd029f3",
+  "sha256": "3f306a6e939a5f26f2f58481e5ad9ad644851ea999358bd86996e3da7fd381c7",
   "triangulated": [
     [
       [

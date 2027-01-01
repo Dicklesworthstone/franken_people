@@ -29,9 +29,10 @@ def crown(upper,side,index,*,portrait=False):
     # The rooted atlas uses the original incisal edges. On the exposed
     # portrait, round off the distal corner and lift the labial ridges.
     if portrait:
-        bevel,extent=.112+.047*index,.207
-        taper,lean=.57,.071
-        central,lateral,canine=.053,.062,.133
+        bevel=(.48,.61,.36)[index]+.027*side
+        extent=(.25,.265,.273)[index]
+        taper,lean=.57,.16
+        central,lateral,canine=.072,.093,.156
     else:
         bevel,extent=.072+.035*index,.182
         taper,lean=.74,.092
@@ -54,11 +55,33 @@ def crown(upper,side,index,*,portrait=False):
             v=power(sin(a),.98-.30*bend)
             # Flatter towards the midline. Round the far corner earlier,
             # leaving a triangular opening between two incisal edges.
-            distal=max(0.,u)
-            inset=bevel*distal*between(t,extent,.0)
-            if index==1:inset+=.045*between(t,.135,0.)
+            # Carry the contact up the mesial and distal walls. Bring the
+            # line angles forward so the gap doesn't read as a deep slot.
+            contact=between(t,.045,.217)*between(t,.944,.645) if portrait else 0.
+            if index==2:
+                contact*=between(u,.27,-.45)
+            angle=contact*between(abs(u),.68,.965)
+            u+=angle*(side*power(cos(a),.26)-u)
+            v+=angle*(power(sin(a),.37)-v)
+            if portrait:
+                # Let the distal edge turn in a long quarter ellipse.
+                # A shorter return on the mesial side keeps the cutting
+                # edge asymmetric. The cusp leans towards the incisors.
+                inner=(.173,.321,.142)[index]
+                turn=max(0.,1.-t/extent)
+                back=max(0.,1.-t/(.13+.046*index))
+                distal=bevel*(1.-(1.-turn*turn)**.5)
+                mesial=inner*(1.-(1.-back*back)**.5)
+                inset=.5*(distal+mesial)
+                drift=.5*(mesial-distal)
+            else:
+                drift=0.
+                inset=bevel*max(0.,u)*between(t,extent,.0)
+                if index==1:inset+=.045*between(t,.135,0.)
             cusp=max(0.,1.-t/.253)**1.58 if index==2 else 0.
-            r=centre+(u*(1.-taper*cusp)-lean*cusp)*(hi-lo)*.5*width*(1.-inset)
+            span=width+.76*(1.-width)*contact
+            r=centre+(u*(1.-taper*cusp)-lean*cusp)*(hi-lo)*.5*span*(1.-inset)
+            r+=.008*u*contact+.5*(hi-lo)*span*drift*(1.-taper*cusp)
             # Three shallow lobes merge on the way up to the neck.
             # The canine has one much stronger ridge down the front.
             face=max(0.,-v)
@@ -71,9 +94,11 @@ def crown(upper,side,index,*,portrait=False):
             # its curvature and the two facets up the labial surface.
             arc=curvature*(centre*(2.*r-centre)+bend*(r-centre)**2)
             y=(offset+arc+depth*.5*thickness*v+shift+
-               .12*u*u*bend*(1.+face)+relief-.115*side*(.6-t))
+               (.12-.061*angle)*u*u*bend*(1.+face)+relief-.115*side*(.6-t))
             row.append((side*r,y))
         z=edge+axis*height*t+side*(.08-.12*index)
+        if portrait:
+            z+=axis*side*(.045,-.092,.09)[index]*between(t,.61,0.)
         rows.append((z,row))
     return loft(rows if upper else rows[::-1])
 
@@ -112,7 +137,11 @@ def premolar(upper,side):
             cut=.36*thickness*min(v,0.)**2 if upper else 0.
             medial=across*(shift+thickness*v)+relief+cut
             row.append((side*(x+.6*distal-.8*medial),y+.8*distal+.6*medial))
-        rows.append((z+height*t-.087*side,row))
+        # The base of a lower premolar sits just above the returning
+        # wall of the mouth. Shorten the neck without raising its cusp
+        # or changing the widest section that meets the canine.
+        neck=.28*between(t,.64,1.) if not upper else 0.
+        rows.append((z+height*t+neck-.087*side,row))
     return loft(rows if upper else rows[::-1])
 
 
